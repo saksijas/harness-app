@@ -16,6 +16,7 @@ from switchboard.web.home_api import _Board, home_router
 from switchboard.web.stage_reads import PreloadedReads
 from switchboard.web.task_stage import task_out
 from tests.e2e.p2e_tasks import _Seed
+from tests.workflow_fixtures import history_task
 
 NOW = datetime(2026, 10, 14, 12, 0, tzinfo=UTC)
 
@@ -24,7 +25,9 @@ def _seed(core, n: int, start: int) -> None:
     """`n` deliveries with a watched PR, a building delivery and a draft, a
     third each, plus a manual task per delivery."""
     for i in range(start, start + n):
-        tid = core.create_task(f"Task {i}", "app", workflow="deliver").id
+        # 031 Task 14: deliveries are history now (rows written raw); the
+        # board still reads them in one batch
+        tid = history_task(core, title=f"Task {i}")
         core.create_task(f"Manual {i}", "app")
         with core.tx():
             s = _Seed(core, f"q{i}")

@@ -4,7 +4,7 @@
       {
         "report": {
           "blocked": [
-            "A plan is ready for your approval (/questions/q1)"
+            "Which queue name? (/questions/q1)"
           ],
           "checks_failed": 0,
           "checks_passed": 0,
@@ -16,71 +16,10 @@
           "issues": [],
           "pr_state": null,
           "pr_url": null,
-          "status": "waiting_operator",
-          "steps": [
-            {
-              "causes": [],
-              "seconds": 0,
-              "slow": false,
-              "step": "plan",
-              "usual_seconds": null
-            },
-            {
-              "causes": [],
-              "seconds": 0,
-              "slow": false,
-              "step": "plan_gate",
-              "usual_seconds": null
-            }
-          ],
+          "status": "",
+          "steps": [],
           "task_id": "t1",
-          "title": "Needs a plan nod",
-          "verdicts": [],
-          "wall_seconds": 0
-        },
-        "step": "plan gate"
-      },
-      {
-        "report": {
-          "blocked": [
-            "Which queue name? (/questions/q2)"
-          ],
-          "checks_failed": 0,
-          "checks_passed": 0,
-          "commit_range": null,
-          "commits": 0,
-          "corrections": 0,
-          "cost_usd": null,
-          "failed": false,
-          "issues": [],
-          "pr_state": null,
-          "pr_url": null,
-          "status": "active",
-          "steps": [
-            {
-              "causes": [],
-              "seconds": 0,
-              "slow": false,
-              "step": "plan",
-              "usual_seconds": null
-            },
-            {
-              "causes": [],
-              "seconds": 0,
-              "slow": false,
-              "step": "plan_gate",
-              "usual_seconds": null
-            },
-            {
-              "causes": [],
-              "seconds": 0,
-              "slow": false,
-              "step": "build",
-              "usual_seconds": null
-            }
-          ],
-          "task_id": "t1",
-          "title": "Needs a plan nod",
+          "title": "Needs a nod",
           "verdicts": [],
           "wall_seconds": 0
         },
@@ -93,7 +32,7 @@
           "blocked": [],
           "checks_failed": 0,
           "checks_passed": 1,
-          "commit_range": "e324c98..2323c7f",
+          "commit_range": "ccccccc..aaaaaaa",
           "commits": 1,
           "corrections": 0,
           "cost_usd": null,
@@ -108,13 +47,6 @@
               "seconds": 0,
               "slow": false,
               "step": "plan",
-              "usual_seconds": null
-            },
-            {
-              "causes": [],
-              "seconds": 0,
-              "slow": false,
-              "step": "plan_gate",
               "usual_seconds": null
             },
             {
@@ -186,7 +118,7 @@
           "blocked": [
             {
               "blocked": [
-                "A plan is ready for your approval (/questions/q1)"
+                "Which name? (/questions/q1)"
               ],
               "checks_failed": 0,
               "checks_passed": 0,
@@ -199,22 +131,7 @@
               "pr_state": null,
               "pr_url": null,
               "status": "waiting_operator",
-              "steps": [
-                {
-                  "causes": [],
-                  "seconds": 0,
-                  "slow": false,
-                  "step": "plan",
-                  "usual_seconds": null
-                },
-                {
-                  "causes": [],
-                  "seconds": 300,
-                  "slow": false,
-                  "step": "plan_gate",
-                  "usual_seconds": null
-                }
-              ],
+              "steps": [],
               "task_id": "t3",
               "title": "Waiting on you",
               "verdicts": [],
@@ -226,7 +143,7 @@
               "blocked": [],
               "checks_failed": 0,
               "checks_passed": 1,
-              "commit_range": "e324c98..2323c7f",
+              "commit_range": "ccccccc..aaaaaaa",
               "commits": 1,
               "corrections": 0,
               "cost_usd": null,
@@ -241,13 +158,6 @@
                   "seconds": 0,
                   "slow": false,
                   "step": "plan",
-                  "usual_seconds": null
-                },
-                {
-                  "causes": [],
-                  "seconds": 0,
-                  "slow": false,
-                  "step": "plan_gate",
                   "usual_seconds": null
                 },
                 {
@@ -300,7 +210,7 @@
           "failed": [
             {
               "blocked": [
-                "Stopped after an error (/questions/q2)"
+                "Stopped after an error (/questions/q_failed)"
               ],
               "checks_failed": 0,
               "checks_passed": 0,
@@ -313,15 +223,7 @@
               "pr_state": null,
               "pr_url": null,
               "status": "active",
-              "steps": [
-                {
-                  "causes": [],
-                  "seconds": 300,
-                  "slow": false,
-                  "step": "plan",
-                  "usual_seconds": null
-                }
-              ],
+              "steps": [],
               "task_id": "t4",
               "title": "Went wrong",
               "verdicts": [],
@@ -342,15 +244,7 @@
               "pr_state": null,
               "pr_url": null,
               "status": "active",
-              "steps": [
-                {
-                  "causes": [],
-                  "seconds": 300,
-                  "slow": false,
-                  "step": "plan",
-                  "usual_seconds": null
-                }
-              ],
+              "steps": [],
               "task_id": "t2",
               "title": "Still going",
               "verdicts": [],
@@ -361,54 +255,6 @@
           "until": "2026-10-05 09:10:00+00:00"
         },
         "step": "digest"
-      }
-    ],
-    "slow": [
-      {
-        "report": {
-          "blocked": [],
-          "checks_failed": 0,
-          "checks_passed": 0,
-          "commit_range": null,
-          "commits": 0,
-          "corrections": 0,
-          "cost_usd": null,
-          "failed": false,
-          "issues": [],
-          "pr_state": null,
-          "pr_url": null,
-          "status": "active",
-          "steps": [
-            {
-              "causes": [],
-              "seconds": 0,
-              "slow": false,
-              "step": "plan",
-              "usual_seconds": null
-            },
-            {
-              "causes": [],
-              "seconds": 0,
-              "slow": false,
-              "step": "plan_gate",
-              "usual_seconds": null
-            },
-            {
-              "causes": [
-                "waiting for capacity (claude-d, until 2026-10-05 09:40 UTC)"
-              ],
-              "seconds": 2460,
-              "slow": true,
-              "step": "build",
-              "usual_seconds": null
-            }
-          ],
-          "task_id": "t1",
-          "title": "Slow build",
-          "verdicts": [],
-          "wall_seconds": 2460
-        },
-        "step": "slow build"
       }
     ],
     "title": [

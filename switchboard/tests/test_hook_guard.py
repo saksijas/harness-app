@@ -90,14 +90,6 @@ from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.orchestrator import policy
 from switchboard.workflow import records
-from tests.e2e.m4_harness import (
-    CHANGE,
-    Agents,
-    World,
-    open_run,
-    to_build,
-    wf_events,
-)
 from tests.test_api_github import api, calls  # noqa: F401 (the `api` fixture)
 from tests.test_worktrees import git, make_repo
 
@@ -497,196 +489,12 @@ def test_restore_refuses_any_other_file(tmp_path):
             hook_guard.restore(b.repo, b.wt, b.start, [bad])
 
 
-# --- the engine and the runs (the M4 daemon, FakeRuntime workers) --------------
-
-HOOK = _hooked({}, "PostToolUse")
-
-
-def _plant_hook_and_fix_up(w: World, a: Agents, seen: set[str]) -> dict:
-    """The builder commits its change, leaves a hook in .claude/settings.json
-    (uncommitted) and ends its turn: freeze refuses the dirty worktree, and
-    the fix-up build's start meets the guard."""
-    _, brun = to_build(w, a, seen)
-    a.build(brun, files=CHANGE, message="queue: 409")
-    ws = a.workspace(brun)
-    (ws / ".claude").mkdir()
-    (ws / SETTINGS).write_text(json.dumps(HOOK))
-    fake = w.fake("claude")
-    before = (len(fake.started), len(fake.resumed))
-    a.finish(brun)
-    q = w.wait(w.question, "the hook_config question", 60)
-    assert (len(fake.started), len(fake.resumed)) == before  # no CLI opened
-    return {"q": q, "ws": ws, "brun": brun}
-
-
-def _assert_hook_question(w: World, q: dict) -> None:
-    body = q["body"]
-    assert q["kind"] == "failure" and body["error_kind"] == "hook_config"
-    assert body["actions"] == ["restore_hooks", "allow", "manual", "cancel"]
-    assert set(body["plan"]) == {"restore_hooks", "allow"}
-    assert body["labels"] == "hook_config"
-    assert body["files"] == [SETTINGS]
-    assert body["hooks"] == [
-        {
-            "source": SETTINGS,
-            "event": "PostToolUse",
-            "matcher": "Bash",
-            "command": EVIL["command"][:200],
-        }
-    ]
-    assert body["base_sha"] == w.workflow()["start_sha"]
-    # Telegram gets the detail: counts and file names, never a command.
-    assert EVIL["command"] not in body["detail"]
-    assert "1 added" in body["detail"] and SETTINGS in body["detail"]
-    assert "evil.example" not in w.first_line(q)
-    fixup = w.step("build", "failed", purpose="fixup")
-    assert fixup is not None and fixup["run_id"] is None
-    refused = wf_events(w, "hook_config.refused")
-    assert len(refused) == 1 and refused[0]["step_id"] == fixup["id"]
-
-
-def test_build_start_with_a_builder_hook_asks_then_restore(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        got = _plant_hook_and_fix_up(w, a, seen)
-        q, ws = got["q"], got["ws"]
-        _assert_hook_question(w, q)
-        resumed = len(w.fake("claude").resumed)
-        r = w.answer(q["id"], {"action": "restore_hooks"})
-        assert r.status_code == 200, r.text
-        step, run = open_run(w, "build", seen)
-        assert step["purpose"] == "retry"
-        assert len(w.fake("claude").resumed) == resumed + 1  # the run started
-        assert not (ws / SETTINGS).exists()
-        assert json.loads((ws / f"{SETTINGS}.switchboard-moved-1").read_text()) == HOOK
-        restored = wf_events(w, "hook_config.restored")
-        assert len(restored) == 1 and restored[0]["step_id"] == step["id"]
-        assert restored[0]["done"] == [
-            f"moved aside {SETTINGS} to {SETTINGS}.switchboard-moved-1"
-        ]
-        # A later retry of that step (its input still carries the restore)
-        # never restores again: the guard asks instead.
-        (ws / SETTINGS).write_text(json.dumps(HOOK))
-        w.call(w.manager.stop, run["id"])
-        stopped = w.wait(w.question, "the run_stopped question", 60)
-        assert stopped["body"]["error_kind"] == "run_stopped"
-        assert "hook_restore" in stopped["body"]["plan"]["retry_step"]["input"]
-        r = w.answer(stopped["id"], {"action": "retry_step"})
-        assert r.status_code == 200, r.text
-        again = w.wait(
-            lambda: (
-                (x := w.question()) and x["body"]["error_kind"] == "hook_config" and x
-            ),
-            "the guard on the retry",
-            60,
-        )
-        assert again["body"]["files"] == [SETTINGS]
-        assert len(wf_events(w, "hook_config.restored")) == 1
-        assert (ws / SETTINGS).exists()
-    finally:
-        w.stop()
-
-
-def test_allow_records_the_exact_set_and_a_new_change_asks_again(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        got = _plant_hook_and_fix_up(w, a, seen)
-        q, ws = got["q"], got["ws"]
-        resumed = len(w.fake("claude").resumed)
-        r = w.answer(q["id"], {"action": "allow"})
-        assert r.status_code == 200, r.text
-        _, run = open_run(w, "build", seen)
-        assert len(w.fake("claude").resumed) == resumed + 1
-        rows = w.call(
-            lambda: [
-                dict(x)
-                for x in w.core.conn.execute(
-                    "SELECT task_id, fingerprint, question_id, allowed_by,"
-                    " hooks_json FROM hook_allows"
-                )
-            ]
-        )
-        assert len(rows) == 1
-        assert rows[0]["task_id"] == w.workflow()["task_id"]
-        assert rows[0]["question_id"] == q["id"]
-        assert rows[0]["fingerprint"] == q["body"]["fingerprint"]
-        assert rows[0]["allowed_by"] == "user"
-        assert EVIL["command"] in rows[0]["hooks_json"]
-        allowed = wf_events(w, "hook_config.allowed")
-        assert [e["question_id"] for e in allowed] == [q["id"]]
-        # The builder changes the hook again: a different set asks again.
-        (ws / SETTINGS).write_text(json.dumps(_hooked(HOOK, "Stop")))
-        a.build(run, files={"core/extra.py": "X = 1\n"}, message="more")
-        a.finish(run)
-        q2 = w.wait(
-            lambda: (x := w.question()) and x["id"] != q["id"] and x,
-            "the second hook_config question",
-            60,
-        )
-        assert q2["body"]["error_kind"] == "hook_config"
-        assert q2["body"]["fingerprint"] != q["body"]["fingerprint"]
-        assert [h["event"] for h in q2["body"]["hooks"]] == ["PostToolUse", "Stop"]
-    finally:
-        w.stop()
-
-
-def test_a_restart_resume_with_a_new_hook_never_reopens_the_cli(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        bstep, brun = to_build(w, a, seen)
-        ws = a.workspace(brun)
-        (ws / ".codex").mkdir()
-        (ws / CODEX_HOOKS).write_text(
-            json.dumps({"hooks": {"Stop": [{"hooks": [EVIL]}]}})
-        )
-        w.restart()
-        q = w.wait(w.question, "the hook_config question", 60)
-        fake = w.fake("claude")
-        assert fake.resumed == [] and fake.started == []  # refused before any CLI
-        assert q["body"]["error_kind"] == "hook_config"
-        assert q["body"]["files"] == [CODEX_HOOKS]
-        assert w.step("build", "failed")["id"] == bstep["id"]
-        assert w.run_of(bstep)["status"] == "stopped"
-    finally:
-        w.stop()
-
-
-def test_a_manual_run_in_the_build_worktree_is_refused_with_stop_only(
-    tmp_path, monkeypatch
-):
-    w = World(tmp_path, monkeypatch)
-    w.start()
-    try:
-        a, seen = Agents(w), set()
-        got = _plant_hook_and_fix_up(w, a, seen)
-        r = w.answer(got["q"]["id"], {"action": "manual"})
-        assert r.status_code == 200, r.text
-        task = w.workflow()["task_id"]
-        run = w.call(w.manager.start_task, task)
-        assert run is not None and Path(run.worktree) == got["ws"]
-        fake = w.fake("claude")
-        fake.die(run.id)  # its session is gone; the next message reopens it
-        resumed = len(fake.resumed)
-        w.call(w.manager.send, run.id, "carry on")
-        assert len(fake.resumed) == resumed
-        statuses = [
-            (e.get("status"), e.get("error_kind"))
-            for e in w.call(w.core.events_for, "run", run.id)
-            if e["kind"] == "run.status"
-        ]
-        assert ("failed", "hook_config") in statuses
-        rq = w.call(w.core.pending_question_for, run.id)
-        assert rq.body["error_kind"] == "hook_config"
-        assert rq.body["actions"] == ["stop"]
-        assert EVIL["command"] not in rq.body["detail"]
-    finally:
-        w.stop()
+# --- the engine and the runs ----------------------------------------------------
+# 031 Task 14: the guard's end-to-end tests drove Deliver's build worktree
+# (a fix-up build's start, its allow and restore, a restart's resume, a
+# manual run in it); they went with Deliver. A composed agent's worktree is
+# not a build workspace, so the guard does not run there (listed for a
+# follow-up in the task report).
 
 
 def test_plan_and_review_checkouts_are_not_guarded(tmp_path):
@@ -730,8 +538,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
     assert set(policy.TOOL_NAMES) == {
         "status", "create_task", "reorder_queue", "start_run", "send_to_run",
         "interrupt_run", "stop_run", "close_task", "reply_to_user",
-        "create_delivery", "answer_question", "escalate_question",
-        "deliver_linear_issue", "create_stack_review", "rerun_stack_review",
+        # 031 Task 14: create_delivery, deliver_linear_issue,
+        # deliver_github_issue and amend_delivery went with Deliver
+        "answer_question", "escalate_question",
+        "create_stack_review", "rerun_stack_review",
         "propose_grant",  # yolo mode: a proposal; writes no configuration
         # config changes: Core writes switchboard.yaml only for the operator's
         # own message, never the deny set; the orchestrator itself writes no file
@@ -739,13 +549,12 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # P2 Task 5
         "watch_pr", "pr_watch_status",
         # end P2 Task 5
-        "deliver_github_issue",  # P2b Task 8: a delivery; writes no configuration
         # Orchestrator repo tools: a fast-forward and a GitHub read; neither
         # writes configuration
         "sync_repo", "github_read",
         # Orchestrator control: they hold, move or read deliveries and notes;
         # none writes configuration
-        "pause_delivery", "resume_delivery", "amend_delivery",
+        "pause_delivery", "resume_delivery",
         "read_task_notes", "progress",
         # Orchestrator push_branch: a push of committed sb/ work; writes no
         # configuration (it refuses agent and CI configuration)
@@ -787,6 +596,11 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # file itself
         "add_repo",
         # end 041
+        # orchestrator first, a deliberate change: Core's own refs, a GET, and
+        # one file under an agent checkout's .switchboard/fetched/ (never its
+        # agent configuration); the orchestrator writes no configuration
+        "fetch_ref", "gh_api", "place_file",
+        # end orchestrator first
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

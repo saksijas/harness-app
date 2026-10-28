@@ -86,6 +86,23 @@ class ConnectorRowOut(BaseModel):
 # end Connectors Task 8
 
 
+# orchestrator first: the status counts (workflow/routine.routing_counts)
+class RoutedOut(BaseModel):
+    orchestrator: int
+    operator: int
+
+
+class QuestionRoutingOut(BaseModel):
+    days: int
+    orchestrator_answered: int
+    reached_operator: int
+    escalated: int
+    by_kind: dict[str, RoutedOut]
+
+
+# end orchestrator first
+
+
 class IntegrationsOut(BaseModel):
     github: GithubIntegrationOut
     telegram: TelegramOut
@@ -387,5 +404,14 @@ def integrations_router(
             telegram_configured=getattr(request.app.state, "telegram", None)
             is not None
         )
+
+    # orchestrator first: who workers' questions ended with
+    @router.get("/question-routing")
+    async def get_question_routing() -> QuestionRoutingOut:
+        from switchboard.workflow.routine import routing_counts
+
+        return QuestionRoutingOut(**routing_counts(manager.core))
+
+    # end orchestrator first
 
     return router

@@ -1,0 +1,42 @@
+[
+  {
+    "result": {
+      "commits": 1,
+      "config_paths": [],
+      "created": true,
+      "findings": [],
+      "notice": "Pushed 1 commit from t1 to sb/t1",
+      "pr": null,
+      "sha": "sha1",
+      "source_branch": "sb/t1",
+      "target_branch": "sb/t1",
+      "task": "t1",
+      "uncommitted_ignored": 0
+    },
+    "step": "1 free plan: pushed to a new sb/ branch"
+  },
+  {
+    "result": {
+      "commits": 1,
+      "config_paths": [],
+      "created": false,
+      "findings": [],
+      "notice": "Pushed 1 commit from t1 to sb/t1",
+      "pr": null,
+      "sha": "sha2",
+      "source_branch": "sb/t1",
+      "target_branch": "sb/t1",
+      "task": "t1",
+      "uncommitted_ignored": 0
+    },
+    "step": "2 free plan: pushed to an existing sb/ branch"
+  },
+  {
+    "error": "not pushed: sb/guarded is protected on GitHub (branch protection), and Switchboard never pushes to a protected branch. To go on: push to another sb/ branch and open a PR from it, or change the protection on GitHub, or push it yourself",
+    "step": "3 free plan: a protected branch is refused"
+  },
+  {
+    "error": "not pushed: Switchboard could not read whether sb/t1 is protected on GitHub (gh api repos/octo/app/rules/branches/sb/t1 failed (exit 1)), and it does not push without knowing. To go on: check `switchboard github login` and that the login can read the repo's branches and rules, then ask again (or push it yourself)",
+    "step": "4 another 403 still refuses"
+  }
+]

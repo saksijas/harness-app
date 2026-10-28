@@ -26,8 +26,7 @@ import pytest
 from switchboard.core import snapshot
 from switchboard.prwatch import actions, gh_reads, notices, poller, store
 from tests.e2e.m4_harness import Agents, write_world_artifact
-from tests.e2e.p2_harness import P2World
-from tests.e2e.test_p2_fixup import deliver_original, refusal
+from tests.e2e.p2_harness import P2World, deliver_original, refusal  # 031 Task 14
 
 ARTIFACT = "p2_final"
 BAD_SLUGS = [

@@ -198,6 +198,7 @@ def test_a_stop_row_never_hides_the_open_question(tmp_path, monkeypatch):
     """Carried from Task 16's review: a stored stop row overwrote the live
     Inbox item, so a pending question's Answer hid behind Open."""
     w = M4RWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.start()
     try:
         r = w.api("POST", "/api/tasks", json={

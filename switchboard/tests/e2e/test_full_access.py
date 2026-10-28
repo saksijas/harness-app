@@ -70,7 +70,7 @@ from tests.e2e.fa_harness import (
     FullAccessWorld,
     effective_env,
 )
-from tests.e2e.m4_harness import Agents, codex_received, codex_script, to_build_gated
+from tests.e2e.m4_harness import codex_received, codex_script
 
 ARTIFACT = "full_access"
 SKILL_FILE = ".claude/skills/deploy/SKILL.md"
@@ -181,10 +181,9 @@ def test_full_access(tmp_path, monkeypatch) -> None:
         assert w.config.settings.full_access is None  # fullaccess fixes
         assert [repo_full_access(w.config, a) for a in ("app", "lib")] == [True, False]
 
-        # 1. app's delivery Builder: no sandbox, web tools, the operator's env
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (full access)")
-        b = f["build_run"]
+        # 1. app's Builder: no sandbox, web tools, the operator's env (031
+        # Task 14: its manual run; a delivery's build step before)
+        b = w.start_on("Queue 409 (full access)", "app")
         options = w.claude_client(b["id"]).options
         assert options.sandbox is None
         assert {"WebFetch", "WebSearch"} <= set(options.tools)
@@ -210,8 +209,8 @@ def test_full_access(tmp_path, monkeypatch) -> None:
         assert w.run_events(b["id"], "run.runtime.full_access") == [
             {"on": True, "source": "inherited"}
         ]
-        prompt = w.claude_client(b["id"]).queries[0]
-        assert FULL_ACCESS_LINE in prompt
+        # (031 Task 14: the full-access brief line was Deliver's build
+        # templates'; a manual run's prompt never had it)
         w.record(
             "1 app's Builder: no sandbox, web tools, the operator's env, model "
             "keys blanked, recorded",
@@ -219,7 +218,6 @@ def test_full_access(tmp_path, monkeypatch) -> None:
             web_tools=sorted({"WebFetch", "WebSearch"} & set(options.tools)),
             env=facts,
             event=w.run_events(b["id"], "run.runtime.full_access"),
-            brief_line=FULL_ACCESS_LINE in prompt,
         )
 
         # 2. nothing is asked: docker, curl, an escape flag, outside edits,
@@ -265,9 +263,9 @@ def test_full_access(tmp_path, monkeypatch) -> None:
         w.record("3 AskUserQuestion still asks the operator",
                  questions=w.questions(b["id"]))  # fmt: skip
 
-        # 4. the same delivery's Planner keeps its sandbox and its rules
-        plan_step = next(s for s in w.steps() if s["kind"] == "plan")
-        prun = w.run_of(plan_step)
+        # 4. the Planner keeps its sandbox and its rules (its manual run)
+        w.call(w.manager.stop, b["id"])  # its account back
+        prun = w.start_on("Planner on app (full access)", "app", mode="plan")
         p_opts = w.claude_client(prun["id"]).options
         p_spec = w.manager._spec(w.run_row(prun["id"]))
         assert p_opts.sandbox is not None and p_opts.sandbox["enabled"] is True

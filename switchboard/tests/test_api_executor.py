@@ -5,6 +5,10 @@ served by the real ``api_router`` (its Tailscale and same-origin guards).
 LangGraph worlds run ``delivery.executor: langgraph`` with a real graph saves
 file in the state dir and ``await engine.start_executors()``.
 
+031 Task 14: Deliver went with B, so the workflow read through these
+models is a stack review created through the API (PR 13's agent
+configuration opens its gate, Deliver's plan gate's stand-in).
+
 Failure modes, written down before the code (plan Task 9, the brief):
 1. a Python delivery's ``delivery.executor`` is anything but
    ``{name: python, version: null, reason: "setting"}`` with no thread, or
@@ -68,7 +72,7 @@ EXECUTOR_KEYS = {
     "waiting_on", "invocations", "diverged", "updated_at",
 }  # fmt: skip
 NODES = [
-    "plan", "plan_gate", "build", "freeze", "validate", "review", "publish",
+    "stack_gate", "review_pr", "review_combined",
     "await_outcome", "failure", "finish", "close",
 ]  # fmt: skip
 TABLES = (
@@ -127,30 +131,17 @@ def counts(core) -> dict[str, int]:
     }
 
 
-async def at_gate(api, world):
-    """A delivery created through the API (admitted by the setting in force),
-    its plan written by the scripted agent: the gate question is pending."""
-    world.admittable()
-    r = await api.post(
-        "/api/tasks",
-        json={
-            "title": "Add a health endpoint",
-            "repo": "app",
-            "body": "Please add GET /health.",
-            "mode": "deliver",
-            "start": True,
-        },
-    )
-    await world.settle()
+async def at_gate(api, sw):
+    """A stack review created through the API (admitted by the setting in
+    force): PR 13's agent configuration raises its gate (031 Task 14: was a
+    delivery at its plan gate)."""
+    r = await api.post("/api/stack-reviews", json={"prs": URLS})
     assert r.status_code == 201, r.text
-    wf = records.workflow_for_task(world.core, r.json()["id"])
-    step = world.open_step(wf.id)
-    assert step.kind == "plan" and step.state == "running"
-    world.agent.write_plan(step.id)
-    await world.agent.finish(step.id)
-    q = world.question(wf.id)
-    assert q is not None and q.body["gate"] == "plan"
-    return r.json()["id"], wf.id, q
+    await sw.w.settle()
+    snap = r.json()["snapshot"]
+    q = sw.w.question(snap["workflow_id"])
+    assert q is not None and q.body["gate"] == "stack_config"
+    return snap["task_id"], snap["workflow_id"], q
 
 
 async def delivery(api, wf_id: str) -> dict:
@@ -162,24 +153,26 @@ async def delivery(api, wf_id: str) -> dict:
 # --- 1 ------------------------------------------------------------------------
 
 
-async def test_a_python_delivery_is_python_and_reads_no_save(api, world, monkeypatch):
+async def test_a_python_workflow_is_python_and_reads_no_save(
+    api, stack_world, monkeypatch
+):
+    world = stack_world.w
+
     def read_a_save(*_a, **_k):
         raise AssertionError("a Python workflow's read model read a graph save")
 
     monkeypatch.setattr(gx.LangGraphExecutor, "history", read_a_save)
-    task_id, wf_id, _ = await at_gate(api, world)
+    _, wf_id, _ = await at_gate(api, stack_world)
     d = await delivery(api, wf_id)
     assert d["executor"] == {
         "name": "python", "version": None, "reason": "setting", "available": True,
         "thread_id": None, "node": None, "next": [], "waiting_on": None,
         "invocations": 0, "diverged": 0, "updated_at": None,
     }  # fmt: skip
-    detail = (await api.get(f"/api/tasks/{task_id}")).json()
-    assert detail["delivery"]["executor"] == d["executor"]
     g = (await api.get(f"/api/workflows/{wf_id}/graph")).json()
     assert g["graph"] == "python" and g["history"] == []
     assert g["position"] == d["executor"]
-    # the recipe's phases are drawn for display (DELIVER_V1), then the specials
+    # the recipe's phases are drawn for display (STACK_V1), then the specials
     assert [n["name"] for n in g["nodes"]] == NODES
     assert "langgraph" not in world.engine._executors
     rows = world.core.conn.execute("SELECT COUNT(*) FROM graph_threads").fetchone()
@@ -210,13 +203,14 @@ def test_serving_python_imports_no_langgraph():
 # --- 2 ------------------------------------------------------------------------
 
 
-async def test_a_langgraph_delivery_at_the_plan_gate(api, world):
+async def test_a_langgraph_workflow_at_its_gate(api, stack_world):
+    world = stack_world.w
     await go_langgraph(world)
-    _, wf_id, q = await at_gate(api, world)
+    _, wf_id, q = await at_gate(api, stack_world)
     ex = (await delivery(api, wf_id))["executor"]
     assert set(ex) == EXECUTOR_KEYS
     assert (ex["name"], ex["version"], ex["reason"]) == (
-        "langgraph", "deliver/1", "setting",
+        "langgraph", "review_stack/1", "setting",
     )  # fmt: skip
     assert ex["available"] is True and ex["thread_id"] == wf_id
     assert ex["node"] == "await_outcome" and ex["next"] == ["await_outcome"]
@@ -227,37 +221,39 @@ async def test_a_langgraph_delivery_at_the_plan_gate(api, world):
     assert ex["updated_at"] == records.graph_thread(world.core, wf_id).updated_at
     # the same model on the graph endpoint
     g = (await api.get(f"/api/workflows/{wf_id}/graph")).json()
-    assert g["position"] == ex and g["graph"] == "deliver/1"
+    assert g["position"] == ex and g["graph"] == "review_stack/1"
 
 
-async def test_a_divergence_shows_its_count(api, world):
+async def test_a_divergence_shows_its_count(api, stack_world):
+    world = stack_world.w
     await go_langgraph(world)
-    _, wf_id, _ = await at_gate(api, world)
+    _, wf_id, _ = await at_gate(api, stack_world)
     transitions.mark_diverged(
-        world.core, wf_id, src="plan", dst="publish", step_id=None, action="X"
-    )
+        world.core, wf_id, src="stack_gate", dst="review_combined", step_id=None,
+        action="X",
+    )  # fmt: skip
     assert (await delivery(api, wf_id))["executor"]["diverged"] == 1
 
 
 # --- 3 ------------------------------------------------------------------------
 
 
-async def test_graph_lists_nodes_edges_and_history(api, world):
+async def test_graph_lists_nodes_edges_and_history(api, stack_world):
+    world = stack_world.w
     await go_langgraph(world)
-    _, wf_id, q = await at_gate(api, world)
-    await world.answer(q.id, {"action": "approve"})  # more saves: the build step
+    _, wf_id, q = await at_gate(api, stack_world)
+    await world.answer(q.id, {"action": "allow"})  # more saves: PR 11's review
     g = (await api.get(f"/api/workflows/{wf_id}/graph")).json()
     assert set(g) == {"graph", "nodes", "position", "history"}
     assert [n["name"] for n in g["nodes"]] == NODES
     kinds = {n["name"]: n["kind"] for n in g["nodes"]}
-    assert [kinds[n] for n in NODES] == ["phase"] * 7 + [
+    assert [kinds[n] for n in NODES] == ["phase"] * 3 + [
         "await", "failure", "finish", "close",
     ]  # fmt: skip
     edges = {n["name"]: n["edges"] for n in g["nodes"]}
-    assert edges["plan"] == ["plan_gate"]
-    assert edges["plan_gate"] == ["plan", "build"]  # in node order
-    assert edges["freeze"] == ["build", "validate"]
-    assert edges["publish"] == []
+    assert edges["stack_gate"] == ["review_pr"]
+    assert edges["review_pr"] == ["review_pr", "review_combined"]  # in node order
+    assert edges["review_combined"] == []
     # an answer can open any step: await_outcome reaches every other node
     assert edges["await_outcome"] == [n for n in NODES if n != "await_outcome"]
     assert edges["failure"] == edges["finish"] == edges["close"] == []
@@ -275,9 +271,11 @@ async def test_graph_lists_nodes_edges_and_history(api, world):
     assert q.id not in text and "kick" not in text and '"at"' not in text
 
 
-async def test_history_is_capped_at_fifty_and_asked_for_fifty(api, world, monkeypatch):
-    await go_langgraph(world)
-    _, wf_id, _ = await at_gate(api, world)
+async def test_history_is_capped_at_fifty_and_asked_for_fifty(
+    api, stack_world, monkeypatch
+):
+    await go_langgraph(stack_world.w)
+    _, wf_id, _ = await at_gate(api, stack_world)
     asked: list[int] = []
 
     async def many(self, wf, limit=50):
@@ -297,9 +295,11 @@ async def test_history_is_capped_at_fifty_and_asked_for_fifty(api, world, monkey
     assert "secret" not in json.dumps(g)
 
 
-async def test_an_unreadable_history_is_empty_not_a_500(api, world, monkeypatch):
-    await go_langgraph(world)
-    _, wf_id, _ = await at_gate(api, world)
+async def test_an_unreadable_history_is_empty_not_a_500(
+    api, stack_world, monkeypatch
+):
+    await go_langgraph(stack_world.w)
+    _, wf_id, _ = await at_gate(api, stack_world)
 
     async def broken(self, wf, limit=50):
         raise RuntimeError("saves are corrupt")
@@ -314,10 +314,11 @@ async def test_an_unreadable_history_is_empty_not_a_500(api, world, monkeypatch)
 
 
 async def test_a_failed_acceptance_is_unavailable_with_its_reason(
-    api, world, monkeypatch
+    api, stack_world, monkeypatch
 ):
+    world = stack_world.w
     await go_langgraph(world)
-    _, wf_id, q = await at_gate(api, world)
+    _, wf_id, q = await at_gate(api, stack_world)
 
     def no_history(*_a, **_k):
         raise AssertionError("saves read for an unavailable executor")
@@ -333,18 +334,18 @@ async def test_a_failed_acceptance_is_unavailable_with_its_reason(
     assert ex["waiting_on"]["question_id"] == q.id
     g = (await api.get(f"/api/workflows/{wf_id}/graph")).json()
     assert g["history"] == [] and g["position"]["available"] is False
-    assert g["graph"] == "deliver/1"
+    assert g["graph"] == "review_stack/1"
 
 
-async def test_an_executor_that_never_started_is_unavailable(api, world):
+async def test_an_executor_that_never_started_is_unavailable(api, stack_world):
     def lg_admit(*a, **k):
-        return real(*a, **k, executor="langgraph", executor_version="deliver/1",
+        return real(*a, **k, executor="langgraph", executor_version="review_stack/1",
                     executor_reason="setting")  # fmt: skip
 
-    real = transitions.admit
+    real = transitions.admit_tx
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(transitions, "admit", lg_admit)
-        d = world.deliver()
+        mp.setattr(transitions, "admit_tx", lg_admit)
+        d = stack_world.admit()
     ex = (await delivery(api, d.wf_id))["executor"]
     assert ex["available"] is False and ex["thread_id"] is None
     assert ex["node"] is None and ex["next"] == []
@@ -356,28 +357,31 @@ async def test_an_executor_that_never_started_is_unavailable(api, world):
     # end M5 final fix B
 
 
-async def test_a_graph_version_this_daemon_lacks_is_unavailable(api, world):
+async def test_a_graph_version_this_daemon_lacks_is_unavailable(api, stack_world):
+    world = stack_world.w
     await go_langgraph(world)
-    _, wf_id, _ = await at_gate(api, world)
+    _, wf_id, _ = await at_gate(api, stack_world)
     with world.core.tx():
         world.core.conn.execute(
-            "UPDATE workflows SET executor_version = 'deliver/9' WHERE id = ?",
+            "UPDATE workflows SET executor_version = 'review_stack/9' WHERE id = ?",
             (wf_id,),
         )
     d = await delivery(api, wf_id)
     assert d["executor"]["available"] is False
-    assert d["executor"]["version"] == "deliver/9"
-    assert "deliver/9 is not in this daemon" in d["executor"]["waiting_on"]["reason"]
+    assert d["executor"]["version"] == "review_stack/9"
+    reason = d["executor"]["waiting_on"]["reason"]
+    assert "review_stack/9 is not in this daemon" in reason
     g = (await api.get(f"/api/workflows/{wf_id}/graph")).json()
-    assert g["graph"] == "deliver/9" and g["nodes"] == [] and g["history"] == []
+    assert g["graph"] == "review_stack/9" and g["nodes"] == [] and g["history"] == []
 
 
 # --- 5 ------------------------------------------------------------------------
 
 
-async def test_a_cancelled_langgraph_workflow_is_at_the_end(api, world):
+async def test_a_cancelled_langgraph_workflow_is_at_the_end(api, stack_world):
+    world = stack_world.w
     await go_langgraph(world)
-    task_id, wf_id, _ = await at_gate(api, world)
+    task_id, wf_id, _ = await at_gate(api, stack_world)
     await world.manager.close_task(task_id, "cancelled")
     await world.settle()
     assert records.get_workflow(world.core, wf_id).status == "cancelled"
@@ -395,14 +399,15 @@ async def test_a_cancelled_langgraph_workflow_is_at_the_end(api, world):
     ex = (await delivery(api, wf_id))["executor"]
     assert ex["node"] == "__end__" and ex["next"] == []
     assert ex["waiting_on"] is None
-    assert ex["name"] == "langgraph" and ex["version"] == "deliver/1"
+    assert ex["name"] == "langgraph" and ex["version"] == "review_stack/1"
     g = (await api.get(f"/api/workflows/{wf_id}/graph")).json()
     assert g["position"]["node"] == "__end__"
 
 
-async def test_an_ended_thread_reads_the_end_from_its_row(api, world):
+async def test_an_ended_thread_reads_the_end_from_its_row(api, stack_world):
+    world = stack_world.w
     await go_langgraph(world)
-    task_id, wf_id, _ = await at_gate(api, world)
+    task_id, wf_id, _ = await at_gate(api, stack_world)
     await world.manager.close_task(task_id, "cancelled")
     await world.settle()
     ex = (await delivery(api, wf_id))["executor"]
@@ -556,9 +561,10 @@ def test_openapi_has_the_routes_and_models():
 # --- 9 ------------------------------------------------------------------------
 
 
-async def test_the_routes_keep_the_guards_and_write_nothing(api, world):
+async def test_the_routes_keep_the_guards_and_write_nothing(api, stack_world):
+    world = stack_world.w
     await go_langgraph(world)
-    _, wf_id, _ = await at_gate(api, world)
+    _, wf_id, _ = await at_gate(api, stack_world)
     paths = ["/api/executor", f"/api/workflows/{wf_id}/graph"]
     before = counts(world.core)
     for path in paths:
@@ -576,17 +582,19 @@ async def test_the_routes_keep_the_guards_and_write_nothing(api, world):
     assert counts(world.core) == before
 
 
-async def test_unknown_workflow_is_404_and_the_engine_off_is_409(api, api_off, world):
+async def test_unknown_workflow_is_404_and_the_engine_off_is_409(
+    api, api_off, stack_world
+):
     assert (await api.get("/api/workflows/wf_nope/graph")).status_code == 404
     for path in ("/api/executor", "/api/workflows/wf_nope/graph"):
         r = await api_off.get(path)
         assert r.status_code == 409, (path, r.text)
-    d = world.deliver()
+    d = stack_world.admit()  # 031 Task 14: was a delivery
     assert (await api_off.get(f"/api/workflows/{d.wf_id}/graph")).status_code == 409
-    # the engine-off delivery read still works and still names the executor
+    # the engine-off workflow read still works and still names the executor
     ex = (await api_off.get(f"/api/workflows/{d.wf_id}")).json()["executor"]
     assert ex["name"] == "python" and ex["available"] is True
-    assert ex["reason"] == "default"  # world.deliver() admits with admit_tx's default
+    assert ex["reason"] == "default"  # sw.admit() admits with admit_tx's default
 
 
 def test_every_route_is_async():

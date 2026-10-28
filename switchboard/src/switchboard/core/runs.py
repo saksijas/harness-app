@@ -546,6 +546,9 @@ class RunManager:
         # or no orchestrator): a composed child's failures, denied pushes and
         # capacity waits wake the orchestrator instead of asking the operator.
         self.compose_waker: Any = None
+        # orchestrator first: app.build sets it (the orchestrator is up);
+        # None: no orchestrator, every question goes to the operator as built
+        self.orchestrator_first: Callable[[], bool] | None = None
         # end 031 Task 7
         # Connectors Task 3: the orchestrator's connector write approvals
         # (core/connector_approvals.ConnectorApprovals, set by app.build).
@@ -836,6 +839,12 @@ class RunManager:
             path.mkdir(parents=True, exist_ok=True)
             return path, ""
         sha = str(agent.checkout_ref)
+        # orchestrator first: the task's target and the PRs and branches its
+        # brief links, fetched into the clone's refs first (never blocking)
+        from switchboard.compose.fetch import prefetch
+
+        await prefetch(self.core, self.config, agent.agent_id)
+        # end orchestrator first
         if agent.capability == "build":
             path, branch = await asyncio.to_thread(
                 worktrees.ensure_worktree_at, repo, root, task.id, sha,
@@ -886,6 +895,25 @@ class RunManager:
                     self.core.record_task_event(run.task_id, NOTE_EVENT, text=note)
             except Exception:
                 log.exception("a held note for run %s was not delivered", run_id)
+
+    # orchestrator first
+    def _first(self, run_id: str, kind: str, body: dict[str, Any]) -> dict[str, Any]:
+        """`body` marked for the orchestrator (workflow/routine.mark_first)
+        while it is up; never raises (a failed check leaves it unmarked: the
+        operator's, as before)."""
+        try:
+            up = self.orchestrator_first is not None and self.orchestrator_first()
+            if not up:
+                return body
+            from switchboard.workflow.routine import mark_first
+
+            step_run = self.core.get_run(run_id).step_id is not None
+            return mark_first(kind, body, up=True, step_run=step_run)
+        except Exception:
+            log.exception("question of run %s left for the operator", run_id)
+            return body
+
+    # end orchestrator first
 
     def _compose_ask_refused(self, run_id: str, agent: Any) -> dict[str, Any]:
         """F11: a composed agent's question is never raised. A Core line on
@@ -941,7 +969,9 @@ class RunManager:
             model, effort = improve.scout_model, improve.scout_effort
             budget = scout.run_budget(self.core, self.config.settings, run.task_id)
         # end P5a final
-        pair_role, pair_ctx = self._pair_of(run, task, repo)  # Pair Task 6
+        # 031 Task 14: Pair is retired (B-R21): no run opens as a pair role
+        # but a composed agent's, through its ceiling above
+        pair_role, pair_ctx = None, None
         # Connectors Task 5: an opted-in repo's planner and builder only
         connectors = self._connectors_for(run, repo, snap, helper, scout_run, pair_role)
         # end Connectors Task 5
@@ -1186,41 +1216,12 @@ class RunManager:
     # end Connectors Task 5
 
     # Pair Task 6
-    def _pair_of(
-        self, run: Run, task: Task, repo: RepoConfig
-    ) -> tuple[Literal["author", "reviewer"] | None, PairContext | None]:
-        """The run's pair role and context, read at every open: each phase
-        starts fresh runs (R14), so `pr_number` is the current one."""
-        from switchboard.workflow.pair import records as pair_records
-
-        state = pair_records.state_for_run(self.core, run.id)
-        if state is None:
-            return None, None
-        role: Literal["author", "reviewer"] | None = None
-        if state.author_run_id == run.id:
-            role = "author"
-        elif state.reviewer_run_id == run.id:
-            role = "reviewer"
-        if role is None:
-            return None, None
-        cwd = Path(run.worktree or "")
-        ctx = PairContext(
-            task_id=task.id,
-            repo_slug=repo.github or repo.alias,
-            default_branch=repo.default_branch,
-            pr_number=state.pr_number,
-            cwd=cwd,
-            scratch=(cwd / ".switchboard",),
-        )
-        return role, ctx
-
     async def pair_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
         """RuntimeCallbacks: a pair tool call. `linear_*` are Core's own
         (workflow/pair/linear_tools); the rest go to the Pair engine. A run
         that stopped meanwhile is told so."""
         from switchboard.runtimes import worker_tools
         from switchboard.runtimes.worker_tools import STOPPED
-        from switchboard.workflow.pair import linear_tools
 
         try:
             # 031 Task 6: a composed agent's tools are its capability's, and
@@ -1236,27 +1237,9 @@ class RunManager:
                     return "Compose is off; this tool has no effect."
                 return await self.compose.handle_tool(run_id, name, body)
             # end 031 Task 6
-            run = self.core.get_run(run_id)
-            # Core checks the role itself; the runtime's tool list is not
-            # the only gate (a reviewer never gets Linear write tools).
-            task = self.core.get_task(run.task_id)
-            role, _ = self._pair_of(run, task, self.config.repo(task.repo))
-            if role is None:
-                return NOT_A_PAIR_RUN
-            if name not in worker_tools.pair_tools_for(role):
-                return NOT_FOR_ROLE.format(tool=name, role=role)
-            if name.startswith("linear_"):
-                return await linear_tools.handle(
-                    self.core,
-                    self.config,
-                    run,
-                    name,
-                    body,
-                    transport=self.linear_transport,
-                )
-            if self.pair is None:
-                return "Pair mode is not running; this tool has no effect."
-            return await self.pair.handle_tool(run_id, name, body)
+            # 031 Task 14: Pair is retired (B-R21): no other run has these
+            self.core.get_run(run_id)
+            return NOT_A_PAIR_RUN
         except RunClosed:
             return STOPPED
 
@@ -2708,6 +2691,7 @@ class RunManager:
                 )
                 if self._closed(run_id) or self.core.pending_question_for(run_id):
                     raise RunClosed(run_id)
+            body = self._first(run_id, kind, body)  # orchestrator first
             q = self.core.raise_question(run_id, kind, body, mockups=snaps)
             # end mockups Task 3
             future: asyncio.Future[dict[str, Any]] = (
@@ -3194,6 +3178,7 @@ class RunManager:
             body["actions"] = ["stop"]
             body.pop("other_accounts", None)
         # end M4R Task 8
+        body = self._first(run_id, "failure", body)  # orchestrator first
         q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
 
@@ -3404,11 +3389,15 @@ class RunManager:
                     q = self.core.raise_question(
                         run.id,
                         "failure",
-                        {
-                            "error_kind": "crash",
-                            "detail": f"the restart failed: {exc}"[:2000],
-                            "actions": ["retry", "requeue", "stop"],
-                        },
+                        self._first(  # orchestrator first
+                            run.id,
+                            "failure",
+                            {
+                                "error_kind": "crash",
+                                "detail": f"the restart failed: {exc}"[:2000],
+                                "actions": ["retry", "requeue", "stop"],
+                            },
+                        ),
                     )
                     await self._notify("question", {"question_id": q.id})
                     return True
@@ -3526,6 +3515,13 @@ class RunManager:
             # fullaccess: on the operator's own message an escalated routine
             # question too (still a pending routine run question)
             refuse_orchestrator(found, escalated_ok=operator_asked)
+            # orchestrator first: a held decision's answers, a failure's
+            # retry only (workflow/routine.refuse_first_answer)
+            if found.kind != ROUTINE_KIND:
+                from switchboard.workflow.routine import refuse_first_answer
+
+                refuse_first_answer(self.core, found, answer)
+            # end orchestrator first
         # end M4 Task 13a
         if found.run_id is None:
             if self.workflow_guard is None:
@@ -3990,6 +3986,7 @@ class RunManager:
                 )
                 # 031 Task 7: a composed agent's stall asks nobody
                 if ask:
+                    body = self._first(run.id, "failure", body)  # orch. first
                     question_id = self._raise_question_tx(run.id, "failure", body)
                 # end 031 Task 7
             # M4R Task 15 fix

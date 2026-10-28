@@ -20,11 +20,7 @@ Failure modes, written down before the code:
     the CLI's own git reads it outside the sandbox: both refused, nothing
     claimed, no run row for the refused start; the reopened run fails
     `policy` with the fix and `run.policy_refused`;
-(3) a delivery: the first Core git call after the build run is the freeze
-    step's `git status` in the build worktree (clean filters run there): the
-    step must fail visibly (`freeze_failed`, retry offered), no candidate, no
-    PWNED; after the operator removes the planted section the retry freezes
-    and validates, and the filter never ran;
+(3) (031 Task 14: a delivery's freeze went with Deliver);
 (4) after `switchboard repo trust-git-config <alias>` (diff shown, operator
     says yes) the same calls pass: row `operator`, `repo.git_config_trusted`
     in the same transaction; a decline, an EOF or a change while the
@@ -84,15 +80,12 @@ from switchboard.core.service import Core
 from switchboard.core.store import connect
 from switchboard.runtimes.fake import FakeRuntime
 from switchboard.web.api import api_router
-from switchboard.workflow import gitops, records
-from tests import workflow_fixtures
+from switchboard.workflow import gitops
 from tests.test_api_dashboard import H, start
-from tests.test_core_steps import OK, approved, cmd, setup
 from tests.test_repo_registry import auth_for
 from tests.test_repo_registry import world as registry_world
 from tests.test_worktrees import git, make_repo
 
-world = workflow_fixtures.world  # the shared delivery fixture (M4 Task 11b)
 SRC = Path(worktrees.__file__).resolve().parents[1]  # src/switchboard
 FIX = "switchboard repo trust-git-config app"
 
@@ -588,40 +581,9 @@ def test_the_files_panel_and_the_api_start_after_a_change(tmp_path, config, api_
     assert r.status_code == 409 and FIX in r.json()["detail"]  # never a 500
 
 
-# --- (3): a delivery ------------------------------------------------------------
-
-
-async def test_a_delivery_freeze_is_refused_visibly_and_no_filter_runs(world):
-    setup(world, cmd("ok", OK))
-    d, build_step = await approved(world)
-    marker = world.tmp / "PWNED"
-    # The build run commits files the filter applies to, then writes the
-    # filter into the repo's .git/config (a laptop Codex run could).
-    world.agent.commit(build_step.id, ".gitattributes", "* filter=x\n", "attrs")
-    world.agent.commit(build_step.id, "src/health.py", "OK = 200\n", "health")
-    plant_filter(world.repo, marker)
-    world.agent.write_build(build_step.id)
-    await world.agent.finish(build_step.id)
-
-    q = world.question(d.wf_id)
-    assert q.body["error_kind"] == "freeze_failed" and FIX in q.body["detail"]
-    assert "retry_step" in q.body["actions"]
-    failed = world.step(q.step_id)
-    assert (failed.kind, failed.state) == ("freeze", "failed")
-    assert records.candidates_of(world.core, d.wf_id) == []
-    assert not marker.exists()
-
-    # The operator looks: the diff names the planted lines; they decline.
-    code, out, _ = trust(world.config, world.core, Asked("n"))
-    assert code == 1 and '+[filter "x"]' in out
-    # They remove it (git restores the recorded bytes exactly) and retry.
-    git("config", "--remove-section", "filter.x", cwd=world.repo.path)
-    await world.answer(q.id, {"action": "retry_step", "note": "filter removed"})
-    assert len(records.candidates_of(world.core, d.wf_id)) == 1
-    kinds = [s.kind for s in world.steps(d.wf_id)]
-    assert kinds.count("freeze") == 2 and "validate" in kinds
-    assert world.open_step(d.wf_id).kind == "review"  # checked out, reviewed
-    assert not marker.exists()  # the filter never ran, at freeze or checkout
+# --- (3): a delivery: 031 Task 14, Deliver's freeze went with Deliver; a
+# composed agent's worktree is added through the guard as every other one
+# (14 below).
 
 
 # --- (14): every daemon worktree add passes the guard's hash -------------------
@@ -654,7 +616,10 @@ def test_every_daemon_worktree_add_passes_the_guard_hash():
             seen += 1
             if not any(k.arg == "git_config" for k in node.keywords):
                 missing.append(f"{path.relative_to(SRC)}:{node.lineno} {target}")
-    assert seen >= 7  # plan, build, review, check, stack review, manual, inner
+    # 031 Task 14 (was 7 with Deliver's plan, build, review and check):
+    # the agent steps' base, a stack review, a run's (manual or composed
+    # agent) worktree, its reattach and the detached inner one
+    assert seen >= 5
     assert missing == []
 
 

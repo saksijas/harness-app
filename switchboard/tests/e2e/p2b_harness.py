@@ -54,6 +54,8 @@ class IssuesWorld(P2World):
             settings.setdefault("operator_login", operator_login)
         self.edit_settings(github_issues=settings)
         self.edit_repo(github_issues=True)
+        # 031 Task 14: an issue starts a composed task (B replaced Deliver)
+        self.edit_settings(compose={"enabled": True})
 
     # --- the fake's issue state ---------------------------------------------
 

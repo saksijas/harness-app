@@ -22,15 +22,12 @@ TOOL_NAMES = (
     "stop_run",
     "close_task",
     "reply_to_user",
-    # M4 Task 16: deliveries from chat; routine questions only (Core refuses
-    # every other kind, routine.refuse_orchestrator).
-    "create_delivery",
+    # M4 Task 16: routine questions only (Core refuses every other kind,
+    # routine.refuse_orchestrator). 031 Task 14: create_delivery and
+    # deliver_linear_issue went with Deliver (open_task replaces them).
     "answer_question",
     "escalate_question",
     # end M4 Task 16
-    # M4L Task 10: a Linear issue as a delivery (M4's wake rules apply).
-    "deliver_linear_issue",
-    # end M4L Task 10
     # M4b Task 13: read-only stack reviews, from a user message only.
     "create_stack_review",
     "rerun_stack_review",
@@ -47,19 +44,15 @@ TOOL_NAMES = (
     "watch_pr",
     "pr_watch_status",
     # end P2 Task 5
-    # P2b Task 8: a GitHub issue as a delivery (M4's wake rules apply).
-    "deliver_github_issue",
-    # end P2b Task 8
     # Orchestrator repo tools: Core syncs a clone and reads GitHub for the
     # chat (no shell, no gh of its own); pushes stay tasks.
     "sync_repo",
     "github_read",
     # end Orchestrator repo tools
-    # Orchestrator control: pause and resume, amend (a note or a re-plan
-    # whose plan goes to the user's gate), a task's notes, Core's timings.
+    # Orchestrator control: pause and resume (031 Task 14: a composed task;
+    # amend_delivery went with Deliver), a task's notes, Core's timings.
     "pause_delivery",
     "resume_delivery",
-    "amend_delivery",
     "read_task_notes",
     "progress",
     # end Orchestrator control
@@ -117,10 +110,6 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         "send_to_run",
         "interrupt_run",
         "stop_run",
-        # M4S Task 21: otherwise only an unqueued draft (never started).
-        "create_delivery",  # starts only from a user message; otherwise a draft
-        "deliver_linear_issue",
-        "deliver_github_issue",  # P2b Task 8
         "create_stack_review",
         "rerun_stack_review",
         # yolo mode: only when the operator asks (a worker's text must not
@@ -139,7 +128,6 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         # operator asks.
         "pause_delivery",
         "resume_delivery",
-        "amend_delivery",
         "read_task_notes",
         # end Orchestrator control
     }
@@ -187,6 +175,12 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | {
 TOOL_NAMES = (*TOOL_NAMES, "add_repo")
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"add_repo"}
 # end 041
+# orchestrator first: fetch a ref into Core's own refs of a clone, a gh api
+# GET of a registered repo, and a file of the clone into the asking agent's
+# checkout (orchestrator/repo_tools.py). Ungated (below): every wake that
+# handles a worker's question gets them.
+TOOL_NAMES = (*TOOL_NAMES, "fetch_ref", "gh_api", "place_file")
+# end orchestrator first
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
@@ -248,6 +242,18 @@ UNGATED_TOOLS: dict[str, str] = {
     "github_prs": "read-only: Core lists a registered repo's pull requests "
     "through its gh login; GitHub's text comes back fenced; it writes nothing",
     # end fullaccess
+    # orchestrator first
+    "fetch_ref": "writes only Core's own refs/switchboard/fetch/<kind>/<name> "
+    "of a registered clone (a PR head, branch or tag GitHub reported, checked "
+    "after the fetch); never a branch, a worktree or GitHub; it starts, steers "
+    "or stops no run",
+    "gh_api": "read-only: a GET of a registered repo's own GitHub endpoints "
+    "through Core's gh login; GitHub's text comes back fenced",
+    "place_file": "writes one file of a registered clone under "
+    ".switchboard/fetched/ of one agent's checkout: the wake's own question's "
+    "run, or an agent of the wake's own tasks (a user wake: any); never "
+    "outside it, never through a symlink; it starts, steers or stops no run",
+    # end orchestrator first
 }
 # end M4S Task 2
 
@@ -262,13 +268,20 @@ UNGATED_TOOLS: dict[str, str] = {
 # rest would only be refused.
 ROUTINE_WAKE = "routine_question"
 QUESTION_SESSION_TOOLS = ("status", "answer_question", "escalate_question")
+# orchestrator first: a question's session reads and fetches what the worker
+# lacks before it answers or escalates (each call is audited)
+READ_FETCH_TOOLS = (
+    "github_read", "github_prs", "linear_read", "fetch_ref", "gh_api",
+    "place_file",
+)  # fmt: skip
+QUESTION_SESSION_TOOLS = (*QUESTION_SESSION_TOOLS, *READ_FETCH_TOOLS)
+# end orchestrator first
 NON_USER_SESSION_TOOLS = (
     "status",
     "create_task",
     "reorder_queue",
     "close_task",
     "reply_to_user",
-    "create_delivery",
     "progress",  # Orchestrator control: real numbers in a run_idle wake
     "push_branch",  # Orchestrator push_branch: operator-started tasks only
 )
@@ -288,6 +301,12 @@ TASK_SESSION_TOOLS = (
     "push_branch",
     "reply_to_user",
 )
+# orchestrator first: and the read and fetch tools
+TASK_SESSION_TOOLS = (
+    *TASK_SESSION_TOOLS,
+    *(t for t in READ_FETCH_TOOLS if t not in TASK_SESSION_TOOLS),
+)
+# end orchestrator first
 # Ungated as built; on a composed task (notebook_read: on any task, F5) the
 # scope rule applies too.
 COMPOSED_SCOPED = frozenset({"push_branch", "notebook_read"})

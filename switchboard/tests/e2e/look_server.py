@@ -101,6 +101,7 @@ from tests.e2e.p2e_tasks import BRIEF, _Seed
 from tests.fakes.fake_linear import ME, FakeLinear
 from tests.telegram_fakes import BASE, CHAT, FakeApi  # Pair Task 17
 from tests.test_worktrees import git  # Pair Task 24
+from tests.workflow_fixtures import create_history_task  # 031 Task 14
 
 WHOS = ("phone", "desktop")
 
@@ -113,14 +114,14 @@ def seed_cards(core: Core) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
     for who in WHOS:
         ids = {
-            "approval": core.create_task(
-                f"Add login for {who}", "app", body=BRIEF, workflow="deliver"
+            "approval": create_history_task(
+                core, f"Add login for {who}", "app", body=BRIEF
             ).id,
-            "building": core.create_task(
-                f"Build the export for {who}", "app", body=BRIEF, workflow="deliver"
+            "building": create_history_task(
+                core, f"Build the export for {who}", "app", body=BRIEF
             ).id,
-            "merged": core.create_task(
-                f"Ship the invoice for {who}", "app", body=BRIEF, workflow="deliver"
+            "merged": create_history_task(
+                core, f"Ship the invoice for {who}", "app", body=BRIEF
             ).id,
             "draft": core.create_task(f"Tidy the README for {who}", "app").id,
         }
@@ -208,16 +209,16 @@ def seed_board(core: Core, whos: tuple[str, ...] = WHOS) -> dict[str, dict[str, 
     out: dict[str, dict[str, str]] = {}
     for who in whos:
         new = core.create_task
+
+        def old(title: str) -> str:  # 031 Task 14: a Deliver task is history
+            return create_history_task(core, title, "app", body=BRIEF).id
+
         ids = {
-            "approval": new(f"Approve the login for {who}", "app", body=BRIEF,
-                            workflow="deliver").id,
-            "building": new(f"Build the report for {who}", "app", body=BRIEF,
-                            workflow="deliver").id,
-            "merged": new(f"Ship the receipts for {who}", "app", body=BRIEF,
-                          workflow="deliver").id,
+            "approval": old(f"Approve the login for {who}"),
+            "building": old(f"Build the report for {who}"),
+            "merged": old(f"Ship the receipts for {who}"),
             "draft": new(f"Tidy the docs for {who}", "app").id,
-            "focus": new(f"Plan the search for {who}", "app", body=BRIEF,
-                         workflow="deliver").id,
+            "focus": old(f"Plan the search for {who}"),
         }  # fmt: skip
         ids["child"] = new(f"Review helper for {who}", "app", body="Review it.").id
         status = {"approval": "active", "building": "active", "merged": "done",
@@ -316,9 +317,9 @@ def seed_settings(app: FastAPI, state: Path) -> dict[str, str]:
     core: Core = app.state.core
     config = app.state.manager.config
     made = {
-        "task": core.create_task(
-            "Add dark mode <img src=x onerror=alert(1)>", "app",
-            body=BRIEF, workflow="deliver", mode="deliver", origin="orchestrator",
+        "task": create_history_task(
+            core, "Add dark mode <img src=x onerror=alert(1)>", "app",
+            body=BRIEF, mode="deliver", origin="orchestrator",
         ).id,
         "plain": core.create_task("Tidy the README", "app", origin="orchestrator").id,
         "dashboard": core.create_task("My own task", "app", origin="dashboard").id,
@@ -422,7 +423,7 @@ def seed_issues(app: FastAPI) -> dict[str, str]:
     fake.label("switchboard")
     fake.add_issue("ENG", "Plan the migration", assignee=ME, labels=("switchboard",),
                    labelled_by=ME, creator=ME)  # fmt: skip
-    task = core.create_task("Tidy the README", "app", body=BRIEF, workflow="deliver")
+    task = create_history_task(core, "Tidy the README", "app", body=BRIEF)
     with core.tx():
         core.conn.execute(
             "UPDATE tasks SET github_issue = ? WHERE id = ?",
@@ -607,7 +608,7 @@ def seed_chat(core: Core) -> dict[str, dict[str, str]]:
         "long": LONG_TITLE,
     }
     for key, title in titles.items():
-        task = core.create_task(title, "app", body=BRIEF, workflow="deliver").id
+        task = create_history_task(core, title, "app", body=BRIEF).id
         with core.tx():
             core.conn.execute(
                 "UPDATE tasks SET status = 'active' WHERE id = ?", (task,)
@@ -764,7 +765,7 @@ def seed_cli_chat(core: Core, fake: Any = None) -> dict[str, Any]:
         )  # fmt: skip
         out["crew"][who] = ids
     # decisions: a plan approval (hostile title), a permission, a free text
-    plan = core.create_task(CLI_HOSTILE_TITLE, "app", body=BRIEF, workflow="deliver").id
+    plan = create_history_task(core, CLI_HOSTILE_TITLE, "app", body=BRIEF).id
     allow = core.create_task("CLI decision: allow the build", "app").id
     text = core.create_task("CLI decision: pick the docs branch", "app").id
     now = core.now()
@@ -791,8 +792,9 @@ def seed_cli_chat(core: Core, fake: Any = None) -> dict[str, Any]:
     # timed history: three merged deliveries an hour apart, then one building
     done: list[str] = []
     for n in (1, 2, 3):
-        tid = core.create_task(f"CLI history {n}: ship the export", "app", body=BRIEF,
-                               workflow="deliver").id  # fmt: skip
+        tid = create_history_task(
+            core, f"CLI history {n}: ship the export", "app", body=BRIEF
+        ).id
         with core.tx():
             core.conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (tid,))
             m = _Seed(core, f"cli_done_{n}")
@@ -802,8 +804,9 @@ def seed_cli_chat(core: Core, fake: Any = None) -> dict[str, Any]:
                     pr_state="MERGED")  # fmt: skip
             _retime(core, mwf, 60 * (n - 1))
         done.append(mwf)
-    tid = core.create_task("CLI history 4: build the export", "app", body=BRIEF,
-                           workflow="deliver").id  # fmt: skip
+    tid = create_history_task(
+        core, "CLI history 4: build the export", "app", body=BRIEF
+    ).id
     with core.tx():
         core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
         b = _Seed(core, "cli_live")
@@ -864,7 +867,7 @@ def seed_cli_ready(core: Core) -> dict[str, str]:
     for name, title, number in (
         ("long", CLI_READY_LONG, 81), ("short", CLI_READY_SHORT, 82),
     ):  # fmt: skip
-        tid = core.create_task(title, "app", body=BRIEF, workflow="deliver").id
+        tid = create_history_task(core, title, "app", body=BRIEF).id
         with core.tx():
             core.conn.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (tid,))
             s = _Seed(core, f"cli_ready_{name}")

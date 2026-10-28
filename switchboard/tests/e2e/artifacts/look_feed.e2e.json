@@ -25,8 +25,7 @@
     "answered": [
       {
         "kinds": [
-          "worktree_created",
-          "turn_finished"
+          "worktree_created"
         ],
         "step": "answered in 30 s"
       }
@@ -40,11 +39,7 @@
     "held stopped": [
       {
         "kinds": [
-          "pr_opened",
-          "turn_finished",
-          "turn_finished",
-          "turn_finished",
-          "worktree_created"
+          "pr_opened"
         ],
         "step": "held, then stopped"
       }
@@ -52,42 +47,18 @@
     "held unwatched": [
       {
         "kinds": [
-          "pr_opened",
-          "turn_finished",
-          "turn_finished",
-          "turn_finished",
-          "worktree_created"
+          "pr_opened"
         ],
         "step": "held, unwatched"
       }
     ],
     "operator stop": [
       {
-        "dot": "attention",
+        "dot": "success",
         "entries": [
           [
             "pr_opened",
-            "PR #1 opened",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Reviewer finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Builder finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Planner finished its turn",
-            ""
-          ],
-          [
-            "worktree_created",
-            "Worktree created on sb/t1",
+            "PR opened",
             ""
           ]
         ],
@@ -152,31 +123,11 @@
     ],
     "threads": [
       {
-        "dot": "attention",
+        "dot": "success",
         "entries": [
           [
             "pr_opened",
-            "PR #1 opened",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Reviewer finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Builder finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Planner finished its turn",
-            ""
-          ],
-          [
-            "worktree_created",
-            "Worktree created on sb/t1",
+            "PR opened",
             ""
           ]
         ],
@@ -196,26 +147,11 @@
           ],
           [
             "pr_opened",
-            "PR #1 opened",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Reviewer finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Builder finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Planner finished its turn",
+            "PR opened",
             ""
           ]
         ],
-        "more": 1,
+        "more": 0,
         "running": false,
         "step": "merged",
         "task_id": "t1",
@@ -224,31 +160,11 @@
     ],
     "timeout": [
       {
-        "dot": "attention",
+        "dot": "success",
         "entries": [
           [
             "pr_opened",
-            "PR #1 opened",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Reviewer finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Builder finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Planner finished its turn",
-            ""
-          ],
-          [
-            "worktree_created",
-            "Worktree created on sb/t1",
+            "PR opened",
             ""
           ]
         ],
@@ -262,31 +178,11 @@
     ],
     "unwatched": [
       {
-        "dot": "attention",
+        "dot": "success",
         "entries": [
           [
             "pr_opened",
-            "PR #1 opened",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Reviewer finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Builder finished its turn",
-            ""
-          ],
-          [
-            "turn_finished",
-            "Planner finished its turn",
-            ""
-          ],
-          [
-            "worktree_created",
-            "Worktree created on sb/t1",
+            "PR opened",
             ""
           ]
         ],
@@ -304,12 +200,12 @@
         "entries": [
           [
             "waiting",
-            "Waiting for you: Plan ready",
+            "Waiting for you: A decision",
             ""
           ],
           [
-            "turn_finished",
-            "Planner finished its turn",
+            "worktree_created",
+            "Worktree created on sb/t1",
             ""
           ]
         ],
@@ -317,7 +213,7 @@
         "running": false,
         "step": "waiting after 61 s",
         "task_id": "t1",
-        "unread": true
+        "unread": false
       }
     ]
   }

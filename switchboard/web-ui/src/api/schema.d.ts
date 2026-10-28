@@ -1209,6 +1209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/question-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Question Routing */
+        get: operations["get_question_routing_api_question_routing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/questions/{question_id}": {
         parameters: {
             query?: never;
@@ -1955,8 +1972,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start Delivery */
-        post: operations["start_delivery_api_tasks__task_id__start_delivery_post"];
+        /** Start Draft */
+        post: operations["start_draft_api_tasks__task_id__start_delivery_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2024,28 +2041,6 @@ export interface paths {
         /** Get Output */
         get: operations["get_output_api_workflows__wf_id__outputs__output_id__get"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/workflows/{wf_id}/plan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Plan
-         * @description The operator's edit: a new plan version (author operator) on the
-         *     pending gate. It does not approve; approve it with the gate
-         *     question's answer naming the new id.
-         */
-        put: operations["put_plan_api_workflows__wf_id__plan_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4261,13 +4256,6 @@ export interface components {
             /** Skills */
             skills?: string[];
         };
-        /** PlanEditIn */
-        PlanEditIn: {
-            /** Markdown */
-            markdown: string;
-            /** Summary Plain */
-            summary_plain?: string | null;
-        };
         /** PlanItemOut */
         PlanItemOut: {
             /**
@@ -4502,6 +4490,21 @@ export interface components {
             /** Workflow Kind */
             workflow_kind?: string | null;
         };
+        /** QuestionRoutingOut */
+        QuestionRoutingOut: {
+            /** By Kind */
+            by_kind: {
+                [key: string]: components["schemas"]["RoutedOut"];
+            };
+            /** Days */
+            days: number;
+            /** Escalated */
+            escalated: number;
+            /** Orchestrator Answered */
+            orchestrator_answered: number;
+            /** Reached Operator */
+            reached_operator: number;
+        };
         /** QueueOut */
         QueueOut: {
             /** Queue */
@@ -4667,6 +4670,13 @@ export interface components {
             role: string;
             /** Skill */
             skill: string;
+        };
+        /** RoutedOut */
+        RoutedOut: {
+            /** Operator */
+            operator: number;
+            /** Orchestrator */
+            orchestrator: number;
         };
         /** RunDetailOut */
         RunDetailOut: {
@@ -8464,6 +8474,37 @@ export interface operations {
             };
         };
     };
+    get_question_routing_api_question_routing_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionRoutingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     question_api_questions__question_id__get: {
         parameters: {
             query?: never;
@@ -10083,7 +10124,7 @@ export interface operations {
             };
         };
     };
-    start_delivery_api_tasks__task_id__start_delivery_post: {
+    start_draft_api_tasks__task_id__start_delivery_post: {
         parameters: {
             query?: never;
             header?: {
@@ -10105,14 +10146,14 @@ export interface operations {
                     "application/json": components["schemas"]["TaskOut"];
                 };
             };
-            /** @description not a draft delivery */
+            /** @description not a draft composed task */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description admission refused: reason and fix */
+            /** @description start refused: reason and fix */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10256,50 +10297,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OutputOut"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    put_plan_api_workflows__wf_id__plan_put: {
-        parameters: {
-            query?: never;
-            header?: {
-                "tailscale-user-login"?: string | null;
-            };
-            path: {
-                wf_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PlanEditIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OutputOut"];
-                };
-            };
-            /** @description no plan gate is pending */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

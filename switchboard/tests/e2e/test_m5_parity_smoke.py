@@ -21,7 +21,6 @@ conftest compares each companion after the test passes)."""
 import json
 import sqlite3
 
-import tests.e2e.test_m4_delivery as m4d
 import tests.e2e.test_m4b_stack_review as m4b
 from tests.e2e import m4_harness, m5_harness
 
@@ -66,21 +65,6 @@ def _companion_clean(world: m4_harness.World, name: str) -> dict:
     assert got["outbound_connections"] == [], got
     assert got["trace"], "the graph ran no node"
     return got
-
-
-def test_m5_parity_delivery(tmp_path, monkeypatch):
-    m5_harness.parity_env(monkeypatch)
-    (tmp_path / "d").mkdir()
-    m4d.test_m4_delivery(tmp_path / "d", monkeypatch)
-    w = _world_of("m4_delivery")
-    _core_artifact_matches(w, "m4_delivery")
-    wfs = _rows(w, "SELECT id, executor, status FROM workflows")
-    assert [(r["executor"], r["status"]) for r in wfs] == [("langgraph", "delivered")]
-    threads = _rows(w, "SELECT workflow_id, position_json, diverged FROM graph_threads")
-    assert [t["workflow_id"] for t in threads] == [wfs[0]["id"]]
-    assert json.loads(threads[0]["position_json"])["node"] == "__end__"
-    assert threads[0]["diverged"] == 0
-    _companion_clean(w, "m4_delivery")
 
 
 def test_m5_parity_stack_review(tmp_path, monkeypatch):

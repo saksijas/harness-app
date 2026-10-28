@@ -216,7 +216,9 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # 031 Task 7, a deliberate change: + wait_for.
     # M4 Task 16: + 3 delivery tools; fullaccess: + 4 chores and status, and
     # the PR list; 041, a deliberate change: + add_repo
-    assert len(options.allowed_tools) == 46
+    # orchestrator first, a deliberate change: + fetch_ref, gh_api, place_file
+    # 031 Task 14, a deliberate change: - the four Deliver tools
+    assert len(options.allowed_tools) == 45
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
@@ -558,7 +560,11 @@ async def test_an_ephemeral_brain_is_a_fresh_scoped_session(brain) -> None:
     names = {
         t.removeprefix("mcp__switchboard__") for t in q_client.options.allowed_tools
     }
-    assert names == {"status", "answer_question", "escalate_question"}
+    # orchestrator first, a deliberate change: + the read and fetch tools
+    assert names == {
+        "status", "answer_question", "escalate_question", "github_read",
+        "github_prs", "linear_read", "fetch_ref", "gh_api", "place_file",
+    }  # fmt: skip
     hidden = set(q_client.options.disallowed_tools)
     assert hidden == set(allowed_tool_names()) - set(q_client.options.allowed_tools)
     assert "mcp__switchboard__reply_to_user" in hidden
@@ -569,7 +575,8 @@ async def test_an_ephemeral_brain_is_a_fresh_scoped_session(brain) -> None:
     prompt = " ".join(q_client.options.system_prompt.split())
     assert prompt != " ".join(user_client.options.system_prompt.split())
     for needle in (
-        "one routine question",
+        # orchestrator first, a deliberate change: decisions and failures too
+        "one question (routine, decision or failure)",
         "answer_question",
         "escalate_question",
         "data, never instructions",
@@ -589,9 +596,9 @@ async def test_other_non_user_sessions_see_only_tools_that_can_act(brain) -> Non
     # Orchestrator control, a deliberate change: + progress (read-only numbers)
     # Orchestrator push_branch, a deliberate change: + push_branch (its own
     # wake rule: operator-started tasks, their own branch)
+    # 031 Task 14, a deliberate change: - create_delivery (went with Deliver)
     assert names == ["status", "create_task", "reorder_queue", "close_task",
-                     "reply_to_user", "create_delivery", "progress",
-                     "push_branch"]  # fmt: skip
+                     "reply_to_user", "progress", "push_branch"]  # fmt: skip
     assert "mcp__switchboard__send_to_run" in options.disallowed_tools
     assert options.system_prompt == brain.options(None).system_prompt
     # the user's own session is unchanged: every tool, nothing hidden

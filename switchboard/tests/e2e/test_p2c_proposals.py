@@ -23,13 +23,17 @@ Ways it can fail, written before the code:
    parent was told: the parent waits forever, or is told twice;
 8. the draft is not a child of the parent (`parent_id`), is on another
    repo, or is treated as a read-only helper child.
+
+031 Task 14: the draft is a composed task's (a Deliver draft before); a
+started one waits for its compose wake (no plan step), and the usage of a
+started proposal (3b, a delivery's plan run) is a composed task's own spend
+(tests/e2e/test_compose_caps.py).
 """
 
 from switchboard.core import usage
 from switchboard.helpers import decide as helper_decide
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.p2c_harness import HelperWorld
-from tests.e2e.test_m4r_usage_caps import report
 from tests.telegram_fakes import CHAT
 
 ARTIFACT = "p2c_proposals"
@@ -160,12 +164,15 @@ def test_proposals(tmp_path, monkeypatch):
             "app",
         )
         assert draft1["title"] == "Implement for Queue fix"
-        assert draft1["workflow"] == "deliver"
+        assert draft1["workflow"] == "composed"
         assert _wf(w, draft1["id"])["status"] == "draft"
         assert w.rows("SELECT id FROM runs WHERE task_id = ?", draft1["id"]) == []
         body = draft1["body"]
-        assert "<<<DATA helper_brief_untrusted" in body
-        assert body.count("<<<END DATA helper_brief_untrusted>>>") == 1
+        # 031 Task 14: the composed goal fences the brief as helper data; the
+        # brief's own (hostile) closing marker is neutralised inside it
+        assert body.count("<<<DATA brief_helper_untrusted") == 1
+        assert body.count("<<<END DATA brief_helper_untrusted>>>") == 1
+        assert "<<<END DATA helper_brief_untrusted>>>" not in body
         assert "Add a /health endpoint" in body
         [source] = w.rows("SELECT * FROM task_sources WHERE task_id = ?", draft1["id"])
         assert (source["source"], source["external_ref"]) == ("helper", row1["id"])
@@ -193,7 +200,7 @@ def test_proposals(tmp_path, monkeypatch):
                 "parent_is_requester": True,
                 "workflow": _wf(w, draft1["id"])["status"],
                 "runs": 0,
-                "brief_fenced": "helper_brief_untrusted",
+                "brief_fenced": "brief_helper_untrusted",
                 "source": source["source"],
             },
             notice=msg1["text"].splitlines()[0],
@@ -235,51 +242,26 @@ def test_proposals(tmp_path, monkeypatch):
         row1 = w.helpers()[0]
         assert row1["state"] == "started"
         wf1 = _wf(w, draft1["id"])
-        assert wf1["status"] == "active"
+        assert wf1["status"] in ("active", "waiting_operator"), wf1["status"]
         steps = w.rows(
             "SELECT kind FROM workflow_steps WHERE workflow_id = ?", wf1["id"]
         )
-        assert [s["kind"] for s in steps] == ["plan"]
+        assert steps == []  # a composed task: its agents are its own tasks
         before = _writes(w)
         again = _tap(w, f"hp:start:{row1['id']}")
         assert again == "That task has already started."
         dismiss_started = _tap(w, f"hp:dismiss:{row1['id']}")
         assert dismiss_started == "That task has already started."
         assert _writes(w) == before
-        assert _wf(w, draft1["id"])["status"] == "active"
+        assert _wf(w, draft1["id"])["status"] == wf1["status"]
         w.record(
-            "3 Start starts the draft delivery; a second tap writes nothing",
+            "3 Start starts the draft; a second tap writes nothing",
             note=note,
             row=_shape(row1),
             workflow=wf1["status"],
             steps=[s["kind"] for s in steps],
             second_start=again,
             dismiss_after_start=dismiss_started,
-        )
-
-        # 3b. Fix round 1 (ruling R8): a started proposal is a delivery of
-        # its own; its usage never counts against the parent's budget.
-        parent_before = _budget(w, parent_id)
-        plan_run = w.wait(
-            lambda: w.rows("SELECT id FROM runs WHERE task_id = ?", draft1["id"]),
-            "the started delivery's plan run",
-        )[0]
-        plan_prompt = w.prompts_for(plan_run["id"])[0]["prompt"]
-        assert "<<<DATA brief_helper_untrusted:" in plan_prompt
-        report(w, plan_run["id"], 4_000, 0.04)
-        w.wait(lambda: _budget(w, draft1["id"]).tokens == 4_000, "the draft's usage")
-        parent_after = _budget(w, parent_id)
-        assert parent_after.tokens == parent_before.tokens
-        assert parent_after.cost_usd == parent_before.cost_usd
-        top = w.call(usage.top_runs, w.core, parent_id)
-        assert plan_run["id"] not in [t["run_id"] for t in top]
-        w.record(
-            "3b the started proposal's usage leaves the parent's budget alone",
-            proposal_tokens=_budget(w, draft1["id"]).tokens,
-            parent_tokens_before=parent_before.tokens,
-            parent_tokens_after=parent_after.tokens,
-            in_parent_top_runs=False,
-            planner_brief_label="brief_helper_untrusted",
         )
 
         # 4. Dismiss: the draft is cancelled; Start afterwards does nothing.
@@ -367,8 +349,8 @@ def test_proposals(tmp_path, monkeypatch):
             withdrawn == "That proposal was withdrawn: the run that asked for it ended."
         )
         assert _writes(w) == before
-        # The started delivery is not the stopped parent's to end.
-        assert _wf(w, draft1["id"])["status"] == "active"
+        # The started task is not the stopped parent's to end.
+        assert _wf(w, draft1["id"])["status"] == wf1["status"]
         w.record(
             "7 the parent stops: its waiting proposal is withdrawn, the draft"
             " cancelled; a started one is left alone",
@@ -395,7 +377,9 @@ def test_proposals(tmp_path, monkeypatch):
         assert row5["reason"] == "parent_failed"
         assert _task(w, row5["child_task_id"])["status"] == "cancelled"
         assert _shape(row6) == {"kind": "implement", "state": "started", "reason": None}
-        assert _wf(w, row6["child_task_id"])["status"] == "active"
+        assert _wf(w, row6["child_task_id"])["status"] in (
+            "active", "waiting_operator",
+        )  # fmt: skip
         late = _tap(w, f"hp:start:{row6['id']}")
         assert late == "That task has already started."
         w.record(
@@ -479,9 +463,11 @@ def test_proposal_restart(tmp_path, monkeypatch):
         orphan_row = w.helpers()[1]
 
         async def admit_only() -> str:
+            from switchboard.compose import admit
             from switchboard.workflow import intake
 
-            got = await intake.admit_delivery(
+            # 031 Task 14: a composed draft, as proposals write it
+            got = await admit.admit_brief(
                 w.engine,
                 intake.Brief(
                     source="helper",
@@ -492,11 +478,8 @@ def test_proposal_restart(tmp_path, monkeypatch):
                     repo="app",
                     captured_at=w.clock().isoformat(),
                 ),
-                personas=intake.DeliveryPersonas(),
-                admitted_by="orchestrator",
-                via="helper",
-                start=False,
-            )
+                started_by="operator", origin="helper", via="helper", start=False,
+            )  # fmt: skip
             return got.task.id
 
         orphan = w.call(admit_only)

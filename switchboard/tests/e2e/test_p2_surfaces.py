@@ -27,8 +27,10 @@ from switchboard.prwatch import actions
 from tests.e2e.m4_harness import Agents, write_world_artifact
 from tests.e2e.m4b_harness import StackRemote
 from tests.e2e.m4s_security_harness import run_cli
-from tests.e2e.p2_harness import P2World
-from tests.e2e.test_p2_fixup import deliver_original
+from tests.e2e.p2_harness import (
+    P2World,
+    deliver_original,  # 031 Task 14
+)
 from tests.e2e.test_p2_poller import (
     CHECK_FAIL,
     PENDING,

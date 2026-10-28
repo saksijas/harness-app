@@ -27,6 +27,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import shlex
 import signal
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -186,6 +187,37 @@ def github_auth(config: Config) -> GitHubAuth | None:
     if s.gh_config_dir is None:
         return None
     return GitHubAuth(str(s.gh_cli or "gh"), s.gh_config_dir)
+
+
+# rulesets plan fix: GitHub's answer to `repos/<slug>/rules/branches/<b>` for
+# a private repo on the free plan, which cannot have rulesets. Only its plan
+# message counts: other 403s (a token without access) carry the same
+# documentation URL.
+PLAN_403_RE = re.compile(
+    r"upgrade to github pro|make this repository public", re.IGNORECASE
+)
+
+
+def rules_plan_unavailable(code: int, out: str, err: str) -> bool:
+    """True when a failed gh rulesets read is GitHub's plan 403 (no rulesets on
+    this plan), from gh's stdout (the JSON body) or its stderr line. Only a
+    bool leaves here: stderr can carry token fragments."""
+    if code == 0:
+        return False
+    try:
+        body = json.loads(out)
+    except ValueError:
+        body = None
+    if (
+        isinstance(body, dict)
+        and str(body.get("status")) == "403"
+        and PLAN_403_RE.search(str(body.get("message") or ""))
+    ):
+        return True
+    return "(HTTP 403)" in err and PLAN_403_RE.search(err) is not None
+
+
+# end rulesets plan fix
 
 
 async def gh_json(

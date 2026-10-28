@@ -233,7 +233,8 @@ def worker_wake_own_task(w: ComposeWorld) -> None:
     ask = w.brain_task_wake(
         mine,
         calls=[("ask_operator", {"task": "$mine", "question": "OAuth?",
-                                 "options": ["yes", "no"]})],
+                                 "options": ["yes", "no"], "why": "taste",
+                                 "recommendation": "yes"})],
     )  # fmt: skip
     for got in (note, read, ask):
         assert not got["is_error"], got

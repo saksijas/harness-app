@@ -1,145 +1,37 @@
-[
-  {
-    "build_run": {
-      "account": "claude-a",
-      "id": "r1",
-      "runtime": "claude",
-      "status": "done"
-    },
-    "fallback": [
+{
+  "worlds": {
+    "off": [
       {
-        "account": "claude-a",
-        "cause": "capacity",
-        "runtime": "claude",
-        "same_account": true,
-        "step_id": "st1",
-        "wanted_runtime": "claude",
-        "why": [
+        "state": "waiting_capacity",
+        "step": "2 the switch off: the step waits"
+      }
+    ],
+    "stack_review": [
+      {
+        "fallback": [
           {
-            "alias": "claude-b",
-            "reason": "weekly cooldown until 2026-10-05 12:00Z"
-          },
-          {
-            "alias": "codex-a",
-            "reason": "weekly cooldown until 2026-10-05 12:00Z"
+            "account": "codex-a",
+            "cause": "capacity",
+            "model": null,
+            "runtime": "codex",
+            "same_account": false,
+            "step_id": "st1",
+            "wanted_runtime": "claude",
+            "why": [
+              {
+                "alias": "claude-a",
+                "reason": "weekly cooldown until 2026-10-12 09:00Z"
+              }
+            ]
           }
-        ]
+        ],
+        "reviewer_runtime": "claude",
+        "run": {
+          "account": "codex-a",
+          "runtime": "codex"
+        },
+        "step": "1 the reviewer's account cools: the step runs on the other runtime"
       }
-    ],
-    "review_model": "claude-review-model",
-    "review_resumed": false,
-    "review_run": {
-      "account": "claude-a",
-      "id": "r2",
-      "runtime": "claude",
-      "status": "done"
-    },
-    "same_account": [
-      {
-        "account": "claude-a",
-        "run_id": "r2",
-        "step_id": "st1",
-        "verdict_id": "vd1"
-      }
-    ],
-    "step": "A no independent account ready: the review runs on the builder's, fresh, and its verdict says so",
-    "verdict": [
-      "vd1",
-      "approved",
-      "claude-a"
     ]
-  },
-  {
-    "build_run": {
-      "account": "claude-a",
-      "id": "r3",
-      "runtime": "claude",
-      "status": "done"
-    },
-    "fallback": [
-      {
-        "account": "codex-a",
-        "cause": "capacity",
-        "model": "codex-default-model",
-        "runtime": "codex",
-        "same_account": false,
-        "step_id": "st2",
-        "wanted_runtime": "claude",
-        "why": [
-          {
-            "alias": "claude-b",
-            "reason": "weekly cooldown until 2026-10-05 18:01Z"
-          }
-        ]
-      }
-    ],
-    "review_model": "codex-default-model",
-    "review_run": {
-      "account": "codex-a",
-      "id": "r4",
-      "runtime": "codex",
-      "status": "done"
-    },
-    "same_account": [],
-    "step": "B claude-b cools, codex-a is free: the review runs on Codex with its default model"
-  },
-  {
-    "fallback": [],
-    "plan_run": {
-      "account": "claude-b",
-      "id": "r5",
-      "runtime": "claude",
-      "status": "running"
-    },
-    "step": "C stale readings do not block: the plan runs on claude-b"
-  },
-  {
-    "plan_fallback": [
-      {
-        "account": "codex-a",
-        "cause": "capacity",
-        "model": "codex-default-model",
-        "runtime": "codex",
-        "same_account": false,
-        "step_id": "st3",
-        "wanted_runtime": "claude",
-        "why": [
-          {
-            "alias": "claude-a",
-            "reason": "weekly cooldown until 2026-10-05 20:02Z"
-          },
-          {
-            "alias": "claude-b",
-            "reason": "busy 1/1"
-          }
-        ]
-      }
-    ],
-    "plan_run": {
-      "account": "codex-a",
-      "id": "r6",
-      "runtime": "codex",
-      "status": "done"
-    },
-    "revision_fallback": [
-      {
-        "account": "codex-a",
-        "cause": "workspace",
-        "model": "codex-default-model",
-        "runtime": "codex",
-        "same_account": false,
-        "step_id": "st4",
-        "wanted_runtime": "claude",
-        "why": []
-      }
-    ],
-    "revision_resumed": true,
-    "revision_run": {
-      "account": "codex-a",
-      "id": "r7",
-      "runtime": "codex",
-      "status": "running"
-    },
-    "step": "D no Claude account: the plan runs on Codex; its revision stays with the checkout's runtime"
   }
-]
+}

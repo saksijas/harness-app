@@ -24,7 +24,7 @@ from switchboard.config import GitHubIssuesSettings
 from switchboard.github_issues import writeback as w
 from switchboard.workflow import records
 from tests import workflow_fixtures
-from tests.test_linear_writeback import _approved, _publish
+from tests.test_linear_writeback import _approved  # 031 Task 14: history rows
 
 world = workflow_fixtures.world
 
@@ -184,7 +184,7 @@ async def test_plan_approved_twice_same_keys_and_lean_request(world):
 
 
 async def test_nothing_before_approval(world):
-    d = world.deliver()
+    d = world.history_delivery()  # 031 Task 14: Deliver's rows are history
     _issue_row(world, d.task_id)
     assert w.desired_ops(world.core, d.task_id, S) == []
 
@@ -192,12 +192,12 @@ async def test_nothing_before_approval(world):
 async def test_pr_opened_then_stopped_needs_plan_op(world):
     d = await _approved(world)
     _issue_row(world, d.task_id)
-    p = await _publish(world, d)
-    await world.advance(p.wf_id)
+    world.history_to(d, at="delivered")
     ops = w.desired_ops(world.core, d.task_id, S)
     assert [o.milestone for o in ops] == ["plan_approved", "pr_opened"]
     req = ops[1].request
-    assert req["pr_number"] == 1 and req["pr_url"] == world.prs()[0]["url"]
+    assert req["pr_number"] == 1
+    assert req["pr_url"] == "https://github.com/octo/app/pull/1"
     assert req["draft"] is False and req["not_approved"] is False
     assert req["base"] and req["task_id"] == d.task_id
     assert "default_branch" not in req
@@ -246,8 +246,7 @@ async def test_stopped_per_plan_op_state(world, state, counts):
 async def test_no_stopped_when_pr_exists(world):
     d = await _approved(world)
     _issue_row(world, d.task_id)
-    p = await _publish(world, d)
-    await world.advance(p.wf_id)
+    world.history_to(d, at="delivered")
     _op(world, d.task_id, "plan_approved")
     with world.core.tx():
         world.core.conn.execute("UPDATE workflows SET status = 'manual'")

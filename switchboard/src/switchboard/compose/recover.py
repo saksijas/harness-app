@@ -62,6 +62,10 @@ async def recover(core: Core, waker: Any, now: datetime) -> list[str]:
         log.exception("the open composed tasks were not read at restart")
         return []
     for c in tasks:
+        # 031 Task 14: a draft waits for its Start; nothing of it runs
+        if core.get_task(c.task_id).status == "draft":
+            continue
+        # end 031 Task 14
         try:
             stopped = await _reconcile(core, waker, c)
             c = records.get(core, c.task_id)

@@ -208,7 +208,13 @@ class LinearOutbox:
         if not self.config.settings.linear.write_back:
             return 0
         n = 0
+        # 031 Task 14: a delivery the boot retired is not written back
+        from switchboard.compose.retire_deliver import is_retired
+
+        # end 031 Task 14
         for (task_id,) in self.core.conn.execute(CANDIDATES).fetchall():
+            if is_retired(self.core, task_id):  # 031 Task 14
+                continue
             f = writeback.facts(self.core, self.config, task_id)
             if f is None:
                 continue

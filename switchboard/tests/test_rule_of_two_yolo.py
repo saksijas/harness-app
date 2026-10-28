@@ -70,13 +70,11 @@ async def test_codex_read_only_role_of_a_yolo_repo_writes_nothing(tmp_path) -> N
     assert v.captured.turn_params["approvalPolicy"] == "on-request"
 
 
-async def test_pair_roles_and_orchestrator_are_never_yolo(tmp_path) -> None:
+# 031 Task 14: Pair's roles are retired (B-R21); the orchestrator stays
+# never yolo.
+async def test_the_orchestrator_is_never_yolo(tmp_path) -> None:
     cfg = yolo_config(tmp_path)
     cfg.settings.yolo = True  # every repo, the global default too
-    for role, runtime in (("pair_author", "claude"), ("pair_reviewer", "codex")):
-        v = await one(cfg, tmp_path, role, runtime=runtime)
-        assert v.facts.yolo is False, role
-        assert "bash_unasked" not in v.legs.sensitive_access, role
     report = await assess(cfg, tmp_path, roles=(), orchestrator=True)
     o = report.get("orchestrator", "claude")
     assert o.error is None

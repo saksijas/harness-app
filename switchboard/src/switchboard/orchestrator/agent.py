@@ -41,7 +41,10 @@ from switchboard.core import (
     session_move,  # orchestrator failover
 )
 from switchboard.core.attachments import human_size  # attachments Task 3
-from switchboard.core.models import agent_title  # M4L Task 6 (ruling D2)
+from switchboard.core.models import (
+    agent_title,  # M4L Task 6 (ruling D2)
+    held_by_orchestrator,  # orchestrator first
+)
 from switchboard.core.service import Core
 from switchboard.core.snapshot import (  # M4S final fix C: idle_summary, notes
     idle_summary,
@@ -469,7 +472,8 @@ class Orchestrator:
             # end M4 Task 16
             # M4 Task 13a: a routine question is the orchestrator's to answer
             # or escalate (spec §10.4); the wake names the brief and plan.
-            if q.kind == "routine" and q.run_id is not None:
+            # orchestrator first: a decision or failure one it holds too
+            if held_by_orchestrator(q):
                 from switchboard.workflow.routine import wake_text
 
                 return WakeEvent(

@@ -3,11 +3,14 @@
 The operator sends one chat message linking a Linear issue whose team is
 mapped to no repo, on a GitHub repo Switchboard has never seen. The
 orchestrator (ScriptedBrain: what the prompt tells the model to do) calls
-`add_repo` with the issue's GitHub link and then
-`deliver_linear_issue(repo=...)`; Core clones the repo over its own git path,
-registers it with an empty validation block, admits the issue there, approves
-the plan by itself (`auto_approve_plan: true` in this world) and publishes
-exactly one PR. No question is raised.
+`add_repo` with the issue's GitHub link and then `open_task(repo=...,
+issue=...)` (031 Task 14: was `deliver_linear_issue(repo=...)`); Core clones
+the repo over its own git path, registers it with an empty validation block
+and admits the issue's composed task there. (031 Task 14: what Deliver did
+next, approving its plan by itself and publishing one PR, is a composed
+task's: tests/e2e/test_compose_replaces_deliver.py, auto_approve_plan and
+the Linear write-back included; the re-plan's auto-approval went with
+`amend_delivery`.)
 
 Ways it can fail, written down before the code:
 
@@ -55,8 +58,6 @@ from switchboard.core import config_changes, repo_registry
 from switchboard.core.github import CmdResult
 from switchboard.orchestrator import policy, repo_tools
 from switchboard.orchestrator import tools as orch_tools
-from switchboard.workflow import records
-from tests.e2e import m4_harness
 from tests.e2e.anyrepo_harness import (
     WIDGET,
     AnyRepoWorld,
@@ -67,11 +68,9 @@ from tests.e2e.anyrepo_harness import (
     repo_kinds,
     seed_remote,
 )
-from tests.e2e.m4_harness import global_config_ls_remote, wf_events
-from tests.e2e.m4l_harness import build, op_rows, review, wait_status
+from tests.e2e.m4_harness import global_config_ls_remote
 from tests.fakes.fake_linear import ME
 
-PLAN_HEAD = "**Switchboard** · plan approved, building now"
 ADD_WIDGET = {"github_url": "https://github.com/octo/widget", "linear_team": "OPS"}
 NO_INHERIT_KEYS = ("full_access", "yolo", "auto_approve_plan")
 
@@ -137,7 +136,7 @@ def _linear_unmapped(w: AnyRepoWorld) -> None:
     issue = _ops_issue(w, "Widget: answer 409 for a locked queue")
     calls = [
         ("add_repo", ADD_WIDGET),
-        ("deliver_linear_issue", {"issue": "OPS-1", "repo": "widget", "start": True}),
+        ("open_task", {"issue": "OPS-1", "repo": "widget"}),  # 031 Task 14
     ]
     msg, (added, delivered) = w.say(f"build {issue.url}", calls)
 
@@ -162,64 +161,19 @@ def _linear_unmapped(w: AnyRepoWorld) -> None:
     assert len(audit) == 1 and audit[0]["message_id"] == msg
     assert audit[0]["detail"]["slug"] == WIDGET
 
-    # deliver_linear_issue(repo=widget): admitted there, started
+    # open_task(repo=widget, issue=OPS-1): its composed task admitted there
     d = ok(delivered)
-    assert d["issue"] == "OPS-1" and d["started"] is True
+    assert d["issue"] == "OPS-1" and d["task_id"]
     [[task_id, repo]] = _tasks(w)
-    assert repo == "widget"
+    assert repo == "widget" and d["task_id"] == task_id
+    d = {**d, "task_id": "<task>", "branch": "<branch>"}
     w.checkpoint(
-        "1 one message: add_repo, then deliver_linear_issue(repo=widget)",
+        "1 one message: add_repo, then open_task(repo=widget, issue=OPS-1)",
         calls=[[c["tool"], c["args"], c["is_error"]] for c in (added, delivered)],
         added=got,
         delivered=d,
         entry=entry,
         audit=[[a["action"], a["message_id"], a["detail"]] for a in audit],
-    )
-
-    # plan -> (no gate question) build -> review -> publish
-    seen: set[str] = set()
-    _, prun = m4_harness.open_run(w, "plan", seen)
-    w.agents.plan(prun)
-    w.agents.finish(prun)
-    auto = wf_events(w, "workflow.plan_auto_approved")
-    assert len(auto) == 1 and auto[0]["source"] == "inherited"
-    build(w, seen)
-    review(w, seen)
-    wait_status(w, "delivered")
-    w.pump()
-
-    assert w.task_questions(task_id) == 0
-    assert w.question_messages() == 0
-    # Telegram heard only the PR (no plan gate, no question)
-    [sent] = w.telegram_texts()
-    assert sent.startswith("PR opened for OPS-1"), sent
-    [pr] = w.prs()
-    assert pr["repo"] == WIDGET and pr["base"] == "main"
-    assert pr["head"].startswith("sb/") and pr["head"] != "main"
-    assert m4_harness.git(
-        "--git-dir", str(w.bare), "branch", "--list", "sb/*", cwd=w.tmp
-    ) == ""  # nothing went to octo/app
-    milestones = [[o["kind"], o["milestone"]] for o in op_rows(w)]
-    assert milestones.count(["comment", "plan_approved"]) == 1
-    assert milestones.count(["comment", "pr_opened"]) == 1
-    # the plan comment as the outbox renders it after the build ("plan
-    # approved"; at the gate it says "building now")
-    assert w.linear_fake.comment_heads(issue.id) == [
-        "**Switchboard** · plan approved",
-        f"**Switchboard** · pull request opened: {pr['url']}",
-    ]
-    warns = doctor.auto_approve_plan_checks(w.config)
-    assert [c.name for c in warns] == [
-        "auto_approve_plan app",
-        "auto_approve_plan widget",
-    ]
-    assert all(c.ok and c.warn for c in warns)
-    w.checkpoint(
-        "2 delivered: one PR on octo/widget, no question",
-        pr=[pr["number"], pr["repo"], pr["head"], pr["base"], pr["isDraft"]],
-        questions=w.task_questions(task_id),
-        auto_approved=[_stable(e) for e in auto],
-        doctor=[[c.name, c.warn, c.detail] for c in warns],
     )
 
 
@@ -332,15 +286,7 @@ def _next_issue_routes(w: AnyRepoWorld) -> None:
     assert [r[:4] for r in rows] == [["OPS-1", "admitted", None, "widget"]], rows
     [[_, repo]] = _tasks(w)
     assert repo == "widget"
-    seen: set[str] = set()
-    _, prun = m4_harness.open_run(w, "plan", seen)
-    w.agents.plan(prun)
-    w.agents.finish(prun)
-    m4_harness.open_run(w, "build", seen)  # no gate question in between
-    assert len(wf_events(w, "workflow.plan_auto_approved")) == 1
-    assert w.question() is None
-    w.pump()
-    assert w.linear_fake.comment_heads(issue.id) == [PLAN_HEAD]
+    del issue  # 031 Task 14: its composed task's write-back is B's suites'
     w.checkpoint("2 add_repo(linear_team=OPS): the poller admits it to widget")
 
 
@@ -381,31 +327,20 @@ def _auto_approve_scope(w: AnyRepoWorld) -> None:
     )  # mode 15
     assert doctor.auto_approve_plan_checks(w.config) == []
 
-    # the repo's own `false` wins: the plan gate is asked as before (mode 13)
-    w.admit("Queue answers 409", "Make POST /queue on a locked task answer 409.")
-    seen: set[str] = set()
-    _, prun = m4_harness.open_run(w, "plan", seen)
-    w.agents.plan(prun)
-    w.agents.finish(prun)
-    gate = w.wait(w.question, "the plan gate")
-    assert gate["body"]["gate"] == "plan"
-    assert wf_events(w, "workflow.plan_auto_approved") == []
-    w.record(
-        "1 app has auto_approve_plan: false: the gate is asked",
-        gate=_stable(gate["body"]),
-    )
+    # (031 Task 14: the repo's own `false` asking the plan gate was a
+    # delivery's; a composed task's is tests/e2e/test_compose_replaces_deliver.py)
 
     # an unknown alias: refused with the add_repo fix, nothing admitted (mode 10)
     _ops_issue(w, "Widget: count queued tasks")
     tasks = _tasks(w)
     _, [got] = w.say(
         "deliver OPS-1 on nope",
-        [("deliver_linear_issue", {"issue": "OPS-1", "repo": "nope", "start": True})],
+        [("open_task", {"issue": "OPS-1", "repo": "nope"})],  # 031 Task 14
     )
     why = err(got)
-    assert "nope" in why and "add_repo" in why
+    assert "nope" in why
     assert _tasks(w) == tasks and w.linear_rows() == []
-    w.record("2 deliver_linear_issue(repo=nope): refused", error=why)
+    w.record("2 open_task(repo=nope, issue=OPS-1): refused", error=why)
 
 
 # --- 5. add_repo's failures and a competing add (correction cycle 1) -------
@@ -562,75 +497,3 @@ def _yaml_aliases(w: AnyRepoWorld) -> list[str]:
 # Ways it can fail: version 2 waits at a gate question; approved_plan_id
 # stays on version 1 and the build runs the old plan; the Linear "plan
 # approved" write-back is posted a second time.
-
-
-def test_anyrepo_auto_approve_revision(tmp_path: Path, monkeypatch) -> None:
-    w = AnyRepoWorld(tmp_path, monkeypatch)
-    w.start()
-    try:
-        _auto_approve_revision(w)
-    finally:
-        w.stop()
-    w.write_artifact("anyrepo_auto_approve_revision")
-
-
-def _auto_approve_revision(w: AnyRepoWorld) -> None:
-    issue = _ops_issue(w, "Widget: answer 409 for a locked queue")
-    w.say(
-        f"build {issue.url}",
-        [
-            ("add_repo", ADD_WIDGET),
-            ("deliver_linear_issue",
-             {"issue": "OPS-1", "repo": "widget", "start": True}),
-        ],
-    )  # fmt: skip
-    [[task_id, _]] = _tasks(w)
-    seen: set[str] = set()
-    _, prun = m4_harness.open_run(w, "plan", seen)
-    w.agents.plan(prun)
-    w.agents.finish(prun)
-    _, brun1 = m4_harness.open_run(w, "build", seen)
-    v1 = w.call(records.latest_plan, w.core, w.workflow()["id"])
-    assert v1.version == 1 and w.workflow()["approved_plan_id"] == v1.id
-    w.pump()
-    assert w.linear_fake.comment_heads(issue.id) == [PLAN_HEAD]
-    w.checkpoint("1 version 1 auto-approved, building")
-
-    note = "Also log every refused queue call."
-    _, [amend] = w.say(
-        "replan the widget delivery: also log it",
-        [("amend_delivery", {"task_id": task_id, "note": note, "then": "replan"})],
-    )
-    assert ok(amend)["replans_used"] == 1
-    assert w.call(w.core.get_run, brun1["id"]).status == "stopped"
-    rev = w.wait(lambda: w.step("plan", "running", "revision"), "the re-plan", 60)
-    assert rev["input"]["feedback"] == note
-    rrun = w.wait(lambda: w.run_of(rev), "the re-plan run row")
-    w.agents.plan(
-        rrun,
-        md="# Plan v2\n\n1. Change the route.\n2. Log refusals.\n3. Test it.\n",
-        summary="Answer 409 for a locked task and log each refusal.",
-    )
-    w.agents.finish(rrun)
-    bstep2, _ = m4_harness.open_run(w, "build", seen)  # no gate question
-
-    v2 = w.call(records.latest_plan, w.core, w.workflow()["id"])
-    assert v2.version == 2 and v2.id != v1.id
-    auto = wf_events(w, "workflow.plan_auto_approved")
-    assert [(e["version"], e["plan_output_id"]) for e in auto] == [
-        (1, v1.id),
-        (2, v2.id),
-    ]
-    assert w.workflow()["approved_plan_id"] == v2.id
-    assert bstep2["input"]["plan_output_id"] == v2.id  # builds version 2
-    assert w.task_questions(task_id) == 0 and w.question_messages() == 0
-    assert w.question() is None
-    w.pump()
-    milestones = [[o["kind"], o["milestone"]] for o in op_rows(w)]
-    assert milestones.count(["comment", "plan_approved"]) == 1  # not re-posted
-    assert w.linear_fake.comment_heads(issue.id) == [PLAN_HEAD]
-    w.checkpoint(
-        "2 the re-plan's version 2 auto-approved with no question, building",
-        auto_approved=[_stable(e) for e in auto],
-        build_input_plan=bstep2["input"]["plan_output_id"],
-    )

@@ -209,7 +209,7 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # The consumed tools keep their classes.
     assert {"push_branch", "progress"} <= set(ungated)
     assert {"change_config", "pause_delivery", "resume_delivery"} <= user
-    assert {"amend_delivery", "read_task_notes"} <= user
+    assert {"read_task_notes"} <= user  # 031 Task 14: amend_delivery went
     # end 031 Task 1
     assert not user & set(ungated)
     assert set(STEERING) <= user
@@ -218,9 +218,9 @@ def test_every_orchestrator_tool_is_classified() -> None:
     for name in user:
         source = inspect.getsource(getattr(OrchestratorTools, name))
         assert "_needs_user_message" in source or "_user_wake()" in source, name
-    # Orchestrator control: the four that change a delivery or read worker
+    # Orchestrator control: the ones that change a delivery or read worker
     # text are user-wake tools; progress (Core's own numbers) is not.
-    control = {"pause_delivery", "resume_delivery", "amend_delivery"}
+    control = {"pause_delivery", "resume_delivery"}  # 031 Task 14: no amend
     assert control | {"read_task_notes"} <= user
     assert "progress" in ungated and "progress" not in user
     # 031 Task 2, a deliberate change: the notebook tools after push_branch.
@@ -229,8 +229,12 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # 031 Task 5, a deliberate change: open_pr and finish after those.
     # fullaccess, a deliberate change: the chores and the status read last.
     # 041, a deliberate change: add_repo last, a user-wake tool.
-    assert policy.TOOL_NAMES[-1:] == ("add_repo",) and "add_repo" in user
-    names = policy.TOOL_NAMES[:-1]
+    # orchestrator first, a deliberate change: the read and fetch tools last,
+    # ungated (every wake that handles a worker's question has them).
+    fetch = ("fetch_ref", "gh_api", "place_file")
+    assert policy.TOOL_NAMES[-3:] == fetch and set(fetch) <= set(ungated)
+    assert policy.TOOL_NAMES[-4:-3] == ("add_repo",) and "add_repo" in user
+    names = policy.TOOL_NAMES[:-4]
     # end 041
     assert names[-5:] == (
         "host_command", "trust_git_config", "restart_daemon", "integrations_status",
@@ -256,10 +260,10 @@ def test_every_orchestrator_tool_is_classified() -> None:
     assert tail[-2:] == ("request_plan_approval", "ask_operator")
     assert tail[-4:-2] == ("note", "notebook_read")
     assert tail[-5] == "push_branch"
-    assert tail[-10:-5] == (
+    # 031 Task 14, a deliberate change: amend_delivery went with Deliver.
+    assert tail[-9:-5] == (
         "pause_delivery",
         "resume_delivery",
-        "amend_delivery",
         "read_task_notes",
         "progress",
     )

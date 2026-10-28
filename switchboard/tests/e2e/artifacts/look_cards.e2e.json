@@ -84,14 +84,10 @@
     "state": [
       {
         "children": [],
-        "deliver_step": {
-          "cycle": null,
-          "label": "Plan"
-        },
+        "deliver_step": null,
         "dot": "working",
         "menu": [
-          "Open task",
-          "Stop"
+          "Open task"
         ],
         "preview": "",
         "preview_kind": "none",
@@ -100,29 +96,8 @@
           "open"
         ],
         "state": "working",
-        "step": "planning",
+        "step": "composing",
         "unread": false
-      },
-      {
-        "children": [],
-        "deliver_step": {
-          "cycle": null,
-          "label": "Plan approval"
-        },
-        "dot": "attention",
-        "menu": [
-          "Open task",
-          "Snooze 1 hour"
-        ],
-        "preview": "Make POST /queue answer 409 for a locked task.",
-        "preview_kind": "question",
-        "primary": [
-          "Approve",
-          "approve"
-        ],
-        "state": "needs_you",
-        "step": "plan gate",
-        "unread": true
       },
       {
         "children": [],
@@ -130,16 +105,50 @@
         "dot": "attention",
         "menu": [
           "Open task",
-          "Snooze 1 hour",
-          "Clear"
+          "Snooze 1 hour"
         ],
-        "preview": "",
-        "preview_kind": "none",
+        "preview": "Login with email or SSO?",
+        "preview_kind": "question",
         "primary": [
-          "Open PR",
-          "open_pr"
+          "Answer",
+          "answer"
         ],
         "state": "needs_you",
+        "step": "question",
+        "unread": false
+      },
+      {
+        "children": [],
+        "deliver_step": null,
+        "dot": "attention",
+        "menu": [
+          "Open task",
+          "Snooze 1 hour"
+        ],
+        "preview": "Waiting for your approval",
+        "preview_kind": "question",
+        "primary": [
+          "Answer",
+          "answer"
+        ],
+        "state": "needs_you",
+        "step": "answered: Core's idle question",
+        "unread": false
+      },
+      {
+        "children": [],
+        "deliver_step": null,
+        "dot": "success",
+        "menu": [
+          "Open task"
+        ],
+        "preview": "Waiting for your approval",
+        "preview_kind": "question",
+        "primary": [
+          "Open",
+          "open"
+        ],
+        "state": "done",
         "step": "pr ready",
         "unread": false
       },
@@ -150,8 +159,8 @@
         "menu": [
           "Open task"
         ],
-        "preview": "",
-        "preview_kind": "none",
+        "preview": "Waiting for your approval",
+        "preview_kind": "question",
         "primary": [
           "Open",
           "open"
@@ -159,29 +168,6 @@
         "state": "done",
         "step": "merged",
         "unread": false
-      }
-    ],
-    "step": [
-      {
-        "children": [],
-        "deliver_step": {
-          "cycle": 2,
-          "label": "Build"
-        },
-        "dot": "working",
-        "menu": [
-          "Open task",
-          "Stop"
-        ],
-        "preview": "",
-        "preview_kind": "none",
-        "primary": [
-          "Open",
-          "open"
-        ],
-        "state": "working",
-        "step": "cycle 2",
-        "unread": true
       }
     ],
     "stopped": [
@@ -193,15 +179,15 @@
           "Open task",
           "Snooze 1 hour"
         ],
-        "preview": "Build stalled again (silent): no output, tool call or worktree change for 20 min. The session went quiet; a fresh sessi\u2026",
+        "preview": "boom",
         "preview_kind": "question",
         "primary": [
           "Answer",
           "answer"
         ],
         "state": "needs_you",
-        "step": "stalled twice",
-        "unread": true
+        "step": "failed",
+        "unread": false
       }
     ],
     "unread": [

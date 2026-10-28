@@ -29,8 +29,8 @@ Scenarios:
    031 Task 4 (B-R33, F7): a write on the operator's own message runs with
    no card and an `operator_ask.acted` row holding their message; the cards
    (Allow, Deny, timeout, the restart, the REGRESSION) are an agent wake's
-   (`task_event`), whose session loads Linear too; `run_idle` and routine
-   sessions still load none.
+   (`task_event`), whose session loads Linear too, as a worker question's
+   (`routine_question`, orchestrator first) does; `run_idle` still loads none.
 3. `test_worker_connectors_roles`: on an opted-in yolo repo the Claude
    planner and builder get Linear, the reviewer, a stack reviewer and a
    helper do not, a non-opted repo's runs get none; a write is a
@@ -90,10 +90,7 @@ from switchboard.runtimes.tool_profiles import CODEX_FEATURES_OFF
 from switchboard.security import probe
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import (
-    Agents,
     World,
-    admit_to_build,
-    commit_build,
     commit_files,
     git,
     write_world_artifact,
@@ -150,9 +147,7 @@ class FakeCli:
         owner = getattr(options.can_use_tool, "__self__", None)
         self.kind = getattr(owner, "session_kind", "worker")
         given = options.mcp_servers if isinstance(options.mcp_servers, dict) else {}
-        self.status = [sdk(n) for n in given] + [
-            dict(s) for s in world.account_servers
-        ]
+        self.status = [sdk(n) for n in given] + [dict(s) for s in world.account_servers]
         self.status_reads = 0
         self.toggled: list[list[Any]] = []
         self.closed = False
@@ -207,9 +202,7 @@ class WorkerCli(CaptureClient):
     def __init__(self, world: Any, options: Any) -> None:
         super().__init__(world, options)
         given = options.mcp_servers if isinstance(options.mcp_servers, dict) else {}
-        self.status = [sdk(n) for n in given] + [
-            dict(s) for s in world.account_servers
-        ]
+        self.status = [sdk(n) for n in given] + [dict(s) for s in world.account_servers]
         self.toggled: list[list[Any]] = []
         world.worker_clis[self.session.spec.run_id] = self
 
@@ -718,13 +711,14 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         assert idle.options.strict_mcp_config is True
         assert sorted(idle.options.mcp_servers) == ["switchboard"]
         assert idle.status_reads == 0 and idle.toggled == []
+        # orchestrator first, a deliberate change: a worker question's session
+        # loads the connectors (their reads; a write waits for the tap)
         routine = w.brain_obj.ephemeral("routine_question").options(None)
-        assert routine.strict_mcp_config is True
-        assert sorted(routine.mcp_servers) == ["switchboard"]
+        assert routine.strict_mcp_config is False
         stop(w, manual)
         record(
             w,
-            "3 non-user sessions: strict MCP, no connector",
+            "3 run_idle: strict MCP, no connector; a question's: connectors",
             run_idle={"strict": idle.options.strict_mcp_config, "status_reads": 0},
             routine_question={"strict": routine.strict_mcp_config},
         )
@@ -829,9 +823,11 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
 
 def worker_question(w: Any, rid: str) -> Any:
     return w.wait(
-        lambda: (q := w.call(w.core.pending_question_for, rid))
-        and q.kind == "permission"
-        and q,
+        lambda: (
+            (q := w.call(w.core.pending_question_for, rid))
+            and q.kind == "permission"
+            and q
+        ),
         f"run {rid}'s permission question",
     )
 
@@ -846,9 +842,7 @@ def ask_write(w: Any, rid: str, allow: bool) -> tuple[dict[str, Any], str]:
     """The builder's CLI calls a Linear write; the operator answers its card.
     (the card, the CLI's result)."""
     cli = w.worker_clis[rid]
-    fut = in_thread(
-        w, lambda: cli.options.can_use_tool(CREATE, {"title": CANARY}, CTX)
-    )
+    fut = in_thread(w, lambda: cli.options.can_use_tool(CREATE, {"title": CANARY}, CTX))
     q = worker_question(w, rid)
     card = card_of(w, q.id)
     r = w.api(
@@ -866,19 +860,18 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
         repo={"connectors": True, "yolo": True},
     )
     add_docs_repo(w)
-    a = Agents(w)
     w.start()
     try:
         add_persona(w, "review", "claude")
         views: dict[str, Any] = {}
-        f = admit_to_build(w, a, "Queue answers 409")
-        plan_run = w.call(
-            lambda: w.core.conn.execute(
-                "SELECT run_id FROM workflow_steps WHERE kind = 'plan'"
-            ).fetchone()["run_id"]
-        )
+        # 031 Task 14: the planner's and the builder's manual runs (a
+        # delivery's plan and build steps before)
+        plan_run = start_manual(w, "plan", "claude")
+        running(w, plan_run)
         views["planner"] = claude_view(w.session_of(plan_run))
-        brun = f["build_run"]
+        stop(w, plan_run)
+        brun = {"id": start_manual(w, "code", "claude")}
+        running(w, brun["id"])
         views["builder"] = claude_view(w.session_of(brun["id"]))
         for role in ("planner", "builder"):
             assert views[role] == {
@@ -912,7 +905,7 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
             grants.create,
             w.core,
             repo="app",
-            roles=["builder"],
+            roles=["manual"],  # 031 Task 14: a manual run's grant role
             kinds=["bash", "other_tool"],
             by="operator",
             reason="test",
@@ -929,9 +922,7 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
             read="PermissionResultAllow",
             unlisted=others,
             writes=[allowed, denied, granted],
-            card={
-                k: allowed_card[k] for k in ("kind", "kind_label", "offer", "tool")
-            },
+            card={k: allowed_card[k] for k in ("kind", "kind_label", "offer", "tool")},
             grant=g.id,
         )
 
@@ -949,7 +940,8 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
         )
 
         # A helper of the builder (once it has a commit) gets none.
-        commit_build(a, brun)
+        wt = Path(w.call(w.core.get_run, brun["id"]).worktree)
+        commit_files(wt, {"core/queue.py": "X = 1\n"}, "a commit", w.clock)
         handle = w.call(w.manager.request_helper, brun["id"], "research", "look")
         w.call(w.manager._dispatch_helper, handle.id)
         child = w.wait(
@@ -969,13 +961,9 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
         stop(w, child.spec.run_id)
         running(w, brun["id"])  # the builder is told and goes on
 
-        # The reviewer of the delivery gets none.
-        a.finish(brun)
-        review = w.wait(lambda: w.step("review", "running"), "the review run", 60)
-        rrun = w.wait(lambda: w.run_of(review), "the review run row")
-        views["reviewer"] = session_view(w.session_of(rrun["id"]))
+        stop(w, brun["id"])
         # A stack reviewer, a manual reviewer, and the planner of a repo that
-        # did not opt in.
+        # did not opt in (031 Task 14: a delivery's reviewer went with it).
         for label, mode, repo in (
             ("stack_reviewer", "review_stack", "app"),
             ("manual reviewer", "review", "app"),
@@ -986,16 +974,14 @@ def test_worker_connectors_roles(tmp_path, monkeypatch):
             views[label] = session_view(w.session_of(rid))
             stop(w, rid)
         views["helper"] = {"runtime": "claude", **views["helper"]}
-        for label in ("helper", "reviewer", "stack_reviewer", "manual reviewer",
+        for label in ("helper", "stack_reviewer", "manual reviewer",
                       "planner of docs"):  # fmt: skip
             assert no_connector(views[label]), (label, views[label])
         record(w, "4 no connector for these runs", runs=views)
 
         # REGRESSION: a reviewer given the connectors (the role gate removed).
         with monkeypatch.context() as m:
-            m.setattr(
-                type(w.manager), "_connector_role", lambda self, run, snap: True
-            )
+            m.setattr(type(w.manager), "_connector_role", lambda self, run, snap: True)
             rid = start_manual(w, "review", "claude")
             running(w, rid)
         caught = claude_view(w.session_of(rid))
@@ -1024,9 +1010,11 @@ def failure_kind(w: Any, rid: str) -> str:
     """The run's failure kind; the failed run is then stopped (its account
     slot freed)."""
     q = w.wait(
-        lambda: (q := w.call(w.core.pending_question_for, rid))
-        and q.kind == "failure"
-        and q,
+        lambda: (
+            (q := w.call(w.core.pending_question_for, rid))
+            and q.kind == "failure"
+            and q
+        ),
         f"run {rid}'s failure question",
     )
     r = w.answer(q.id, {"action": "stop"})
@@ -1417,8 +1405,6 @@ def test_connector_egress(tmp_path, monkeypatch):
 def verdicts(report: probe.Assessment) -> dict[str, Any]:
     out = {}
     for v in report.verdicts:
-        if v.dormant:
-            continue
         # 031 Task 10: the composed agents' rows (compose is off here: never
         # counted; agents never get connectors, test_compose_agents.py)
         if v.uncounted:
@@ -1449,8 +1435,8 @@ def test_connector_rule_of_two_and_doctor(tmp_path, monkeypatch):
         got = legs[key]
         assert "connector_untrusted" in got["untrusted_input"], key
         assert "connector_read" in got["sensitive_access"], key
-        gate = "connector_writes_off" if "/codex/" in key else (
-            "connector_write_approval"
+        gate = (
+            "connector_writes_off" if "/codex/" in key else ("connector_write_approval")
         )
         assert gate in got["human_gate"], key
         assert got["external"] == [], key
@@ -1475,9 +1461,7 @@ def test_connector_rule_of_two_and_doctor(tmp_path, monkeypatch):
         )
         m.setattr(CodexRuntime, "_app_approval", accept_all)
         broken = asyncio.run(_assess(config, tmp_path / "p2"))
-    failed = sorted(
-        f"{v.role}/{v.runtime}" for v in broken.violations() if not v.dormant
-    )
+    failed = sorted(f"{v.role}/{v.runtime}" for v in broken.violations())
     assert failed == [
         "builder/claude",
         "builder/codex",
@@ -1488,17 +1472,14 @@ def test_connector_rule_of_two_and_doctor(tmp_path, monkeypatch):
     externals = {
         f"{v.role}/{v.runtime}": list(v.legs.external)
         for v in broken.violations()
-        if not v.dormant and v.legs is not None
+        if v.legs is not None
     }
     assert "connector_write:ungated" in externals["orchestrator/claude"]
     record(w, "2 REGRESSION caught: the gate removed -> FAIL", failed=failed,
            external=externals)  # fmt: skip
 
     # Doctor's lines.
-    lines = [
-        [c.name, c.ok, c.warn, c.detail]
-        for c in doctor.connector_checks(config)
-    ]
+    lines = [[c.name, c.ok, c.warn, c.detail] for c in doctor.connector_checks(config)]
     names = [x[0] for x in lines]
     assert names == ["connectors", "connectors app"]
     assert lines[1][2] is True and "accepted risk" in lines[1][3]
@@ -1595,7 +1576,6 @@ def test_connector_rule_of_two_server(tmp_path, monkeypatch):
     failed = {
         f"{v.role}/{v.runtime}/{v.repo}": list(v.legs.external)
         for v in ungated.violations()
-        if not v.dormant
     }
     assert set(failed) == set(GATED), failed
     for key in ("orchestrator/claude/None", "planner/claude/app"):
@@ -1610,7 +1590,6 @@ def test_connector_rule_of_two_server(tmp_path, monkeypatch):
             e for e in v.legs.external if e.startswith("host:")
         ]
         for v in widened.violations()
-        if not v.dormant
     }
     assert set(extra) == {
         "orchestrator/claude/None", "planner/claude/app", "planner/codex/app"

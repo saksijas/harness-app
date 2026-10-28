@@ -46,7 +46,6 @@
     "codex": [
       {
         "dynamic_tools": [
-          "ask_orchestrator",
           "request_agent"
         ],
         "helper_tool_events": [
@@ -66,34 +65,11 @@
           "state": "refused"
         },
         "rule_of_two_dynamic_widenings": [],
-        "step": "Codex: request_agent next to ask_orchestrator; rule of two passes",
+        "step": "Codex: request_agent; rule of two passes",
         "unknown_tool_still_flagged": true
       }
     ],
     "gating": [
-      {
-        "build": {
-          "helper_tool": true,
-          "routine_tool": true
-        },
-        "correction": {
-          "helper_tool": true,
-          "routine_tool": true
-        },
-        "plan": {
-          "helper_tool": true,
-          "routine_tool": true
-        },
-        "rereview": {
-          "helper_tool": false,
-          "routine_tool": false
-        },
-        "review": {
-          "helper_tool": false,
-          "routine_tool": false
-        },
-        "step": "1 delivery steps: planner, builder and correction get request_agent; review and re-review get neither tool"
-      },
       {
         "claude_mcp_servers": [
           "switchboard_worker"

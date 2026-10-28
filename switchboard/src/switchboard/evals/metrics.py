@@ -1,13 +1,13 @@
 """An eval attempt's metrics (draft §3.3), read from its eval database's
 rows, never from agent text (P3 Task 5).
 
-`metrics(core, wf_id, budget)` gives the result row's numbers: the review
-verdict; cycles, fix-ups, rebuilds, plan revisions and restarts (from the
-workflow and its steps); stalls (the `stalls` rows); agent minutes, tokens,
-cost and `cost_complete` (`usage.budget`, i.e. `task_budgets`); wall minutes
-(the workflow's own timestamps); capacity-wait minutes (the `step.state`
-events into and out of `waiting_capacity`); and the models, runtimes and
-accounts its runs used.
+031 Task 14: an attempt is a composed task (B replaced Deliver), so
+`metrics_composed` gives the result row's numbers: stalls (the `stalls`
+rows); agent minutes, tokens, cost and `cost_complete` (`usage.budget`,
+i.e. `task_budgets`); wall minutes (the workflow's own timestamps); and the
+models, runtimes and accounts its runs used. Deliver's own counters (review
+verdict, cycles, fix-ups, rebuilds, plan revisions, restarts, capacity
+wait) stay in the row as 0 or None, so old Deliver rows still compare.
 
 031 Task 12 (B-R23, F21): `interrupts` (both workflows) counts the
 attention gate's interrupts of the task and its children except `pr.ready`
@@ -22,8 +22,8 @@ A routine question the orchestrator answered without escalating never
 reached the operator. `metrics_composed` gives a composed task's row the
 same keys.
 
-`persona_snapshots` resolves the delivery roles' personas as the eval
-database holds them (after R9), for the fingerprint's persona-set digest.
+`persona_snapshots` reads each role's default persona as the eval database
+holds it (after R9), for the fingerprint's persona-set digest.
 `spend_of_db` is what a crashed attempt's database recorded as spent.
 """
 
@@ -50,77 +50,6 @@ def _rows(core: Any, sql: str, *args: Any) -> list[sqlite3.Row]:
     return core.conn.execute(sql, args).fetchall()
 
 
-def metrics(core: Any, wf_id: str, budget: BudgetSettings) -> dict[str, Any]:
-    from switchboard.core import usage
-    from switchboard.workflow import records
-
-    wf = records.get_workflow(core, wf_id)
-    steps = records.steps_of(core, wf_id)
-    purposes = [(s.kind, s.purpose) for s in steps]
-    runs = _rows(
-        core,
-        "SELECT * FROM runs WHERE task_id = ? ORDER BY created_at, rowid",
-        wf.task_id,
-    )
-    models = set()
-    for r in runs:
-        try:
-            snap = json.loads(r["persona_json"] or "{}")
-        except ValueError:
-            snap = {}
-        models.add(snap.get("model") or "default")
-    verdicts = _rows(
-        core,
-        "SELECT v.verdict, v.status FROM verdicts v JOIN candidates c"
-        " ON c.id = v.candidate_id WHERE c.workflow_id = ?"
-        " ORDER BY v.created_at, v.rowid",
-        wf_id,
-    )
-    waits = 0.0
-    opened: dict[str, str] = {}
-    for e in _rows(
-        core,
-        "SELECT data_json, at FROM events WHERE subject_type = 'workflow'"
-        " AND subject_id = ? AND kind = 'step.state' ORDER BY id",
-        wf_id,
-    ):
-        data = json.loads(e["data_json"] or "{}")
-        sid = data.get("step_id")
-        if sid in opened:
-            waits += _minutes(opened.pop(sid), e["at"])
-        if data.get("to") == "waiting_capacity":
-            opened[sid] = e["at"]
-    stalls = _rows(core, "SELECT count(*) FROM stalls WHERE task_id = ?", wf.task_id)
-    b = usage.budget(core, wf.task_id, budget)
-    return {
-        "workflow_id": wf_id,
-        "workflow_status": wf.status,
-        "review_verdict": (
-            {"verdict": verdicts[-1]["verdict"], "status": verdicts[-1]["status"]}
-            if verdicts
-            else None
-        ),
-        "cycles_used": wf.cycles_used,
-        "fixups": sum(1 for _, p in purposes if p == "fixup"),
-        "rebuilds": wf.rebuilds_used,
-        "plan_revisions": sum(
-            1 for k, p in purposes if k == "plan" and p == "revision"
-        ),
-        "restarts": sum(1 for _, p in purposes if p == "restart"),
-        "stalls": int(stalls[0][0]),
-        "agent_minutes": round(b.minutes, 2),
-        "wall_minutes": _minutes(wf.created_at, wf.updated_at),
-        "capacity_wait_minutes": round(waits, 2),
-        "tokens": b.tokens,
-        "cost_usd": round(b.cost_usd, 6),
-        "cost_complete": b.cost_complete,
-        "models": sorted(models),
-        "runtimes": sorted({r["runtime"] for r in runs}),
-        "accounts": sorted({r["account"] for r in runs if r["account"]}),
-        "interrupts": interrupts(core, wf.task_id),  # 031 Task 12
-    }
-
-
 # 031 Task 12
 NOT_COUNTED = ("pr.ready", "pr.merged")
 PUBLISH_ACTIONS = ("push_branch", "open_pr", "finish")
@@ -130,7 +59,7 @@ def interrupts(core: Any, task_id: str) -> int:
     """The interrupts of the task and its children, without NOT_COUNTED,
     one per gate key (see the module docstring)."""
     from switchboard import attention_store
-    from switchboard.core.models import ROUTINE_KIND, Question
+    from switchboard.core.models import Question, orchestrator_first
 
     family = "(SELECT id FROM tasks WHERE id = ? OR parent_id = ?)"
     marks = ", ".join("?" * len(NOT_COUNTED))
@@ -159,7 +88,7 @@ def interrupts(core: Any, task_id: str) -> int:
     ]
     for q in asked:
         orchestrator_only = (
-            q.kind == ROUTINE_KIND
+            orchestrator_first(q)  # orchestrator first: decision, failure too
             and q.body.get("escalated") is not True
             and q.answered_by == "orchestrator"
         )
@@ -251,16 +180,17 @@ def run_cwds(core: Any, task_id: str) -> dict[str, str]:
 
 
 def persona_snapshots(core: Any, manager: Any) -> dict[str, str]:
-    """role -> `PersonaSnapshot.to_json()` of the delivery's default
-    personas in this database."""
+    """role -> `PersonaSnapshot.to_json()` of each role's default persona in
+    this database (031 Task 14: read directly, as Deliver's admission
+    resolved them; a role with no persona is left out)."""
     from switchboard.core import persona_resolve
-    from switchboard.workflow import intake
 
-    ids, _ = intake.resolve_personas(core, manager, intake.DeliveryPersonas())
-    return {
-        role: persona_resolve.snapshot_for_persona(core, ids[role], mode).to_json()
-        for role, mode in ROLE_MODES.items()
-    }
+    out = {}
+    for role, mode in ROLE_MODES.items():
+        p = persona_resolve.default_persona(core, mode)
+        if p is not None:
+            out[role] = persona_resolve.snapshot_for_persona(core, p.id, mode).to_json()
+    return out
 
 
 def spend_of_db(db: Path) -> float:

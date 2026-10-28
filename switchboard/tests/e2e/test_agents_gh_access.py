@@ -7,8 +7,8 @@ The operator's environment carries GH_TOKEN (`gho_fullaccess_test_token`).
 
 Failure modes written down before the code:
 1. a role on `app` gets no gh, or the wrong level: planner, reviewer,
-   helper and composed read agent must be `read`; the delivery's builder
-   `act`;
+   helper and composed read agent must be `read`; the builder `act` (031
+   Task 14: the planner's and the builder's manual runs);
 2. a run gets gh where it must not: a Pair author, `lib`, a server;
 3. the credential is not the daemon's: GH_CONFIG_DIR missing, or an operator
    token (GH_TOKEN, GITHUB_TOKEN) still set, so gh would act as the
@@ -29,7 +29,7 @@ from switchboard.core import agent_gh
 from switchboard.runtimes.egress import AGENT_GH_HOSTS
 from tests.e2e.fa_harness import GH_TOKEN, effective_env
 from tests.e2e.gh_harness import LIB_SLUG, GhWorld
-from tests.e2e.m4_harness import SLUG, Agents, codex_script, to_build_gated
+from tests.e2e.m4_harness import SLUG, codex_script
 from tests.e2e.test_full_access import write_config
 
 ARTIFACT = "agents_gh_access"
@@ -65,12 +65,10 @@ def test_agents_gh_access(tmp_path, monkeypatch) -> None:
     w.start()
     try:
         assert os.environ["GH_TOKEN"] == GH_TOKEN  # the operator's, in the env
-        # 1. the delivery on app: the planner reads, the builder acts
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (agents gh)")
-        plan_step = next(s for s in w.steps() if s["kind"] == "plan")
-        planner = w.run_of(plan_step)["id"]
-        builder = f["build_run"]["id"]
+        # 1. app: the planner reads, the builder acts (031 Task 14: their
+        # manual runs; a delivery's plan and build steps before)
+        planner = w.start_on("Planner on app (delivery's)", "app", mode="plan")["id"]
+        task, builder = w.manual_builder("Queue 409 (agents gh)")
         planner_facts = gh_facts(w, planner)
         assert w.gh_of(planner) == ["read", None]
         assert planner_facts == {
@@ -88,7 +86,7 @@ def test_agents_gh_access(tmp_path, monkeypatch) -> None:
         assert spec.gh.registered_slugs == (SLUG, LIB_SLUG)
         assert spec.gh.credential.describe() == "gh_config_dir"
         w.record(
-            "1 app's delivery: the planner reads, the builder acts (no PR yet);"
+            "1 app: the planner reads, the builder acts (no PR yet);"
             " the daemon's login, operator tokens blanked",
             planner=w.gh_of(planner), planner_env=planner_facts,
             builder=w.gh_of(builder),
@@ -100,9 +98,9 @@ def test_agents_gh_access(tmp_path, monkeypatch) -> None:
 
         # 2. the own PR is read at every open: Core adopts PR #7, the
         # builder's next spec has it
-        w.own_pr(f["task"], 7)
+        w.own_pr(task, 7)
         assert w.gh_of(builder) == ["act", f"{SLUG}#7"]
-        assert w.spec(builder).gh.own_pr.head_ref == w.branch_of(f["task"])
+        assert w.spec(builder).gh.own_pr.head_ref == w.branch_of(task)
         events = w.run_events(builder, agent_gh.ACCESS_EVENT)
         assert events == [
             {"level": "act", "login_source": "gh_config_dir", "own_pr": None}

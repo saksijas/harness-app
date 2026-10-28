@@ -9,11 +9,30 @@
       "base_sha": "sha1",
       "branch": "sb/t1",
       "bundle": "candidate.bundle",
-      "candidate_id": "cd1",
-      "candidate_seq": 1,
+      "candidate_id": null,
+      "candidate_seq": null,
       "clone_path": "<tmp>/eval-state/repos/fixture",
       "head_sha": "sha2",
       "not_approved": false,
+      "pr": {
+        "base": "main",
+        "body_sha256": "e5dbaaeab2c7dd1b7facdf9b98f8e246a240eae53020ec1fe410d4856d259066",
+        "branch": "sb/t1",
+        "draft": false,
+        "head_sha": "sha2",
+        "number": null,
+        "title": "Add mul",
+        "url": "eval-capture:t1"
+      },
+      "pushes": [
+        {
+          "branch": "sb/t1",
+          "commits": 2,
+          "head_sha": "sha2",
+          "seq": 1,
+          "source_task": "t2"
+        }
+      ],
       "repo": "fixture",
       "schema": "switchboard.eval_capture/1",
       "target_sha": "sha1",
@@ -53,7 +72,7 @@
         20000,
         29999
       ],
-      "orchestrator_on": false,
+      "orchestrator_on": true,
       "personas_switched_to_claude": [
         "Reviewer",
         "Pair Reviewer"
@@ -77,18 +96,12 @@
       "telegram_chat_id": null
     },
     "fake_gh_calls": 0,
-    "gh_calls": [
-      [
-        "api",
-        "user"
-      ]
-    ],
+    "gh_calls": [],
     "gh_cli_refusals": false,
     "live_db_unchanged": true,
     "live_remote_unchanged": true,
     "mirror_refs_unchanged": true,
     "outbound": [],
-    "publish_step": "succeeded",
     "step": "eval delivery",
     "task": "done",
     "workflow": "delivered"

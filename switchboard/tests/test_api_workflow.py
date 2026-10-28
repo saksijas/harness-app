@@ -3,6 +3,13 @@ RunManager, DeliveryEngine and AgentSteps, a real git repo behind a bare
 "GitHub" remote, the fake gh, FakeRuntime workers), served by the real
 `api_router` (its Tailscale + same-origin guards and the trimmed 422s).
 
+031 Task 14: Deliver went with B. A delivery's creation, its refusals and
+its plan edit went with it ((3), (4) and the M4 Wave 3 minors M4 and M6); a
+dashboard deliver task is a composed task (tests/e2e/
+test_compose_replaces_deliver.py). What a past delivery shows (its outputs,
+candidates, receipts, verdicts, PR, timeline and the inbox) stays, read
+from history rows (`world.history_delivery`).
+
 Failure modes, written down first (plan Task 17):
 (1) a manual task's detail changes shape: anything but `delivery: null` is
     added, or a field named `workflow` appears (plan review I8);
@@ -73,6 +80,7 @@ def counts(core):
 
 
 async def create(api, world, **over):
+    """POST /api/tasks with mode deliver (031 Task 14: a composed task)."""
     body = {
         "title": "Add a health endpoint",
         "repo": "app",
@@ -86,58 +94,7 @@ async def create(api, world, **over):
     return r
 
 
-async def at_gate(api, world):
-    """A delivery created through the API, its plan written by the scripted
-    agent: the gate question is pending."""
-    world.admittable()
-    r = await create(api, world)
-    assert r.status_code == 201, r.text
-    task_id = r.json()["id"]
-    wf = rec.workflow_for_task(world.core, task_id)
-    step = world.open_step(wf.id)
-    assert step.kind == "plan" and step.state == "running"
-    world.agent.write_plan(step.id)
-    await world.agent.finish(step.id)
-    q = world.question(wf.id)
-    assert q is not None and q.body["gate"] == "plan"
-    return task_id, wf.id, q
-
-
 # --- (4) creation, refusal, start --------------------------------------------
-
-
-async def test_deliver_task_creation_and_detail(api, world):
-    world.admittable()
-    r = await create(api, world)
-    assert r.status_code == 201, r.text
-    created = r.json()
-    assert created["mode"] == "deliver" and created["refused"] is None
-    assert created["note"] is None
-    d = (await api.get(f"/api/tasks/{created['id']}")).json()
-    delivery = d["delivery"]
-    assert delivery["status"] == "active"
-    assert delivery["open_step"]["kind"] == "plan"
-    assert delivery["open_step"]["state"] == "running"
-    assert {k: (v["name"], v["runtime"]) for k, v in delivery["personas"].items()} == {
-        "plan": ("Planner", "claude"),
-        "build": ("Builder", "claude"),
-        "review": ("Reviewer", "codex"),
-    }
-    assert delivery["repo_slug"] == "octo/app"
-    assert delivery["branch"] == f"sb/{created['id']}"
-    assert delivery["start_sha"] == world.remote_head()
-    assert (delivery["admitted_by"], delivery["admitted_via"]) == ("operator", "api")
-    assert delivery["source"] == "form"
-    assert delivery["pr"] is None and delivery["plans"] == []
-    assert [s["kind"] for s in delivery["steps"]] == ["plan"]
-    # The workflow's events are merged into the task's timeline.
-    kinds = [e["kind"] for e in d["events"]]
-    assert "intake.brief" in kinds and "task.created" in kinds
-    # plan review I8 kept `workflow` for the tasks.workflow column; 031 Task
-    # 10 (deliberate) exposes exactly that column (the composed task's page)
-    assert d["workflow"] == "deliver"
-    same = (await api.get(f"/api/workflows/{delivery['id']}")).json()
-    assert same["id"] == delivery["id"] and same["status"] == "active"
 
 
 # M4 final product: a delivery's timeline is capped (a long-lived workflow
@@ -160,46 +117,6 @@ async def test_delivery_timeline_keeps_the_newest_events_and_says_so(api, world)
     assert d["events"][0]["n"] == 20
 
 
-async def test_deliver_refusal_is_422_and_writes_nothing(api, world):
-    world.admittable()
-    world.break_("no_codex_account")
-    before = counts(world.core)
-    listed = (await api.get("/api/tasks")).json()
-    r = await create(api, world)
-    assert r.status_code == 422, r.text
-    detail = r.json()["detail"]
-    assert "codex" in detail["reason"] and detail["fix"]
-    assert "fix:" in detail["message"]
-    assert counts(world.core) == before
-    assert (await api.get("/api/tasks")).json() == listed
-
-
-async def test_start_refused_after_creation_names_the_task(api, world):
-    world.admittable()
-    world.break_("remote_gone")
-    r = await create(api, world)
-    assert r.status_code == 201, r.text
-    created = r.json()
-    refused = created["refused"]
-    assert refused["task_id"] == created["id"] and "do not create" in refused["note"]
-    assert "fetch" in refused["error"] and created["note"] == refused["error"]
-    wf = rec.workflow_for_task(world.core, created["id"])
-    assert wf.status == "draft" and counts(world.core)["tasks"] == 1
-    # Starting the same task again is still refused (422, both parts) ...
-    r = await api.post(f"/api/tasks/{created['id']}/start-delivery")
-    assert r.status_code == 422 and r.json()["detail"]["task_id"] == created["id"]
-    assert r.json()["detail"]["fix"]
-    # ... and works once the remote is back; never a second task.
-    world.fix("remote_gone")
-    r = await api.post(f"/api/tasks/{created['id']}/start-delivery")
-    await world.settle()
-    assert r.status_code == 200, r.text
-    assert rec.get_workflow(world.core, wf.id).status == "active"
-    assert counts(world.core)["tasks"] == 1
-    r = await api.post(f"/api/tasks/{created['id']}/start-delivery")
-    assert r.status_code == 409
-
-
 async def test_start_delivery_on_a_manual_task_is_409(api, world):
     t = world.core.create_task("manual", "app", body="x")
     r = await api.post(f"/api/tasks/{t.id}/start-delivery")
@@ -208,106 +125,22 @@ async def test_start_delivery_on_a_manual_task_is_409(api, world):
     assert r.status_code == 404
 
 
-async def test_deliver_with_explicit_runtime_is_422(api, world):
-    world.admittable()
-    before = counts(world.core)
-    r = await create(api, world, runtime="claude")
-    assert r.status_code == 422 and counts(world.core) == before
-
-
 # --- (3) plan edit and the gate ----------------------------------------------
-
-
-async def test_plan_edit_and_stale_approve(api, world):
-    task_id, wf_id, q = await at_gate(api, world)
-    v1 = q.body["plan_output_id"]
-    r = await api.put(
-        f"/api/workflows/{wf_id}/plan",
-        json={"markdown": "# Plan\n\n1. Do it my way.\n", "summary_plain": "Mine."},
-    )
-    assert r.status_code == 200, r.text
-    v2 = r.json()
-    assert (v2["version"], v2["author"], v2["status"]) == (2, "operator", "accepted")
-    assert v2["text"].startswith("# Plan") and v2["body"]["summary_plain"] == "Mine."
-    assert v2["step_id"] == q.step_id  # attached to the pending gate step
-    # The edit does not answer the gate.
-    assert world.question(wf_id).id == q.id
-    d = (await api.get(f"/api/tasks/{task_id}")).json()["delivery"]
-    assert d["latest_plan_id"] == v2["id"] and d["question_id"] == q.id
-    assert [(p["version"], p["author"]) for p in d["plans"]] == [
-        (1, "agent"),
-        (2, "operator"),
-    ]
-    assert d["status"] == "waiting_operator"
-    edited = [
-        e
-        for e in world.core.events_for("workflow", wf_id)
-        if e["kind"] == "plan.edited"
-    ]
-    assert edited and edited[0]["author"] == "operator"
-    # The orchestrator never approves (Core refusal, whatever path).
-    with pytest.raises(ValueError):
-        await world.manager.answer(
-            q.id, {"action": "approve"}, by="orchestrator", via="telegram"
-        )
-    # Approving version 1 is stale: 409 naming the latest.
-    r = await api.post(
-        f"/api/questions/{q.id}/answer",
-        json={"answer": {"action": "approve", "plan_output_id": v1}},
-    )
-    assert r.status_code == 409, r.text
-    assert r.json()["detail"]["latest_plan_output_id"] == v2["id"]
-    r = await api.post(
-        f"/api/questions/{q.id}/answer",
-        json={"answer": {"action": "approve", "plan_output_id": v2["id"]}},
-    )
-    await world.settle()
-    assert r.status_code == 200, r.text
-    d = (await api.get(f"/api/tasks/{task_id}")).json()["delivery"]
-    assert d["approved_plan_id"] == v2["id"]
-    assert d["open_step"]["kind"] == "build"
-    # The approved operator plan reaches the builder.
-    assert "Do it my way." in world.agent.prompt(d["open_step"]["id"])
-
-
-async def test_second_edit_is_max_version_plus_one(api, world):
-    _, wf_id, _ = await at_gate(api, world)
-    for n in (2, 3):
-        r = await api.put(f"/api/workflows/{wf_id}/plan", json={"markdown": f"v{n}"})
-        assert r.json()["version"] == n
-    assert rec.latest_plan(world.core, wf_id).version == 3
-
-
-async def test_plan_edit_without_gate_is_409(api, world):
-    world.admittable()
-    r = await create(api, world)
-    wf = rec.workflow_for_task(world.core, r.json()["id"])
-    before = counts(world.core)
-    r = await api.put(f"/api/workflows/{wf.id}/plan", json={"markdown": "# x"})
-    assert r.status_code == 409
-    assert rec.accepted_plans(world.core, wf.id) == [] and counts(world.core) == before
-    r = await api.put("/api/workflows/wf_nope/plan", json={"markdown": "# x"})
-    assert r.status_code == 404
-
-
-async def test_huge_plan_is_a_trimmed_422(api, world):
-    _, wf_id, _ = await at_gate(api, world)
-    r = await api.put(f"/api/workflows/{wf_id}/plan", json={"markdown": "x" * 300_000})
-    assert r.status_code == 422 and len(r.content) < 2000
-    r = await api.put(
-        f"/api/workflows/{wf_id}/plan", json={"markdown": "x", "author": "agent"}
-    )
-    assert r.status_code == 422  # extra keys are refused
-    assert rec.latest_plan(world.core, wf_id).version == 1
 
 
 # --- (2) outputs ---------------------------------------------------------------
 
 
 async def test_output_of_another_workflow_is_404(api, world):
-    _, wf_a, q = await at_gate(api, world)
-    other = world.deliver(title="Another")
-    plan_a = q.body["plan_output_id"]
+    a = world.history_delivery()
+    other = world.history_delivery(title="Another")
+    wf_a = a.wf_id
+    plan_a = transitions.record_output(
+        world.core, wf_id=wf_a, step_id=a.first_step_id, run_id=None,
+        kind="plan", schema="switchboard.plan/1", author="agent",
+        status="accepted", body={"summary_plain": "Plan"}, text="# Plan",
+        sha256="0" * 64, problems=[], version=1,
+    )  # fmt: skip
     r = await api.get(f"/api/workflows/{wf_a}/outputs/{plan_a}")
     assert r.status_code == 200 and r.json()["kind"] == "plan"
     assert r.json()["schema_id"] == "switchboard.plan/1"
@@ -432,7 +265,7 @@ def seed_rows(world, wf_id, n=6, receipts=3):
 
 
 async def test_candidates_receipts_and_verdicts(api, world):
-    d = world.deliver()
+    d = world.history_delivery()
     cands = seed_rows(world, d.wf_id)
     queries: list[str] = []
     world.core.conn.set_trace_callback(queries.append)
@@ -475,7 +308,7 @@ async def test_candidates_receipts_and_verdicts(api, world):
 
 
 async def test_inbox_lists_delivered_with_pr(api, world):
-    d = world.deliver(title="Shipped")
+    d = world.history_delivery(title="Shipped")
     seed_rows(world, d.wf_id, n=1, receipts=1)
     world.core.conn.execute(
         "UPDATE workflows SET status = 'delivered' WHERE id = ?", (d.wf_id,)
@@ -497,15 +330,14 @@ async def test_inbox_lists_delivered_with_pr(api, world):
 
 
 async def test_workflow_routes_keep_the_guards(api, world):
-    d = world.deliver()
+    d = world.history_delivery()
     r = await api.get(
         f"/api/workflows/{d.wf_id}", headers={"Tailscale-User-Login": "x"}
     )
     assert r.status_code == 403
-    r = await api.put(
-        f"/api/workflows/{d.wf_id}/plan",
-        json={"markdown": "x"},
-        headers={"Sec-Fetch-Site": "cross-site"},
+    r = await api.get(
+        f"/api/workflows/{d.wf_id}/candidates",
+        headers={"Sec-Fetch-Site": "cross-site", "Tailscale-User-Login": "x"},
     )
     assert r.status_code == 403
     r = await api.post(
@@ -547,38 +379,15 @@ async def test_repos_lists_validation_and_slug(api, world):
 
 # --- M4 Wave 3 review B (T17 minors) -------------------------------------------
 # Failure modes, written before the fixes:
-# (M4) a plan edit stores more than MD_CAP UTF-8 bytes (characters counted),
-#      a blank plan, an empty summary or a NUL;
+# (M4) (031 Task 14: the plan edit went with Deliver)
 # (M5) a delivery's timeline shows a workspace's filesystem path; an op or a
 #      step error shows a secret;
-# (M6) the deliver branch of POST /api/tasks answers its own 422s with a bare
-#      string instead of {reason, fix, message};
+# (M6) (031 Task 14: the deliver branch of POST /api/tasks is a composed task)
 # (M7) the inbox reads publication ops once per delivered workflow.
 
 
-async def test_plan_edit_bounds(api, world):
-    from switchboard.workflow.outputs import MD_CAP
-
-    _task_id, wf_id, _q = await at_gate(api, world)
-    url = f"/api/workflows/{wf_id}/plan"
-    before = len(rec.accepted_plans(world.core, wf_id))
-    for body in (
-        {"markdown": "é" * (MD_CAP // 2 + 1)},  # under 200k chars, over MD_CAP bytes
-        {"markdown": "  \n\t "},
-        {"markdown": "# ok", "summary_plain": ""},
-        {"markdown": "# ok\x00"},
-        {"markdown": "# ok", "summary_plain": "x\x00y"},
-    ):
-        r = await api.put(url, json=body)
-        assert r.status_code == 422, (body.get("summary_plain"), r.text[:200])
-        assert len(r.content) < 2000
-    assert len(rec.accepted_plans(world.core, wf_id)) == before
-    ok = await api.put(url, json={"markdown": "é" * (MD_CAP // 2)})
-    assert ok.status_code == 200, ok.text[:300]
-
-
 async def test_timeline_and_errors_hide_paths_and_secrets(api, world):
-    d = world.deliver()
+    d = world.history_delivery()
     seed_rows(world, d.wf_id, n=1, receipts=1)
     ws = Path("/private/state/worktrees/app/secret-place")
     with world.core.tx():
@@ -603,24 +412,9 @@ async def test_timeline_and_errors_hide_paths_and_secrets(api, world):
     assert pub.json()[0]["error"].startswith("push failed")
 
 
-async def test_deliver_422s_are_refusal_objects(api, world):
-    world.admittable()
-    before = counts(world.core)
-    for over in (
-        {"runtime": "claude"},
-        {"persona_id": world.personas["build"], "personas": {"build": "p_other"}},
-    ):
-        r = await create(api, world, **over)
-        assert r.status_code == 422, r.text
-        detail = r.json()["detail"]
-        assert set(detail) >= {"reason", "fix", "message"}, detail
-        assert detail["message"].startswith(detail["reason"])
-    assert counts(world.core) == before
-
-
 async def test_inbox_reads_ops_in_one_query(api, world):
     for n in range(3):
-        d = world.deliver(title=f"Shipped {n}")
+        d = world.history_delivery(title=f"Shipped {n}")
         seed_rows(world, d.wf_id, n=1, receipts=1)
         world.core.conn.execute(
             "UPDATE workflows SET status = 'delivered' WHERE id = ?", (d.wf_id,)

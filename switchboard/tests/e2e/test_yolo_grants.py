@@ -6,7 +6,8 @@ orchestrator tools); the test plays the CLI (`can_use_tool`) and the
 operator's phone (Telegram updates).
 
 World `grant`, the operator's story behind this feature:
-1. A delivery's Planner (Claude) asks to run a chained Bash command: a
+1. A Planner (Claude; 031 Task 14: its manual run, grant role `manual`, a
+   delivery's plan step before) asks to run a chained Bash command: a
    permission question waits for the operator (as 007 and 008 did).
 2. The operator asks the orchestrator to stop being asked; it calls
    `propose_grant`: nothing is granted, the question still waits, and
@@ -40,7 +41,7 @@ from claude_agent_sdk import (
 )
 
 from switchboard.core import grants
-from tests.e2e.m4_harness import CHAT, Agents, to_build_gated, write_world_artifact
+from tests.e2e.m4_harness import CHAT, write_world_artifact
 from tests.e2e.m4s_harness import M4SWorld
 
 ARTIFACT = "yolo_grants"
@@ -78,10 +79,8 @@ def test_yolo_grants_grant(tmp_path, monkeypatch):
     w.edit_settings(max_concurrent_runs=4)
     w.start()
     try:
-        a = Agents(w)
-        tid = w.admit("Queue 409 (grants)", "Make POST /queue answer 409.")
-        plan = w.wait(lambda: w.step("plan", "running"), "the plan run")
-        prun = w.wait(lambda: w.run_of(plan), "the plan run row")
+        # 031 Task 14: the Planner's manual run (a delivery's plan step before)
+        _, prun = w.start_task("Queue 409 (grants)", mode="plan")
         options = w.claude_client(prun["id"]).options
 
         # 1. the Planner asks: a permission question waits
@@ -134,7 +133,7 @@ def test_yolo_grants_grant(tmp_path, monkeypatch):
             with tools.in_wake("user_message", "m_e2e"):
                 return await tools.propose_grant(
                     {
-                        "scope": {"repo": "app", "roles": ["planner"],
+                        "scope": {"repo": "app", "roles": ["manual"],
                                   "kinds": ["bash"]},
                         "reason": "the operator asked to stop approving Bash",
                     }
@@ -148,7 +147,7 @@ def test_yolo_grants_grant(tmp_path, monkeypatch):
         ]
         in_force = w.call(grants.active, w.core, w.config)
         assert [g.describe() for g in in_force] == ["Bash for Reviewer runs on app"]
-        assert not any(g.covers("app", "planner", "bash") for g in in_force)
+        assert not any(g.covers("app", "manual", "bash") for g in in_force)
         # end 031 Task 4
         assert w.call(w.core.get_question, q.id).status == "pending"
         msg = w.wait(
@@ -234,10 +233,6 @@ def test_yolo_grants_grant(tmp_path, monkeypatch):
                 e["kind"] for e in w.call(w.core.events_for, "grant", proposal.id)
             ],
         )
-        a.plan(prun, criteria=["POST /queue answers 409 for a locked task"])
-        a.finish(prun)
-        w.wait(w.question, "the plan gate")
-        del tid
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "grant")
@@ -249,9 +244,8 @@ def test_yolo_grants_yolo(tmp_path, monkeypatch):
     w.edit_repo(yolo=True)
     w.start()
     try:
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (yolo)")
-        brun = f["build_run"]
+        # 031 Task 14: the Builder's manual run (a delivery's build before)
+        _, brun = w.start_task("Queue 409 (yolo)", mode="code")
         options = w.claude_client(brun["id"]).options
         got = w.call(options.can_use_tool, "Bash", {"command": CHAIN}, CTX)
         assert verdict(got) == "allow"

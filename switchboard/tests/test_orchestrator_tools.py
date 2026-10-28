@@ -48,10 +48,10 @@ from tests.workflow_fixtures import user_wake_context
 TOOL_NAMES = [
     "status", "create_task", "reorder_queue", "start_run", "send_to_run",
     "interrupt_run", "stop_run", "close_task", "reply_to_user",
-    # M4 Task 16: the delivery tools (spec §10.4, §11.4).
-    "create_delivery", "answer_question", "escalate_question",
-    # M4L Task 10, a deliberate change: a Linear issue as a delivery.
-    "deliver_linear_issue",
+    # M4 Task 16: the delivery tools (spec §10.4, §11.4). 031 Task 14, a
+    # deliberate change: create_delivery and deliver_linear_issue went with
+    # Deliver (open_task starts the work, its `issue` an issue's).
+    "answer_question", "escalate_question",
     # M4b Task 13, a deliberate change: read-only stack reviews.
     "create_stack_review", "rerun_stack_review",
     # yolo mode, a deliberate change: proposes a grant; never grants one.
@@ -60,13 +60,12 @@ TOOL_NAMES = [
     "change_config",
     # P2 Task 5, a deliberate change: Core's PR watch.
     "watch_pr", "pr_watch_status",
-    # P2b Task 8, a deliberate change: a GitHub issue as a delivery.
-    "deliver_github_issue",
+    # P2b Task 8: deliver_github_issue went with Deliver (031 Task 14).
     # Orchestrator repo tools, a deliberate change: Core syncs and reads.
     "sync_repo", "github_read",
-    # Orchestrator control, a deliberate change: pause, amend, notes, timings.
-    "pause_delivery", "resume_delivery", "amend_delivery", "read_task_notes",
-    "progress",
+    # Orchestrator control, a deliberate change: pause, notes, timings (031
+    # Task 14: amend_delivery went with Deliver).
+    "pause_delivery", "resume_delivery", "read_task_notes", "progress",
     # Orchestrator push_branch, a deliberate change: Core pushes a task's
     # committed sb/ branch.
     "push_branch",
@@ -98,6 +97,10 @@ TOOL_NAMES = [
     # can push to, on the operator's message.
     "add_repo",
     # end 041
+    # orchestrator first, a deliberate change: Core fetches into its own refs,
+    # GETs a registered repo's API, and copies a file into an agent checkout
+    "fetch_ref", "gh_api", "place_file",
+    # end orchestrator first
 ]  # fmt: skip
 
 

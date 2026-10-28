@@ -9,18 +9,11 @@
   {
     "step": "2 every prompt carries the line, unchanged without",
     "templates": {
-      "build-v1": "act",
       "composed agent": "read",
-      "correction-v1": "act",
-      "fixup-v1": "act",
       "followup-v1": "act",
       "helper-research-v1": "read",
       "helper-review-v1": "read",
-      "plan-v1": "read",
-      "rereview-v1": "read",
-      "restart-v1": "act",
-      "review-v1": "read",
-      "revision-v1": "read",
+      "restart-v1": "read",
       "stackcombined-v1": "read",
       "stackpr-v1": "read"
     }

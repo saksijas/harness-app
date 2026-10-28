@@ -486,7 +486,12 @@ async def test_answering_tools_are_bound_to_the_sessions_own_question(world) -> 
             assert "routine question" in error_text(await getattr(t, name)(args))
         assert payload(await t.answer_question({"question_id": q1, "text": "8080"}))
     with t.in_wake("routine_question", question_ids=(q2,)):
-        got = payload(await t.escalate_question({"question_id": q2, "note": "scope"}))
+        got = payload(
+            await t.escalate_question(
+                {"question_id": q2, "note": "scope", "why": "a scope call",
+                 "recommendation": "keep it"}  # orchestrator first
+            )
+        )  # fmt: skip
         assert got["escalated"] is True
     assert world.sent_to_user == []
     await _cleanup(world)
@@ -528,6 +533,14 @@ def test_session_tool_lists() -> None:
         "status",
         "answer_question",
         "escalate_question",
+        # orchestrator first, a deliberate change: it reads and fetches what
+        # the worker lacks before it answers or escalates
+        "github_read",
+        "github_prs",
+        "linear_read",
+        "fetch_ref",
+        "gh_api",
+        "place_file",
     )
     other = policy.session_tools("run_idle")
     assert other == (
@@ -536,7 +549,7 @@ def test_session_tool_lists() -> None:
         "reorder_queue",
         "close_task",
         "reply_to_user",
-        "create_delivery",
+        # 031 Task 14: create_delivery went with Deliver
         "progress",  # Orchestrator control: read-only numbers
         # Orchestrator push_branch, a deliberate change: operator-started
         # tasks only (its own wake rule, OrchestratorTools.push_branch).
@@ -545,7 +558,7 @@ def test_session_tool_lists() -> None:
     for kind in ("question", "task_start_failed", "events"):
         assert policy.session_tools(kind) == other
     assert not set(other) & {"answer_question", "escalate_question"}
-    drafts = {"create_task", "create_delivery"}  # a draft from any wake
+    drafts = {"create_task"}  # a draft from any wake
     assert not set(other) & (policy.USER_WAKE_TOOLS - drafts)
     assert policy.session_tools("user_message") == policy.TOOL_NAMES
 

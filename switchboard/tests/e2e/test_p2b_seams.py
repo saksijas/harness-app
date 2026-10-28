@@ -22,6 +22,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from switchboard.compose import admit
 from switchboard.config import GitHubIssuesSettings, RepoConfig, Settings
 from switchboard.core.migrations import MIGRATIONS, migrate, schema_version
 from switchboard.core.models import agent_title
@@ -146,9 +147,10 @@ def test_p2b_seams(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 captured_at="2026-10-14T00:00:00+00:00",
                 external_label="octo/app#12",
             )
-            got = await intake.admit_delivery(
-                w.engine, brief, personas=intake.DeliveryPersonas(),
-                admitted_by="operator", via="api", start=False,
+            # 031 Task 14: a composed draft (admit_delivery went with Deliver)
+            got = await admit.admit_brief(
+                w.engine, brief, started_by="operator", origin=source,
+                via="api", start=False,
             )  # fmt: skip
             return got.task.id
 

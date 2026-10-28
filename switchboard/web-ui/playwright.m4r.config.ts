@@ -18,15 +18,16 @@ process.env.SWITCHBOARD_E2E_M4R_PORT ??= String(await freePort());
 const PORT = Number(process.env.SWITCHBOARD_E2E_M4R_PORT);
 
 // The M4R phone flow (Task 13, scenario 10): the second-stall question card
-// -> Continue with a note -> the task's Health card (bars, stalls, hook
-// runs) and the run's heartbeat line -> the cap question -> Extend, against
-// the real daemon, delivery engine, heartbeat, stall policy and caps
-// (tests/e2e/m4r_server.py on the M4R E2E harness) serving the built
-// dashboard. `pnpm run e2e:m4r` builds first, then runs this. Phone width
-// (390 px) throughout, UTC and en-US so every visible text is the same on
-// any host. Screenshots and the trace go to test-results/m4r/ (git-ignored,
-// kept, never compared); the facts go to
-// tests/e2e/artifacts/m4r_browser.e2e.json through the server.
+// -> Continue -> the task's Health card (bars, stalls) and the run's
+// heartbeat line -> the cap question -> Extend, against the real daemon, run
+// manager, heartbeat, stall policy and caps (tests/e2e/m4r_server.py on the
+// M4R E2E harness) serving the built dashboard; 031 Task 14 review p2: on a
+// manual run (it drove a delivery), with M4's long-path cap card test.
+// `pnpm run e2e:m4r` builds first, then runs this. Phone width (390 px)
+// throughout, UTC and en-US so every visible text is the same on any host.
+// Screenshots and the trace go to test-results/m4r/ (git-ignored, kept,
+// never compared); the facts go to tests/e2e/artifacts/m4r_browser.e2e.json
+// through the server.
 export default defineConfig({
   testDir: "e2e",
   testMatch: "m4r.spec.ts",

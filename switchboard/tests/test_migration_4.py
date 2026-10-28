@@ -27,7 +27,13 @@ from pydantic import ValidationError
 
 from switchboard.config import Config, RepoConfig, ValidationCommand
 from switchboard.core.migrations import MIGRATIONS, migrate
-from switchboard.core.models import QUESTION_KINDS, WORKFLOW_KINDS, Run, Task
+from switchboard.core.models import (
+    QUESTION_KINDS,
+    WORKFLOW_KINDS,
+    WORKFLOW_KINDS_STARTABLE,
+    Run,
+    Task,
+)
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import SCHEMA, connect
 
@@ -98,9 +104,10 @@ def test_kind_constants():
     assert WORKFLOW_KINDS[:2] == ("manual", "deliver")
     # Pair Task 1
     # 031 Task 1: design B appends `composed`
-    assert WORKFLOW_KINDS == (
-        "manual", "deliver", "review_stack", "pair", "composed"
-    )  # fmt: skip
+    # 031 Task 14: Pair is retired (migration 27); `deliver` stays a kind its
+    # history rows carry, never one a new task gets
+    assert WORKFLOW_KINDS == ("manual", "deliver", "review_stack", "composed")
+    assert WORKFLOW_KINDS_STARTABLE == ("manual", "review_stack", "composed")
     # end 031 Task 1
     # end M4b Task 1
 
@@ -189,13 +196,22 @@ def test_create_task_defaults_to_manual_and_insert_needs_a_transaction(tmp_path)
     with core.tx():
         core._insert_task(
             "t_y", "t", "app", body="", linear_id=None, runtime="claude",
-            queued=False, mode="deliver", persona_id=None, workflow="deliver",
+            queued=False, mode="review_stack", persona_id=None,
+            workflow="review_stack",
         )  # fmt: skip
-    assert core.get_task("t_y").workflow == "deliver"
+    assert core.get_task("t_y").workflow == "review_stack"
     with pytest.raises(ValueError):
         core.create_task("t", "app", workflow="bogus")
+    # 031 Task 14: Deliver's rows load, but no new one is written
+    with pytest.raises(ValueError, match="replaced by composed tasks"), core.tx():
+        core._insert_task(
+            "t_z", "t", "app", body="", linear_id=None, runtime="claude",
+            queued=False, mode="deliver", persona_id=None, workflow="deliver",
+        )  # fmt: skip
+    with pytest.raises(NotFound):
+        core.get_task("t_z")
     created = [e for e in core.events_for("task", "t_y") if e["kind"] == "task.created"]
-    assert created[0]["workflow"] == "deliver"
+    assert created[0]["workflow"] == "review_stack"
 
 
 def test_set_run_status_tx_releases_only_the_runs_claim(tmp_path):

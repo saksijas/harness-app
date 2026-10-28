@@ -18,9 +18,10 @@ from switchboard.attention import Event, Interrupt  # Pair Task 5
 from switchboard.attention import decide as attention_decide  # Pair Task 5
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
-    ROUTINE_KIND,
     Question,
     Run,
+    held_by_orchestrator,  # orchestrator first
+    orchestrator_first,  # orchestrator first
     short_title,
 )
 from switchboard.core.plan_ready import PLAN_READY_TITLE  # Plan docs PR
@@ -99,6 +100,11 @@ def _approval_title(role: str | None, body: Any) -> str:
 # repolish Task 15 fix round 1 (Ruling C24): a workflow question (no run, so no
 # role) says what waits; the kinds not named here keep the generic sentence.
 _GATE_TITLES = {"plan": "A plan is ready for your approval"}
+# compose questions fix: a composed task's questions carry `compose`, not `gate`
+_COMPOSE_TITLES = {
+    "plan": "A plan is ready for your approval",
+    "ask": "The orchestrator has a question",
+}
 _FAILURE_TITLES = {"stalled": "Delivery stalled", "budget": "Over its budget"}
 
 
@@ -108,7 +114,8 @@ def _workflow_title(q: Question) -> str | None:
         return None
     body = q.body if isinstance(q.body, dict) else {}
     if q.kind == "approval":
-        return _GATE_TITLES.get(str(body.get("gate")))
+        compose = _COMPOSE_TITLES.get(str(body.get("compose")))  # compose questions fix
+        return compose or _GATE_TITLES.get(str(body.get("gate")))
     if q.kind == "failure":
         return _FAILURE_TITLES.get(str(body.get("error_kind")))
     return None
@@ -300,7 +307,7 @@ def _built(core: Core, now: datetime, *, needs_only: bool = False) -> list[Inbox
 
             task_id = wq.task_of(core, q).id  # role stays None (spec §12.2)
         escalated = None
-        if q.kind == ROUTINE_KIND:  # handed over: that is its newest activity
+        if orchestrator_first(q):  # handed over: that is its newest activity
             got = core.events_for("question", q.id)
             escalated = max(
                 (e["at"] for e in got if e["kind"] == "question.escalated"),
@@ -423,9 +430,9 @@ def _built(core: Core, now: datetime, *, needs_only: bool = False) -> list[Inbox
 
 
 def _orchestrators(q: Question) -> bool:
-    """A pending routine question the orchestrator still owns."""
-    body = q.body if isinstance(q.body, dict) else {}
-    return q.kind == ROUTINE_KIND and body.get("escalated") is not True
+    """A pending routine question the orchestrator still owns (orchestrator
+    first: or a decision or failure one it holds)."""
+    return held_by_orchestrator(q)
 
 
 def _source(what: str, read: Callable[[Core], list[Any]], core: Core) -> list[Any]:

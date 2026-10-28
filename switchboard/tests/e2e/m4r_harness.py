@@ -690,7 +690,8 @@ class M4RAgents(Agents):
 
 
 # M4R Task 13: the phone flow's world (scenario 10), served by uvicorn for
-# Playwright (tests/e2e/m4r_server.py), as m4_server.BrowserWorld serves M4's.
+# Playwright (tests/e2e/m4r_server.py), as browser_world.BrowserWorld serves
+# M4's. 031 Task 14 review p2: back for the manual run's phone flow.
 class PhoneWorld(M4RWorld):
     """`M4RWorld` on uvicorn: `make_app` is `start` without the TestClient
     (the same fake process probe, tick gate, probe wait, verdict spy and

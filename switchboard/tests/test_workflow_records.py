@@ -33,6 +33,7 @@ from switchboard.core.service import Core, NotFound
 from switchboard.core.store import connect
 from switchboard.workflow import records as rec
 from switchboard.workflow import transitions as tr
+from tests.workflow_fixtures import history_task  # 031 Task 14
 
 SHA = "a" * 40
 
@@ -40,7 +41,9 @@ SHA = "a" * 40
 @pytest.fixture
 def wf(tmp_path):
     core = Core(connect(tmp_path / "db.sqlite"))
-    task = core.create_task("deliver it", "app", mode="deliver", workflow="deliver")
+    # 031 Task 14: a Deliver task is history (written raw); its workflow rows
+    # are the records this module reads and writes
+    task = core.get_task(history_task(core, title="deliver it"))
     wf_id = tr.create_workflow(
         core,
         task_id=task.id,
@@ -81,7 +84,7 @@ def test_create_workflow_is_a_draft_with_its_event(wf):
 
 def test_personas_must_be_ids(tmp_path):
     core = Core(connect(tmp_path / "db.sqlite"))
-    task = core.create_task("x", "app", mode="deliver", workflow="deliver")
+    task = core.get_task(history_task(core, title="x"))
     with pytest.raises(TypeError):
         tr.create_workflow(
             core,

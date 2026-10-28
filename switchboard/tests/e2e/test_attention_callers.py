@@ -43,7 +43,13 @@ from switchboard.core.heartbeat import Verdict
 from switchboard.improve import proposals, store
 from switchboard.jobs import cache_ttl_job
 from switchboard.tools import cache_ttl
-from tests.e2e.m4_harness import Agents, admit_to_review, asked, write_world_artifact
+from tests.e2e.m4_harness import (
+    SCRIPTED_RECOMMENDATION,  # orchestrator first
+    SCRIPTED_WHY,  # orchestrator first
+    Agents,
+    asked,
+    write_world_artifact,
+)
 from tests.e2e.p2_harness import P2World
 from tests.e2e.p5a_harness import ImproveWorld
 from tests.e2e.test_attention_telegram import close_stream, open_stream
@@ -174,7 +180,12 @@ def test_escalated_routine_headline_is_the_note(tmp_path, monkeypatch):
         [msg] = w.telegram.sent[before:]
         paras = msg["text"].split("\n\n")
         assert paras[0].startswith("❓")  # the role and the task, as every card
-        assert paras[1] == NOTE  # the headline: the orchestrator's plain note
+        # the headline: the orchestrator's plain note (orchestrator first, a
+        # deliberate change: then its why and recommendation)
+        assert paras[1] == "\n".join(
+            [NOTE, f"Why it reached you: {SCRIPTED_WHY}",
+             f"Recommended: {SCRIPTED_RECOMMENDATION}"]
+        )  # fmt: skip
         assert "Routine" not in msg["text"]
         details = next(i for i, p in enumerate(paras) if p.startswith("Details: "))
         assert paras[details + 1] == f"Question: {RAW}"  # behind the link
@@ -213,6 +224,11 @@ def test_first_stall_is_web_only_second_interrupts(tmp_path, monkeypatch):
         ]
         assert task_row(w, tid)["unread"] is True
         w.wait(lambda: w.call(w.core.get_run, run).status == "running", "the restart")
+        # orchestrator first, a deliberate change: the second stall's question
+        # goes to the orchestrator first; it escalates it to Telegram
+        w.brain_script["routine"] = {
+            "error_kind: stalled": ("escalate", "The task stalled twice.")
+        }
         stall(w, run)  # positive control: the second stall asks, on Telegram
         w.wait(lambda: w.call(w.core.pending_question_for, run), "the question")
         stalled = w.wait(
@@ -355,17 +371,14 @@ def test_manual_turn_finished_is_unread_until_acknowledged(tmp_path, monkeypatch
 
 
 def test_pr_opened_for_an_open_task_is_held(tmp_path, monkeypatch):
+    """031 Task 14: a composed task's finish(pr) (a delivery's publish
+    before): its "PR ready for review" interrupt."""
     w = world(tmp_path, monkeypatch, orchestrator=False)
     try:
-        a = Agents(w)
-        f = admit_to_review(w, a, "Queue answers 409")
-        tid = f["task"]
+        tid = w.composed("Queue answers 409")
         _, body = open_stream(w, tid)  # the operator has the task open
         before = len(texts(w))
-        a.review(f["review_run"], verdict="approved")
-        a.finish(f["review_run"])
-        w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-        w.settle()
+        w.finish_pr(tid)
         assert [t for t in texts(w)[before:] if "PR" in t] == []  # held
         [ready] = items(w, "pr.ready")
         assert ready["task_id"] == tid and ready["row"] and not ready["sent"]
@@ -472,7 +485,7 @@ def test_answer_and_cancel_close_their_rows(tmp_path, monkeypatch):
 
 
 def test_merge_closes_the_tasks_rows_and_still_sends_once(tmp_path, monkeypatch):
-    from tests.e2e.test_p2_fixup import deliver_original
+    from tests.e2e.p2_harness import deliver_original  # 031 Task 14
 
     w = world(tmp_path, monkeypatch, orchestrator=False)
     try:
@@ -533,7 +546,7 @@ def merge_pr(w: P2World, f: dict) -> None:
 
 
 def test_pr_ready_of_a_done_delivery_stays_open_until_the_merge(tmp_path, monkeypatch):
-    from tests.e2e.test_p2_fixup import deliver_original
+    from tests.e2e.p2_harness import deliver_original  # 031 Task 14
 
     w = world(tmp_path, monkeypatch, orchestrator=False)
     try:
@@ -541,7 +554,8 @@ def test_pr_ready_of_a_done_delivery_stays_open_until_the_merge(tmp_path, monkey
         tid = f["task"]
         w.pr_read(1, headRefOid=f["head"], headRefName=f["branch"])
         w.poll()
-        assert [t for t in texts(w) if t.startswith("PR opened")]  # it was sent
+        # 031 Task 14: a composed task's finish notice (was "PR opened")
+        assert [t for t in texts(w) if t.startswith("PR ready for review")]
         assert task_row(w, tid)["task"]["status"] == "done"
         assert open_rows(w, tid) == ["pr.ready"]  # sent, still open
         merge_pr(w, f)
@@ -554,7 +568,7 @@ def test_pr_ready_of_a_done_delivery_stays_open_until_the_merge(tmp_path, monkey
 
 
 def test_without_telegram_a_merge_closes_the_tasks_rows(tmp_path, monkeypatch):
-    from tests.e2e.test_p2_fixup import deliver_original
+    from tests.e2e.p2_harness import deliver_original  # 031 Task 14
 
     w = NoTelegramWorld(tmp_path, monkeypatch, orchestrator=False)
     w.start()

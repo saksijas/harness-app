@@ -258,15 +258,17 @@ async def test_start_on_an_unknown_issue_is_404(api, linear_world):
 
 
 async def test_start_refused_by_m4_writes_nothing(api, linear_world):
+    from switchboard.compose import admit
+
     w = linear_world
     issue = await waiting(w)
-    w.w.break_("no_validation")
+    # 031 Task 14 (was: no validation block, Deliver's admission refusal)
+    w.w.config.settings.compose.intake = False
     before = counts(w.core)
     r = await api.post(f"/api/linear/issues/{issue.id}/start")
     assert r.status_code == 422, r.text
     d = refusal_of(r)
-    assert d["reason"] == "repo 'app' has no validation block"
-    assert d["fix"].startswith("add a `validation:` block to repos.yaml")
+    assert d["reason"] == admit.INTAKE_OFF and d["fix"] == admit.INTAKE_ON
     assert counts(w.core) == before == {"tasks": 0, "workflows": 0, "task_sources": 0}
 
 
@@ -315,25 +317,15 @@ async def test_manual_pick_of_an_unmapped_team_is_422(api, linear_world):
 
 
 async def test_manual_pick_refused_by_m4_is_its_refusal(api, linear_world):
+    from switchboard.compose import admit
+
     w = linear_world
-    w.w.break_("no_validation")
+    w.w.config.settings.compose.intake = False  # 031 Task 14 (was: no validation)
     issue = w.issue("x", labelled_by=None)
     r = await api.post("/api/linear/deliver", json={"issue": issue.identifier})
     assert r.status_code == 422
-    assert refusal_of(r)["reason"] == "repo 'app' has no validation block"
+    assert refusal_of(r)["reason"] == admit.INTAKE_OFF
     assert counts(w.core)["tasks"] == 0
-
-
-async def test_manual_pick_whose_start_fails_is_created_not_an_error(api, linear_world):
-    w = linear_world
-    w.w.break_("remote_gone")
-    issue = w.issue("x", labelled_by=None)
-    r = await api.post("/api/linear/deliver", json={"issue": issue.identifier})
-    assert r.status_code == 201, r.text
-    created = r.json()
-    assert created["status"] == "draft" and created["note"]
-    refused = created["refused"]
-    assert refused["task_id"] == created["id"] and refused["error"] == created["note"]
 
 
 @pytest.mark.parametrize(
@@ -353,7 +345,7 @@ async def delivered_with_ops(w):
     issue = w.issue("x", labelled_by="me")
     await w.poll()
     task_id = w.row(issue.id).task_id
-    await w.approve_plan(task_id)
+    await w.pr_opened(task_id)  # 031 Task 14: a composed task's milestone
     w.clock.tick(61)
     await w.poll()
     ops = lout.ops_for_task(w.core, task_id)
@@ -412,23 +404,25 @@ async def test_manual_task_detail_has_no_linear_key(api, linear_world):
 
 async def test_form_delivery_detail_has_no_linear_key(api, linear_world):
     w = linear_world
-    d = w.w.deliver(title="From the form")
+    d = w.w.history_delivery(title="From the form")  # 031 Task 14: history
     detail = (await api.get(f"/api/tasks/{d.task_id}")).json()
     assert detail["delivery"] is not None and "linear" not in detail
 
 
 async def test_task_detail_shows_link_and_ops(api, linear_world, rec):
     w = linear_world
-    issue, task_id, ops = await delivered_with_ops(w)
+    # 031 Task 14: a composed task's write-back is its PR's, and the task is
+    # closed by then, so the changes are read on an open one and the ops on
+    # one whose PR opened
+    issue = w.issue("x", labelled_by="me")
+    await w.poll()
+    task_id = w.row(issue.id).task_id
     detail = (await api.get(f"/api/tasks/{task_id}")).json()
     link = detail["linear"]
     assert link["identifier"] == issue.identifier
     assert link["url"] == f"https://linear.app/acme/issue/{issue.identifier}"
     assert link["changes"] == [] and link["changed_at"] is None
-    assert link["detached"] is None
-    assert [(o["id"], o["kind"], o["milestone"], o["state"]) for o in link["ops"]] == [
-        (o.id, o.kind, o.milestone, o.state) for o in ops
-    ]
+    assert link["detached"] is None and link["ops"] == []
     assert detail["delivery"]["source"] == "linear"
     w.linear_fake.edit(issue.id, description="new words")
     w.linear_fake.move(issue.id, "Done")
@@ -437,6 +431,11 @@ async def test_task_detail_shows_link_and_ops(api, linear_world, rec):
     link = (await api.get(f"/api/tasks/{task_id}")).json()["linear"]
     assert link["changes"] == ["description"] and link["changed_at"]
     assert link["detached"] == "moved to Done in Linear"
+    _, done_id, ops = await delivered_with_ops(w)
+    link = (await api.get(f"/api/tasks/{done_id}")).json()["linear"]
+    assert [(o["id"], o["kind"], o["milestone"], o["state"]) for o in link["ops"]] == [
+        (o.id, o.kind, o.milestone, o.state) for o in ops
+    ]
     assert all("new words" not in seen for seen in rec.seen)  # parts, not text
 
 
@@ -580,14 +579,16 @@ def test_every_linear_route_is_async(world):
 # the issue ("Linear issue ENG-1", as the Telegram head does: ruling D3),
 # never the Linear title; other deliveries keep the task title.
 async def test_final_gate_card_names_the_linear_issue(api, linear_world):
+    from switchboard.compose import questions as cq
+
     w = linear_world
     issue = w.issue("A title from Linear", labelled_by="me")
     await w.poll()
     task_id = w.row(issue.id).task_id
     wf_id = w.workflow(task_id)["id"]
-    step = w.w.open_step(wf_id)
-    w.w.agent.write_plan(step.id)
-    await w.w.agent.finish(step.id)
+    # 031 Task 14: the composed task's question (was Deliver's plan gate)
+    with w.core.tx():
+        cq.raise_ask_tx(w.core, task_id, question="Which?", options=["A", "B"])
     assert w.w.question(wf_id) is not None
     inbox = (await api.get("/api/inbox")).json()
     (q,) = [q for q in inbox["questions"] if q.get("task_id") == task_id]

@@ -4,11 +4,7 @@
       20000,
       20010
     ],
-    "leased_bases_while_waiting": [
-      20000,
-      20010
-    ],
-    "note": "waiting for a free port block (2 of 2 leased)",
-    "step": "4 a full range makes the third delivery wait, then start"
+    "refused": "waiting for a free port block (2 of 2 leased)",
+    "step": "4 a full range refuses a manual start; a freed block starts it"
   }
 ]

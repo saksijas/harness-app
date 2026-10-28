@@ -8,6 +8,23 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Workers' questions go to the orchestrator first.** A manual run's decision and failure
+  questions, like routine ones, wait for the orchestrator while it is up (body
+  `orchestrator_first`) and reach you only when it escalates them, with a one-line `why`
+  and a `recommendation` that lead the Telegram card (Core's own escalations say why too:
+  the orchestrator is off, or did not answer in `delivery.routine_answer_minutes`). It may
+  answer a decision, or retry a failure once per task (never stop one, never on a task
+  Core started). The budget cap and the agent-config Allow stay yours at once. Question
+  and task wakes get `github_read`, `github_prs`, `linear_read`, the connectors' reads
+  and three new tools: `fetch_ref` (a PR head, branch or tag into
+  `refs/switchboard/fetch/...` of a clone), `gh_api` (a GET of a registered repo's API)
+  and `place_file` (a clone's file into an agent's checkout under
+  `.switchboard/fetched/`). `escalate_question` and a worker wake's `ask_operator` need
+  the why and the recommendation. A composed agent's checkout fetches its task's PR and
+  branch and the ones its brief links before it starts. Settings > Integrations counts
+  the questions the orchestrator answered against the ones that reached you
+  (`GET /api/question-routing`).
+
 - **Any repo, from one message (follow-up 041).** The orchestrator's `add_repo`, on your
   own message only and logged with it, clones and registers a GitHub repo the daemon's
   login can push to (refused otherwise, nothing cloned): over Switchboard's own git path,
@@ -189,6 +206,43 @@ All notable changes to Switchboard are recorded here. The format follows
   WARN per opted-in repo; Settings → Integrations lists the connectors. See
   [Connectors](HOW-IT-WORKS.md#connectors) and the deploy guide's
   [upgrade note](switchboard/deploy/README.md#upgrading-for-connectors).
+
+### Changed
+
+- **CI is manual-only.** `.github/workflows/ci.yml` no longer runs on pull requests or
+  pushes to main; start it with `gh workflow run ci`. The touched tier is unchanged.
+
+<!-- 031 Task 14 -->
+- **Composed tasks replace Deliver (031 Task 14).** Work that should end in a PR is a
+  composed task: the orchestrator composes it (`open_task`; an issue too, with `issue`),
+  its agents build it and Core opens the PR. `compose.enabled` is on by default on a
+  laptop (unset reads as on there, off on a server; `true` is still refused in server
+  mode until roadmap 036, so a server has no automated workflow until then), and
+  `compose.intake` is on by default: Linear, GitHub issues and Improve start composed
+  tasks, draft picks make composed drafts, and with either key off they admit nothing.
+  The dashboard's Deliver mode and `POST /api/tasks/<id>/start-delivery` admit and start
+  composed tasks. `auto_approve_plan` now approves a composed task's plan
+  (`compose.plan_auto_approved`, one Unread item). `switchboard eval run` runs composed
+  tasks only (`--workflow b`).
+- **Open deliveries are retired at the upgrade.** The first boot cancels every open
+  delivery (its runs stopped, its questions cancelled) and posts one Unread
+  `deliver.retired` item listing them; their worktrees, branches and PRs are kept.
+  Finished deliveries stay readable as history (task page, Home, report, digest).
+
+### Removed
+
+- **Deliver** (031 Task 14): the plan -> plan gate -> build -> validate -> review ->
+  publish recipe, its plan page decisions and `PUT /api/workflows/<id>/plan`, and the
+  orchestrator tools `create_delivery`, `deliver_linear_issue`, `deliver_github_issue`
+  and `amend_delivery`. Its prompt texts move to `docs/reference/deliver-prompts/` as
+  reference. Review evals (`eval run --kind review`) are retired with it.
+- **Pair mode** (never live): the `pair` kind and the `pair.*` settings (a `pair:` block
+  is accepted and ignored for one release; doctor WARNs), and migration 27 drops the
+  `pair_state` and `pair_messages` tables.
+- The M4 and M5 browser flows, which drove a delivery; the Linear and GitHub issue
+  browser flows end at Start. The M4R phone flow (a stall, Continue, the cap and Extend)
+  and M4's long-path cap card move to a manual run (`pnpm run e2e:m4r`).
+<!-- end 031 Task 14 -->
 
 ### Fixed
 

@@ -3,8 +3,9 @@
 One laptop capture world (PairGuardWorld): the real ClaudeRuntime, its real
 `can_use_tool` and PreToolUse hook, the real RunManager behind them. A Pair
 author run (a hand-built RunSpec with `pair_role="author"` and a
-PairContext for task `t_x` on `o/r`, PR #5) and a Deliver Builder (a real
-delivery's build step) are asked about tool calls exactly as the CLI asks.
+PairContext for task `t_x` on `o/r`, PR #5) and a Builder (031 Task 14: its
+manual run; a delivery's build step before) are asked about tool calls
+exactly as the CLI asks.
 
 Failure modes written down before the code:
 1. a push to anything but origin's `refs/heads/sb/<task-id>-*` is allowed:
@@ -61,10 +62,8 @@ import pytest
 
 from switchboard.runtimes.policy import DENY_PAIR_ASK, DENY_PAIR_OUTSIDE
 from tests.e2e.m4_harness import (
-    Agents,
     commit_files,
     git,
-    to_build_gated,
     write_world_artifact,
 )
 from tests.e2e.pair_harness import TARGET_REF, PairGuardWorld
@@ -509,9 +508,9 @@ def test_unsandboxed_command_denied_for_pair(w):
     assert r.behavior == "deny"
 
 
-def test_deliver_builder_reads_own_tool_results_without_a_card(w):  # fix 4
-    a = Agents(w)
-    builder = to_build_gated(w, a, "Queue 409 (scratch)")["build_run"]["id"]
+def test_builder_reads_own_tool_results_without_a_card(w):  # fix 4
+    # 031 Task 14: the Builder's manual run (a Deliver build step before)
+    builder = w.start_task("Queue 409 (scratch)", mode="code")[1]["id"]
     w.builder = builder
     sid = "sess-builder-1"
     w.session_init(builder, sid)

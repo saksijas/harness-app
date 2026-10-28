@@ -161,14 +161,8 @@ def _scenario(tmp: Path, monkeypatch, *, write: bool) -> tuple[list, dict]:
         w.stop()
 
 
-def test_m5_harness_smoke(tmp_path, monkeypatch):
-    """(1), (3), (4): boot, the crash arm, the restart; twice, to the byte."""
-    first = _scenario(tmp_path / "one", monkeypatch, write=True)
-    second = _scenario(tmp_path / "two", monkeypatch, write=False)
-    assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
-    trace = first[1]["trace"]
-    assert first[1]["diverged"] == 0 and first[1]["outbound_connections"] == []
-    assert trace and trace[0][0] == "__start__", trace
+# 031 Task 14: the harness smoke and the restart arms drove a Deliver delivery
+# under LangGraph (deliver/1); the stack graph's are test_m5_stack_graph.py's.
 
 
 def test_m5_socket_guard(tmp_path, monkeypatch):
@@ -215,7 +209,7 @@ SCRATCH = textwrap.dedent(
     from pathlib import Path
 
     from tests.e2e import m4_harness
-    from tests.e2e import test_m4_harness_smoke as scenario
+    from tests.e2e import test_m4b_harness_smoke as scenario
 
 
     def test_scratch(tmp_path, monkeypatch):
@@ -224,19 +218,20 @@ SCRATCH = textwrap.dedent(
         monkeypatch.setattr(
             m4_harness, "ARTIFACTS", Path(os.environ["SCRATCH_ARTIFACTS"])
         )
-        scenario.test_m4_harness_smoke(tmp_path, monkeypatch)
+        scenario.test_m4b_harness_smoke(tmp_path, monkeypatch)
     """
 )
 
 
 def test_m5_artifact_rule_compares_not_rewrites(tmp_path):
     """(5): under LangGraph the update switch is ignored for a non-M5 test: an
-    altered copy of an M4 artifact still fails, and stays as it was."""
+    altered copy of an M4b artifact still fails, and stays as it was (031
+    Task 14: the M4 harness smoke went with Deliver)."""
     arts = tmp_path / "artifacts"
     arts.mkdir()
-    name = "m4_harness_smoke.e2e.json"
+    name = "m4b_harness_smoke.e2e.json"
     altered = json.loads((ARTIFACTS / name).read_text())
-    altered[0]["workflow"]["cycle_cap"] = "ALTERED"
+    altered[0]["remote_refs_unchanged"] = "ALTERED"
     text = json.dumps(altered, sort_keys=True, indent=2) + "\n"
     (arts / name).write_text(text)
     scratch = tmp_path / "test_scratch_artifact_rule.py"
@@ -304,68 +299,3 @@ def test_m5_default_executor_is_python(tmp_path, monkeypatch):
 POINTS = ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R12")
 
 
-def _play(w: World, a: Agents) -> None:
-    """The operator and the agents, whatever the daemon is doing, until the
-    delivery is done: approve the plan gate, and plan, build and review each run
-    once. When the arm has fired, the daemon restarts (once) as a dead one
-    would."""
-    seen: set[str] = set()
-    restarted = False
-    deadline = time.monotonic() + 150
-    while time.monotonic() < deadline:
-        if m5.crashed(w) and not restarted:
-            w.settle()
-            w.restart()
-            restarted = True
-            continue
-        if w.workflow()["status"] == "delivered" and (restarted or not m5.crashed(w)):
-            return
-        q = w.question()
-        if q is not None and q["body"].get("gate") == "plan" and q["id"] not in seen:
-            seen.add(q["id"])
-            assert w.answer(q["id"], {"action": "approve"}).status_code == 200
-        for kind in ("plan", "build", "review"):
-            step = w.step(kind, "running")
-            run = step and w.run_of(step)
-            if run and run["status"] == "running" and run["id"] not in seen:
-                seen.add(run["id"])
-                if kind == "plan":
-                    a.plan(run, criteria=["POST /queue answers 409 for a locked task"])
-                elif kind == "build":
-                    commit_build(a, run)
-                else:
-                    a.review(run, verdict="approved")
-                a.finish(run)
-        time.sleep(0.05)
-    raise AssertionError("the delivery did not finish")
-
-
-@pytest.mark.parametrize("point", POINTS)
-def test_m5_every_arm_fires_and_the_restart_goes_on(tmp_path, monkeypatch, point):
-    """(7): each point's hook reaches its point, once; after the restart the
-    delivery ends with every effect done once."""
-    guard = m5.install_socket_guard(monkeypatch)
-    w = World(tmp_path, monkeypatch, executor="langgraph")
-    arm = m5.arm(w, point)
-    m5.enable_reflog(w)
-    w.start()
-    try:
-        w.admit(TITLE, BODY)
-        _play(w, Agents(w))
-        w.settle()
-        w.wait(
-            lambda: any(t.startswith("PR opened: ") for t in w.telegram_texts()),
-            "the PR opened notice on Telegram",
-        )
-        w.settle()
-        assert arm.fired and m5.crashed(w)
-        got = m5.effects(w)
-        assert w.workflow()["status"] == "delivered" and len(w.prs()) == 1, got
-        assert all(n == 1 for n in got["runs_per_step"].values()), got
-        assert len(got["candidates"]) == 1, got
-        assert got["remote_updates"] == 1 and got["prs"] == 1, got
-        assert [n.split(":")[0] for n in got["notices"]] == ["PR opened"], got
-        assert got["hook_runs"] == (2 if point == "R12" else 0), got
-        assert got["diverged"] == 0 and guard == [], got
-    finally:
-        w.stop()

@@ -2,8 +2,8 @@
 
 A write kind never starts by itself:
 
-1. `propose`: Core writes a **draft** delivery (a normal draft, through
-   `intake.admit_delivery` with `start=False`) on the parent's repo, its
+1. `propose`: Core writes a **draft** composed task (031 Task 14: through
+   `compose.admit.admit_brief` with `start=False`) on the parent's repo, its
    brief Core's request with the worker's brief fenced
    (`helper_brief_untrusted`). The draft is linked to its parent
    (`tasks.parent_id`) and the row moves `requested -> proposed` in one
@@ -11,7 +11,7 @@ A write kind never starts by itself:
    Telegram listener posts it with Start and Dismiss). The parent is told at
    once to continue without it (`PROPOSED`) and never waits on the operator;
 2. the operator's tap (`hp:start:<id>`, `hp:dismiss:<id>`; `handle_button`):
-   Start runs the existing draft start (`intake.start_delivery`), then the
+   Start runs the draft's start (`compose.admit.start_draft`), then the
    row is `started`; Dismiss cancels the draft, then the row is
    `dismissed` (reason `operator`);
 3. `withdraw`: the parent run stops or fails (a cap or a stall included)
@@ -125,15 +125,14 @@ async def propose(core: Core, engine: Any, row: HelperRow) -> str:
         repo=parent.repo,
         captured_at=iso(core.clock()),
     )
+    # 031 Task 14: a composed draft (B replaces Deliver)
+    from switchboard.compose import admit
+
     try:
-        got = await intake.admit_delivery(
-            engine,
-            brief,
-            personas=intake.DeliveryPersonas(),
-            admitted_by="orchestrator",
-            via="helper",
-            start=False,
-        )
+        got = await admit.admit_brief(
+            engine, brief, started_by="operator", origin="workflow",
+            via="helper", start=False,
+        )  # fmt: skip
     except intake.AdmissionRefused as exc:
         log.warning("helper %s: the proposal was refused: %s", row.id, exc)
         _refuse(core, row.id)
@@ -208,6 +207,7 @@ async def handle_button(
     """The note for an `hp:` tap (`via`: the surface that sent it; P2c Task 7
     adds the dashboard's "api"). Never raises on bad data; a tap on anything
     but a waiting proposal writes nothing."""
+    from switchboard.compose import admit  # 031 Task 14
     from switchboard.workflow import intake
 
     found = _DATA.fullmatch(data)
@@ -230,9 +230,8 @@ async def handle_button(
                 return "The draft could not be cancelled; try again."
             return f"Dismissed: {title}"
         try:
-            await intake.start_delivery(
-                engine, row.child_task_id, by="operator", via=via  # P2c Task 7
-            )
+            # 031 Task 14: the composed draft's Start
+            admit.start_draft(engine, row.child_task_id, by="operator", via=via)
         except intake.AdmissionRefused as exc:
             return f"Not started: {exc.reason}. Fix: {exc.fix}"[:200]
         with core.tx() as conn:

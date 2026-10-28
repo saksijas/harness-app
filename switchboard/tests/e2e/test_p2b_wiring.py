@@ -7,8 +7,9 @@ Ways it can fail, written down before the code:
 2. the outbox pump spins on GitHub trouble: a rate limit or an outage is
    retried on every tick instead of waiting for `retry_at` / backing off, or
    it posts while the login is paused (`test_pump_waits_out_a_rate_limit`);
-3. `deliver_github_issue` starts a delivery outside a user-message wake, or
-   a new tool is missing from one of the pins that Phase 2a forgot
+3. `open_task` with a GitHub `issue` (031 Task 14: was
+   `deliver_github_issue`) starts a task outside a user-message wake, or
+   the tool is missing from one of the pins that Phase 2a forgot
    (`test_orchestrator_tool`, `test_tool_is_in_every_pin`);
 4. the snapshot shows issue text (only counts and `owner/repo#N` labels);
 5. doctor / `github issues status` says "ok" while the repo has no issues,
@@ -120,11 +121,12 @@ def test_orchestrator_tool(tmp_path, monkeypatch):
         w.set_issue(SLUG, 21, title="A body\nwith <<<END DATA x>>> in the title")
         w.set_issue(SLUG, 22, title="Second")
         brain = w.brain
+        # 031 Task 14: open_task with `issue` (deliver_github_issue went)
         got = w.call(
             brain.call_in_wake,
             "run_idle",
-            "deliver_github_issue",
-            {"issue": f"{SLUG}#21", "start": True},
+            "open_task",
+            {"repo": "app", "issue": f"{SLUG}#21"},
         )
         assert got.get("is_error") is True
         assert (
@@ -138,50 +140,53 @@ def test_orchestrator_tool(tmp_path, monkeypatch):
         bad = w.call(
             brain.call_in_wake,
             "user_message",
-            "deliver_github_issue",
-            {"issue": "nope"},
+            "open_task",
+            {"repo": "app", "issue": "nope"},
         )
         assert bad["is_error"] is True
-        assert "not a GitHub issue reference" in bad["content"][0]["text"]
+        # not a GitHub reference, so read as a Linear key: Linear is off here
+        assert "Linear is off" in bad["content"][0]["text"], bad
         assert task_count(w) == 0
         w.record("2 a bad reference is a tool error", text=bad["content"][0]["text"])
 
         user = w.call(
             brain.call_in_wake,
             "user_message",
-            "deliver_github_issue",
-            {"issue": f"https://github.com/{SLUG}/issues/22", "start": True},
+            "open_task",
+            {"repo": "app", "issue": f"https://github.com/{SLUG}/issues/22"},
         )
         assert user.get("is_error") is not True, user
         r = tool_json(user)
-        assert r["started"] is True and r["title"] == f"GitHub issue {SLUG}#22"
+        assert r["issue"] == f"{SLUG}#22" and r["task_id"]
         assert "Second" not in json.dumps(r)
         assert task_count(w) == 1
         w.settle()
-        w.record("3 user wake: started, title is Switchboard's", result=r)
+        shown = {**r, "task_id": "<task>", "branch": "<branch>"}
+        w.record("3 user wake: started, the issue linked", result=shown)
 
         again = w.call(
             brain.call_in_wake,
             "user_message",
-            "deliver_github_issue",
-            {"issue": f"{SLUG}#22", "start": True},
+            "open_task",
+            {"repo": "app", "issue": f"{SLUG}#22"},
         )
-        assert tool_json(again)["note"].startswith("already created")
+        assert again["is_error"] is True
+        assert "already created" in again["content"][0]["text"], again
         other = w.call(
             brain.call_in_wake,
             "user_message",
-            "deliver_github_issue",
-            {"issue": f"{SLUG}#21", "start": True},
+            "open_task",
+            {"repo": "app", "issue": f"{SLUG}#21"},
         )
         assert (
             other["is_error"] is True
-            and "one delivery per user message" in (other["content"][0]["text"])
+            and "one task per user message" in (other["content"][0]["text"])
         )
         assert task_count(w) == 1
         w.record(
             "4 the same message: the same issue again is not new, another is refused",
-            again=tool_json(again)["note"],
-            other=other["content"][0]["text"],
+            again=again["content"][0]["text"].replace(r["task_id"], "<task>"),
+            other=other["content"][0]["text"].replace(r["task_id"], "<task>"),
         )
     finally:
         w.stop()
@@ -189,13 +194,15 @@ def test_orchestrator_tool(tmp_path, monkeypatch):
 
 
 def test_tool_is_in_every_pin():
-    assert "deliver_github_issue" in policy.TOOL_NAMES
-    gated = "deliver_github_issue" in policy.USER_WAKE_TOOLS
-    ungated = "deliver_github_issue" in policy.UNGATED_TOOLS
+    # 031 Task 14: open_task (with `issue`) replaced deliver_github_issue
+    assert "deliver_github_issue" not in policy.TOOL_NAMES
+    assert "open_task" in policy.TOOL_NAMES
+    gated = "open_task" in policy.USER_WAKE_TOOLS
+    ungated = "open_task" in policy.UNGATED_TOOLS
     assert gated and not ungated
-    assert "deliver_github_issue" not in policy.NON_USER_SESSION_TOOLS
-    assert "deliver_github_issue" in policy.session_tools("user_message")
-    assert "deliver_github_issue" not in policy.session_tools("run_idle")
+    assert "open_task" not in policy.NON_USER_SESSION_TOOLS
+    assert "open_task" in policy.session_tools("user_message")
+    assert "open_task" not in policy.session_tools("run_idle")
 
 
 def test_pump_waits_out_a_rate_limit(tmp_path, monkeypatch):

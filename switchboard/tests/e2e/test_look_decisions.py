@@ -32,24 +32,26 @@ def decisions(w: M4SWorld, query: str = "") -> dict:
 
 def test_lists_created_tasks_and_escalations(tmp_path, monkeypatch):
     w = M4SWorld(tmp_path, monkeypatch)
+    w.edit_settings(compose={"enabled": True})  # 031 Task 14: deliver composes
     w.start()
     try:
         w.brain_script["routine"] = {
             Q_ESCALATE: ("escalate", HOSTILE),
             Q_ANSWER: ("answer", "uv run pytest tests/e2e -q"),
         }
-        # the orchestrator admits a delivery (the user's wake starts it)
+        # the orchestrator opens a composed task (031 Task 14: a delivery
+        # before; the user's wake starts it)
         w.chat("deliver: Add a login button")
         delivery = w.wait(
             lambda: next(
                 (
                     t
                     for t in w.api("GET", "/api/tasks").json()
-                    if t["mode"] == "deliver"
+                    if t["workflow"] == "composed"
                 ),
                 None,
             ),
-            "the delivery",
+            "the composed task",
         )
         # a manual task the dashboard made: the positive control, never listed
         mine, run = w.start_task("My own task")

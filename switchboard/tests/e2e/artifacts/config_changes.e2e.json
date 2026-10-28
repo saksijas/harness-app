@@ -31,6 +31,8 @@
         "file": [
           "# Switchboard settings: the operator's own notes.",
           "account_fallback: false",
+          "compose:",
+          "  enabled: false",
           "dashboard_dir: <tmp>/no-dashboard",
           "db_path: <tmp>/state/sb.db",
           "delivery:",
@@ -99,7 +101,7 @@
           "Reason: the operator asked for Linear, Notion and Gmail and three runs at once",
           "--- switchboard.yaml",
           "+++ switchboard.yaml (new)",
-          "@@ -10,7 +10,7 @@",
+          "@@ -12,7 +12,7 @@",
           " improve:",
           "   enabled: false",
           " # how many agents run at once (a laptop)",
@@ -108,7 +110,7 @@
           " orchestrator_enabled: true",
           " repos_file: <tmp>/cfg/repos.yaml",
           " skip_permissions: false",
-          "@@ -22,4 +22,7 @@",
+          "@@ -24,4 +24,7 @@",
           " yolo: false",
           " # connectors: none until the operator says so",
           " connectors:",
@@ -139,7 +141,7 @@
         "diff": [
           "--- switchboard.yaml",
           "+++ switchboard.yaml (new)",
-          "@@ -13,7 +13,7 @@",
+          "@@ -15,7 +15,7 @@",
           " orchestrator_enabled: true",
           " repos_file: <tmp>/cfg/repos.yaml",
           " skip_permissions: false",
@@ -148,7 +150,7 @@
           " tailscale_login: me@example.com",
           " telegram_chat_id: 42",
           " web_base_url: https://box.ts.net",
-          "@@ -23,13 +23,16 @@",
+          "@@ -25,13 +25,16 @@",
           " # --- connectors ---",
           " connectors:",
           "   # names as the CLI reports them",
@@ -489,7 +491,7 @@
           ],
           [
             "a routine_question wake",
-            "change_config is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question run here. Anything else waits for the user's own message."
+            "change_config is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question, github_read, github_prs, linear_read, fetch_ref, gh_api, place_file run here. Anything else waits for the user's own message."
           ],
           [
             "a events wake",

@@ -19,6 +19,10 @@ amendments of 2026-10-22, settled in their answers the same day):
 6. `github_prs` (ungated, read-only) lists a registered repo's pull requests,
    GitHub's text fenced.
 
+031 Task 14: 2, 3 and the delivery's plan gate in 1 went with Deliver
+(`push_branch`'s manual and composed paths stay: tests/e2e/test_orch_push_branch.py
+and test_compose_publish.py); 5's tool is `open_task` with `issue`.
+
 Failure modes written down before the code:
 1. an answer outside the operator's message, without its audit row, or one
    that approves a plan;
@@ -41,27 +45,20 @@ gh); artifact `orch_full_control_amend.e2e.json`, one world per test.
 """
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import ToolPermissionContext
 
 from switchboard.app import claude_brain_factory
-from switchboard.orchestrator import operator_ask, push_ci
+from switchboard.orchestrator import operator_ask
 from tests.e2e.m4_harness import (
-    CHANGE,
-    Agents,
     World,
     asked,
-    open_run,
     task_result,
-    to_build,
-    to_build_gated,
     write_world_artifact,
 )
 from tests.e2e.m4s_harness import M4SWorld
-from tests.fakes.check_runner import DirectCheckRunner
 
 ART = "orch_full_control_amend"
 CTX = ToolPermissionContext(tool_use_id="tu_reads")
@@ -102,30 +99,16 @@ def acted(w: World, action: str) -> list[dict]:
     return [d for d in (json.loads(r[0]) for r in rows) if d["action"] == action]
 
 
-def stuck_delivery(w: World) -> tuple[dict, dict, str]:
-    """A delivery built and committed whose validation cannot run (the
-    sandbox refuses): its failure question waits. (question, build run,
-    the build's head)."""
-    a = Agents(w)
-    seen: set[str] = set()
-    _, brun = to_build(w, a, seen)
-    head = a.build(brun, files=CHANGE, message="queue: 409 for a locked task")
-    a.finish(brun)
-    q = w.wait(w.question, "the infra_error question")
-    assert q["kind"] == "failure" and q["body"]["error_kind"] == "infra_error"
-    return q, brun, head
-
-
 # --- 1-2: answers, and unblocking a stuck delivery ------------------------------
 
 
 def test_answers_and_unblocking(tmp_path, monkeypatch) -> None:
+    """031 Task 14: a manual run's permission question (a stuck delivery's
+    failure question and its plan gate went with Deliver; a composed task's
+    plan approval stays the operator's: tests/e2e/test_compose_questions.py)."""
     w = World(tmp_path, monkeypatch)
-    w.check_runner = DirectCheckRunner(refuse_preflight="bwrap missing")
     w.start()
     try:
-        q, brun, _ = stuck_delivery(w)
-        # a run question first: the builder's run is done, so a manual run asks
         r = w.api("POST", "/api/tasks",
                   json={"title": "Manual", "repo": "app", "start": True})  # fmt: skip
         tid = r.json()["id"]
@@ -149,151 +132,12 @@ def test_answers_and_unblocking(tmp_path, monkeypatch) -> None:
             answered_by=row.answered_by,
         )
 
-        # the stuck delivery: the operator says to retry once the sandbox works
-        w.engine.check_runner = DirectCheckRunner()
-        got = ok(user_tool(w, "the sandbox is fixed, retry the checks",
-                           "answer_question",
-                           {"question_id": q["id"],
-                            "answer": {"action": "retry_validation"}}))  # fmt: skip
-        assert got["status"] == "answered"
-        seen = {brun["id"]}
-        open_run(w, "review", seen)  # validation passed, review runs
-        assert len(acted(w, "answer_question")) == 2
-        w.record("2 a stuck delivery's failure question answered: it goes on",
-                 status=got["status"], next_step="review")  # fmt: skip
-
-        # plan approval stays the operator's
-        w.admit("Second", "Another change.")
-        plan = w.wait(lambda: w.step("plan", "running"), "the second plan run")
-        a = Agents(w)
-        prun = w.wait(lambda: w.run_of(plan), "the plan run row")
-        a.plan(prun)
-        a.finish(prun)
-        gate = w.wait(
-            lambda: next(
-                (
-                    x
-                    for x in w.call(w.core.all_pending_questions)
-                    if x.kind == "approval" and x.body.get("gate") == "plan"
-                ),
-                None,
-            ),
-            "the second plan gate",
-        )
-        no = err(user_tool(w, "approve the plan", "answer_question",
-                           {"question_id": gate.id,
-                            "answer": {"action": "approve"}}))  # fmt: skip
-        assert "plan approval" in no
-        w.record("3 a plan gate is never the orchestrator's",
-                 refused="plan approval" in no)  # fmt: skip
     finally:
         w.stop()
     write_world_artifact(w, ART, "answers")
 
 
 # --- 3: a stuck delivery's push and PR --------------------------------------------
-
-
-def test_push_stuck_delivery_and_open_pr(tmp_path, monkeypatch) -> None:
-    w = World(tmp_path, monkeypatch)
-    w.check_runner = DirectCheckRunner(refuse_preflight="bwrap missing")
-    w.start()
-    try:
-        q, _, head = stuck_delivery(w)
-        task = w.workflow()["task_id"]
-        branch = f"sb/{task}"
-        other = err(w.call(w.brain.call_in_wake, "run_idle", "push_branch",
-                           {"task": task, "open_pr": True}))  # fmt: skip
-        assert w.remote_sha(branch) is None
-        # fullaccess fixes: the PR goes into the delivery's base (not the
-        # repo's default branch), and its text is scanned as publish scans it
-        title = w.call(w.core.get_task, task).title
-        token = "ghp_" + "A" * 36
-        w.call(_sql, w, "UPDATE workflows SET base_ref = 'release' WHERE task_id = ?",
-               task)  # fmt: skip
-        w.call(_sql, w, "UPDATE tasks SET title = ? WHERE id = ?",
-               f"{title} {token}", task)  # fmt: skip
-        got = ok(user_tool(w, "it is stuck: push it and open the PR",
-                           "push_branch", {"task": task, "open_pr": True}))  # fmt: skip
-        assert got["target_branch"] == branch and got["sha"] == head
-        assert w.remote_sha(branch) == head
-        assert "PR text scan flagged" in got["pr_error"], got
-        assert token not in got["pr_error"]
-        assert not [p for p in w.prs() if p["head"] == branch]
-        w.call(_sql, w, "UPDATE tasks SET title = ? WHERE id = ?", title, task)
-        got = ok(user_tool(w, "renamed: open the PR", "push_branch",
-                           {"task": task, "open_pr": True}))  # fmt: skip
-        pr = got["pr"]
-        assert pr is not None and pr["opened"] is True
-        [made] = [p for p in w.prs() if p["head"] == branch]
-        assert "independent review has not passed" in made["body"]
-        assert made["base"] == "release"
-        audits = acted(w, "push_branch")
-        assert [a["detail"] for a in audits] == [
-            {"task": task, "delivery": True, "open_pr": True}
-        ] * 2
-        # the failure question is still the operator's to answer
-        assert w.call(w.core.get_question, q["id"]).status == "pending"
-        w.record(
-            "1 a stuck delivery: refused from another wake; on the operator's"
-            " message pushed (fast-forward) and its PR opened, saying it was"
-            " not reviewed",
-            other="delivery" in other,
-            pushed=w.remote_sha(branch) == head,
-            pr_opened=pr["opened"],
-            pr_base=made["base"],
-            text_scan="refused a token in the title",
-        )
-        again = ok(user_tool(w, "and again", "push_branch",
-                             {"task": task, "open_pr": True}))  # fmt: skip
-        assert again["pr"]["number"] == pr["number"] and again["pr"]["opened"] is False
-    finally:
-        w.stop()
-    write_world_artifact(w, ART, "delivery_pr")
-
-
-# fullaccess fixes: Allow on a delivery's CI question pushes it
-def test_push_stuck_delivery_ci_allow(tmp_path, monkeypatch) -> None:
-    w = World(tmp_path, monkeypatch)
-    w.check_runner = DirectCheckRunner(refuse_preflight="bwrap missing")
-    w.start()
-    try:
-        a = Agents(w)
-        _, brun = to_build(w, a, set())
-        files = {**CHANGE, ".github/workflows/ci.yml": "on: push\n"}
-        head = a.build(brun, files=files, message="queue: 409, and CI")
-        a.finish(brun)
-        q = w.wait(w.question, "the stuck delivery's question")
-        task = w.workflow()["task_id"]
-        branch = w.workflow()["branch"]
-        asked = err(user_tool(w, "it is stuck: push it", "push_branch",
-                              {"task": task}))  # fmt: skip
-        assert "agent or CI configuration" in asked, asked
-        [ask_id] = re.findall(r"pc_[0-9a-f]{12}", asked)
-        assert w.remote_sha(branch) is None
-        r = w.api("POST", f"/api/ci-gate/{ask_id}/allow")
-        assert r.status_code == 200, r.text
-        assert r.json()["status"] == "pushed", r.json()
-        assert w.remote_sha(branch) == head
-        assert w.call(push_ci.get, w.core, ask_id).status == "allowed"
-        again = w.api("POST", f"/api/ci-gate/{ask_id}/allow")
-        assert again.status_code == 409
-        w.record(
-            "1 a stuck delivery changing CI: push_branch asks; Allow pushes"
-            " exactly the asked commit to the delivery's branch",
-            question=q["kind"],
-            allow=r.json()["status"],
-            pushed=w.remote_sha(branch) == head,
-            twice=again.status_code,
-        )
-    finally:
-        w.stop()
-    write_world_artifact(w, ART, "delivery_ci_allow")
-
-
-def _sql(w: World, query: str, *args: Any) -> None:
-    with w.core.conn:
-        w.core.conn.execute(query, args)
 
 
 # --- 4: Read on the config, the worktrees and the logs -----------------------------
@@ -303,9 +147,14 @@ def test_operator_reads(tmp_path, monkeypatch) -> None:
     w = World(tmp_path, monkeypatch)
     w.start()
     try:
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (reads)")
-        wt = Path(w.call(w.core.get_run, f["build_run"]["id"]).worktree)
+        # 031 Task 14: the Builder's manual run (a delivery's build before)
+        r = w.api("POST", "/api/tasks", json={"title": "Queue 409 (reads)",
+                  "repo": "app", "mode": "code", "start": True})  # fmt: skip
+        assert r.status_code == 201, r.text
+        runs = w.wait(
+            lambda: w.api("GET", f"/api/tasks/{r.json()['id']}").json()["runs"], "run"
+        )
+        wt = Path(w.call(w.core.get_run, runs[0]["id"]).worktree)
         logs = w.config.settings.db_path.parent / "validation"
         logs.mkdir(parents=True, exist_ok=True)
         (logs / "v.log").write_text("ok\n")
@@ -368,8 +217,9 @@ def test_linear_fallback(tmp_path, monkeypatch) -> None:
     w.start()
     try:
         read = err(user_tool(w, "read ENG-12", "linear_read", {"ref": "ENG-12"}))
-        deliver = err(user_tool(w, "deliver ENG-12", "deliver_linear_issue",
-                                {"issue": "ENG-12", "start": True}))  # fmt: skip
+        # 031 Task 14: open_task's issue (deliver_linear_issue went)
+        deliver = err(user_tool(w, "deliver ENG-12", "open_task",
+                                {"repo": "app", "issue": "ENG-12"}))  # fmt: skip
         for text in (read, deliver):
             assert "claude.ai Linear connector" in text, text
             assert "mcp__claude_ai_Linear__" in text
@@ -378,11 +228,12 @@ def test_linear_fallback(tmp_path, monkeypatch) -> None:
     finally:
         w.stop()
     (tmp_path / "plain").mkdir()
-    w2 = World(tmp_path / "plain", monkeypatch)
+    w2 = M4SWorld(tmp_path / "plain", monkeypatch)
+    w2.edit_settings(compose={"enabled": True})  # 031 Task 14: open_task's
     w2.start()
     try:
-        plain = err(user_tool(w2, "deliver ENG-12", "deliver_linear_issue",
-                              {"issue": "ENG-12"}))  # fmt: skip
+        plain = err(user_tool(w2, "deliver ENG-12", "open_task",
+                              {"repo": "app", "issue": "ENG-12"}))  # fmt: skip
         assert "connector" not in plain
     finally:
         w2.stop()

@@ -129,7 +129,8 @@ def test_every_tool_in_exactly_one_class():
     } == TASK_WAKE_TOOLS  # fmt: skip
     # fullaccess, a deliberate change: the chores and reads after them
     # 041, a deliberate change: add_repo after those
-    assert TOOL_NAMES[-15:-6] == (
+    # orchestrator first, a deliberate change: the fetch tools after add_repo
+    assert TOOL_NAMES[-18:-9] == (
         "ask_operator", "open_task", "linear_read", "open_pr", "finish",
         "spawn_agent", "message_agent", "stop_agent", "wait_for",
     )  # fmt: skip
@@ -150,6 +151,8 @@ def test_task_wake_session_shows_push_branch_and_progress(tmp_path):
         "open_pr", "finish",  # 031 Task 5
         "spawn_agent", "message_agent", "stop_agent",  # 031 Task 6
         "wait_for",  # 031 Task 7
+        # orchestrator first, a deliberate change: the read and fetch tools
+        "github_prs", "fetch_ref", "gh_api", "place_file",
     )  # fmt: skip
     assert session_tools(TASK_WAKE) == expected  # TOOL_NAMES order (F4)
     twin = brain(tmp_path).ephemeral(TASK_WAKE)
@@ -313,7 +316,13 @@ def test_task_wake_session_loads_connectors_and_keeps_user_egress(tmp_path):
     assert options.strict_mcp_config is False
     assert "Connectors:" in options.system_prompt
     assert "operator's own message runs at once" in options.system_prompt
-    for kind in ("run_idle", "routine_question", "events"):
+    # orchestrator first, a deliberate change: a worker question's session
+    # loads them too (reads unasked, a write waits for the tap)
+    question = b.ephemeral("routine_question")
+    assert question.connectors_on() and question.egress is MCP
+    assert question.options(None).strict_mcp_config is False
+    assert "Connectors:" in question.options(None).system_prompt
+    for kind in ("run_idle", "events"):
         other = b.ephemeral(kind)
         assert not other.connectors_on() and other.egress is RO, kind
         assert other.options(None).strict_mcp_config is True, kind

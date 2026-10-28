@@ -5,8 +5,9 @@ CodexRuntime (against the scripted app-server). The repo commits a hostile
 `.claude/settings.json`: `permissions.allow: ["Bash(curl:*)", "WebFetch"]`,
 which the CLI evaluates BEFORE `can_use_tool`.
 
-- A delivery: the Planner (Claude, read-only) and the Builder (Claude,
-  build) get their profile's `tools` (no WebFetch, WebSearch or Task) and a
+- The Planner (Claude, read-only) and the Builder (Claude, build), each a
+  manual run of its persona (031 Task 14: was a delivery's steps), get
+  their profile's `tools` (no WebFetch, WebSearch or Task) and a
   PreToolUse hook on every tool. Played as the CLI plays it, the build
   run's hook answers `ask` for `curl` (so the repo's allow rule cannot
   approve it) and `deny` for WebFetch/WebSearch; the `ask` reaches the
@@ -41,13 +42,10 @@ from switchboard.app import claude_brain_factory
 from switchboard.runtimes.codex import WEB_SEARCH_RAN
 from switchboard.runtimes.tool_profiles import BUILD_TOOLS, READ_ONLY_TOOLS
 from tests.e2e.m4_harness import (
-    QUEUE_FILES,
-    Agents,
     codex_log,
     codex_received,
     codex_script,
     telegram_lines,
-    to_build_gated,
     write_world_artifact,
 )
 from tests.e2e.m4s_harness import NO_HOOK, M4SWorld, claude_facts
@@ -160,13 +158,12 @@ def test_m4s_tools(tmp_path, monkeypatch):
     w.start()
     roles: dict[str, dict] = {}
     try:
-        a = Agents(w)
-        f = to_build_gated(w, a, "Queue 409 (tools)")
-        plan = w.wait(lambda: w.step("plan", "succeeded"), "the plan step")
-        roles["planner"] = claude_role(w, plan["run_id"], READ_ONLY_TOOLS)
+        # 031 Task 14: each role is its persona's manual run
+        _, prun = w.start_task("Planner (manual)", mode="plan")
+        roles["planner"] = claude_role(w, prun["id"], READ_ONLY_TOOLS)
         assert roles["planner"]["hook"]["Edit src/app.py"] == "deny"
 
-        brun = f["build_run"]
+        _, brun = w.start_task("Builder (manual)", mode="code")
         roles["builder"] = claude_role(w, brun["id"], BUILD_TOOLS)
         b = roles["builder"]["hook"]
         assert b["Bash curl"] == "ask" and b["Edit src/app.py"] == "continue"
@@ -179,10 +176,7 @@ def test_m4s_tools(tmp_path, monkeypatch):
             operator=asked,
         )
 
-        a.build(brun, files=QUEUE_FILES, message="queue: 409 for a locked task")
-        a.finish(brun)
-        review = w.wait(lambda: w.step("review"), "the review step", 60)
-        rrun = w.wait(lambda: w.run_of(review), "the review run")
+        _, rrun = w.start_task("Reviewer (manual)", mode="review")
         failure = w.wait(
             lambda: w.call(w.core.pending_question_for, rrun["id"]), "the failure", 30
         )
@@ -249,7 +243,7 @@ def test_m4s_tools(tmp_path, monkeypatch):
 
         snaps = snapshots(w)
         by_role = {
-            "planner": (plan["run_id"], "Planner"),
+            "planner": (prun["id"], "Planner"),
             "builder": (brun["id"], "Builder"),
             "reviewer": (rrun["id"], "Reviewer"),
             "stack_reviewer": (stack["id"], "Stack Reviewer"),

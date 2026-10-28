@@ -54,12 +54,11 @@ SUBJECT = ("daemon", "daemon")
 RESTARTED = "daemon.restarted"
 RESTARTING = "daemon.restarting"
 RESTARTED_TEXT = "Restarted."
-CORE_STEP_KINDS = ("freeze", "validate", "publish")  # workflow/engine.CORE_KINDS
 
 
 # fullaccess fixes: Core's work outside workflow steps that a restart must
 # not cut short (the orchestrator's turn; pushes and PRs: push_branch,
-# a CI Allow, a delivery's early PR, compose publish). In-process counts.
+# a CI Allow, compose publish). In-process counts.
 ORCH_TURN = "the orchestrator's turn"
 _IN_FLIGHT: dict[str, int] = {}
 
@@ -144,13 +143,8 @@ class Restarter:
             " AND run_id IS NULL AND holder = 'start' ORDER BY task_id"
         ):
             out.append(f"a run of task {row[0]} is starting")
-        marks = ",".join("?" * len(CORE_STEP_KINDS))
-        for row in conn.execute(
-            f"SELECT id, kind FROM workflow_steps WHERE state = 'running'"
-            f" AND kind IN ({marks}) ORDER BY id",
-            CORE_STEP_KINDS,
-        ):
-            out.append(f"{row[1]} step {row[0]}")
+        # 031 Task 14: Deliver's Core steps (freeze, validate, publish) went
+        # with it, so no workflow step runs outside an agent's run
         running = getattr(self.hosts, "running", None)
         if running:
             out.append(f"host command {running}")

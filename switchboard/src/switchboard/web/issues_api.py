@@ -9,8 +9,9 @@ opening the page twice asks GitHub and Linear once. The tab filters the
 cached rows.
 
 `POST /issues/start {"ref"}` is the operator's own chat message `Start work
-on <ref>.` (ruling S10): the orchestrator then calls `deliver_github_issue` or
-`deliver_linear_issue`, which read the issue fenced and link the task to it.
+on <ref>.` (ruling S10): the orchestrator then calls `open_task` with the
+`issue` (031 Task 14; Deliver's issue tools before), which reads the issue fenced
+and links the task to it.
 The message carries only the ref that matched REF_RE and a row of the cached
 list, never the issue's text (L5).
 

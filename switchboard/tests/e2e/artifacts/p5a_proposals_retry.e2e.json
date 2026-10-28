@@ -1,11 +1,7 @@
 [
   {
-    "step": "9a refused start, retry reuses the draft",
-    "task_reused": true
-  },
-  {
-    "fresh": true,
-    "step": "9b cancelled draft replaced by a fresh one"
+    "step": "9 refused start writes nothing; the retry starts it",
+    "tasks": 1
   },
   {
     "f1": "started",
@@ -13,7 +9,7 @@
     "step": "10 dead started finding: restart and dismiss allowed"
   },
   {
-    "step": "11 dismiss of a new finding cancels its draft",
-    "task": "cancelled"
+    "state": "dismissed",
+    "step": "11 dismiss of a new finding"
   }
 ]

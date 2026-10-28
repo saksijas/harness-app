@@ -55,15 +55,16 @@ Python) sit on top of those.
 - **Orchestrator** (`src/switchboard/orchestrator/`) is one long-lived Claude session
   with a closed tool list (`status`, `create_task`, `reorder_queue`, `start_run`,
   `send_to_run`, `interrupt_run`, `stop_run`, `close_task`, `reply_to_user`, and since
-  M4 `create_delivery`, `answer_question`, `escalate_question`, since M4L
-`deliver_linear_issue`, since M4b `create_stack_review` and `rerun_stack_review`, and
-  `watch_pr`, `pr_watch_status`, `deliver_github_issue`, `sync_repo`, `github_read`,
-  `push_branch`) plus
+  M4 `answer_question`, `escalate_question`, since M4b `create_stack_review` and
+  `rerun_stack_review`, and `watch_pr`, `pr_watch_status`, `sync_repo`, `github_read`,
+  `push_branch`, since 031 `open_task` and a composed task's tools; 031 Task 14 removed
+  `create_delivery`, `deliver_linear_issue`, `deliver_github_issue` and
+  `amend_delivery` with Deliver) plus
   read-only Read/Glob/Grep inside your repos. It wakes for your messages and when runs
   go idle, with a status snapshot each time. It cannot answer permission, approval,
   decision or failure questions, nor resume a run that has one pending: those come to
   you directly from core. The only questions it may answer are workers' routine
-  questions (see [Deliveries](#deliveries-m4)). What it may do depends on what woke it
+  questions, which only Deliver's steps asked (none since 031 Task 14). What it may do depends on what woke it
   (M4 final security review, enforced in the tools): starting work (`create_task` with
   `start`, `start_run`) and closing a delivery need a wake caused by your message (with a
   known message id), and since M4S so do steering a run (`send_to_run`, `interrupt_run`,
@@ -393,154 +394,48 @@ them. Best effort: the CLI's own tools, Codex and the macOS Keychain are not con
 `switchboard doctor --canary` proves the deny with one real sandboxed `cat` (one model
 turn); deploy/README.md, "Appendix: laptop mode", has the details.
 
-## Deliveries (M4)
+## Deliveries (M4, retired)
 
-A delivery takes a request from chat to one open, reviewed pull request. Core (plain
-Python in the daemon, `src/switchboard/workflow/`) drives it as a step machine stored in
-SQLite (migration 4); agents only write files Core then checks.
+<!-- 031 Task 14 -->
+Deliver, the fixed plan -> plan gate -> build -> validate -> review -> publish recipe,
+is gone: composed tasks ([Composed tasks (design B)](#composed-tasks-design-b)) replace
+it. Its prompt texts are kept as reference in `docs/reference/deliver-prompts/`. What
+remains:
 
-```text
-chat ─► plan ─► plan gate (you) ─► build ─► freeze ─► validate ─► review ─► publish ─► PR open
-          ▲  request changes │       ▲                    │ failed     │ corrections
-          └──────────────────┘       └────────────────────┴────────────┘ (cycle +1, cap 5)
-```
-
-**Asking for one.** On Telegram or the dashboard's Chat, ask for work "delivered as a PR"
-(for example "deliver: make queueing a locked task a 409 in app"). The orchestrator
-calls `create_delivery`; Core captures the conversation as the brief (the orchestrator
-only names the request), runs the admission checks and starts planning at once
-(planning starts only while the orchestrator handles your message; otherwise the
-delivery stays a draft). The dashboard's New task has a **Deliver** mode with Planner,
-Builder and Reviewer pickers (`POST /api/tasks` with `mode: "deliver"`); a draft
-delivery starts with `POST /api/tasks/<id>/start-delivery`. A refusal says what to fix:
-an unregistered repo, a repo without `validation:` (deploy/README.md, step 6, "Delivery
-repos") or without a GitHub slug, the root `chattr +i` steps, no working sandbox, no gh
-login, a persona that does not fit, or a Reviewer on the Builder's runtime with no
-second account of it (the review must run on another account). `switchboard task add
---mode deliver` is refused: create deliveries from the dashboard or chat.
-
-**Plan and the plan gate (always asked).** A Planner (Claude by default, read-only, in a
-detached checkout of the target at the start SHA) writes `plan.md` and a structured
-plan. Building never starts before you answer the gate: on Telegram **Approve**,
-**Request changes** (or just reply to the message with what to change), **Edit**
-(dashboard only), **Open plan** and **Cancel delivery**; on the dashboard the plan page
-`/app/tasks/<id>/plan` renders the plan as text, approves exactly the version on screen
-(an approve of a replaced version is 409), requests changes, or saves your edit as a new
-version (`PUT /api/workflows/<id>/plan`, author `operator`), which you then approve.
-Request changes sends the Planner back with your text; each revision is a new version.
-After approval everything below runs on its own.
-
-**Build, freeze, validate.** The Builder (Claude by default) works on the task branch
-`sb/<task>` and writes a build report. Core then **freezes** a candidate: it reads the
-target SHA from GitHub with `ls-remote`, fetches exactly that, requires a clean,
-committed tree (otherwise a fix-up build that consumes no cycle, at most
-`delivery.fixup_cap` in a row) and records base and head SHAs, the changed files and any
-agent or CI configuration change. **Validation** runs the repo's `validation:` commands
-in a throwaway checkout of the candidate, sandboxed (bubblewrap as `sbworker` on a server;
-bubblewrap or `sandbox-exec` on a laptop; never unsandboxed) and always offline (M4S: a
-`network: true` command is refused at admission and by the step), every command even
-after a required one failed. Receipts (exit code, duration, output hash, a redacted tail) are
-measured by Core, never reported by an agent, and summed into an evidence digest. An
-infrastructure error (the sandbox does not start) stops with a question and never costs
-a cycle.
-
-**Agent or CI configuration.** A candidate that changes `.claude/`, `.codex/`,
-`.agents/`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md` or
-`.mcp.json`, or (M4S) CI and automation config that runs with credentials outside
-Switchboard (`.github/`, `.gitlab/`, `.gitlab-ci.yml`, `.circleci/`, `.buildkite/`,
-`.travis.yml`, `azure-pipelines.yml`, `.azure-pipelines/`, `bitbucket-pipelines.yml`,
-`Jenkinsfile`, `.drone.yml`, `.woodpecker.yml`, `.woodpecker/`, `cloudbuild.yaml`,
-`.pre-commit-config.yaml`, `.husky/`, `.devcontainer/`, `.vscode/`, `.envrc`; any depth,
-any letter case), committed symlinks into them included, is not reviewed until you answer
-**Allow**, **Deny** (back to the Builder, a cycle), take over or cancel. Agents follow the
-repo's instruction files from the base branch after merge, and CI runs the rest with its
-own secrets: after merge, and on the pushed branch as well when CI triggers on pushes or
-pull requests. The question prints one line for each kind it holds.
-
-**Codex review.** The Reviewer (Codex by default; a persona override may pick another,
-but never the Builder's session or account, and an unavailable runtime is never swapped
-for another) reviews the candidate read-only in its own checkout at the candidate SHA.
-The prompt follows Harness's review contract (`workflow/prompts/review-v1.md`): the
-repo's `review.checklist` read at the base commit, one consolidated correction set of
-Critical/Important packets with file and line, `summary_plain`. The verdict
-(`switchboard.verdict/1`, `approved` or `corrections_required`) must be bound to the
-reviewed commit: Core accepts it only if it names the candidate's head SHA, base SHA,
-evidence digest and step; a stale verdict is never used. A re-review checks only the
-previous correction set.
-
-**Corrections and the cap.** Failed required validation or `corrections_required` sends
-the correction set to the Builder; every correction is a new candidate, validated and
-reviewed again. After `delivery.max_correction_cycles` (5) cycles the cap question
-offers **One more correction cycle** (`one_more_cycle`), **Publish draft (not approved)**
-(`publish_draft`: the latest candidate as a draft PR whose body opens with a "Not
-approved by review" block listing the unresolved packets; agent-config changes need your
-Allow first), **Take over manually** (the task becomes an ordinary draft with its branch
-and history) and **Cancel delivery**. Other stops (an invalid output after
-`output_retries` follow-ups, a refused publication) ask with **Retry this step** /
-**Retry validation**, which may carry a note to the agent, plus manual and cancel.
-
-**Publication.** Core alone publishes, and every external effect is journaled before it
-runs and reconciled before any retry. Before the first push (M4S) it scans everything the
-push would upload for secrets and exfiltrated data (see [Security](#security)); a finding
-stops publication with a question (**Allow publish**, **Back to the builder**, cancel).
-It fetches the target again and refuses unless the
-candidate's base is still an ancestor; if the target moved and conflicts, it asks
-(**Rebuild on new base**, at most `delivery.rebuild_cap`; **Publish anyway**; manual;
-cancel). The push is `<head sha>:refs/heads/sb/<task>` to `https://github.com/<slug>.git`
-with an explicit refspec, **never force**; any non-zero exit is "uncertain" and is
-settled by `ls-remote`, never by reading git's text. The PR is create-or-adopt: `gh pr
-list` first, so a lost response can never make a second one: **exactly one PR** per
-branch and base, ever; a PR by someone else, or with a head other than the candidate,
-stops with a question. Approved deliveries open **ready for review**; set
-`publish.draft: true` on a repo to open them as drafts (a not-approved PR is always a
-draft). Then the delivery is `delivered`, the task closes `done` (branches kept), and
-you get one "PR opened: <title> <url>" notice ("PR opened (draft): ..." for a draft,
-"(draft, not approved)" for a not-approved one), also after a crash in between.
-
-**Routine questions.** A worker of a delivery step may ask the orchestrator a routine
-question (`ask_orchestrator`): Claude step runs always have it (an in-process
-`switchboard_worker` MCP server; `--strict-mcp-config` stays), Codex workers only with
-`delivery.codex_routine_tool: true` (default off until the live check passes; off, a
-Codex worker's questions come to you as decision questions). Core lets the orchestrator
-answer only a pending, non-escalated routine question; it answers from the repo, the
-brief or the approved plan, or escalates. A routine question nobody answered within
-`delivery.routine_answer_minutes` (10), or asked while the orchestrator is off or
-failing, is escalated to you. Manual runs do not get the tool.
-
-**What reaches Telegram.** Only what needs you: the plan gate, delivery failures and the
-cap question, agent or CI configuration questions, (M4S) exfiltration-scan findings, run
-questions (permission, decision, failure) and
-escalated routine questions, plus "PR opened". Validation results, review rounds,
-corrections and capacity waits are on the dashboard only. The orchestrator is not woken
-for delivery steps either; its status snapshot lists deliveries.
-
-**Dashboard.** A delivery's task page (`/app/tasks/<id>`) shows its timeline live:
-phases, cycle *n* of *cap*, plan versions, each candidate with its validation receipts
-and verdicts (packets with `summary_plain` and `file:line`), publication operations,
-the PR receipt with draft and not-approved badges, the waiting reason (for example an
-account cooling until a time), and its questions. The plan page is above. Home has a
-**Ready to review** section with PR links; Questions renders the workflow questions (the
-publish-draft action asks for confirmation); Settings shows each repo's delivery
-settings read-only. The API behind it:
-
-- `GET /api/tasks/<id>`: the task, with a `delivery` field for a delivery
-- `GET /api/workflows/<id>`: the delivery (steps, plan versions, candidates, PR, questions)
-- `GET /api/workflows/<id>/candidates` and `GET /api/workflows/<id>/publication`
-- `GET /api/workflows/<id>/outputs/<id>`: one step output (a plan version, a verdict)
-- `PUT /api/workflows/<id>/plan`: your plan edit (409 when no gate is pending)
-- `POST /api/tasks/<id>/start-delivery`: start a draft delivery (422 with reason and fix)
-- `GET /api/inbox`: also lists delivered workflows with their PR
-
-**Accounts and restarts.** Each step needs an account of its persona's runtime; when none
-is free the step waits (FIFO per runtime, the reason names each account and its reset
-time) and never moves to another runtime. A restart resumes where it was: open runs
-resume, an interrupted freeze or validation runs again, uncertain pushes and PRs are
-reconciled, and pending questions are re-sent once.
+- **New work.** Asking in chat for work "delivered as a PR" makes the orchestrator call
+  `open_task` (`create_delivery`, `deliver_linear_issue`, `deliver_github_issue` and
+  `amend_delivery` are removed). The dashboard's New task **Deliver** mode
+  (`POST /api/tasks` with `mode: "deliver"`) admits a composed task, and
+  `POST /api/tasks/<id>/start-delivery` starts a composed draft (422 with reason and
+  fix; 409 when the task is not a draft composed task).
+- **Open deliveries at the upgrade.** The first boot of this build cancels every open
+  delivery (draft, active or waiting for you): its runs are stopped, its questions
+  cancelled, and one Unread "deliver.retired" item lists the tasks. Its worktree, its
+  branch and its PR are kept (the startup sweep skips them), so you can reopen the work
+  as a composed task (`open_task` with `target`) or clean it up on the Worktrees page.
+  Its Linear or GitHub issue hears nothing of the retirement and stays linked to the
+  cancelled task, so `open_task` with that `issue` refuses it ("already delivered"):
+  reopen it with `target` (its branch or PR), which keeps no issue link.
+- **History.** Finished deliveries read as history: the task page's timeline, Home's PR
+  links, the report and the digest still show them, and no engine path starts them.
+  `GET /api/workflows/<id>`, `GET /api/workflows/<id>/candidates`,
+  `GET /api/workflows/<id>/publication` and `GET /api/workflows/<id>/outputs/<id>`
+  serve their rows; the plan edit route and the plan page's decisions are gone.
+- **Settings.** The `delivery:` block is still read where its keys still act:
+  `max_correction_cycles` is a composed task's cycle cap, `codex_routine_tool` gates
+  `request_agent` for Codex runs, `output_retries` an agent step's output follow-ups
+  (stack review), `executor` and `graph_saves` the stack review's executor, and
+  `check_worker_cli` the validation sandbox. `fixup_cap` and `rebuild_cap` act on nothing.
+- **The plan gate.** A composed task's plan is approved through the orchestrator's
+  question to you, or at once by `auto_approve_plan` (see
+  [Auto-approve plans](#auto-approve-plans)).
+<!-- end 031 Task 14 -->
 
 ## Linear intake (M4L)
 
-Linear issues become deliveries: the same pipeline as above (plan, plan gate, build,
-validate, review, one PR), with the issue as the brief instead of the chat. Core polls
+Linear issues become composed tasks (031 Task 14; Deliver's deliveries before, see
+[Composed tasks](#composed-tasks-design-b)), with the issue as the goal instead of the
+chat. The "delivery" wording below is the intake's. Core polls
 Linear (`src/switchboard/linear/`, migration 5: `linear_issues`, `linear_ops`); nothing
 reaches Switchboard from Linear except through that poll, and Linear never controls a
 delivery once it runs.
@@ -587,7 +482,7 @@ open issues **assigned to the key's user** that carry the label **`switchboard`*
 - <!-- 041 -->with `linear.auto_start: true` and `linear.require_own_label: false`, open
   issues assigned to the key's user **without** the label are taken too (Linear only).
   An issue of a team mapped to no repo stays unroutable for the poller; in chat,
-  `deliver_linear_issue(repo=<alias>)` (after `add_repo` when needed) delivers it in the
+  `open_task` with `issue` and `repo` (after `add_repo` when needed) starts it in the
   repo the issue or your message names.<!-- end 041 -->
 - at most `linear.max_open` (3) Linear deliveries are open at once (draft, active or
   waiting for you); further issues wait for a slot, oldest first, with no task made
@@ -598,7 +493,7 @@ open issues **assigned to the key's user** that carry the label **`switchboard`*
 You can also pick any issue of a mapped team without the label or assignee: paste
 `ENG-123`, its UUID or its `linear.app/<your workspace>/issue/...` URL into New task's
 **From Linear** (`POST /api/linear/deliver`), or say "deliver ENG-123" in chat (the
-orchestrator's `deliver_linear_issue`, which runs only while handling your message;
+orchestrator's `open_task` with `issue`, which runs only while handling your message;
 in any other wake it is refused). A pick or **Start** that is refused (no free slot, an
 unmapped team, M4's admission checks) stores nothing: the refusal, with its fix, is the
 answer, and a row waiting for you keeps waiting. A labelled issue that cannot start
@@ -626,7 +521,7 @@ task page):
 
 | milestone | on the issue |
 | --- | --- |
-| plan approved | a comment (the plan summary and up to 10 acceptance criteria, in code blocks) and the state `linear.started_state` ("In Progress") |
+| plan approved | a comment (the plan summary and up to 10 acceptance criteria, in code blocks) and the state `linear.started_state` ("In Progress"); Deliver's only, so not written since 031 Task 14 |
 | PR opened | the PR attached ("PR #n: <title>", "Ready for review" / "Draft" / "Draft — not approved …"), a comment with the URL, and the state `linear.review_state` ("In Review"), except for a not-approved draft |
 | stopped (cancelled or taken over) after a plan-approved write-back reached Linear | one comment, no state change |
 
@@ -686,9 +581,9 @@ With Linear off every route but `GET /api/linear` is 409 "Linear is off".
 
 ## GitHub issues intake (Phase 2b)
 
-GitHub issues become deliveries: the same pipeline as above (plan, plan gate, build,
-validation, review, one PR), started from an issue instead of a chat message or a Linear
-issue. The code is `src/switchboard/github_issues/` (migration 17: `gh_issues`,
+GitHub issues become composed tasks (031 Task 14; Deliver's deliveries before, see
+[Composed tasks](#composed-tasks-design-b)), started from an issue instead of a chat
+message or a Linear issue. The code is `src/switchboard/github_issues/` (migration 17: `gh_issues`,
 `gh_issue_ops`, `tasks.github_issue`). It talks to GitHub only through the daemon's `gh`
 login: every call is a read through an allowlist, plus one write, **posting an issue
 comment**. Switchboard never closes, edits or labels an issue.
@@ -726,7 +621,7 @@ dropped. Then:
   changes the running delivery. It shows as a note on the task;
 - or name an issue yourself: `owner/repo#12`, `alias#12` or an issue URL, through the
   API (`POST /api/github-issues/deliver`) or in chat (the orchestrator's
-  `deliver_github_issue`, which works only while it handles your message; in any other
+  `open_task` with `issue`, which works only while it handles your message; in any other
   wake it refuses and creates nothing).
 
 **What agents read.** The issue title, body, comments, labels and logins are written by
@@ -744,7 +639,7 @@ milestone, each carrying a hidden marker so a retry or a restart never posts it 
 
 | Milestone | Comment |
 | --- | --- |
-| plan approved | the plan summary and up to 10 acceptance criteria, in code blocks |
+| plan approved | the plan summary and up to 10 acceptance criteria, in code blocks; Deliver's only, so not written since 031 Task 14 |
 | PR opened | the PR link, and whether merging closes the issue |
 | stopped (after a plan comment was sent) | one line: no pull request will follow |
 
@@ -815,7 +710,7 @@ all in one registered repo (`switchboard repo add`), with the daemon's gh login
 - **Chat**: "review this stack: <links>". The orchestrator calls `create_stack_review`
   with your order and never reorders it; on a wrong order it tells you the suggested
   order and asks before retrying. `rerun_stack_review` reruns a finished one. Like
-  `create_delivery`, both start work only while handling your message, and one
+  `open_task`, both start work only while handling your message, and one
   message makes at most one stack review.
 - **CLI**: `switchboard stack-review add <url>… [--repo ALIAS] [--persona-pr NAME]
   [--persona-stack NAME]` creates a **draft** only and contacts nothing (no `gh`, no
@@ -1199,35 +1094,31 @@ restart; an M4R build refuses a schema-10 database) and the five doctor lines (`
 `langgraph tracing`, `graph saves`, `executor`, `graph threads`) are in deploy/README.md,
 step 6e and "Upgrading to M5".
 
-## Pair mode
+## Pair mode (retired)
 
-<!-- Pair Task 1: the settings; the Pair plan's docs task adds the rest. -->
-Pair mode is not live in this build. Its building blocks exist, but nothing starts a
-Pair run, and Switchboard refuses to create a `pair` task until design B (roadmap 031).
-The settings below are read by design B and have no effect yet. The one check that
-already applies: `pair.enabled: true` is refused in server mode.
-
-```yaml
-pair:                      # no effect yet: read by design B (roadmap 031)
-  enabled: null            # null: true on a laptop, false on a server; true is refused when worker_user is set
-  default_for_intake: true # under design B, new deliveries would start as a pair workflow
-  max_rounds: 5            # 1 to 20 author/reviewer rounds per phase
-```
+<!-- 031 Task 14 -->
+Pair mode never went live, and design B does not use it: it is retired. Migration 27
+drops its tables (`pair_state`, `pair_messages`), nothing creates a `pair` task, and a
+`pair:` block in `switchboard.yaml` is accepted and ignored for one release (doctor
+WARNs `pair`: "pair.* is retired; remove it").
+<!-- end 031 Task 14 -->
 
 <!-- 031 Task 1 -->
 ## Composed tasks (design B)
 
-Design B (roadmap 031) lets the chat orchestrator compose a task's workflow itself,
-beside Deliver. It is being built: in this build a composed task can be admitted
-and stored, but nothing drives it yet. It is off by default, and
-`compose.enabled: true` is refused in server mode (when `worker_user` is set) until
-per-task scoped tokens exist (roadmap 036). Both keys are sensitive for
-`change_config`: the orchestrator's change notice flags them first.
+Design B (roadmap 031) lets the chat orchestrator compose a task's workflow itself.
+<!-- 031 Task 14 -->Since 031 Task 14 it is the only way work becomes a PR: it
+replaced Deliver ([Deliveries (M4, retired)](#deliveries-m4-retired)). Unset,
+`compose.enabled` is on for a laptop and off for a server (when `worker_user` is set);
+an explicit `true` in server mode is refused until per-task scoped tokens exist
+(roadmap 036), so a server has no automated workflow until then.<!-- end 031 Task 14 -->
+Both keys are sensitive for `change_config`: the orchestrator's change notice flags
+them first.
 
 ```yaml
 compose:
-  enabled: false   # admit composed tasks (design B); refused when worker_user is set
-  intake: false    # with enabled: Linear, GitHub issues and Improve start composed tasks
+  enabled: null    # null: on for a laptop, off for a server; true is refused when worker_user is set
+  intake: true     # with enabled: Linear, GitHub issues and Improve start composed tasks
 ```
 <!-- end 031 Task 1 -->
 <!-- 031 Task 10 -->
@@ -1240,8 +1131,8 @@ rows. While it is off those rows are printed as "compose is off" and never fail.
 <!-- end 031 Task 10 -->
 
 <!-- 031 Task 13 -->
-**Intake (`compose.intake`).** With `compose.enabled` and `compose.intake` both on,
-the intake sources start composed tasks instead of deliveries: a labelled Linear or
+**Intake (`compose.intake`).** With `compose.enabled` and `compose.intake` both on
+(the default on a laptop), the intake sources start composed tasks: a labelled Linear or
 GitHub issue the poller admits, your Start on an issue that waits for you, a pick that
 starts (`start=true`: the dashboard's, or the orchestrator's on your message), and an
 Improve Start. Each becomes one composed task on the issue's repo (the finding's for
@@ -1254,8 +1145,8 @@ whole goal stays within 2000 characters with the fence closed; the full brief st
 no second wake. Without an orchestrator the task is still admitted, and the next start
 gives it its resume wake.
 
-- **Drafts stay Deliver.** A draft pick (`start=false`) still makes a Deliver draft, and
-  starting that draft later runs Deliver, as before.
+- **Drafts.** <!-- 031 Task 14 -->A draft pick (`start=false`) makes a composed
+  draft; starting it later gives it its resume wake.<!-- end 031 Task 14 -->
 - **Who started it.** `started_by` is `operator` when you acted: your own label (the
   label event names your login), a Start, a pick or an Improve choice. A label someone
   else added, or one Switchboard can't attribute, is admitted only with
@@ -1267,21 +1158,24 @@ gives it its resume wake.
   done. A composed task has no Deliver plan, so no "plan approved" comment is written,
   and a cancelled one writes nothing back.
 
-With `intake` off (the default), or `enabled` off, every source starts Deliver exactly
-as before.
+<!-- 031 Task 14 -->With `intake` off, or `enabled` off, those sources admit
+nothing (Deliver, which they started before, is gone).<!-- end 031 Task 14 -->
 <!-- end 031 Task 13 -->
 
 <!-- 031 Task 12 -->
-**The eval gate (`eval run --workflow b`, `eval gate`).** B replaces Deliver only after
-it passes a gate against Deliver on a frozen, harvested set (`switchboard/evals/set.yaml`,
+**The eval gate (`eval run --workflow b`, `eval gate`).** B was to replace Deliver only
+after it passed a gate against Deliver on a frozen, harvested set (`switchboard/evals/set.yaml`,
 at least 10 held-out tasks; HOW-IT-WORKS §4c). `compose.enabled` needs no change for it:
 the eval copy turns compose on inside its own instance.
 
 ```
 switchboard eval run --workflow b --split held_out --repeat 2 --yes   # composed tasks
-switchboard eval run --split held_out --repeat 2 --yes                # Deliver (the default)
 switchboard eval gate B_RUN --against DELIVER_RUN                     # PASS 0, FAIL 1, refused 2
 ```
+
+<!-- 031 Task 14 -->Since Deliver is gone, `eval run` always runs composed tasks
+(`--workflow b` is the default and only choice), and `eval gate` compares against a
+Deliver run recorded before the upgrade.<!-- end 031 Task 14 -->
 
 `--workflow b` runs each delivery task as a composed task whose pushes and PR are captured
 in the attempt's state directory, never sent to GitHub. Every row (both workflows) gains
@@ -1836,9 +1730,8 @@ comes from.
 `git push` and `gh pr create|ready|merge` are refused), `trust_git_config` (shows the
 change, then records it with the sha256 it showed), `restart_daemon` (now when idle, else
 once idle; `cancel` drops it), `answer_question` for any waiting question with your
-answer (plan approval stays yours), `push_branch` on a stuck delivery (with `open_pr`, its
-PR opens before the review passed and says so), `amend_delivery` with `cancel_question`,
-and Read/Glob/Grep on the config, the worktrees and the logs. `integrations_status` and
+answer (plan approval stays yours), `push_branch` on a manual task's commits (031 Task
+14: Deliver's stuck deliveries, and `amend_delivery`, are gone), and Read/Glob/Grep on the config, the worktrees and the logs. `integrations_status` and
 `github_prs` are read-only and run in any wake. When Linear is off in Switchboard it reads
 issues with its claude.ai Linear connector instead.
 <!-- end fullaccess -->
@@ -1882,14 +1775,17 @@ Follow-up 036 (a per-task GitHub App token) removes the risk: `core/agent_gh.py`
 ### Auto-approve plans
 
 `auto_approve_plan` (off by default) in `switchboard.yaml` is inherited by every repo
-unless its `repos.yaml` entry sets it. On, the Deliver plan gate approves the latest plan
-version itself: no question, no Telegram message, `approved_plan_id` set (so Linear and
-GitHub still get "plan approved"), the build next, and a `workflow.plan_auto_approved`
-event. You still merge every PR; the secret scan, no force-push, nothing pushed to the
-default branch and the hook guard all stay. `change_config` flags it SENSITIVE and doctor
-WARNs `auto_approve_plan <alias>` per repo. With full access and
-`linear.require_own_label: false` as well, an issue assigned to you by someone else can
-start a build with no tap of yours. A composed task's plan approval is not covered.
+unless its `repos.yaml` entry sets it. <!-- 031 Task 14 -->On, a composed task's plan
+is approved as soon as the orchestrator records it: no question, no Telegram message,
+`plan_approved_by: auto_approve_plan`, a `compose.plan_auto_approved` event, one line in
+the task's notebook and one Unread item. Publishing still checks the approved plan's
+blob, and the secrets scan and the CI question still hold (Deliver's plan gate, which
+this setting approved before, is gone). You still merge every PR; the secret scan, no
+force-push and nothing pushed to the default branch all stay. `change_config` flags it
+SENSITIVE and doctor WARNs `auto_approve_plan <alias>` per repo. With
+`linear.require_own_label: false`, an issue someone else labelled is admitted
+`core`-started: it gets no wake, so nothing is planned or built until you act on it.
+<!-- end 031 Task 14 -->
 <!-- end 041 -->
 
 ### Yolo mode
@@ -1923,9 +1819,10 @@ These still hold:
   confinement;
 - web tools stay denied;
 - `AskUserQuestion` still reaches you (a decision, not a permission ask);
-- Pair runs ignore yolo. Pair's push and gh guards and its pre-push secrets scan
-  apply only to Pair runs, and none can start in this build. Core does every push
-  itself; what keeps a yolo Deliver run's own commands from reaching GitHub is the
+- Pair is retired (031 Task 14), and its push and gh guard (`runtimes/pair_guard.py`)
+  now checks a composed build agent's commands: its pushes and
+  `gh pr create|ready|merge` are denied ("agents never publish"). Core does every push
+  itself; what keeps any other yolo run's own commands from reaching GitHub is the
   sandbox's network allowlist (`sandbox.network_allowed_domains`, empty by default).
   Adding `github.com` to that list removes that wall, though a worker still
   gets no GitHub token and no SSH agent to push with;
@@ -2141,7 +2038,7 @@ adds the staged, unstaged and untracked files; `--changed F...` names the files 
 the web plan (`--no-web` skips it), and prints one summary line with the wall time. Exit
 codes: 0 passed; otherwise the first failing step's code; 2 for a usage error, a missing
 base, or a `web-ui/` change without `web-ui/node_modules`; 3 escalated (nothing ran: the
-full suite runs on CI).
+full suite runs on CI, which someone must start by hand).
 
 What a changed file selects:
 - a test file: itself, and the tests that import it;
@@ -2165,9 +2062,11 @@ E2E artifacts are still committed: regenerate the ones your change touches with
 
 ### CI
 
-`.github/workflows/ci.yml` is the full gate. It runs on every pull request and every push
-to `main`, on Linux only (`ubuntu-latest`; macOS-only tests skip themselves), and a new
-push cancels the stale run. Jobs:
+`.github/workflows/ci.yml` is the full gate. It runs only when started by hand
+(`workflow_dispatch`: `gh workflow run ci --ref <branch>` or the Actions tab); pull
+requests and pushes to `main` do not trigger it. It runs on Linux only (`ubuntu-latest`;
+macOS-only tests skip themselves), and a new run on the same ref cancels the stale one.
+Jobs:
 - `ruff`: `uv run ruff check .`;
 - `pytest`: 8 shards, each running the files from
   `python -m switchboard.devtools.testsel shard --index I --total 8` (every collectable
@@ -2192,7 +2091,8 @@ UV_OFFLINE=1 uv run --locked python -m switchboard.devtools.testsel touched --ba
 ```
 
 `--no-web` is needed unless the validator provides `web-ui/node_modules`. Exit 3 fails
-validation by design: the operator retries after CI passes. In `repos.yaml`, the
+validation by design: the operator starts CI by hand (`gh workflow run ci --ref
+<branch>`) and retries after it passes. In `repos.yaml`, the
 `validation.commands` entry keeps `cwd: switchboard`, and `timeout_seconds` drops to 600.
 
 ### Full suite and live tests
@@ -2257,31 +2157,33 @@ canary that runs the real Claude CLI against a fake model API, and the pre-PR
 exfiltration scan. Nothing has run on a real server yet: the M4S live checklist (L1-L28)
 is in deploy/README.md (step 11).
 
-M4R's nine scenarios (`tests/e2e/test_m4r_*.py`: hang, long command, tool loop, session
-gone, manual run, recovery, usage and caps, hooks, hook guard, plus a harness smoke;
-artifacts `tests/e2e/artifacts/m4r_*.e2e.json`) run on `tests/e2e/m4r_harness.py`: M4's
+M4R's scenarios (`tests/e2e/test_m4r_*.py`; artifacts
+`tests/e2e/artifacts/m4r_*.e2e.json`; 031 Task 14 deleted the eight that drove a
+delivery's steps, so the manual run and the harness smoke remain, and limits, crashes
+and stalls are `tests/e2e/test_run_recovery.py`'s) run on `tests/e2e/m4r_harness.py`: M4's
 world with a scripted clock that a test advances (the tick is called by the test, never
 by wall time), a fake process probe with scripted CPU per pid, scripted agents, and hook
 commands through `DirectCheckRunner`; the usage and caps scenario runs the real Claude
 runtime against a scripted SDK client and the real Codex app-server path. `pnpm run
 e2e:m4r` runs the M4R browser flow (`tests/e2e/m4r_server.py`, artifact
-`m4r_browser.e2e.json`): the second-stall card, Continue with a note, the Health card
-and Extend, on a phone-sized screen. `tests/test_docs_m4r.py` checks these docs and the
+`m4r_browser.e2e.json`): a manual run's second-stall card, Continue, the Health card, the
+cap card and Extend, on a phone-sized screen, and a cap card with long paths that must fit
+it (031 Task 14: the flow drove a delivery's build before; the scenarios run on manual
+runs). `tests/test_docs_m4r.py` checks these docs and the
 config examples. The M4R live checklist (deploy/README.md, item 20) has an opt-in
 `tests/live/test_m4r_live.py` for the items a test can drive (`-m live`, spends no quota
 unless run); nothing has run against real accounts or the server yet.
 
-M5's scenarios (`tests/e2e/test_m5_*.py`: restart points R1 to R9 and R12, the lock and
-progress rulings X1 and X2, executor pinning, the question bridge, capacity waits, graph
-saves lost, tampered or restored, and the stack-review graph, plus a harness smoke;
-artifacts `tests/e2e/artifacts/m5_*.e2e.json`) run on `tests/e2e/m5_harness.py`: M4's
+M5's scenarios (`tests/e2e/test_m5_*.py`; artifacts
+`tests/e2e/artifacts/m5_*.e2e.json`; 031 Task 14 deleted those that drove a delivery's
+graph, so the stack-review graph, the parity smoke and the harness smoke remain) run on `tests/e2e/m5_harness.py`: M4's
 world with `World(executor="langgraph")`, the real graph saves file, in-process crash
 arms and a guard that fails any non-loopback socket. Each LangGraph run also writes a
 graph companion, `tests/e2e/artifacts/m5_graph/<name>.graph.e2e.json`. **Parity:**
 `SWITCHBOARD_E2E_EXECUTOR=langgraph uv run pytest -q tests/e2e` runs every M4 to M4R
 scenario under LangGraph, and each must reproduce its committed Core artifact byte for
-byte. `pnpm run e2e:m5` runs the M5 browser flow (`tests/e2e/m5_server.py`, artifact
-`m5_browser.e2e.json`). `tests/test_docs_m5.py` checks these docs and the config example.
+byte. (031 Task 14: the M5 browser flow, a delivery on LangGraph, went with Deliver.)
+`tests/test_docs_m5.py` checks these docs and the config example.
 The M5 live checklist (deploy/README.md, step 11) has an opt-in
 `tests/live/test_m5_live.py` for the items a test can drive (`-m live`); nothing has run
 on a real host yet.

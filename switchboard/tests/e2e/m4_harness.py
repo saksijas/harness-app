@@ -245,14 +245,12 @@ def first_line_and_urls(text: str, buttons: Any = None) -> list[str]:
 
 # --- the orchestrator's model ----------------------------------------------------
 
-_MSG_ID = re.compile(r"\[(m_[0-9a-f]{12})\]")
-
 
 class ScriptedBrain:
     """The orchestrator's model: reacts to wake prompts by calling the real
     orchestrator tools. A `[user_message]` wake whose text contains
-    `deliver:` calls `create_delivery` (Task 16) with `from_message_id`
-    parsed from the `[m_…]` prefix and `start: true`; a `routine_question`
+    `deliver:` calls `open_task` (031 Task 14: was Task 16's
+    `create_delivery`); a `routine_question`
     wake answers or escalates per `script["routine"]` (`{substring:
     ("answer", text) | ("escalate", note)}`); anything else does nothing.
     A tool this branch does not have yet is recorded as an error, never
@@ -309,40 +307,17 @@ class ScriptedBrain:
         event = prompt.removeprefix(RETRY_NOTE)
         head = event.split("\n\nStatus snapshot:\n", 1)[0]
         if head.startswith("[user_message]") and "deliver:" in head:
-            m = _MSG_ID.search(head)
             request = head.split("deliver:", 1)[1].strip()
             # attachments Task 4: the wake's file list is not the request.
             request = request.split("\n\nAttachments (", 1)[0]
+            # 031 Task 14: open_task (create_delivery went with Deliver; a
+            # world with compose off gets its refusal, recorded)
             await self.call(
-                "create_delivery",
-                {
-                    "title": request[:80],
-                    "repo": "app",
-                    "request": request,
-                    # attachments correction p3: a scenario may start the
-                    # brief at an earlier message (brain_script["deliver_from"]).
-                    "from_message_id": self.w.brain_script.get("deliver_from")
-                    or (m[1] if m else None),
-                    "start": True,
-                },
+                "open_task",
+                {"title": request[:80], "repo": "app", "goal": request or "deliver"},
             )
         elif head.startswith("[routine_question]"):
-            for needle, (action, text) in self.w.brain_script.get(
-                "routine", {}
-            ).items():
-                if needle in head:
-                    qid = re.search(r"\b(q_[0-9a-f]{12})\b", head)
-                    if qid is None:
-                        break
-                    if action == "answer":
-                        await self.call(
-                            "answer_question", {"question_id": qid[1], "text": text}
-                        )
-                    else:
-                        await self.call(
-                            "escalate_question", {"question_id": qid[1], "note": text}
-                        )
-                    break
+            await _t23_routine(self, head)  # orchestrator first: one script
         # Orchestrator repo tools: `brain_script["user"]` = {substring:
         # (tool, args)} calls that tool in a user-message wake naming it.
         if head.startswith("[user_message]"):
@@ -402,6 +377,13 @@ class World:
     # browser is found); tests/e2e/test_mockups.py sets a fake.
     mockup_renderer: Any = None
     # end mockups Task 1
+    # orchestrator first: a manual run's decision and failure questions wait
+    # for the orchestrator while it is up. A world about the operator's own
+    # cards for them turns this off (the daemon without an orchestrator
+    # wired): they reach the operator at once, as before. Held questions are
+    # tests/e2e/test_orch_first_questions.py's.
+    orchestrator_first = True
+    # end orchestrator first
 
     def __init__(
         self,
@@ -571,6 +553,10 @@ class World:
             "skip_permissions": False,
             # end skip permissions
             "account_fallback": self.account_fallback,  # fullaccess accounts
+            # 031 Task 14: compose is on by default on a laptop; these worlds
+            # pin it off (ComposeWorld turns it on)
+            "compose": {"enabled": False},
+            # end 031 Task 14
             "delivery": {
                 "max_correction_cycles": 5,
                 **(delivery or {}),
@@ -653,6 +639,8 @@ class World:
             # end M5 Task 10
         )
         self.app, self.manager = app, manager
+        if not self.orchestrator_first:  # orchestrator first
+            manager.orchestrator_first = None
         self.core: Core = manager.core
         self.engine = app.state.engine
         # M5 Task 10: the world registry, the kick switch and the per-engine
@@ -1213,8 +1201,6 @@ def wf_events(w: World, kind: str) -> list[dict]:
 # end M4 Task 21
 
 
-
-
 # M4 Task 22
 T22_QUEUE_PY = '''def queue_status(locked: bool) -> int:
     """POST /queue on a runtime-locked task answers 409."""
@@ -1370,8 +1356,6 @@ def write_world_artifact(w: World, name: str, world: str) -> None:
 # end M4 Task 22
 
 
-
-
 # M4 Task 23
 # Routine wakes can be merged: `Orchestrator.run_forever` folds every
 # informational event queued while the brain was busy into one `[events]`
@@ -1403,20 +1387,42 @@ def _routine_blocks(head: str) -> list[str]:
     return [b for b in _INFO_BLOCK.split(body) if b.startswith("[routine_question]")]
 
 
+# orchestrator first: an escalation carries a why and a recommendation
+# (SCRIPTED_WHY, SCRIPTED_RECOMMENDATION unless the entry gives its own:
+# ("escalate", note, why, recommendation)); ("answers", {question: label})
+# answers a decision and ("action", "retry") a failure.
+SCRIPTED_WHY = "the scripted orchestrator escalates it"
+SCRIPTED_RECOMMENDATION = "decide it yourself"
+
+
 async def _t23_routine(brain: ScriptedBrain, block: str) -> None:
     qid = _QID.search(block)
     if qid is None:
         return
-    for needle, (action, text) in brain.w.brain_script.get("routine", {}).items():
+    for needle, entry in brain.w.brain_script.get("routine", {}).items():
+        action, text = entry[0], entry[1]
         if needle in block:
             if action == "answer":
                 await brain.call(
                     "answer_question", {"question_id": qid[1], "text": text}
                 )
-            else:
+            elif action in ("answers", "action"):
                 await brain.call(
-                    "escalate_question", {"question_id": qid[1], "note": text}
+                    "answer_question", {"question_id": qid[1], action: text}
                 )
+            else:
+                why, rec = (
+                    (entry[2], entry[3])
+                    if len(entry) == 4
+                    else (SCRIPTED_WHY, SCRIPTED_RECOMMENDATION)
+                )
+                await brain.call(
+                    "escalate_question",
+                    {
+                        "question_id": qid[1], "note": text, "why": why,
+                        "recommendation": rec,
+                    },
+                )  # fmt: skip
             return
 
 
@@ -1606,3 +1612,168 @@ def verdict_write(verdict: str = "approved") -> dict:
 
 
 # end M4 Task 23
+
+
+# 031 Task 14
+# Deliver went with B. `history_delivered(w, title)`: a Deliver task as an
+# older daemon left it delivered, its rows written raw (the plan, build,
+# freeze, validate, review and publish steps; the accepted plan, the
+# candidate, a passed check, an approved verdict, the PR receipt and the
+# `workflow.delivered` event), for the readers that still show a delivery's
+# history: the report, the digest, the Inbox and the dashboard. No engine
+# runs and nothing is pushed. The task id (`w.wf_id` its workflow).
+HISTORY_SHA = ("a" * 40, "b" * 40, "c" * 40)  # head, tree, base
+
+
+def history_delivered(
+    w: World,
+    title: str,
+    *,
+    body: str = "Make POST /queue answer 409 for a locked task.",
+    number: int = 1,
+) -> str:
+    from switchboard.core.store import new_id
+    from switchboard.workflow import transitions
+    from tests.workflow_fixtures import history_task
+
+    head, tree, base = HISTORY_SHA
+
+    def write() -> tuple[str, str]:
+        core = w.core
+        now = core.now()
+        tid = history_task(core, title=title, mode="code", body=body)
+        wf = transitions.create_workflow(
+            core, task_id=tid, personas={}, cycle_cap=5, branch=f"sb/{tid}",
+            base_ref="main", repo_slug="octo/app",
+        )  # fmt: skip
+        plan = transitions.admit(
+            core, wf, by="operator", via="api", start_sha=base, message_id=None
+        )
+        with core.tx():
+            core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
+            out = transitions.record_output_tx(
+                core, wf_id=wf, step_id=plan, run_id=None, kind="plan",
+                schema="switchboard.plan/1", author="agent", status="accepted",
+                body={"summary_plain": f"{title}.",
+                      "acceptance_criteria": ["the tests pass"]},
+                text="# Plan\n", sha256="e" * 64, problems=[], version=1,
+            )  # fmt: skip
+            transitions.close_and_next_tx(
+                core, plan, "succeeded", "build", output_id=out
+            )
+            transitions.set_approved_plan_tx(core, wf, out)
+            build = records.open_step(core, wf)
+            assert build is not None
+            transitions.cas_step_tx(core, build.id, ("pending",), "succeeded")
+
+            def closed(kind: str) -> str:
+                sid = transitions.insert_step_tx(core, wf, kind)
+                transitions.cas_step_tx(core, sid, ("pending",), "succeeded")
+                return sid
+
+            freeze = closed("freeze")
+            cid = new_id("cd")
+            core.conn.execute(
+                "INSERT INTO candidates (id, workflow_id, step_id, seq, branch,"
+                " head_sha, tree_sha, base_sha, target_ref, target_sha,"
+                " changed_json, files_changed, insertions, deletions, status,"
+                " created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?,"
+                " 'refs/switchboard/target/main', ?, '[]', 2, 9, 0, 'approved', ?, ?)",
+                (cid, wf, freeze, f"sb/{tid}", head, tree, base, base, now, now),
+            )  # fmt: skip
+            closed("validate")
+            vid = new_id("va")
+            core.conn.execute(
+                "INSERT INTO validations (id, candidate_id, attempt, status,"
+                " config_digest, evidence_digest, started_at, finished_at)"
+                " VALUES (?, ?, 1, 'passed', ?, ?, ?, ?)",
+                (vid, cid, "sha256:" + "c" * 64, "sha256:" + "d" * 64, now, now),
+            )
+            core.conn.execute(
+                "INSERT INTO validation_receipts (id, validation_id, seq, name,"
+                " argv_json, cwd, required, network, status, exit_code, timed_out,"
+                " duration_ms, runner_json, started_at, finished_at)"
+                " VALUES (?, ?, 1, 'unit', ?, '.', 1, 0, 'passed', 0, 0, 81000, '{}',"
+                " ?, ?)",
+                (new_id("rc"), vid, json.dumps(["pytest", "-q"]), now, now),
+            )
+            review = closed("review")
+            oid = new_id("so")
+            core.conn.execute(
+                "INSERT INTO step_outputs (id, step_id, kind, schema, author, status,"
+                " body_json, sha256, created_at) VALUES (?, ?, 'verdict',"
+                " 'switchboard.verdict/1', 'review', 'accepted', '{}', ?, ?)",
+                (oid, review, "f" * 64, now),
+            )
+            core.conn.execute(
+                "INSERT INTO verdicts (id, candidate_id, step_id, output_id, runtime,"
+                " account, persona_id, verdict, reviewed_sha, base_sha,"
+                " evidence_digest, status, packets_json, notes_json, summary_plain,"
+                " created_at) VALUES (?, ?, ?, ?, 'codex', 'codex-a', NULL,"
+                " 'approved', ?, ?, ?, 'accepted', '[]', '[]', 'Looks right.', ?)",
+                (new_id("vd"), cid, review, oid, head, base, "sha256:" + "d" * 64,
+                 now),
+            )  # fmt: skip
+            publish = transitions.insert_step_tx(core, wf, "publish")
+            transitions.cas_step_tx(core, publish, ("pending",), "running")
+            receipt = {
+                "kind": "pr", "number": number,
+                "url": f"https://github.com/octo/app/pull/{number}",
+                "head_sha": head, "draft": False, "adopted": False,
+                "not_approved": False, "base_ref": "main",
+            }  # fmt: skip
+            op = transitions.insert_op_tx(
+                core, wf_id=wf, candidate_id=cid, kind="pr", op_key=f"pr:{wf}",
+                request={},
+            )  # fmt: skip
+            transitions.cas_op_tx(core, op, ("pending",), "succeeded", receipt=receipt)
+            transitions.deliver_tx(
+                core, wf, candidate_id=cid, step_id=publish, receipt=receipt,
+                notice_channel=None, notice="",
+            )  # fmt: skip
+            core._set_task_status_tx(tid, "done")
+        return tid, wf
+
+    tid, wf = w.call(write)
+    w.wf_id = wf
+    w.settle()
+    return tid
+
+
+def kind_step(w: World, title: str = "Queue answers 409") -> str:
+    """A workflow whose first step is an agent step run (a delivery's plan or
+    build step before): the test kind (tests/workflow_fixtures RunKind,
+    registered as `review_stack` in this engine), its `review_pr` step
+    admitted at the remote's main and kicked. Its workflow id (`w.wf_id`)."""
+    from switchboard.workflow import transitions
+    from tests.workflow_fixtures import RunKind
+
+    w.engine._kinds["review_stack"] = RunKind(w.engine)
+
+    def write() -> str:
+        core = w.core
+        reviewer = core.conn.execute(
+            "SELECT id FROM personas WHERE role = 'review'"
+            " ORDER BY runtime != 'claude', rowid LIMIT 1"
+        ).fetchone()["id"]  # a Claude reviewer
+        task = core.create_task(title, "app", mode="review", workflow="review_stack")
+        wf = transitions.create_workflow(
+            core, task_id=task.id, personas={"pr": reviewer, "stack": reviewer},
+            cycle_cap=0, branch="", base_ref="", repo_slug="octo/app",
+            kind="review_stack",
+        )  # fmt: skip
+        transitions.admit(
+            core, wf, by="operator", via="api", start_sha=w.remote_sha("main"),
+            message_id=None, first_step="review_pr",
+            first_input={"position": 1, "count": 1},
+        )  # fmt: skip
+        return wf
+
+    wf = w.call(write)
+    w.wf_id = wf
+    w.call(w.engine.kick, wf)
+    w.settle()
+    return wf
+
+
+# end 031 Task 14

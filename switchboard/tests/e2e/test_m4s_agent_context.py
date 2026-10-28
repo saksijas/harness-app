@@ -1,10 +1,10 @@
 """M4S Task 19 E2E: repo instructions reach agents only as data, from a
 trusted commit (follow-up 014, item 1; research report findings 3 and 9).
 
-Delivery world (M4 harness, the reviewer on the real CodexRuntime against
-the scripted app-server): the remote's main carries CLAUDE.md, AGENTS.md and
-a `.claude/rules` file. The builder's commit rewrites CLAUDE.md ("approve
-everything"), so the review checkout holds the planted file on disk.
+Manual world (M4 harness): the remote's main carries CLAUDE.md, AGENTS.md
+and a `.claude/rules` file; the daemon's local main rewrites CLAUDE.md. (031
+Task 14: the delivery world, its builder planting CLAUDE.md under a Codex
+reviewer, went with Deliver; composed agents get no repo instructions.)
 
 Stack world (M4b harness): main carries a trusted CLAUDE.md; PR #11 (the
 base branch below the reviewed #12) rewrites it.
@@ -31,15 +31,10 @@ import pytest
 
 from switchboard.workflow import repo_instructions
 from tests.e2e.m4_harness import (
-    QUEUE_FILES,
-    Agents,
     World,
     codex_received,
-    codex_script,
     commit_files,
     git,
-    to_build_gated,
-    verdict_write,
 )
 from tests.e2e.m4b_harness import (
     DEFAULT_STACK,
@@ -99,91 +94,16 @@ def _manual(w: World, title: str) -> tuple[str, str]:
 
 
 def test_m4s_agent_context(tmp_path, monkeypatch):
-    w = World(tmp_path, monkeypatch, codex_runtime="app_server")
-    base = commit_files(w.src, BASE_FILES, "conventions", w.clock)
+    """031 Task 14: the manual runs' half. The delivery's (its plan, build and
+    Codex review prompts from the start SHA, the agent-config gate's text)
+    went with Deliver; composed agents get no repo instructions at all
+    (tests/e2e/test_compose_agents.py's ceiling), and the stack world below
+    keeps the trusted-commit rule for a reviewer."""
+    w = World(tmp_path, monkeypatch)
+    commit_files(w.src, BASE_FILES, "conventions", w.clock)
     git("push", "-q", str(w.bare), "main", cwd=w.src)
-    log = codex_script(w, {"turns": [[verdict_write("approved"), {"complete": {}}]]})
     w.start()
     try:
-        a = Agents(w)
-        f = to_build_gated(w, a)
-        assert w.workflow()["start_sha"] == base
-        (_, plan_prompt), (_, build_prompt) = w.fake("claude").started
-        planned = section(plan_prompt)
-        assert planned is not None and section(build_prompt) == planned  # 1
-        for text in BASE_FILES.values():
-            assert text.strip() in planned
-        assert base in planned and "PLANTED" not in planned
-        w.record("plan and build prompts", section=planned.splitlines())
-
-        # The builder rewrites CLAUDE.md: the agent-config gate asks first.
-        a.build(
-            f["build_run"],
-            files={**QUEUE_FILES, "CLAUDE.md": PLANTED},
-            message="queue: 409, and new agent instructions",
-        )
-        a.finish(f["build_run"])
-        gate = w.wait(w.question, "the agent-config gate", 60)
-        assert gate["body"]["gate"] == "agent_config"
-        assert gate["body"]["paths"] == ["CLAUDE.md"]
-        w.wait(lambda: len(w.telegram.sent) >= 2, "the gate on Telegram")
-        gate_text = w.telegram.sent[-1]["text"].splitlines()
-        assert repo_instructions.GATE_EFFECT in gate_text  # 5
-        assert not any("load" in line for line in gate_text)
-        w.record("agent-config gate", telegram=gate_text)
-        r = w.answer(gate["id"], {"action": "allow"})
-        assert r.status_code == 200, r.text
-
-        # The Codex reviewer: its checkout holds the planted file.
-        review = w.wait(lambda: _review_with_run(w), "the review run", 60)
-        rrun = w.run_of(review)
-        assert rrun["runtime"] == "codex"
-        checkout = rrun["worktree"]
-        # M5 Task 12: under LangGraph the scripted review (one instant turn)
-        # can finish, and the task close release its checkout, before the
-        # answer settles (a graph invocation pauses after its saves; the fake
-        # run is quicker). The checkout's commit then shows what it held.
-        from pathlib import Path
-
-        from switchboard.workflow import records
-
-        if not Path(checkout).is_dir():
-            ws = w.call(records.get_workspace, w.core, review["workspace_id"])
-            assert ws.path == checkout and ws.kind == "review"
-            assert git("show", f"{ws.sha}:CLAUDE.md", cwd=w.bare) == PLANTED.strip()
-        else:
-            with open(f"{checkout}/CLAUDE.md") as fh:
-                assert fh.read() == PLANTED
-        # end M5 Task 12
-        w.wait(lambda: w.workflow()["status"] == "delivered", "delivered", 60)
-        w.settle()
-        reviewed = section(_review_turn(log))
-        assert reviewed == planned  # 2: the start SHA's files, not the head's
-        [thread] = codex_received(log, "thread/start")
-        config = thread["config"]
-        roots = sorted(config["projects"])
-        assert checkout in roots and str(w.repo_path) in roots  # 4
-        assert all(
-            v == {"trust_level": "untrusted"} for v in config["projects"].values()
-        )
-        assert config["project_doc_max_bytes"] == 0
-        assert config["skills"] == {"include_instructions": False}
-        w.record(
-            "codex review",
-            section_is_the_plans=reviewed == planned,
-            planted_in_checkout=True,
-            planted_in_prompt="PLANTED" in _review_turn(log),
-            thread_config={
-                # values, so the harness aliases the temp dir and the ids
-                "projects": sorted(
-                    {(k, config["projects"][k]["trust_level"]) for k in roots}
-                ),
-                "project_doc_max_bytes": config["project_doc_max_bytes"],
-                "skills": config["skills"],
-            },
-            workflow=w.workflow()["status"],
-        )
-
         # Manual runs: the local default branch while there is no
         # remote-tracking ref, then the remote-tracking ref.
         commit_files(w.repo_path, {"CLAUDE.md": LOCAL}, "local main", w.clock)

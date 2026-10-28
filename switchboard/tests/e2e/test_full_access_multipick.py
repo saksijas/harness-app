@@ -105,6 +105,7 @@ def _codex_input() -> dict:
 
 def test_full_access_multipick(tmp_path, monkeypatch) -> None:
     w = FullAccessWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     log = codex_script(w, {"turns": [[_codex_input()]]})
     w.start()
     try:

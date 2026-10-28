@@ -14,7 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { toast } from "sonner"; // P2e Task 8
-import { activeRun, delivery, home as homeFixture, inboxItem, overview as overviewFixture, prLine, question, task, taskRow, tasks } from "../test/fixtures";
+import { activeRun, home as homeFixture, inboxItem, overview as overviewFixture, prLine, task, taskRow, tasks } from "../test/fixtures";
 import { json, mockMatchMedia, renderApp } from "../test/utils";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -183,16 +183,6 @@ describe("keyboard map", () => {
 // 6. a verb fails and the person is told nothing (or told it worked);
 // 7. a key hint is read out as part of the item's name.
 describe("palette finds work and does things (P2e Task 8)", () => {
-  const gateDetail = () => ({
-    ...tasks.gate,
-    runs: [],
-    events: [],
-    delivery: delivery({
-      question_id: "q_g",
-      latest_plan_id: "po_1",
-      questions: [question({ id: "q_g", run_id: null, kind: "approval", status: "pending", body: { gate: "plan" } })],
-    }),
-  });
   const world = (extra: Record<string, never> = {}) => ({
     route: "/tasks",
     home: homeFixture({ moving: [tasks.building], ready: [{ task: tasks.delivered, pr: prLine() }] }),
@@ -249,59 +239,6 @@ describe("palette finds work and does things (P2e Task 8)", () => {
     for (const k of keys) expect(k.closest("[aria-hidden='true']")).not.toBeNull();
   });
 
-  it("Approve plan of… lists only tasks at the plan gate and answers through the plan-gate path", async () => {
-    mockMatchMedia(true);
-    const user = userEvent.setup();
-    const { calls } = renderApp(<App />, {
-      ...world(),
-      routes: {
-        "GET /api/tasks/t_gate": () => json(gateDetail()),
-        "POST /api/questions/q_g/answer": () => json({}),
-      },
-    });
-    await screen.findByRole("navigation", { name: "Main" });
-    const dialog = await open(user);
-    await user.click(within(dialog).getByRole("option", { name: /Approve plan of…/ }));
-    const options = await within(dialog).findAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual(["Invoice export", "Back"]);
-    const success = vi.spyOn(toast, "success").mockReturnValue("t");
-    await user.click(options[0]!);
-    // R10: choosing the task only asks; nothing is sent until Approve
-    expect(await within(dialog).findByText("Approve plan of Invoice export?")).toBeInTheDocument();
-    expect(calls.some((c) => c.method === "POST")).toBe(false);
-    await user.click(within(dialog).getByRole("option", { name: "Approve" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({
-      answer: { action: "approve", plan_output_id: "po_1" },
-    }));
-    expect(calls.find((c) => c.method === "POST")?.path).toBe("/api/questions/q_g/answer");
-    await waitFor(() => expect(success).toHaveBeenCalled());
-    expect(String(success.mock.calls[0]?.[0])).toMatch(/Invoice export/);
-  });
-
-  it("Enter, Enter never approves: the confirm step starts on Cancel", async () => {
-    mockMatchMedia(true);
-    const user = userEvent.setup();
-    const { calls } = renderApp(<App />, {
-      ...world(),
-      routes: {
-        "GET /api/tasks/t_gate": () => json(gateDetail()),
-        "POST /api/questions/q_g/answer": () => json({}),
-      },
-    });
-    await screen.findByRole("navigation", { name: "Main" });
-    const dialog = await open(user);
-    await user.click(within(dialog).getByRole("option", { name: /Approve plan of…/ }));
-    await within(dialog).findByRole("option", { name: "Invoice export" });
-    await user.click(within(dialog).getByRole("combobox")); // keys go to the search box, as when typing
-    await user.keyboard("{Enter}"); // picks the task
-    const cancel = await within(dialog).findByRole("option", { name: "Cancel" });
-    expect(cancel).toHaveAttribute("aria-selected", "true");
-    expect(within(dialog).getAllByRole("option").map((o) => o.textContent)).toEqual(["Cancel", "Approve"]);
-    await user.keyboard("{Enter}"); // the second Enter: Cancel
-    expect(await within(dialog).findByRole("option", { name: "Invoice export" })).toBeInTheDocument(); // back to the list
-    expect(calls.some((c) => c.method === "POST")).toBe(false);
-  });
-
   it.each([
     ["/", "/api/board"], // Pair Task 17: Home is the board
     ["/tasks", "/api/task-list"],
@@ -323,30 +260,11 @@ describe("palette finds work and does things (P2e Task 8)", () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
-  it("Approve plan of… is absent when no task waits at the gate", async () => {
-    const { dialog } = await start({ ...world(), taskRows: [taskRow({ task: tasks.building })] });
+  // 031 Task 14: approving a plan at Deliver's gate went with Deliver.
+  it("there is no Approve plan of…, even with a task at the old plan gate", async () => {
+    const { dialog } = await start();
+    await within(dialog).findByRole("option", { name: /New delivery/ });
     expect(within(dialog).queryByRole("option", { name: /Approve plan of/ })).toBeNull();
-  });
-
-  it("a failed approval is told in plain words and not reported as done", async () => {
-    mockMatchMedia(true);
-    const user = userEvent.setup();
-    renderApp(<App />, {
-      ...world(),
-      routes: {
-        "GET /api/tasks/t_gate": () => json(gateDetail()),
-        "POST /api/questions/q_g/answer": () => json({ detail: "That plan was replaced." }, 409),
-      },
-    });
-    await screen.findByRole("navigation", { name: "Main" });
-    const dialog = await open(user);
-    await user.click(within(dialog).getByRole("option", { name: /Approve plan of…/ }));
-    const success = vi.spyOn(toast, "success").mockReturnValue("t");
-    const failure = vi.spyOn(toast, "error").mockReturnValue("t");
-    await user.click((await within(dialog).findAllByRole("option"))[0]!);
-    await user.click(await within(dialog).findByRole("option", { name: "Approve" }));
-    await waitFor(() => expect(failure).toHaveBeenCalledWith("That plan was replaced."));
-    expect(success).not.toHaveBeenCalled();
   });
 
   it("Stop watching #n is listed for live watches only; Undo sends nothing, the timeout sends one stop", async () => {

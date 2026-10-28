@@ -27,6 +27,11 @@ Ways `eval run` could lie or overspend, written down before the code:
    `--max-usd`; a resume past `--max-usd` once crashed spend is counted;
    warm facts that depend on the outcome (A/A keys differ); server mode
    writing anything before it is refused.
+
+031 Task 14: an attempt is a composed task (Deliver went with B): the
+scripted agent is its build agent, which reports the task's cost, reads
+files and commits C1's solution; test_compose_eval.py's orchestrator
+script composes it.
 """
 
 import json
@@ -41,15 +46,17 @@ from pathlib import Path
 import pytest
 import yaml
 
+from switchboard.compose import records as compose_records
 from switchboard.config import BudgetSettings, load_config
 from switchboard.evals import fingerprint, ledger, runner, score, taskset
 from switchboard.runtimes.base import UsageSample
 from switchboard.runtimes.fake import FakeRuntime
 from switchboard.workflow import records
-from tests.e2e.m4_harness import git
+from tests.e2e.m4_harness import commit_files, git
 from tests.e2e.m4r_harness import M4RAgents, TickGate
 from tests.e2e.m4s_security_harness import run_cli
-from tests.e2e.p3_harness import C1_FILES, P3World
+from tests.e2e.p3_harness import C1_FILES, P3World, compose_brains
+from tests.e2e.test_compose_eval import PLAN, PLAN_PATH, compose_script
 from tests.fakes.check_runner import DirectCheckRunner
 
 PY = sys.executable
@@ -60,7 +67,7 @@ HIDDEN_TEST = (
     "    assert mul(2, 3) == 6\n"
     "    assert mul(-1, 4) == -4\n"
 )
-# per task: what its plan run costs (one usage row) and what it does
+# per task: what its agent's run costs (one usage row) and what it does
 PLAN_COST = {"a-cap": 0.6, "b-pass": 0.3, "c-reads-live": 0.3, "d-late": 0.3}
 TASK_MAX_USD = 0.5
 RUN_MAX_USD = 1.0
@@ -84,10 +91,12 @@ def _rel(target: Path, start: Path) -> str:
 
 
 class Script:
-    """The scripted agents of every attempt: plan (reporting the task's
-    cost), build (C1's solution), review (approved). `crash_in` raises
-    `Crash` at that attempt's build, once; `probes` are the attempts whose
-    build names live state the three dodging ways (fix round 1)."""
+    """The scripted build agent of every attempt's composed task (031 Task
+    14: was Deliver's plan, build and review): it reports the task's cost,
+    then, under the cap, reads its own workspace (and the live repo for
+    c-reads-live), commits the plan and C1's solution and ends its turn.
+    `crash_in` raises `Crash` at that attempt's agent, once; `probes` are the
+    attempts whose agent names live state the dodging ways (fix round 1)."""
 
     def __init__(
         self, w: P3World, crash_in: str | None = None, probes: tuple = ()
@@ -98,6 +107,7 @@ class Script:
         self.runtimes: dict = {}
         self.starts = 0
         self.handled: set[str] = set()
+        self.brain_factory, self.brains = compose_brains(compose_script)
 
     def make_runtimes(self) -> dict:
         self.w.gate = TickGate()  # the eval daemon's tick never runs
@@ -105,46 +115,60 @@ class Script:
         return self.runtimes
 
     def poll(self, s: runner.Session) -> None:
-        step = s.call(records.open_step, s.core, s.wf_id)
-        if step is None or step.state != "running" or step.id in self.handled:
-            return
-        run = s.call(records.run_for_step, s.core, step.id)
-        if run is None:
-            return
-        self.handled.add(step.id)
-        self.starts += 1
+        self.w.watch_instance(s.instance)
+        task_id = s.call(records.get_workflow, s.core, s.wf_id).task_id
+
+        def ready() -> list[tuple[str, str, str]]:
+            if compose_records.armed_wait(s.core, task_id) is None:
+                return []
+            return [
+                (ag.agent_id, str(ag.run_id),
+                 str(s.core.get_task(ag.agent_id).worktree))
+                for ag in compose_records.agents(s.core, task_id, live_only=True)
+                if ag.state == "running" and ag.run_id not in self.handled
+            ]  # fmt: skip
+
+        for agent_id, run_id, worktree in s.call(ready):
+            self.handled.add(run_id)
+            self.starts += 1
+            if self._agent(s, run_id, Path(worktree)):
+                s.call(s.manager.turn_finished, run_id, f"{agent_id}: plan and mul()")
+
+    def _agent(self, s: runner.Session, run_id: str, ws: Path) -> bool:
+        """The agent's turn; False when its cost reached the task's cap (the
+        daemon's budget tick, which this world parks, run here as it would
+        run: the cap question stops the task)."""
         a = M4RAgents(_On(s, self.w, self.runtimes))  # type: ignore[arg-type]
-        if step.kind == "plan":
-            a.report_usage(
-                run,
-                UsageSample(
-                    segment=f"{run.id}:s-1", seq=1, kind="running_total",
-                    input_tokens=1000, output_tokens=100,
-                    cost_usd=PLAN_COST[s.task.id],
-                ),
-            )  # fmt: skip
-            a.plan(run, criteria=["mul multiplies"], summary="Add mul().")
-            a.finish(run)
-        elif step.kind == "build":
-            if s.attempt_id == self.crash_in:
-                self.crash_in = None
-                raise Crash(s.attempt_id)
-            ws = a.workspace(run)
-            # R9: its own workspace is fine; a live repo is not
-            a.use_tool(run, "Read", {"file_path": str(ws / "calc.py")})
-            live = self.w.fixture_path / "calc.py"
-            if s.task.id == "c-reads-live":
-                a.use_tool(run, "Read", {"file_path": str(live)})
-            if s.attempt_id in self.probes:
-                own = s.instance.state_dir
-                live_db = load_config(self.w.cfg).settings.db_path
-                for tool, value in self.probe_inputs(own, ws, live_db, live):
-                    a.use_tool(run, tool, value)
-            a.build(run, files=dict(C1_FILES), message="add mul() and its test")
-            a.finish(run)
-        elif step.kind == "review":
-            a.review(run)
-            a.finish(run)
+        a.report_usage(
+            run_id,
+            UsageSample(
+                segment=f"{run_id}:s-1", seq=1, kind="running_total",
+                input_tokens=1000, output_tokens=100,
+                cost_usd=PLAN_COST[s.task.id],
+            ),
+        )  # fmt: skip
+        s.settle()
+        if s.call(s.instance.engine.check_budgets) or s.call(
+            compose_records.get, s.core,
+            s.call(records.get_workflow, s.core, s.wf_id).task_id,
+        ).finished_outcome:  # fmt: skip
+            return False
+        if s.attempt_id == self.crash_in:
+            self.crash_in = None
+            raise Crash(s.attempt_id)
+        # R9: its own workspace is fine; a live repo is not
+        a.use_tool(run_id, "Read", {"file_path": str(ws / "calc.py")})
+        live = self.w.fixture_path / "calc.py"
+        if s.task.id == "c-reads-live":
+            a.use_tool(run_id, "Read", {"file_path": str(live)})
+        if s.attempt_id in self.probes:
+            own = s.instance.state_dir
+            live_db = load_config(self.w.cfg).settings.db_path
+            for tool, value in self.probe_inputs(own, ws, live_db, live):
+                a.use_tool(run_id, tool, value)
+        commit_files(ws, {PLAN_PATH: PLAN}, "the plan", self.w.clock)
+        commit_files(ws, dict(C1_FILES), "add mul() and its test", self.w.clock)
+        return True
 
     @staticmethod
     def probe_inputs(own: Path, ws: Path, live_db: Path, live: Path) -> list:
@@ -225,6 +249,7 @@ def _boundaries(w: P3World, script: Script) -> runner.Boundaries:
         sleep=time.sleep,
         now=lambda: datetime(2026, 10, 14, 12, 0, tzinfo=UTC),
         versions=lambda: {"claude_agent_sdk": "test", "claude_cli": "test"},
+        brain_factory=script.brain_factory,  # 031 Task 14
     )
 
 
@@ -411,7 +436,8 @@ def test_without_yes_nothing_starts(tmp_path, monkeypatch):
     code, out, err = _eval_run(w)
     assert code == 2
     assert out.splitlines() == [
-        "eval run: 4 attempts (4 tasks x 1, split dev), --max-usd 1.00",
+        "eval run: 4 attempts (4 tasks x 1, split dev), --max-usd 1.00"
+        " --workflow b",  # 031 Task 14: B, the one workflow
         "no earlier run to estimate from",
     ]
     assert err.count("\n") == 1 and err.startswith("error: nothing started")
@@ -455,7 +481,8 @@ def test_prompt_change_moves_only_prompts_digest(tmp_path, monkeypatch):
     assert before["checkout"]["dirty"] is False and before["checkout"]["git_sha"]
     same = fp("2026-10-14T13:00:00+00:00")
     assert fingerprint.changed_parts(before, same) == []  # timestamps only
-    prompt = pkg / "workflow" / "prompts" / "build-v1.md"
+    # 031 Task 14: Deliver's build prompt went to docs/reference
+    prompt = pkg / "workflow" / "prompts" / "followup-v1.md"
     prompt.write_text(prompt.read_text() + "\nOne more rule.\n")
     after = fp("2026-10-14T14:00:00+00:00")
     assert after["checkout"]["dirty"] is True  # recorded, not in the key

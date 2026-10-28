@@ -18,66 +18,15 @@
       "title_is_text": true
     },
     {
-      "after_finish": {
-        "open": [
-          "plan_gate",
-          "running"
-        ],
-        "workflow": "waiting_operator"
-      },
       "badge": "From GitHub octo/app#13",
-      "step": "3 Start admits the issue; plan v1 waits at the gate under Needs you"
-    },
-    {
-      "pump": {
-        "ops": [
-          [
-            "plan_approved",
-            "succeeded"
-          ]
-        ]
-      },
-      "rows": [
-        "comment: plan approved \u00b7 succeeded"
-      ],
-      "step": "4 approved; the plan comment succeeds"
-    },
-    {
-      "after_build": {
-        "open": [
-          "review",
-          "running"
-        ],
-        "workflow": "active"
-      },
-      "after_review": {
-        "open": null,
-        "workflow": "delivered"
-      },
-      "pr_href_is_github": true,
-      "pump": {
-        "ops": [
-          [
-            "plan_approved",
-            "succeeded"
-          ],
-          [
-            "pr_opened",
-            "succeeded"
-          ]
-        ]
-      },
-      "rows": [
-        "comment: plan approved \u00b7 succeeded",
-        "comment: pr opened \u00b7 succeeded"
-      ],
-      "step": "5 build, validation, review approved -> a PR; the PR comment succeeds"
+      "step": "3 Start admits the issue; the task page names it",
+      "url_is_task": true
     },
     {
       "desktop": true,
       "dialogs": [],
       "pages": {
-        "home delivered": {
+        "home after Start": {
           "axe": "clean in light and dark",
           "injected": {
             "iframe": 0,
@@ -88,26 +37,6 @@
           "overflow_px": 0
         },
         "home with the GitHub item": {
-          "axe": "clean in light and dark",
-          "injected": {
-            "iframe": 0,
-            "img": 0,
-            "ran": null,
-            "script": 0
-          },
-          "overflow_px": 0
-        },
-        "home with the gate": {
-          "axe": "clean in light and dark",
-          "injected": {
-            "iframe": 0,
-            "img": 0,
-            "ran": null,
-            "script": 0
-          },
-          "overflow_px": 0
-        },
-        "plan v1": {
           "axe": "clean in light and dark",
           "injected": {
             "iframe": 0,
@@ -136,58 +65,26 @@
             "script": 0
           },
           "overflow_px": 0
-        },
-        "task page after the plan comment": {
-          "axe": "clean in light and dark",
-          "injected": {
-            "iframe": 0,
-            "img": 0,
-            "ran": null,
-            "script": 0
-          },
-          "overflow_px": 0
-        },
-        "task page delivered": {
-          "axe": "clean in light and dark",
-          "injected": {
-            "iframe": 0,
-            "img": 0,
-            "ran": null,
-            "script": 0
-          },
-          "overflow_px": 0
         }
       },
-      "step": "6 every page fits the screen and kept issue HTML as text"
+      "step": "4 every page fits the screen and kept issue HTML as text"
     },
     {
       "brief": [
         "github_issue",
         "octo/app#13"
       ],
-      "comment_heads": [
-        "**Switchboard** \u00b7 plan approved, building now",
-        "**Switchboard** \u00b7 Pull request opened: #2; this issue closes when it is merged."
-      ],
+      "comment_heads": [],
       "forbidden_writes": [],
       "issue_row": [
         "octo/app#13",
         "admitted"
       ],
-      "ops": [
-        [
-          "plan_approved",
-          "succeeded"
-        ],
-        [
-          "pr_opened",
-          "succeeded"
-        ]
-      ],
+      "ops": [],
       "step": "server facts",
       "task": [
         "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
-        "done"
+        "active"
       ]
     }
   ],
@@ -210,66 +107,15 @@
       "title_is_text": true
     },
     {
-      "after_finish": {
-        "open": [
-          "plan_gate",
-          "running"
-        ],
-        "workflow": "waiting_operator"
-      },
       "badge": "From GitHub octo/app#12",
-      "step": "3 Start admits the issue; plan v1 waits at the gate under Needs you"
-    },
-    {
-      "pump": {
-        "ops": [
-          [
-            "plan_approved",
-            "succeeded"
-          ]
-        ]
-      },
-      "rows": [
-        "comment: plan approved \u00b7 succeeded"
-      ],
-      "step": "4 approved; the plan comment succeeds"
-    },
-    {
-      "after_build": {
-        "open": [
-          "review",
-          "running"
-        ],
-        "workflow": "active"
-      },
-      "after_review": {
-        "open": null,
-        "workflow": "delivered"
-      },
-      "pr_href_is_github": true,
-      "pump": {
-        "ops": [
-          [
-            "plan_approved",
-            "succeeded"
-          ],
-          [
-            "pr_opened",
-            "succeeded"
-          ]
-        ]
-      },
-      "rows": [
-        "comment: plan approved \u00b7 succeeded",
-        "comment: pr opened \u00b7 succeeded"
-      ],
-      "step": "5 build, validation, review approved -> a PR; the PR comment succeeds"
+      "step": "3 Start admits the issue; the task page names it",
+      "url_is_task": true
     },
     {
       "desktop": false,
       "dialogs": [],
       "pages": {
-        "home delivered": {
+        "home after Start": {
           "axe": "clean in light and dark",
           "injected": {
             "iframe": 0,
@@ -280,26 +126,6 @@
           "overflow_px": 0
         },
         "home with the GitHub item": {
-          "axe": "clean in light and dark",
-          "injected": {
-            "iframe": 0,
-            "img": 0,
-            "ran": null,
-            "script": 0
-          },
-          "overflow_px": 0
-        },
-        "home with the gate": {
-          "axe": "clean in light and dark",
-          "injected": {
-            "iframe": 0,
-            "img": 0,
-            "ran": null,
-            "script": 0
-          },
-          "overflow_px": 0
-        },
-        "plan v1": {
           "axe": "clean in light and dark",
           "injected": {
             "iframe": 0,
@@ -328,58 +154,26 @@
             "script": 0
           },
           "overflow_px": 0
-        },
-        "task page after the plan comment": {
-          "axe": "clean in light and dark",
-          "injected": {
-            "iframe": 0,
-            "img": 0,
-            "ran": null,
-            "script": 0
-          },
-          "overflow_px": 0
-        },
-        "task page delivered": {
-          "axe": "clean in light and dark",
-          "injected": {
-            "iframe": 0,
-            "img": 0,
-            "ran": null,
-            "script": 0
-          },
-          "overflow_px": 0
         }
       },
-      "step": "6 every page fits the screen and kept issue HTML as text"
+      "step": "4 every page fits the screen and kept issue HTML as text"
     },
     {
       "brief": [
         "github_issue",
         "octo/app#12"
       ],
-      "comment_heads": [
-        "**Switchboard** \u00b7 plan approved, building now",
-        "**Switchboard** \u00b7 Pull request opened: #1; this issue closes when it is merged."
-      ],
+      "comment_heads": [],
       "forbidden_writes": [],
       "issue_row": [
         "octo/app#12",
         "admitted"
       ],
-      "ops": [
-        [
-          "plan_approved",
-          "succeeded"
-        ],
-        [
-          "pr_opened",
-          "succeeded"
-        ]
-      ],
+      "ops": [],
       "step": "server facts",
       "task": [
         "Queueing a locked task <img src=x onerror=\"window.sbPwned='title'\"> answers 202 <script>window.sbPwned='title'</script>",
-        "done"
+        "active"
       ]
     }
   ]
