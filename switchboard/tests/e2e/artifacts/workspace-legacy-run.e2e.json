@@ -1,0 +1,40 @@
+[
+  {
+    "entries": [
+      {
+        "body": "Looking at the tests.",
+        "is_error": null,
+        "kind": "assistant",
+        "source": null,
+        "tool": null,
+        "tool_id": null
+      },
+      {
+        "body": "uv run pytest -q",
+        "is_error": null,
+        "kind": "tool_use",
+        "source": null,
+        "tool": "Bash",
+        "tool_id": "tu1"
+      },
+      {
+        "body": "",
+        "is_error": true,
+        "kind": "tool_result",
+        "source": null,
+        "tool": null,
+        "tool_id": "tu1"
+      },
+      {
+        "body": "what failed?",
+        "is_error": null,
+        "kind": "user",
+        "source": "operator",
+        "tool": null,
+        "tool_id": null
+      }
+    ],
+    "legacy": true,
+    "step": "1 an old run is served from its events"
+  }
+]

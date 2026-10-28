@@ -25,6 +25,13 @@ Protocol:
   vanished client is noticed when a write fails.
 - A stream ends after `lifetime` seconds (the browser reconnects) and as soon
   as the server shuts down (`stop()`).
+
+workspace Task 2: the rows come from a `Feed` (a `fetch(after, batch)` and
+`last()` pair over ids that only grow), so one class serves the global
+`events` stream (the default feed) and each run's transcript stream (seq
+ids, web/transcript_api.py), each instance its own pool of slots. A feed
+with `state` also sends `event: state` frames (no id): first after the
+opening frames, then whenever its value changes.
 """
 
 import asyncio
@@ -32,7 +39,7 @@ import json
 import logging  # Pair Task 3
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import asdict
+from dataclasses import asdict, dataclass  # workspace Task 2: dataclass
 from typing import Any
 
 from starlette.responses import StreamingResponse
@@ -45,6 +52,39 @@ from switchboard.steps import step_dict  # repolish Task 8
 log = logging.getLogger(__name__)  # Pair Task 3
 
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+# workspace Task 2
+@dataclass(frozen=True)
+class Feed:
+    """Where a stream's rows come from. `fetch(after, batch)`: at most
+    `batch` (id, JSON data) pairs with ids above `after`, in id order;
+    `last()`: the newest id (0 with none); `state()`: a JSON value whose
+    change is worth a frame, or None for a feed without one. Each is a
+    short read on the event loop."""
+
+    fetch: Callable[[int, int], list[tuple[int, str]]]
+    last: Callable[[], int]
+    state: Callable[[], str] | None = None
+
+
+def events_feed(core: Core) -> Feed:
+    """Every `events` row, with the step the paged activity has."""
+
+    def fetch(after: int, batch: int) -> list[tuple[int, str]]:
+        # repolish Task 8: the same step as the paged activity
+        return [
+            (
+                event.id,
+                json.dumps({**asdict(event), "step": step_dict(event)}, sort_keys=True),
+            )
+            for event in core.events_after(after, batch)
+        ]
+
+    return Feed(fetch=fetch, last=core.last_event_id)
+
+
+# end workspace Task 2
 
 
 class EventStreams:
@@ -102,9 +142,13 @@ class EventStreams:
             return None
         return value if value is not None and value >= 0 else None
 
-    async def stream(self, after: int | None) -> AsyncIterator[str]:
+    async def stream(
+        self, after: int | None, feed: Feed | None = None
+    ) -> AsyncIterator[str]:
         """The slot is taken on the first `anext` (before the first yield) and
-        given back when the generator finishes, fails or is closed."""
+        given back when the generator finishes, fails or is closed. `feed`:
+        the events feed when None (workspace Task 2)."""
+        feed = feed if feed is not None else events_feed(self.core)
         self.active += 1
         stream_id: str | None = None  # Pair Task 3
         try:
@@ -116,21 +160,22 @@ class EventStreams:
                 hello = json.dumps({"stream_id": stream_id})
                 yield f"event: hello\ndata: {hello}\n\n"
             # end Pair Task 3
-            last = self.core.last_event_id()
+            last = feed.last()
             if after is None or after > last or last - after > self.max_backlog:
                 after = last
                 yield f"id: {last}\nevent: reset\ndata: {json.dumps({'id': last})}\n\n"
             started = quiet_since = self._monotonic()
+            sent_state: str | None = None  # workspace Task 2
             while not self.stopping:
-                events = self.core.events_after(after, self.batch)
-                for event in events:
-                    after = event.id
-                    # repolish Task 8: the same step as the paged activity
-                    data = json.dumps(
-                        {**asdict(event), "step": step_dict(event)}, sort_keys=True
-                    )
-                    # end repolish Task 8
-                    yield f"id: {event.id}\ndata: {data}\n\n"
+                # workspace Task 2: a state frame first, then on each change
+                if feed.state is not None and (state := feed.state()) != sent_state:
+                    sent_state = state
+                    yield f"event: state\ndata: {state}\n\n"
+                events = feed.fetch(after, self.batch)
+                for event_id, data in events:
+                    after = event_id
+                    yield f"id: {event_id}\ndata: {data}\n\n"
+                # end workspace Task 2
                 now = self._monotonic()
                 if events:
                     quiet_since = now
@@ -153,7 +198,11 @@ class EventStreams:
                         log.exception("releasing held Telegram texts failed")
             # end Pair Task 3
 
-    async def open(self, after: int | None) -> "EventStreamResponse | None":
+    async def open(
+        self,
+        after: int | None,
+        feed: Feed | None = None,  # workspace Task 2
+    ) -> "EventStreamResponse | None":
         """A response holding a slot, or None when every slot is taken.
 
         The check and the slot are taken in one event-loop step (nothing is
@@ -163,7 +212,7 @@ class EventStreams:
         """
         if self.full():
             return None
-        body = self.stream(after)
+        body = self.stream(after, feed)
         first = await anext(body)
         return EventStreamResponse(
             body, first, deadline=self.lifetime + self.send_grace

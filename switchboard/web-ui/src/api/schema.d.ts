@@ -1431,6 +1431,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Transcript */
+        get: operations["run_transcript_api_runs__run_id__transcript_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/transcript/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Transcript Stream */
+        get: operations["run_transcript_stream_api_runs__run_id__transcript_stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/transcript/{seq}/body": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Transcript Body */
+        get: operations["run_transcript_body_api_runs__run_id__transcript__seq__body_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stack-reviews": {
         parameters: {
             query?: never;
@@ -5523,6 +5574,43 @@ export interface components {
             /** Tokens */
             tokens: number;
         };
+        /** TranscriptEntryOut */
+        TranscriptEntryOut: {
+            /** At */
+            at: string;
+            /** Body */
+            body: string;
+            /** Body Bytes */
+            body_bytes: number;
+            /** Body Url */
+            body_url: string | null;
+            /** Is Error */
+            is_error: boolean | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "user" | "assistant" | "tool_use" | "tool_result" | "system";
+            /** Preview */
+            preview: boolean;
+            /** Seq */
+            seq: number;
+            /** Source */
+            source: string | null;
+            /** Tool */
+            tool: string | null;
+            /** Tool Id */
+            tool_id: string | null;
+        };
+        /** TranscriptPage */
+        TranscriptPage: {
+            /** Entries */
+            entries: components["schemas"]["TranscriptEntryOut"][];
+            /** Legacy */
+            legacy: boolean;
+            /** Next Before */
+            next_before: number | null;
+        };
         /** UsageOut */
         UsageOut: {
             /** Kind */
@@ -8941,6 +9029,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_transcript_api_runs__run_id__transcript_get: {
+        parameters: {
+            query?: {
+                before?: number | null;
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_transcript_stream_api_runs__run_id__transcript_stream_get: {
+        parameters: {
+            query?: {
+                after?: number | null;
+            };
+            header?: {
+                "last-event-id"?: string | null;
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_transcript_body_api_runs__run_id__transcript__seq__body_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                run_id: string;
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
             /** @description Validation Error */

@@ -46,6 +46,7 @@ from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import (
     helpers_api,  # P2c Task 7
     linear_api,  # M4L Task 11
+    transcript_api,  # workspace Task 2
 )
 from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
@@ -201,6 +202,9 @@ def api_router(
     # attachments Task 2: (text, attachment ids); ValueError: refused ids.
     chat: Callable[[str, list[str]], Awaitable[None]] | None = None,
     streams: EventStreams | None = None,
+    # workspace Task 2: the per-run transcript streams' own pool (16 slots
+    # when None)
+    transcript_streams: EventStreams | None = None,
     # M3c Task 10: None = probing off ("Check now" is a 409) / GitHub not set
     # up (the picker and POST /repos are 409s). `repo_adds` lets the app
     # cancel background clones at shutdown.
@@ -226,6 +230,7 @@ def api_router(
     core = manager.core
     settings = manager.config.settings
     live = streams or EventStreams(core)
+    run_live = transcript_streams or EventStreams(core, max_streams=16)  # ws T2
     # M3c Task 10 fixes: shutdown (RepoAdds.stop) cancels clones, "Check now"
     # probes and the picker's listing.
     adds = repo_adds if repo_adds is not None else RepoAdds()
@@ -275,6 +280,8 @@ def api_router(
                 503, "too many live streams", headers={"Retry-After": "5"}
             )
         return response
+
+    transcript_api.add_routes(router, core, run_live, found)  # workspace Task 2
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:

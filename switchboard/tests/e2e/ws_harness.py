@@ -52,3 +52,35 @@ class WSWorld(M4RWorld):
 
 
 # end workspace Task 1
+
+
+# workspace Task 2
+
+
+def run_stream(w: WSWorld, run_id: str, last_event_id: str | None = None) -> list:
+    """One poll of GET /runs/{id}/transcript/stream (the run streams' lifetime
+    set to 0, so the response ends): its frames, as dicts."""
+    from tests.e2e.m4_harness import H
+    from tests.test_stream import frames
+
+    assert w.client is not None
+    streams = w.app.state.transcript_streams
+    lifetime, streams.lifetime = streams.lifetime, 0.0
+    headers = dict(H)
+    if last_event_id is not None:
+        headers["Last-Event-ID"] = last_event_id
+    try:
+        r = w.client.get(f"/api/runs/{run_id}/transcript/stream", headers=headers)
+    finally:
+        streams.lifetime = lifetime
+    assert r.status_code == 200, r.text
+    return frames([r.text])
+
+
+def page(w: WSWorld, run_id: str, query: str = "") -> dict:
+    r = w.api("GET", f"/api/runs/{run_id}/transcript{query}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+# end workspace Task 2

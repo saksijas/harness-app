@@ -84,8 +84,9 @@ def frames(chunks: list[str]) -> list[dict[str, str]]:
     return parsed
 
 
-async def collect(streams: EventStreams, after, *, polls: int, between=None):
-    """Run a stream for `polls` sleeps; `between(i)` runs at each sleep."""
+async def collect(streams: EventStreams, after, *, polls: int, between=None, feed=None):
+    """Run a stream for `polls` sleeps; `between(i)` runs at each sleep.
+    workspace Task 2: `feed` (None: the events feed)."""
     chunks: list[str] = []
     count = 0
 
@@ -98,7 +99,7 @@ async def collect(streams: EventStreams, after, *, polls: int, between=None):
             streams.stop()
 
     streams._sleep = fake_sleep
-    async for chunk in streams.stream(after):
+    async for chunk in streams.stream(after, feed):
         chunks.append(chunk)
     return frames(chunks)
 
