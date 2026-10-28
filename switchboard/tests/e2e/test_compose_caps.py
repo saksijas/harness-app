@@ -249,7 +249,11 @@ def test_turn_40_refuses_acting_tools_except_ask_finish_note(w):
         ("push_branch", {"task": t, "agent_id": agent}),
         ("note", {"task": t, "text": "asking the operator"}),
         ("notebook_read", {"task": t}),
-        ("ask_operator", {"task": t, "question": "More turns?", "options": YES_NO}),
+        (
+            "ask_operator",
+            {"task": t, "question": "More turns?", "options": YES_NO,
+             "why": "money", "recommendation": "yes"},
+        ),
     ]
     got = task_wake(w, t, calls)
     assert [c["tool"] for c in got] == [n for n, _ in calls]
@@ -343,7 +347,8 @@ def test_an_operator_message_closes_the_open_cap_question(w):
     assert s.turn_cap == 80 and s.turns == 41 and s.open_kinds == []
     renewed = w.events(kind=compose_caps.RENEW_EVENT)
     assert [(e["subject_id"], e["turn_cap"]) for e in renewed] == [(t, 80)]
-    ask = {"task": t, "question": "Which login?", "options": YES_NO}
+    ask = {"task": t, "question": "Which login?", "options": YES_NO,
+           "why": "taste", "recommendation": "yes"}  # fmt: skip
     got = task_wake(w, t, [("ask_operator", ask)])
     assert not got[-1]["is_error"], got
     s = state(w, t)
@@ -364,7 +369,8 @@ def test_a_budget_crossing_after_the_message_is_asked(w, a):
 def test_an_ask_answered_at_the_cap_renews_it(w):
     t, _ = fresh_task(w, 1)
     burn_turns(w, t, 40)
-    ask = {"task": t, "question": "Keep going?", "options": YES_NO}
+    ask = {"task": t, "question": "Keep going?", "options": YES_NO,
+           "why": "money", "recommendation": "yes"}  # fmt: skip
     got = task_wake(w, t, [("ask_operator", ask)])
     assert not got[-1]["is_error"], got
     assert state(w, t).open_kinds == ["compose.ask"]  # no cap question

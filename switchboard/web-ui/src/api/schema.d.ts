@@ -1209,7 +1209,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/questions/routing": {
+    "/api/question-routing": {
         parameters: {
             query?: never;
             header?: never;
@@ -1217,7 +1217,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Question Routing */
-        get: operations["get_question_routing_api_questions_routing_get"];
+        get: operations["get_question_routing_api_question_routing_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8503,7 +8503,7 @@ export interface operations {
             };
         };
     };
-    get_question_routing_api_questions_routing_get: {
+    get_question_routing_api_question_routing_get: {
         parameters: {
             query?: never;
             header?: {

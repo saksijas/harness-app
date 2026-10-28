@@ -69,7 +69,6 @@ def _fetch_all(config: Config, alias: str, specs: list[str]) -> list[dict[str, s
     """Each spec fetched in turn (blocking git): {spec, ref, sha} or
     {spec, error} (Core's words only)."""
     from switchboard.orchestrator import repo_tools
-
     from switchboard.workflow import gitops
 
     repo = config.repo(alias)

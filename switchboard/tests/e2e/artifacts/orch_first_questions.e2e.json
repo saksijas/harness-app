@@ -1,0 +1,111 @@
+[
+  {
+    "question": {
+      "answer": {
+        "answers": {
+          "Which database should the cache use?": "sqlite"
+        }
+      },
+      "answered_by": "orchestrator",
+      "escalated_by": null,
+      "held": true,
+      "kind": "decision",
+      "recommendation": null,
+      "status": "answered",
+      "why": null
+    },
+    "run_got": {
+      "Which database should the cache use?": "sqlite"
+    },
+    "step": "answered",
+    "telegram": []
+  },
+  {
+    "question": {
+      "answer": null,
+      "answered_by": null,
+      "escalated_by": "orchestrator",
+      "held": true,
+      "kind": "decision",
+      "recommendation": "keep the name; add an alias",
+      "status": "pending",
+      "why": "renaming a public function is the operator's scope call"
+    },
+    "step": "escalated",
+    "telegram": [
+      [
+        "\u2753 Builder \u00b7 Queue rename",
+        "Rename queue_status? It is public.",
+        "Why it reached you: renaming a public function is the operator's scope call",
+        "Recommended: keep the name; add an alias",
+        "May I rename the public queue_status function?",
+        "\u2022 yes",
+        "Tap an option, or reply to this message to answer in your own words."
+      ]
+    ]
+  },
+  {
+    "question": {
+      "answer": {
+        "action": "retry"
+      },
+      "answered_by": "orchestrator",
+      "escalated_by": null,
+      "held": true,
+      "kind": "failure",
+      "recommendation": null,
+      "status": "answered",
+      "why": null
+    },
+    "run_status": "running",
+    "step": "retried"
+  },
+  {
+    "counts": {
+      "by_kind": {
+        "ask": {
+          "operator": 0,
+          "orchestrator": 0
+        },
+        "decision": {
+          "operator": 1,
+          "orchestrator": 1
+        },
+        "failure": {
+          "operator": 0,
+          "orchestrator": 1
+        },
+        "routine": {
+          "operator": 0,
+          "orchestrator": 0
+        }
+      },
+      "days": 7,
+      "escalated": 1,
+      "orchestrator_answered": 2,
+      "reached_operator": 1
+    },
+    "step": "counts"
+  },
+  {
+    "question": {
+      "answer": null,
+      "answered_by": null,
+      "escalated_by": null,
+      "held": false,
+      "kind": "decision",
+      "recommendation": null,
+      "status": "pending",
+      "why": null
+    },
+    "step": "off",
+    "telegram": [
+      [
+        "\u2753 Builder \u00b7 No orchestrator",
+        "Which database should the cache use?",
+        "\u2022 sqlite",
+        "Tap an option, or reply to this message to answer in your own words."
+      ]
+    ]
+  }
+]

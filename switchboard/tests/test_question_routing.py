@@ -141,7 +141,8 @@ async def test_the_orchestrator_answers_a_held_decision(world):
         await routine.answer_first(world.manager, q.id, {"answers": {}})
     with pytest.raises(routine.NotRoutine, match="pass answers"):
         await routine.answer_routine(world.manager, q.id, "pg", by="orchestrator")
-    got = await routine.answer_first(world.manager, q.id, {"answers": {"Which db?": "pg"}})
+    answer = {"answers": {"Which db?": "pg"}}
+    got = await routine.answer_first(world.manager, q.id, answer)
     assert got.answered_by == "orchestrator"
     assert (await ask)["answers"] == {"Which db?": "pg"}
 
@@ -324,7 +325,8 @@ def test_place_file_writes_under_fetched_only(world, tmp_path):
     (clone / "docs").mkdir()
     (clone / "docs" / "spec.md").write_text("the spec\n")
     _git("add", ".", cwd=clone)
-    _git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "spec", cwd=clone)
+    who = ("-c", "user.name=t", "-c", "user.email=t@t")
+    _git(*who, "commit", "-qm", "spec", cwd=clone)
     sha = _git("rev-parse", "HEAD", cwd=clone)
     checkout = tmp_path / "agent"
     checkout.mkdir()
@@ -337,7 +339,9 @@ def test_place_file_writes_under_fetched_only(world, tmp_path):
     with pytest.raises(repo_tools.Refused, match="not a file"):
         repo_tools.place_file(world.config, checkout, "app", sha, "docs")
     with pytest.raises(repo_tools.Refused, match="fetch_ref first"):
-        repo_tools.place_file(world.config, checkout, "app", "refs/nope", "docs/spec.md")
+        repo_tools.place_file(
+            world.config, checkout, "app", "refs/nope", "docs/spec.md"
+        )
     # a planted symlink is refused, never followed
     outside = tmp_path / "outside"
     outside.mkdir()

@@ -1020,7 +1020,7 @@ export const useIntegrations = () =>
 export const useQuestionRouting = () =>
   useQuery({
     queryKey: keys.questionRouting,
-    queryFn: () => unwrap(api.GET("/api/questions/routing")),
+    queryFn: () => unwrap(api.GET("/api/question-routing")),
     staleTime: 30_000,
   });
 // end orchestrator first

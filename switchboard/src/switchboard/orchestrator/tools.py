@@ -2865,11 +2865,6 @@ class OrchestratorTools(ComposeTools):
         rec = _str_arg(
             args, "recommendation", "", max_length=routine.MAX_RECOMMENDATION
         ).strip()
-        if not why or not rec:
-            raise ToolInputError(
-                "escalate_question needs why (one line: why your tools could not "
-                "resolve it) and recommendation (what you would pick and why)"
-            )
         # end orchestrator first
         # M4S final fix C: Core's refusal first (not a routine question; an
         # escalated one passes: escalating it again is a no-op), then the
@@ -2883,6 +2878,14 @@ class OrchestratorTools(ComposeTools):
         if refused := self._not_own_question(question_id, "escalated"):
             return refused
         # end M4S final fix C
+        # orchestrator first: from a worker's wake, the why and the
+        # recommendation the operator reads first
+        if self.wake.kind != USER_WAKE and (not why or not rec):
+            raise ToolInputError(
+                "escalate_question needs why (one line: why your tools could not "
+                "resolve it) and recommendation (what you would pick and why)"
+            )
+        # end orchestrator first
         try:
             q = await routine.escalate_routine(
                 self.manager, question_id, note, by="orchestrator",

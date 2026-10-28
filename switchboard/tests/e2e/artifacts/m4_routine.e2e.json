@@ -130,6 +130,8 @@
       [
         "\u2753 Builder \u00b7 Queue 409",
         "renaming a public function changes scope",
+        "Why it reached you: the scripted orchestrator escalates it",
+        "Recommended: decide it yourself",
         "Reply to this message with your answer.",
         "Question: may I rename the public queue_status function?"
       ]
@@ -158,6 +160,7 @@
       [
         "\u2753 Builder \u00b7 Queue 409",
         "the orchestrator did not answer",
+        "Why it reached you: the orchestrator did not answer within 10 minutes",
         "Reply to this message with your answer.",
         "Question: what does 'runtime-locked' mean in the brief?"
       ]
@@ -565,6 +568,7 @@
           [
             "\u2753 Builder \u00b7 Queue 409",
             "the orchestrator did not answer",
+            "Why it reached you: the orchestrator is off or degraded",
             "Reply to this message with your answer.",
             "Question: where do the queue tests live?"
           ]

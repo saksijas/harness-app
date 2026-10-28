@@ -183,18 +183,13 @@ class ComposeTools:
         why = args.get("why") if isinstance(args.get("why"), str) else ""
         rec = args.get("recommendation")
         rec = rec if isinstance(rec, str) else ""
-        if self.wake.kind != "user_message" and not (why.strip() and rec.strip()):
-            raise ToolInputError(
-                "outside the operator's message, ask_operator needs why (one "
-                "line: why you could not resolve it with your tools) and "
-                "recommendation; resolve it yourself when you can"
-            )
         # end orchestrator first
         try:
             with self.core.tx():
                 qid = compose_questions.raise_ask_tx(
                     self.core, task_id, question=question, options=options,
                     why=why, recommendation=rec,  # orchestrator first
+                    require_why=self.wake.kind != "user_message",
                 )  # fmt: skip
         except ValueError as exc:
             raise ToolInputError(str(exc)) from None

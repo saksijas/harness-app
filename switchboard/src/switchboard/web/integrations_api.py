@@ -406,7 +406,7 @@ def integrations_router(
         )
 
     # orchestrator first: who workers' questions ended with
-    @router.get("/questions/routing")
+    @router.get("/question-routing")
     async def get_question_routing() -> QuestionRoutingOut:
         from switchboard.workflow.routine import routing_counts
 

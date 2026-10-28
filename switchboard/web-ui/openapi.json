@@ -15741,9 +15741,9 @@
         "summary": "Stop"
       }
     },
-    "/api/questions/routing": {
+    "/api/question-routing": {
       "get": {
-        "operationId": "get_question_routing_api_questions_routing_get",
+        "operationId": "get_question_routing_api_question_routing_get",
         "parameters": [
           {
             "in": "header",
