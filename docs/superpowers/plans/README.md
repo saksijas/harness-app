@@ -55,3 +55,5 @@ git history (`git log --diff-filter=D --name-only -- docs/archive`).
 An exit gate grants only the authority described by the following plan. It does not waive credential, spending, destructive-exception, or public-exposure restrictions.
 
 031 design B (the orchestrator composes workflows): [plan](2026-10-19-switchboard-031-orchestrator-composes.md), its [pre-flight](2026-10-19-switchboard-031-preflight.md) and the [runbook with estimates](2026-10-21-switchboard-031-runbook.md) for building it through Switchboard, one delivery per task.
+
+Meeting to plan (the planning process as a skill, with templates): [spec](../specs/2026-10-28-meeting-to-plan-process.md) and the [process doc](../process/meeting-to-plan.md).
