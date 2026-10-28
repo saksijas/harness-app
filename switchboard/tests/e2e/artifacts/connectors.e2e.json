@@ -313,13 +313,13 @@
       },
       {
         "routine_question": {
-          "strict": true
+          "strict": false
         },
         "run_idle": {
           "status_reads": 0,
           "strict": true
         },
-        "step": "3 non-user sessions: strict MCP, no connector"
+        "step": "3 run_idle: strict MCP, no connector; a question's: connectors"
       },
       {
         "closed": true,

@@ -192,7 +192,7 @@
   },
   {
     "events_operator_task": "nothing to push: sb/t2 on GitHub already has every commit of sb/t2 (the worker commits first; uncommitted files are never pushed)",
-    "routine_question": "push_branch is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question run here. Anything else waits for the user's own message.",
+    "routine_question": "push_branch is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question, github_read, github_prs, linear_read, fetch_ref, gh_api, place_file run here. Anything else waits for the user's own message.",
     "run_idle_core_task": "push_branch from this wake (run_idle) pushes only a manual task the operator started, and task t4 is not one; leave it and tell the user, who can ask for the push in a message",
     "step": "9 wake rules",
     "user_message_core_task": {

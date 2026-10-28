@@ -387,6 +387,13 @@ class World:
     # browser is found); tests/e2e/test_mockups.py sets a fake.
     mockup_renderer: Any = None
     # end mockups Task 1
+    # orchestrator first: a manual run's decision and failure questions wait
+    # for the orchestrator while it is up. A world about the operator's own
+    # cards for them turns this off (the daemon without an orchestrator
+    # wired): they reach the operator at once, as before. Held questions are
+    # tests/e2e/test_orch_first_questions.py's.
+    orchestrator_first = True
+    # end orchestrator first
 
     def __init__(
         self,
@@ -638,6 +645,8 @@ class World:
             # end M5 Task 10
         )
         self.app, self.manager = app, manager
+        if not self.orchestrator_first:  # orchestrator first
+            manager.orchestrator_first = None
         self.core: Core = manager.core
         self.engine = app.state.engine
         # M5 Task 10: the world registry, the kick switch and the per-engine

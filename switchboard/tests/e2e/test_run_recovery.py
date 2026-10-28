@@ -193,6 +193,7 @@ def test_limit_moves_the_run_quietly(tmp_path, monkeypatch):
 
 def test_no_other_account_waits_quietly_then_resumes(tmp_path, monkeypatch):
     w = M4RWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.start()
     try:
         cool_down(w, "claude-b", 3 * H)
@@ -348,6 +349,7 @@ def test_manual_run_first_stall_resumes_quietly_second_interrupts(
     tmp_path, monkeypatch
 ):
     w = M4RWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.start()
     try:
         r = manual_run(w, "Hangs twice")
@@ -382,6 +384,7 @@ def test_manual_run_first_stall_resumes_quietly_second_interrupts(
 
 def test_restart_reattaches_and_sends_nothing(tmp_path, monkeypatch):
     w = M4RWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.start()
     try:
         r = manual_run(w, "Survives a restart")
@@ -449,6 +452,7 @@ def test_restart_rearms_a_quiet_wait(tmp_path, monkeypatch):
 
 def test_a_wait_moves_when_another_account_frees_first(tmp_path, monkeypatch):
     w = M4RWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.start()
     try:
         cool_down(w, "claude-b", 30 * timedelta(minutes=1))

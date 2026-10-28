@@ -247,6 +247,7 @@ def tap(w: World, message: dict, label: str) -> str:
 
 def test_mockups(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     renderer = FakeRenderer()
     w.mockup_renderer = renderer
     w.start()

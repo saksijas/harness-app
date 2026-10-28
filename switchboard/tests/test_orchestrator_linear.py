@@ -341,7 +341,8 @@ def test_tool_list_policy_and_prompt_agree():
     # 031 Task 7, a deliberate change: wait_for after those.
     # fullaccess, a deliberate change: the five chores and reads last.
     # 041, a deliberate change: add_repo after them.
-    assert names == TOOL_NAMES and names[-34] == "deliver_linear_issue"
+    # orchestrator first, a deliberate change: three more tools at the end
+    assert names == TOOL_NAMES and names[-37] == "deliver_linear_issue"
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

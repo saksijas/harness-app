@@ -218,7 +218,10 @@
                 "mcp__switchboard__restart_daemon",
                 "mcp__switchboard__integrations_status",
                 "mcp__switchboard__github_prs",
-                "mcp__switchboard__add_repo"
+                "mcp__switchboard__add_repo",
+                "mcp__switchboard__fetch_ref",
+                "mcp__switchboard__gh_api",
+                "mcp__switchboard__place_file"
               ],
               "mcp_servers": [
                 "switchboard"

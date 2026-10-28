@@ -367,7 +367,10 @@ async def test_answer_and_escalate_routine_questions(world, tools):
     # wake (outside any wake it is refused, as answering is).
     with t.in_wake("routine_question", question_ids=(q2.id,)):
         r2 = payload(
-            await t.escalate_question({"question_id": q2.id, "note": "scope"})
+            await t.escalate_question(
+                {"question_id": q2.id, "note": "scope", "why": "a scope call",
+                 "recommendation": "keep it"}  # orchestrator first
+            )
         )
     assert r2["escalated"] is True
     text = error_text(await t.answer_question({"question_id": q2.id, "text": "x"}))
@@ -739,6 +742,11 @@ async def test_snapshot_fences_routine_question_text(world):
 # M4S final fix C, a deliberate change: reply_to_user is refused there too
 # (a question's session sees its question, status and the answering tools).
 ROUTINE_ONLY = ("status", "answer_question", "escalate_question")
+# orchestrator first, a deliberate change: a question's wake reads and fetches
+ROUTINE_ONLY = (
+    *ROUTINE_ONLY, "github_read", "github_prs", "linear_read", "fetch_ref",
+    "gh_api", "place_file",
+)  # fmt: skip
 
 
 def _blocked_calls(task_id: str, run_id: str) -> dict:
@@ -773,7 +781,8 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "change_config": {"changes": {"stall_minutes": 30}, "reason": "x"},
         # Orchestrator repo tools, a deliberate change: refused too.
         "sync_repo": {"repo": "app"},
-        "github_read": {"ref": "app#1"},
+        # orchestrator first, a deliberate change: github_read (and
+        # github_prs, linear_read) run in a question's wake now
         # end Orchestrator repo tools
         # Orchestrator control, a deliberate change: refused too.
         "pause_delivery": {"task_id": task_id},
@@ -794,7 +803,6 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # end 031 Task 3
         # 031 Task 4, a deliberate change: open_task and linear_read too.
         "open_task": {"repo": "app", "title": "x", "goal": "x"},
-        "linear_read": {"ref": "ENG-1"},
         # end 031 Task 4
         # 031 Task 5, a deliberate change: open_pr and finish too.
         "open_pr": {"task": task_id, "title": "x", "body": "x"},
@@ -814,7 +822,6 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "trust_git_config": {"alias": "app"},
         "restart_daemon": {},
         "integrations_status": {},
-        "github_prs": {"repo": "app"},
         # end fullaccess
         # 041, a deliberate change: add_repo is refused too.
         "add_repo": {"github_url": "octo/other"},

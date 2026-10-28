@@ -29,8 +29,8 @@ Scenarios:
    031 Task 4 (B-R33, F7): a write on the operator's own message runs with
    no card and an `operator_ask.acted` row holding their message; the cards
    (Allow, Deny, timeout, the restart, the REGRESSION) are an agent wake's
-   (`task_event`), whose session loads Linear too; `run_idle` and routine
-   sessions still load none.
+   (`task_event`), whose session loads Linear too, as a worker question's
+   (`routine_question`, orchestrator first) does; `run_idle` still loads none.
 3. `test_worker_connectors_roles`: on an opted-in yolo repo the Claude
    planner and builder get Linear, the reviewer, a stack reviewer and a
    helper do not, a non-opted repo's runs get none; a write is a
@@ -718,13 +718,14 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
         assert idle.options.strict_mcp_config is True
         assert sorted(idle.options.mcp_servers) == ["switchboard"]
         assert idle.status_reads == 0 and idle.toggled == []
+        # orchestrator first, a deliberate change: a worker question's session
+        # loads the connectors (their reads; a write waits for the tap)
         routine = w.brain_obj.ephemeral("routine_question").options(None)
-        assert routine.strict_mcp_config is True
-        assert sorted(routine.mcp_servers) == ["switchboard"]
+        assert routine.strict_mcp_config is False
         stop(w, manual)
         record(
             w,
-            "3 non-user sessions: strict MCP, no connector",
+            "3 run_idle: strict MCP, no connector; a question's: connectors",
             run_idle={"strict": idle.options.strict_mcp_config, "status_reads": 0},
             routine_question={"strict": routine.strict_mcp_config},
         )

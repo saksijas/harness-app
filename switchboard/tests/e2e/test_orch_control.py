@@ -616,7 +616,9 @@ def _event(e: dict) -> dict:
 
 
 def test_dismiss(tmp_path: Path, monkeypatch) -> None:
-    _run(World(tmp_path, monkeypatch), "dismiss", _dismiss)
+    w = World(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
+    _run(w, "dismiss", _dismiss)
 
 
 def _manual(w: World, title: str) -> dict:
