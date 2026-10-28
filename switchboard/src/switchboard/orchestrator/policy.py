@@ -175,6 +175,12 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | {
 TOOL_NAMES = (*TOOL_NAMES, "add_repo")
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"add_repo"}
 # end 041
+# orchestrator first: fetch a ref into Core's own refs of a clone, a gh api
+# GET of a registered repo, and a file of the clone into the asking agent's
+# checkout (orchestrator/repo_tools.py). Ungated (below): every wake that
+# handles a worker's question gets them.
+TOOL_NAMES = (*TOOL_NAMES, "fetch_ref", "gh_api", "place_file")
+# end orchestrator first
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
@@ -236,6 +242,18 @@ UNGATED_TOOLS: dict[str, str] = {
     "github_prs": "read-only: Core lists a registered repo's pull requests "
     "through its gh login; GitHub's text comes back fenced; it writes nothing",
     # end fullaccess
+    # orchestrator first
+    "fetch_ref": "writes only Core's own refs/switchboard/fetch/<kind>/<name> "
+    "of a registered clone (a PR head, branch or tag GitHub reported, checked "
+    "after the fetch); never a branch, a worktree or GitHub; it starts, steers "
+    "or stops no run",
+    "gh_api": "read-only: a GET of a registered repo's own GitHub endpoints "
+    "through Core's gh login; GitHub's text comes back fenced",
+    "place_file": "writes one file of a registered clone under "
+    ".switchboard/fetched/ of one agent's checkout: the wake's own question's "
+    "run, or an agent of the wake's own tasks (a user wake: any); never "
+    "outside it, never through a symlink; it starts, steers or stops no run",
+    # end orchestrator first
 }
 # end M4S Task 2
 
@@ -250,6 +268,14 @@ UNGATED_TOOLS: dict[str, str] = {
 # rest would only be refused.
 ROUTINE_WAKE = "routine_question"
 QUESTION_SESSION_TOOLS = ("status", "answer_question", "escalate_question")
+# orchestrator first: a question's session reads and fetches what the worker
+# lacks before it answers or escalates (each call is audited)
+READ_FETCH_TOOLS = (
+    "github_read", "github_prs", "linear_read", "fetch_ref", "gh_api",
+    "place_file",
+)  # fmt: skip
+QUESTION_SESSION_TOOLS = (*QUESTION_SESSION_TOOLS, *READ_FETCH_TOOLS)
+# end orchestrator first
 NON_USER_SESSION_TOOLS = (
     "status",
     "create_task",
@@ -275,6 +301,12 @@ TASK_SESSION_TOOLS = (
     "push_branch",
     "reply_to_user",
 )
+# orchestrator first: and the read and fetch tools
+TASK_SESSION_TOOLS = (
+    *TASK_SESSION_TOOLS,
+    *(t for t in READ_FETCH_TOOLS if t not in TASK_SESSION_TOOLS),
+)
+# end orchestrator first
 # Ungated as built; on a composed task (notebook_read: on any task, F5) the
 # scope rule applies too.
 COMPOSED_SCOPED = frozenset({"push_branch", "notebook_read"})

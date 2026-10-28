@@ -458,7 +458,8 @@ def test_tool_list_policy_and_prompt_agree():
     # fullaccess, a deliberate change: + five tools last.
     # 041, a deliberate change: + add_repo last.
     # 031 Task 14, a deliberate change: - deliver_github_issue, amend_delivery.
-    assert names[-31:-29] == ("create_stack_review", "rerun_stack_review")
+    # orchestrator first, a deliberate change: three more tools at the end
+    assert names[-34:-32] == ("create_stack_review", "rerun_stack_review")
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

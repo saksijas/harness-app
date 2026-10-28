@@ -229,8 +229,12 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # 031 Task 5, a deliberate change: open_pr and finish after those.
     # fullaccess, a deliberate change: the chores and the status read last.
     # 041, a deliberate change: add_repo last, a user-wake tool.
-    assert policy.TOOL_NAMES[-1:] == ("add_repo",) and "add_repo" in user
-    names = policy.TOOL_NAMES[:-1]
+    # orchestrator first, a deliberate change: the read and fetch tools last,
+    # ungated (every wake that handles a worker's question has them).
+    fetch = ("fetch_ref", "gh_api", "place_file")
+    assert policy.TOOL_NAMES[-3:] == fetch and set(fetch) <= set(ungated)
+    assert policy.TOOL_NAMES[-4:-3] == ("add_repo",) and "add_repo" in user
+    names = policy.TOOL_NAMES[:-4]
     # end 041
     assert names[-5:] == (
         "host_command", "trust_git_config", "restart_daemon", "integrations_status",

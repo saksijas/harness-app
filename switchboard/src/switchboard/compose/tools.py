@@ -242,11 +242,19 @@ class ComposeTools:
             isinstance(o, str) for o in options
         ):
             raise ToolInputError("options must be a list of strings")
+        # orchestrator first: outside the operator's message the ask says
+        # why the orchestrator could not resolve it, and what it recommends
+        why = args.get("why") if isinstance(args.get("why"), str) else ""
+        rec = args.get("recommendation")
+        rec = rec if isinstance(rec, str) else ""
+        # end orchestrator first
         try:
             with self.core.tx():
                 qid = compose_questions.raise_ask_tx(
-                    self.core, task_id, question=question, options=options
-                )
+                    self.core, task_id, question=question, options=options,
+                    why=why, recommendation=rec,  # orchestrator first
+                    require_why=self.wake.kind != "user_message",
+                )  # fmt: skip
         except ValueError as exc:
             raise ToolInputError(str(exc)) from None
         await self._notify_question(task_id)

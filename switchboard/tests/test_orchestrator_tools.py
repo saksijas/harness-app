@@ -97,6 +97,10 @@ TOOL_NAMES = [
     # can push to, on the operator's message.
     "add_repo",
     # end 041
+    # orchestrator first, a deliberate change: Core fetches into its own refs,
+    # GETs a registered repo's API, and copies a file into an agent checkout
+    "fetch_ref", "gh_api", "place_file",
+    # end orchestrator first
 ]  # fmt: skip
 
 

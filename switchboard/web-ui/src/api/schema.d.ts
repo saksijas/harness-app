@@ -1209,6 +1209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/question-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Question Routing */
+        get: operations["get_question_routing_api_question_routing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/questions/{question_id}": {
         parameters: {
             query?: never;
@@ -4473,6 +4490,21 @@ export interface components {
             /** Workflow Kind */
             workflow_kind?: string | null;
         };
+        /** QuestionRoutingOut */
+        QuestionRoutingOut: {
+            /** By Kind */
+            by_kind: {
+                [key: string]: components["schemas"]["RoutedOut"];
+            };
+            /** Days */
+            days: number;
+            /** Escalated */
+            escalated: number;
+            /** Orchestrator Answered */
+            orchestrator_answered: number;
+            /** Reached Operator */
+            reached_operator: number;
+        };
         /** QueueOut */
         QueueOut: {
             /** Queue */
@@ -4638,6 +4670,13 @@ export interface components {
             role: string;
             /** Skill */
             skill: string;
+        };
+        /** RoutedOut */
+        RoutedOut: {
+            /** Operator */
+            operator: number;
+            /** Orchestrator */
+            orchestrator: number;
         };
         /** RunDetailOut */
         RunDetailOut: {
@@ -8422,6 +8461,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrWatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_question_routing_api_question_routing_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionRoutingOut"];
                 };
             };
             /** @description Validation Error */

@@ -18,9 +18,10 @@ from switchboard.attention import Event, Interrupt  # Pair Task 5
 from switchboard.attention import decide as attention_decide  # Pair Task 5
 from switchboard.core.models import (
     ACTIVE_RUN_STATUSES,
-    ROUTINE_KIND,
     Question,
     Run,
+    held_by_orchestrator,  # orchestrator first
+    orchestrator_first,  # orchestrator first
     short_title,
 )
 from switchboard.core.plan_ready import PLAN_READY_TITLE  # Plan docs PR
@@ -306,7 +307,7 @@ def _built(core: Core, now: datetime, *, needs_only: bool = False) -> list[Inbox
 
             task_id = wq.task_of(core, q).id  # role stays None (spec §12.2)
         escalated = None
-        if q.kind == ROUTINE_KIND:  # handed over: that is its newest activity
+        if orchestrator_first(q):  # handed over: that is its newest activity
             got = core.events_for("question", q.id)
             escalated = max(
                 (e["at"] for e in got if e["kind"] == "question.escalated"),
@@ -429,9 +430,9 @@ def _built(core: Core, now: datetime, *, needs_only: bool = False) -> list[Inbox
 
 
 def _orchestrators(q: Question) -> bool:
-    """A pending routine question the orchestrator still owns."""
-    body = q.body if isinstance(q.body, dict) else {}
-    return q.kind == ROUTINE_KIND and body.get("escalated") is not True
+    """A pending routine question the orchestrator still owns (orchestrator
+    first: or a decision or failure one it holds)."""
+    return held_by_orchestrator(q)
 
 
 def _source(what: str, read: Callable[[Core], list[Any]], core: Core) -> list[Any]:

@@ -105,6 +105,7 @@ def _post(w: RPWorld, key: str, action: str, until=None) -> int:
 def test_rp_inbox(tmp_path, monkeypatch):
     # every run below holds a slot and an account (one run per account)
     w = RPWorld(tmp_path, monkeypatch, accounts=ACCOUNTS)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.edit_settings(max_concurrent_runs=8)
     w.edit_settings(compose={"enabled": True})  # 031 Task 14: an open composed task
     w.start()
@@ -286,6 +287,7 @@ def test_rp_inbox(tmp_path, monkeypatch):
 # main poll; the badge reads 0 and the error is logged.
 def test_rp_inbox_error_keeps_overview_up(tmp_path, monkeypatch, caplog):
     w = RPWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.start()
     try:
         w.ask(w.manual_run("Ask me"), "decision", {"question": "x?"})

@@ -330,13 +330,9 @@ def _routine_questions(core: Core, pending: list[Any]) -> dict[str, Any]:
     """Pending routine questions that were not escalated (a merged wake must
     not lose one). 031 Task 14: the open deliveries it listed went with
     Deliver (composed tasks are in every wake's own index)."""
-    from switchboard.core.models import ROUTINE_KIND
+    from switchboard.core.models import held_by_orchestrator  # orch. first
 
-    routine = [
-        q
-        for q in pending
-        if q.kind == ROUTINE_KIND and q.body.get("escalated") is not True
-    ]
+    routine = [q for q in pending if held_by_orchestrator(q)]
     return {
         "routine_questions": [
             {

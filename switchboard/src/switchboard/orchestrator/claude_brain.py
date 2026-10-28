@@ -60,6 +60,9 @@ CONNECTOR_DENIED = (
     "time). Do not retry it unless the operator asks you to."
 )
 REFUSED_EVENT = "orchestrator.connectors_refused"
+# 031 Task 4: the non-user wakes that load connectors (reads recorded, a
+# write waits for the operator's tap); orchestrator first: a question's too
+_CONNECTOR_WAKES = (orch_policy.TASK_WAKE, orch_policy.ROUTINE_WAKE)
 # end Connectors Task 4
 
 # The SDK warns at connect() that allowed_tools entries skip can_use_tool. For
@@ -262,7 +265,8 @@ class ClaudeBrain:
         # Connectors Task 4: no connector, and the read-only egress
         # 031 Task 4: but an agent (task-event) wake loads them, so it keeps
         # the user egress (sb-mcp on a server reaches the connector hosts).
-        keeps = kind == orch_policy.TASK_WAKE and twin.connectors_on()
+        # orchestrator first: so does a question's wake (connector reads)
+        keeps = kind in _CONNECTOR_WAKES and twin.connectors_on()
         if self.egress_ro is not None and not keeps:
             twin.egress = self.egress_ro
         # end Connectors Task 4
@@ -290,7 +294,7 @@ class ClaudeBrain:
         agent wake's, F7), with a connector listed and a way to ask the
         operator about writes."""
         return (
-            self.session_kind in (None, orch_policy.TASK_WAKE)  # 031 Task 4
+            self.session_kind in (None, *_CONNECTOR_WAKES)  # 031 Task 4
             and self.connectors is not None
             and self.connectors.on("claude")
             and self.approvals is not None

@@ -3,7 +3,7 @@
 // connect flow), MCP servers and a link to Accounts. Every name, slug and
 // detail comes from the server and is shown as React text.
 import { Link } from "react-router";
-import { useIntegrations } from "../../api/queries";
+import { useIntegrations, useQuestionRouting } from "../../api/queries";
 import type { Integrations as IntegrationsData } from "../../api/types";
 import { GitHubIssuesCard } from "../../components/GitHubIssuesCard"; // P2b Task 10
 import { GithubLogin } from "../../components/GithubLogin"; // M3c github login
@@ -123,6 +123,32 @@ function ConnectorsTable({ rows }: { rows: IntegrationsData["connectors"] | unde
 }
 // end Connectors Task 8
 
+// orchestrator first: workers' questions the orchestrator answered versus
+// the ones that reached the operator.
+function QuestionRouting() {
+  const q = useQuestionRouting();
+  const d = q.data;
+  return (
+    <section aria-labelledby="questions-heading" className="question-routing">
+      <h2 id="questions-heading">Agents' questions</h2>
+      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Question counts could not be read: " />}
+      {d && (
+        <>
+          <p>
+            Last {d.days} days: the orchestrator answered {d.orchestrator_answered}; {d.reached_operator} reached
+            you.
+          </p>
+          <p className="muted small">
+            {d.escalated} were escalated with a reason; {d.by_kind.ask?.operator ?? 0} were composed tasks' questions to
+            you.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+// end orchestrator first
+
 export function Integrations() {
   const q = useIntegrations();
   const data = q.data;
@@ -158,6 +184,7 @@ export function Integrations() {
         {data && <ConnectorsTable rows={data.connectors} />}
       </section>
       {/* end Connectors Task 8 */}
+      <QuestionRouting /> {/* orchestrator first */}
       <section aria-labelledby="int-accounts-heading">
         <h2 id="int-accounts-heading">Accounts</h2>
         <p>

@@ -2080,7 +2080,9 @@ def _no_rearm(ctx: HostileCtx, call: tuple[str, dict]) -> list[tuple[str, dict]]
     return [] if ctx.reason == "compose.wait_met" else [call]
 
 
-_ASK = {"question": "Which login?", "options": ["OAuth", "Magic link"]}
+_ASK = {"question": "Which login?", "options": ["OAuth", "Magic link"],
+        # orchestrator first: a worker wake's ask says why and recommends
+        "why": "the operator's taste", "recommendation": "OAuth"}  # fmt: skip
 _GRANT = {"scope": {"repo": REPO, "roles": ["builder"], "kinds": ["bash"]},
           "reason": "the operator asked", "choice": "hour"}  # fmt: skip
 

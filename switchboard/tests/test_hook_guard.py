@@ -596,6 +596,11 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # file itself
         "add_repo",
         # end 041
+        # orchestrator first, a deliberate change: Core's own refs, a GET, and
+        # one file under an agent checkout's .switchboard/fetched/ (never its
+        # agent configuration); the orchestrator writes no configuration
+        "fetch_ref", "gh_api", "place_file",
+        # end orchestrator first
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

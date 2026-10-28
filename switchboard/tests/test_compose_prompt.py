@@ -45,7 +45,10 @@ REPOS = [
 # 031 Task 14, a deliberate change: Deliver's tools and their rules are gone
 # (open_task starts the work, its `issue` an issue's). Its review finding: a
 # Linear issue's open_task passes repo only when the user names one.
-CHAT_PROMPT_SHA256 = "c023507f31b62c7f16169ef2d5db5cd58de04f78d5ca8d2bc8b0b4d265167977"
+# orchestrator first, a deliberate change: decision and failure questions come
+# to it first; the routine bullet's verify-and-fix rule; fetch_ref, gh_api and
+# place_file in the GitHub bullet.
+CHAT_PROMPT_SHA256 = "80696bef3fe448bb66ec8e6774faa11e3bdcb0c4791f14478241b62672603efc"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip

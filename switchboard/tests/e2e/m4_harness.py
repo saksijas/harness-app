@@ -317,22 +317,7 @@ class ScriptedBrain:
                 {"title": request[:80], "repo": "app", "goal": request or "deliver"},
             )
         elif head.startswith("[routine_question]"):
-            for needle, (action, text) in self.w.brain_script.get(
-                "routine", {}
-            ).items():
-                if needle in head:
-                    qid = re.search(r"\b(q_[0-9a-f]{12})\b", head)
-                    if qid is None:
-                        break
-                    if action == "answer":
-                        await self.call(
-                            "answer_question", {"question_id": qid[1], "text": text}
-                        )
-                    else:
-                        await self.call(
-                            "escalate_question", {"question_id": qid[1], "note": text}
-                        )
-                    break
+            await _t23_routine(self, head)  # orchestrator first: one script
         # Orchestrator repo tools: `brain_script["user"]` = {substring:
         # (tool, args)} calls that tool in a user-message wake naming it.
         if head.startswith("[user_message]"):
@@ -392,6 +377,13 @@ class World:
     # browser is found); tests/e2e/test_mockups.py sets a fake.
     mockup_renderer: Any = None
     # end mockups Task 1
+    # orchestrator first: a manual run's decision and failure questions wait
+    # for the orchestrator while it is up. A world about the operator's own
+    # cards for them turns this off (the daemon without an orchestrator
+    # wired): they reach the operator at once, as before. Held questions are
+    # tests/e2e/test_orch_first_questions.py's.
+    orchestrator_first = True
+    # end orchestrator first
 
     def __init__(
         self,
@@ -647,6 +639,8 @@ class World:
             # end M5 Task 10
         )
         self.app, self.manager = app, manager
+        if not self.orchestrator_first:  # orchestrator first
+            manager.orchestrator_first = None
         self.core: Core = manager.core
         self.engine = app.state.engine
         # M5 Task 10: the world registry, the kick switch and the per-engine
@@ -1393,20 +1387,42 @@ def _routine_blocks(head: str) -> list[str]:
     return [b for b in _INFO_BLOCK.split(body) if b.startswith("[routine_question]")]
 
 
+# orchestrator first: an escalation carries a why and a recommendation
+# (SCRIPTED_WHY, SCRIPTED_RECOMMENDATION unless the entry gives its own:
+# ("escalate", note, why, recommendation)); ("answers", {question: label})
+# answers a decision and ("action", "retry") a failure.
+SCRIPTED_WHY = "the scripted orchestrator escalates it"
+SCRIPTED_RECOMMENDATION = "decide it yourself"
+
+
 async def _t23_routine(brain: ScriptedBrain, block: str) -> None:
     qid = _QID.search(block)
     if qid is None:
         return
-    for needle, (action, text) in brain.w.brain_script.get("routine", {}).items():
+    for needle, entry in brain.w.brain_script.get("routine", {}).items():
+        action, text = entry[0], entry[1]
         if needle in block:
             if action == "answer":
                 await brain.call(
                     "answer_question", {"question_id": qid[1], "text": text}
                 )
-            else:
+            elif action in ("answers", "action"):
                 await brain.call(
-                    "escalate_question", {"question_id": qid[1], "note": text}
+                    "answer_question", {"question_id": qid[1], action: text}
                 )
+            else:
+                why, rec = (
+                    (entry[2], entry[3])
+                    if len(entry) == 4
+                    else (SCRIPTED_WHY, SCRIPTED_RECOMMENDATION)
+                )
+                await brain.call(
+                    "escalate_question",
+                    {
+                        "question_id": qid[1], "note": text, "why": why,
+                        "recommendation": rec,
+                    },
+                )  # fmt: skip
             return
 
 

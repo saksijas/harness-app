@@ -25,6 +25,14 @@ ASK_MAX_OPTIONS = 4
 QUESTION_MAX = 500
 OPTION_MAX = 80
 COMMENT_MAX = 2000
+# orchestrator first
+WHY_MAX, RECOMMENDATION_MAX = 300, 500
+NEEDS_WHY = (
+    "outside the operator's message, ask_operator needs why (one line: why "
+    "your tools could not resolve it) and recommendation; resolve it yourself "
+    "when you can"
+)
+# end orchestrator first
 SUMMARY_LINE_MAX = 200
 ONE_OPEN = "one open question per task: wait for the answer"
 COMPOSE_KINDS = ("plan", "ask")  # Task 8 adds cap and idle
@@ -126,7 +134,18 @@ def raise_plan_tx(
     return qid
 
 
-def raise_ask_tx(core: Core, task_id: str, *, question: str, options: list[str]) -> str:
+def raise_ask_tx(
+    core: Core,
+    task_id: str,
+    *,
+    question: str,
+    options: list[str],
+    # orchestrator first: why the orchestrator could not resolve it, and
+    # what it recommends (each one line; the operator reads them first)
+    why: str | None = None,
+    recommendation: str | None = None,
+    require_why: bool = False,  # outside the operator's message
+) -> str:
     """`ask_operator`: the question (cleaned, at most QUESTION_MAX) with 1 to
     ASK_MAX_OPTIONS options (one line each, at most OPTION_MAX, distinct),
     and an open point in the notebook that its answer closes. ValueError,
@@ -145,6 +164,15 @@ def raise_ask_tx(core: Core, task_id: str, *, question: str, options: list[str])
         raise ValueError(f"an option is at most {OPTION_MAX} characters")
     if len(set(cleaned)) != len(cleaned):
         raise ValueError("the options must differ")
+    # orchestrator first: one open question first (as _raise_tx), then why
+    if require_why and not (
+        why and _one_line(why) and recommendation and _one_line(recommendation)
+    ):
+        wf_id = records.get(core, task_id).workflow_id
+        if wf_id is not None and wrecords.pending_question(core, wf_id) is not None:
+            raise ValueError(ONE_OPEN)
+        raise ValueError(NEEDS_WHY)
+    # end orchestrator first
     point = notebook.open_point_tx(core, task_id, text)
     body = {
         "compose": "ask",
@@ -153,6 +181,12 @@ def raise_ask_tx(core: Core, task_id: str, *, question: str, options: list[str])
         "open_point": point.id,
         "actions": list(ASK_ACTIONS),
     }
+    # orchestrator first
+    if why and _one_line(why):
+        body["why"] = _one_line(why)[:WHY_MAX]
+    if recommendation and _one_line(recommendation):
+        body["recommendation"] = _one_line(recommendation)[:RECOMMENDATION_MAX]
+    # end orchestrator first
     return _raise_tx(core, task_id, body)
 
 

@@ -45,7 +45,12 @@ from switchboard.core import (
     mockups,  # mockups Task 5
 )
 from switchboard.core.mockup_render import MAX_PNG, Renderer  # mockups Task 5
-from switchboard.core.models import Message, Question, agent_title  # P2b Final
+from switchboard.core.models import (  # P2b Final
+    Message,
+    Question,
+    agent_title,
+    orchestrator_first,  # orchestrator first
+)
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import format_status, status_snapshot
@@ -749,7 +754,7 @@ class TelegramChannel:
         if not operator_facing(q):  # M4 Task 9: D15, only once escalated
             return
         # M4 Task 13a: posted once (a repeated notice finds its row).
-        if q.kind == "routine" and self.core.question_message(q.id, "telegram"):
+        if orchestrator_first(q) and self.core.question_message(q.id, "telegram"):
             return
         # end M4 Task 13a
         self._queue_question(q, None)

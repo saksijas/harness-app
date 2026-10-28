@@ -491,7 +491,7 @@
           ],
           [
             "a routine_question wake",
-            "change_config is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question run here. Anything else waits for the user's own message."
+            "change_config is not available in a wake about a routine question (routine_question): only status, answer_question, escalate_question, github_read, github_prs, linear_read, fetch_ref, gh_api, place_file run here. Anything else waits for the user's own message."
           ],
           [
             "a events wake",

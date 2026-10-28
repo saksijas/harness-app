@@ -47,6 +47,7 @@ export const keys = {
   // Pair Task 24
   decisions: ["decisions"] as const,
   integrations: ["integrations"] as const,
+  questionRouting: ["question-routing"] as const, // orchestrator first
   // end Pair Task 24
   // Pair Task 22: the Issues page, one list per tab
   issues: (tab: string) => ["issues", tab] as const,
@@ -1015,6 +1016,14 @@ export const useIntegrations = () =>
     staleTime: 30_000,
   });
 // end Pair Task 24
+// orchestrator first: who workers' questions ended with (last 7 days)
+export const useQuestionRouting = () =>
+  useQuery({
+    queryKey: keys.questionRouting,
+    queryFn: () => unwrap(api.GET("/api/question-routing")),
+    staleTime: 30_000,
+  });
+// end orchestrator first
 // Pair Task 22: the Issues page (GitHub issues and PRs, Linear issues)
 export type IssueTab = "all" | "me" | "prs" | "issues";
 

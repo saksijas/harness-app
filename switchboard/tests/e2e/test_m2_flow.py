@@ -313,7 +313,7 @@ def test_m2_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
         api = TelegramApi(
             "123:TEST-TOKEN", transport=httpx.MockTransport(server.handle)
         )
-        return build(
+        app, manager = build(
             config,
             runtimes={"claude": fake},
             telegram_api=api,
@@ -321,6 +321,10 @@ def test_m2_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             environ={},
             telegram_min_interval=0.0,
         )
+        # orchestrator first: this flow is the operator answering a run's
+        # decision (held questions: test_orch_first_questions.py)
+        manager.orchestrator_first = None
+        return app, manager
 
     # ---- first daemon ----
     fake = FakeRuntime()

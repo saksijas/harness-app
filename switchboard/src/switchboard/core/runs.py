@@ -546,6 +546,9 @@ class RunManager:
         # or no orchestrator): a composed child's failures, denied pushes and
         # capacity waits wake the orchestrator instead of asking the operator.
         self.compose_waker: Any = None
+        # orchestrator first: app.build sets it (the orchestrator is up);
+        # None: no orchestrator, every question goes to the operator as built
+        self.orchestrator_first: Callable[[], bool] | None = None
         # end 031 Task 7
         # Connectors Task 3: the orchestrator's connector write approvals
         # (core/connector_approvals.ConnectorApprovals, set by app.build).
@@ -836,6 +839,12 @@ class RunManager:
             path.mkdir(parents=True, exist_ok=True)
             return path, ""
         sha = str(agent.checkout_ref)
+        # orchestrator first: the task's target and the PRs and branches its
+        # brief links, fetched into the clone's refs first (never blocking)
+        from switchboard.compose.fetch import prefetch
+
+        await prefetch(self.core, self.config, agent.agent_id)
+        # end orchestrator first
         if agent.capability == "build":
             path, branch = await asyncio.to_thread(
                 worktrees.ensure_worktree_at, repo, root, task.id, sha,
@@ -886,6 +895,25 @@ class RunManager:
                     self.core.record_task_event(run.task_id, NOTE_EVENT, text=note)
             except Exception:
                 log.exception("a held note for run %s was not delivered", run_id)
+
+    # orchestrator first
+    def _first(self, run_id: str, kind: str, body: dict[str, Any]) -> dict[str, Any]:
+        """`body` marked for the orchestrator (workflow/routine.mark_first)
+        while it is up; never raises (a failed check leaves it unmarked: the
+        operator's, as before)."""
+        try:
+            up = self.orchestrator_first is not None and self.orchestrator_first()
+            if not up:
+                return body
+            from switchboard.workflow.routine import mark_first
+
+            step_run = self.core.get_run(run_id).step_id is not None
+            return mark_first(kind, body, up=True, step_run=step_run)
+        except Exception:
+            log.exception("question of run %s left for the operator", run_id)
+            return body
+
+    # end orchestrator first
 
     def _compose_ask_refused(self, run_id: str, agent: Any) -> dict[str, Any]:
         """F11: a composed agent's question is never raised. A Core line on
@@ -2663,6 +2691,7 @@ class RunManager:
                 )
                 if self._closed(run_id) or self.core.pending_question_for(run_id):
                     raise RunClosed(run_id)
+            body = self._first(run_id, kind, body)  # orchestrator first
             q = self.core.raise_question(run_id, kind, body, mockups=snaps)
             # end mockups Task 3
             future: asyncio.Future[dict[str, Any]] = (
@@ -3149,6 +3178,7 @@ class RunManager:
             body["actions"] = ["stop"]
             body.pop("other_accounts", None)
         # end M4R Task 8
+        body = self._first(run_id, "failure", body)  # orchestrator first
         q = self.core.raise_question(run_id, "failure", body)
         await self._notify("question", {"question_id": q.id})
 
@@ -3359,11 +3389,15 @@ class RunManager:
                     q = self.core.raise_question(
                         run.id,
                         "failure",
-                        {
-                            "error_kind": "crash",
-                            "detail": f"the restart failed: {exc}"[:2000],
-                            "actions": ["retry", "requeue", "stop"],
-                        },
+                        self._first(  # orchestrator first
+                            run.id,
+                            "failure",
+                            {
+                                "error_kind": "crash",
+                                "detail": f"the restart failed: {exc}"[:2000],
+                                "actions": ["retry", "requeue", "stop"],
+                            },
+                        ),
                     )
                     await self._notify("question", {"question_id": q.id})
                     return True
@@ -3481,6 +3515,13 @@ class RunManager:
             # fullaccess: on the operator's own message an escalated routine
             # question too (still a pending routine run question)
             refuse_orchestrator(found, escalated_ok=operator_asked)
+            # orchestrator first: a held decision's answers, a failure's
+            # retry only (workflow/routine.refuse_first_answer)
+            if found.kind != ROUTINE_KIND:
+                from switchboard.workflow.routine import refuse_first_answer
+
+                refuse_first_answer(self.core, found, answer)
+            # end orchestrator first
         # end M4 Task 13a
         if found.run_id is None:
             if self.workflow_guard is None:
@@ -3945,6 +3986,7 @@ class RunManager:
                 )
                 # 031 Task 7: a composed agent's stall asks nobody
                 if ask:
+                    body = self._first(run.id, "failure", body)  # orch. first
                     question_id = self._raise_question_tx(run.id, "failure", body)
                 # end 031 Task 7
             # M4R Task 15 fix

@@ -120,7 +120,8 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # 041, a deliberate change: + add_repo.
     # 031 Task 14, a deliberate change: - create_delivery,
     # deliver_linear_issue, deliver_github_issue, amend_delivery.
-    assert len(TOOL_SPECS) == 42  # M4 Task 16: + the three delivery tools
+    # orchestrator first, a deliberate change: + fetch_ref, gh_api, place_file.
+    assert len(TOOL_SPECS) == 45  # M4 Task 16: + the three delivery tools
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

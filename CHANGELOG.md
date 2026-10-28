@@ -8,6 +8,23 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Workers' questions go to the orchestrator first.** A manual run's decision and failure
+  questions, like routine ones, wait for the orchestrator while it is up (body
+  `orchestrator_first`) and reach you only when it escalates them, with a one-line `why`
+  and a `recommendation` that lead the Telegram card (Core's own escalations say why too:
+  the orchestrator is off, or did not answer in `delivery.routine_answer_minutes`). It may
+  answer a decision, or retry a failure once per task (never stop one, never on a task
+  Core started). The budget cap and the agent-config Allow stay yours at once. Question
+  and task wakes get `github_read`, `github_prs`, `linear_read`, the connectors' reads
+  and three new tools: `fetch_ref` (a PR head, branch or tag into
+  `refs/switchboard/fetch/...` of a clone), `gh_api` (a GET of a registered repo's API)
+  and `place_file` (a clone's file into an agent's checkout under
+  `.switchboard/fetched/`). `escalate_question` and a worker wake's `ask_operator` need
+  the why and the recommendation. A composed agent's checkout fetches its task's PR and
+  branch and the ones its brief links before it starts. Settings > Integrations counts
+  the questions the orchestrator answered against the ones that reached you
+  (`GET /api/question-routing`).
+
 - **Any repo, from one message (follow-up 041).** The orchestrator's `add_repo`, on your
   own message only and logged with it, clones and registers a GitHub repo the daemon's
   login can push to (refused otherwise, nothing cloned): over Switchboard's own git path,

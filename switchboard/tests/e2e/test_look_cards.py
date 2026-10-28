@@ -147,6 +147,7 @@ def test_preview_is_two_clean_lines_of_the_last_message(tmp_path, monkeypatch):
 
 def test_pending_question_preview_wins(tmp_path, monkeypatch):
     w = M4RWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.start()
     try:
         tid, run = _manual(w)
