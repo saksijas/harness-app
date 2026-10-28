@@ -84,3 +84,34 @@ def page(w: WSWorld, run_id: str, query: str = "") -> dict:
 
 
 # end workspace Task 2
+
+
+# workspace Task 3
+
+
+class TreeWorld(WSWorld):
+    """WSWorld with a second registered repo, `lib` (a plain local clone of
+    its own seed; nothing is ever fetched or published from it)."""
+
+    def __init__(self, tmp_path: Any, monkeypatch: Any, **kw: Any) -> None:
+        import yaml
+
+        from tests.e2e.m4_harness import commit_files, git
+
+        super().__init__(tmp_path, monkeypatch, **kw)
+        self.lib_path = tmp_path / "repos" / "lib"
+        self.lib_path.mkdir(parents=True)
+        git("init", "-q", "-b", "main", cwd=self.lib_path)
+        commit_files(self.lib_path, {"lib.py": "x = 1\n"}, "seed lib", self.clock)
+        path = self.cfg / "repos.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["repos"].append({"alias": "lib", "path": str(self.lib_path)})
+        path.write_text(yaml.safe_dump(data))
+
+    def tree(self) -> dict:
+        r = self.api("GET", "/api/workspace/tree")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+
+# end workspace Task 3

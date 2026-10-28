@@ -2116,6 +2116,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspace/tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workspace Tree */
+        get: operations["get_workspace_tree_api_workspace_tree_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/worktrees": {
         parameters: {
             query?: never;
@@ -4862,6 +4879,33 @@ export interface components {
              */
             status: "sent" | "queued";
         };
+        /** SessionOut */
+        SessionOut: {
+            /** Age Seconds */
+            age_seconds: number;
+            /** Agent Id */
+            agent_id: string | null;
+            /** Last Line */
+            last_line: string;
+            /**
+             * Permission Mode
+             * @enum {string}
+             */
+            permission_mode: "asks" | "skips" | "full_access" | "sandboxed";
+            /** Quiet Minutes */
+            quiet_minutes: number | null;
+            /** Role */
+            role: string;
+            /** Run Id */
+            run_id: string;
+            /** Runtime */
+            runtime: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "quiet" | "waiting" | "idle" | "failed" | "ended";
+        };
         /** SetupOut */
         SetupOut: {
             /** Allow Mcp */
@@ -5611,6 +5655,43 @@ export interface components {
             /** Next Before */
             next_before: number | null;
         };
+        /** TreeRepoOut */
+        TreeRepoOut: {
+            /** Alias */
+            alias: string;
+            /** Default Branch */
+            default_branch: string;
+            /** Worktrees */
+            worktrees: components["schemas"]["TreeWorktreeOut"][];
+        };
+        /** TreeWorktreeOut */
+        TreeWorktreeOut: {
+            /** Ahead */
+            ahead: number | null;
+            /** Behind */
+            behind: number | null;
+            /** Branch */
+            branch: string | null;
+            /** Dirty */
+            dirty: boolean | null;
+            /** Earlier */
+            earlier: components["schemas"]["SessionOut"][];
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "main" | "task" | "workspace" | "leftover";
+            /** Path */
+            path: string;
+            /** Sessions */
+            sessions: components["schemas"]["SessionOut"][];
+            /** Task Id */
+            task_id: string | null;
+            /** Task Title */
+            task_title: string | null;
+        };
         /** UsageOut */
         UsageOut: {
             /** Kind */
@@ -5719,6 +5800,11 @@ export interface components {
             reason: string;
             /** Step Id */
             step_id?: string | null;
+        };
+        /** WorkspaceTreeOut */
+        WorkspaceTreeOut: {
+            /** Repos */
+            repos: components["schemas"]["TreeRepoOut"][];
         };
         /** WorktreeRowOut */
         WorktreeRowOut: {
@@ -10523,6 +10609,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicationOpOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workspace_tree_api_workspace_tree_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceTreeOut"];
                 };
             };
             /** @description Validation Error */

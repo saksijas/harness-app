@@ -139,6 +139,161 @@ class _NoHooks:
         return None
 
 
+# workspace Task 3: the rows, factored out of GET /worktrees for the
+# workspace tree (web/workspace_api.py), with their two helpers
+def live_tasks(core: Any) -> set[str]:
+    marks = ",".join("?" for _ in ACTIVE_RUN_STATUSES)
+    rows = core.conn.execute(
+        f"SELECT DISTINCT task_id FROM runs WHERE status IN ({marks})",
+        ACTIVE_RUN_STATUSES,
+    )
+    return {r["task_id"] for r in rows}
+
+
+def probe(
+    manager: RunManager,
+    items: list[tuple[str, str]],
+    clock: Callable[[], float] = time.monotonic,
+) -> dict[str, tuple[bool, int | None, bool | None]]:
+    """{path: (exists, disk_bytes, dirty)} for (path, repo alias) pairs;
+    disk and dirty from the cache while it is fresh. Runs in a thread."""
+    out: dict[str, tuple[bool, int | None, bool | None]] = {}
+    now = clock()
+    for path, alias in items:
+        if not os.path.isdir(path):
+            _CACHE.pop(path, None)
+            out[path] = (False, None, None)
+            continue
+        hit = _CACHE.get(path)
+        if hit is not None and now - hit[0] < WORKTREES_CACHE_S:
+            out[path] = (True, hit[1], hit[2])
+            continue
+        disk = disk_bytes(Path(path))
+        try:
+            dirty = worktrees.is_dirty(manager.config.repo(alias), Path(path))
+        except KeyError:
+            dirty = None
+        _CACHE[path] = (now, disk, dirty)
+        out[path] = (True, disk, dirty)
+    return out
+
+
+async def worktree_rows(
+    manager: RunManager, *, clock: Callable[[], float] = time.monotonic
+) -> list[WorktreeRowOut]:
+    """Every worktree on disk: open tasks' (`task`, or `workspace` for a
+    delivery's registered one), live workspaces that are no task's own, and
+    closed tasks' (`leftover`). SQLite on the event loop, disk and dirty in a
+    thread (cached)."""
+    core = manager.core
+    now = core.clock()
+    live = live_tasks(core)
+    task_rows = core.conn.execute(
+        "SELECT * FROM tasks WHERE worktree IS NOT NULL AND worktree != ''"
+        " ORDER BY created_at, id"
+    ).fetchall()
+    tasks = [Task.from_row(r) for r in task_rows]
+    own = {t.worktree for t in tasks}
+    all_spaces = core.conn.execute(
+        "SELECT path FROM workspaces WHERE released_at IS NULL"
+    ).fetchall()
+    space_paths = {r["path"] for r in all_spaces}
+    spaces = [
+        ws
+        for ws in core.conn.execute(
+            "SELECT * FROM workspaces WHERE released_at IS NULL"
+            " ORDER BY created_at, rowid"
+        ).fetchall()
+        if ws["path"] not in own
+    ]
+    space_tasks: dict[str, Task] = {}
+    for ws in spaces:
+        try:
+            space_tasks[ws["task_id"]] = core.get_task(ws["task_id"])
+        except Exception:
+            continue
+    found = await asyncio.to_thread(
+        probe,
+        manager,
+        [(t.worktree or "", t.repo) for t in tasks]
+        + [
+            (ws["path"], space_tasks[ws["task_id"]].repo)
+            for ws in spaces
+            if ws["task_id"] in space_tasks
+        ],
+    )
+    wanted = list(dict.fromkeys([t.id for t in tasks] + list(space_tasks)))
+    cards: dict[str, CardOut] = {
+        c.task_id: c for c in cards_for(core, manager.config, wanted, now)
+    }
+    for tid in wanted:  # a helper child is folded into its parent's card
+        if tid not in cards:
+            for c in cards_for(core, manager.config, [tid], now):
+                cards[c.task_id] = c
+
+    out: list[WorktreeRowOut] = []
+
+    def add(
+        task: Task,
+        path: str,
+        kind: str,
+        age: int | None = None,
+        delivery: bool = False,
+    ) -> None:
+        exists, disk, dirty = found[path]
+        if not exists:
+            return
+        card = cards.get(task.id)
+        if kind == "leftover":
+            word = "Done" if task.status == "done" else "Cancelled"
+            dot: Dot = "success" if task.status == "done" else "neutral"
+        elif card is not None:
+            word, dot = STATE_WORDS[card.state], card.dot
+        else:
+            word, dot = "Idle", "neutral"
+        is_live = task.id in live
+        out.append(
+            WorktreeRowOut(
+                path=path,
+                repo=task.repo,
+                branch=task.branch,
+                task_id=task.id,
+                task_title=task.title,
+                task_status=task.status,
+                kind=kind,  # type: ignore[arg-type]
+                dot=dot,
+                state=word,
+                age_seconds=age
+                if age is not None
+                else (card.age_seconds if card is not None else 0),
+                disk_bytes=disk,
+                dirty=dirty,
+                live_run=is_live,
+                # a delivery's worktree is never cleaned from here
+                can_clean=not is_live and not delivery and kind in ("task", "leftover"),
+            )
+        )
+
+    for t in tasks:
+        if t.status in CLOSED:
+            add(t, t.worktree or "", "leftover")
+        elif t.workflow != "manual":
+            # an open delivery: its worktree is its delivery's (a live
+            # workspace path too, when it is registered as one)
+            same = t.worktree in space_paths
+            add(t, t.worktree or "", "workspace" if same else "task", delivery=True)
+        else:
+            add(t, t.worktree or "", "task")
+    for ws in spaces:
+        task = space_tasks.get(ws["task_id"])
+        if task is not None:
+            add(task, ws["path"], "workspace", _age(now, ws["created_at"]))
+    return out
+
+
+# end workspace Task 3
+
+
 def worktrees_router(
     manager: RunManager,
     lifecycle: Any | None = None,
@@ -154,144 +309,9 @@ def worktrees_router(
     def state_dir() -> Path:
         return manager.config.settings.db_path.parent
 
-    def live_tasks() -> set[str]:
-        marks = ",".join("?" for _ in ACTIVE_RUN_STATUSES)
-        rows = core.conn.execute(
-            f"SELECT DISTINCT task_id FROM runs WHERE status IN ({marks})",
-            ACTIVE_RUN_STATUSES,
-        )
-        return {r["task_id"] for r in rows}
-
-    def probe(
-        items: list[tuple[str, str]],
-    ) -> dict[str, tuple[bool, int | None, bool | None]]:
-        """{path: (exists, disk_bytes, dirty)} for (path, repo alias) pairs;
-        disk and dirty from the cache while it is fresh. Runs in a thread."""
-        out: dict[str, tuple[bool, int | None, bool | None]] = {}
-        now = clock()
-        for path, alias in items:
-            if not os.path.isdir(path):
-                _CACHE.pop(path, None)
-                out[path] = (False, None, None)
-                continue
-            hit = _CACHE.get(path)
-            if hit is not None and now - hit[0] < WORKTREES_CACHE_S:
-                out[path] = (True, hit[1], hit[2])
-                continue
-            disk = disk_bytes(Path(path))
-            try:
-                dirty = worktrees.is_dirty(manager.config.repo(alias), Path(path))
-            except KeyError:
-                dirty = None
-            _CACHE[path] = (now, disk, dirty)
-            out[path] = (True, disk, dirty)
-        return out
-
     @router.get("/worktrees")
     async def list_worktrees() -> WorktreesOut:
-        now = core.clock()
-        live = live_tasks()
-        task_rows = core.conn.execute(
-            "SELECT * FROM tasks WHERE worktree IS NOT NULL AND worktree != ''"
-            " ORDER BY created_at, id"
-        ).fetchall()
-        tasks = [Task.from_row(r) for r in task_rows]
-        own = {t.worktree for t in tasks}
-        all_spaces = core.conn.execute(
-            "SELECT path FROM workspaces WHERE released_at IS NULL"
-        ).fetchall()
-        space_paths = {r["path"] for r in all_spaces}
-        spaces = [
-            ws
-            for ws in core.conn.execute(
-                "SELECT * FROM workspaces WHERE released_at IS NULL"
-                " ORDER BY created_at, rowid"
-            ).fetchall()
-            if ws["path"] not in own
-        ]
-        space_tasks: dict[str, Task] = {}
-        for ws in spaces:
-            try:
-                space_tasks[ws["task_id"]] = core.get_task(ws["task_id"])
-            except Exception:
-                continue
-        found = await asyncio.to_thread(
-            probe,
-            [(t.worktree or "", t.repo) for t in tasks]
-            + [
-                (ws["path"], space_tasks[ws["task_id"]].repo)
-                for ws in spaces
-                if ws["task_id"] in space_tasks
-            ],
-        )
-        wanted = list(dict.fromkeys([t.id for t in tasks] + list(space_tasks)))
-        cards: dict[str, CardOut] = {
-            c.task_id: c for c in cards_for(core, manager.config, wanted, now)
-        }
-        for tid in wanted:  # a helper child is folded into its parent's card
-            if tid not in cards:
-                for c in cards_for(core, manager.config, [tid], now):
-                    cards[c.task_id] = c
-
-        out: list[WorktreeRowOut] = []
-
-        def add(
-            task: Task,
-            path: str,
-            kind: str,
-            age: int | None = None,
-            delivery: bool = False,
-        ) -> None:
-            exists, disk, dirty = found[path]
-            if not exists:
-                return
-            card = cards.get(task.id)
-            if kind == "leftover":
-                word = "Done" if task.status == "done" else "Cancelled"
-                dot: Dot = "success" if task.status == "done" else "neutral"
-            elif card is not None:
-                word, dot = STATE_WORDS[card.state], card.dot
-            else:
-                word, dot = "Idle", "neutral"
-            is_live = task.id in live
-            out.append(
-                WorktreeRowOut(
-                    path=path,
-                    repo=task.repo,
-                    branch=task.branch,
-                    task_id=task.id,
-                    task_title=task.title,
-                    task_status=task.status,
-                    kind=kind,  # type: ignore[arg-type]
-                    dot=dot,
-                    state=word,
-                    age_seconds=age
-                    if age is not None
-                    else (card.age_seconds if card is not None else 0),
-                    disk_bytes=disk,
-                    dirty=dirty,
-                    live_run=is_live,
-                    # a delivery's worktree is never cleaned from here
-                    can_clean=not is_live
-                    and not delivery
-                    and kind in ("task", "leftover"),
-                )
-            )
-
-        for t in tasks:
-            if t.status in CLOSED:
-                add(t, t.worktree or "", "leftover")
-            elif t.workflow != "manual":
-                # an open delivery: its worktree is its delivery's (a live
-                # workspace path too, when it is registered as one)
-                same = t.worktree in space_paths
-                add(t, t.worktree or "", "workspace" if same else "task", delivery=True)
-            else:
-                add(t, t.worktree or "", "task")
-        for ws in spaces:
-            task = space_tasks.get(ws["task_id"])
-            if task is not None:
-                add(task, ws["path"], "workspace", _age(now, ws["created_at"]))
+        out = await worktree_rows(manager, clock=clock)  # workspace Task 3
         total = sum(r.disk_bytes or 0 for r in out)
         return WorktreesOut(rows=out, total_bytes=total)
 
@@ -316,7 +336,7 @@ def worktrees_router(
             raise HTTPException(404, "That task has no worktree.")
         if task.status not in CLOSED and task.workflow != "manual":
             raise HTTPException(409, "That worktree is in use by its delivery.")
-        if task.id in live_tasks():
+        if task.id in live_tasks(core):
             raise HTTPException(409, "A run is live: stop it before cleaning up.")
         try:
             manager.config.repo(task.repo)

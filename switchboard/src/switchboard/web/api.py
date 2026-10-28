@@ -920,6 +920,11 @@ def api_router(
         worktrees_router(manager, getattr(engine, "hooks", None))
     )
     # end Pair Task 23
+    # workspace Task 3: the workspace tree (GET /api/workspace/tree).
+    from switchboard.web.workspace_api import workspace_router
+
+    router.include_router(workspace_router(manager))
+    # end workspace Task 3
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 
