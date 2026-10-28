@@ -59,6 +59,7 @@ from switchboard.core.agent_setup import (
     describe_setup,
     detect_setup,
 )
+from switchboard.core.github import rules_plan_unavailable  # rulesets plan fix
 from switchboard.core.plugins import scan_plugins
 from switchboard.core.worktrees import config_includes, worktree_config_enabled
 from switchboard.egress import render as egress_render  # M4S Task 14
@@ -1284,6 +1285,9 @@ def github_repo_checks(
     # plan has none): a ruleset is readable with read access.
     rules = api(f"repos/{slug}/rules/branches/{branch}")
     types: list[Any] = []
+    # rulesets plan fix: a free-plan private repo has no rulesets (nor branch
+    # protection); GitHub's plan 403 says so, and is not unreadable
+    no_rulesets = _plan_403(rules)
     if rules.returncode == 0:
         try:
             data = json.loads(rules.stdout or "[]")
@@ -1296,12 +1300,26 @@ def github_repo_checks(
     if "pull_request" in types:
         detail = f"{branch} is protected (a ruleset requires a pull request)"
         return push, Check(name, True, detail)
-    failed = [r for r in (prot, rules) if r.returncode != 0 and not _not_found(r)]
+    failed = [
+        r
+        for r in (prot, rules)
+        if r.returncode != 0 and not _not_found(r) and not _plan_403(r)
+    ]
     if failed:
         detail = f"unreadable: {_reason(failed[0])}; {fix}"
         return push, Check(name, True, detail, warn=True)
-    detail = f"unprotected: an agent with push rights could push to {branch}; {fix}"
+    why = "rulesets not available on this plan, so " if no_rulesets else ""
+    detail = (
+        f"unprotected: {why}an agent with push rights could push to {branch}; {fix}"
+    )
     return push, Check(name, True, detail, warn=True)
+
+
+def _plan_403(result: CommandResult) -> bool:
+    return rules_plan_unavailable(result.returncode, result.stdout, result.stderr)
+
+
+# end rulesets plan fix
 
 
 def github_repos_checks(
