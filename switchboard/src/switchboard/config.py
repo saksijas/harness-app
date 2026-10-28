@@ -1320,6 +1320,10 @@ class Settings(BaseModel):
     # is asked at the first crash, as before (spec §6.4 fix 3).
     auto_retry_crash: bool = True
     # end Pair Task 14
+    # workspace Task 1: a closed task's run transcripts (core/transcript.py)
+    # are kept this many days after it closed; the workspace sweep drops them.
+    transcript_keep_days: int = Field(default=30, ge=1)
+    # end workspace Task 1
     # fullaccess accounts: no step waits while any account is free. The
     # persona's runtime is a preference: with none of its accounts ready, the
     # step runs on a ready account of another runtime (that runtime's default

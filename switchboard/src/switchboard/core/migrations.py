@@ -827,6 +827,23 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 031 Task 14
+    # workspace Task 1: the per-run transcript (core/transcript.py), the
+    # dashboard's full record of a session, kept out of `events`.
+    (
+        28,
+        (
+            "CREATE TABLE run_transcript("
+            " run_id TEXT NOT NULL REFERENCES runs(id), seq INTEGER NOT NULL,"
+            " at TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN"
+            " ('user', 'assistant', 'tool_use', 'tool_result', 'system')),"
+            " source TEXT, tool TEXT, tool_id TEXT, is_error INTEGER,"
+            " body TEXT NOT NULL, body_bytes INTEGER NOT NULL,"
+            " PRIMARY KEY(run_id, seq))",
+            "CREATE INDEX run_transcript_tool ON run_transcript(run_id, tool_id)"
+            " WHERE tool_id IS NOT NULL",
+        ),
+    ),
+    # end workspace Task 1
 ]
 
 

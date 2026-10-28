@@ -1,0 +1,94 @@
+[
+  {
+    "command_input": "{\"command\": \"make\"}",
+    "early_token_redacted": true,
+    "edit_input_whole": true,
+    "edit_result": "ok",
+    "event_kinds": [
+      "run.account_chosen",
+      "run.created",
+      "run.message",
+      "run.runtime.tool_result",
+      "run.session",
+      "run.status",
+      "run.tool",
+      "run.turn_source"
+    ],
+    "late_token_absent": true,
+    "message_whole": true,
+    "output_kept_under_cap": true,
+    "output_tail": "[switchboard: 1737860 bytes past the 256 KB redaction limit were not kept]",
+    "rows": [
+      {
+        "body_bytes": 40043,
+        "is_error": null,
+        "kind": "assistant",
+        "seq": 1,
+        "source": null,
+        "stored_bytes": 40043,
+        "tool": null,
+        "tool_id": null
+      },
+      {
+        "body_bytes": 111,
+        "is_error": null,
+        "kind": "tool_use",
+        "seq": 2,
+        "source": null,
+        "stored_bytes": 111,
+        "tool": "Edit",
+        "tool_id": "tu_edit"
+      },
+      {
+        "body_bytes": 2,
+        "is_error": 0,
+        "kind": "tool_result",
+        "seq": 3,
+        "source": null,
+        "stored_bytes": 2,
+        "tool": "Edit",
+        "tool_id": "tu_edit"
+      },
+      {
+        "body_bytes": 19,
+        "is_error": null,
+        "kind": "tool_use",
+        "seq": 4,
+        "source": null,
+        "stored_bytes": 19,
+        "tool": "Bash",
+        "tool_id": "tu_cmd"
+      },
+      {
+        "body_bytes": 2000000,
+        "is_error": 1,
+        "kind": "tool_result",
+        "seq": 5,
+        "source": null,
+        "stored_bytes": 262178,
+        "tool": "Bash",
+        "tool_id": "tu_cmd"
+      },
+      {
+        "body_bytes": 4,
+        "is_error": null,
+        "kind": "user",
+        "seq": 6,
+        "source": "operator",
+        "stored_bytes": 4,
+        "tool": null,
+        "tool_id": null
+      }
+    ],
+    "step": "1 a turn is captured"
+  },
+  {
+    "first": {
+      "kind": "user",
+      "seq": 1,
+      "source": "step"
+    },
+    "is_the_step_prompt": true,
+    "step": "2 a step run's prompt is its first row"
+  }
+]

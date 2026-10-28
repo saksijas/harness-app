@@ -89,7 +89,11 @@ class FakeRuntime:
         await self.callbacks.tool_state(run_id, tool_id, "open", name)
 
     async def close_tool(
-        self, run_id: str, tool_id: str, is_error: bool | None = None
+        self,
+        run_id: str,
+        tool_id: str,
+        is_error: bool | None = None,
+        content: Any = None,  # workspace Task 1
     ) -> None:
         """The tool's result arrives; an id never opened closes as "unknown"."""
         assert self.callbacks
@@ -100,6 +104,10 @@ class FakeRuntime:
             await self.callbacks.record_runtime_event(
                 run_id, TOOL_RESULT_EVENT, {"tool_id": tool_id, "is_error": is_error}
             )
+        # workspace Task 1: its content, scripted, for the transcript
+        if content is not None:
+            await self.callbacks.tool_result(run_id, tool_id, content, bool(is_error))
+        # end workspace Task 1
         await self.callbacks.tool_state(run_id, tool_id, "closed", name)
 
     async def report_usage(self, run_id: str, sample: UsageSample) -> None:

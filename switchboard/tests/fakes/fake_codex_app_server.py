@@ -305,7 +305,8 @@ def t18_write(spec: dict) -> None:
 #   {"command_started": {"id": "c1", "command": "pytest -q"}}: item/started
 #     for a commandExecution, in codex-cli 0.159.3's ThreadItem shape.
 #   {"command_done": {"id": "c1", "exit": 0}}: its item/completed, status
-#     completed for exit 0 and failed otherwise, with the exit code.
+#     completed for exit 0 and failed otherwise, with the exit code
+#     (workspace Task 1: and "output" as its aggregatedOutput, "" without).
 #   {"token_usage": {"total": {...}, "last": {...}}}: thread/tokenUsage/updated
 #     with the value as `tokenUsage`, as given (a test can drop fields).
 M4R_HANG = "hang"
@@ -334,7 +335,7 @@ def m4r_command_item(spec: dict, status: str, exit_code) -> dict:
         "status": status,
         "source": "agent",
         "processId": None,
-        "aggregatedOutput": "" if done else None,
+        "aggregatedOutput": spec.get("output", "") if done else None,
         "exitCode": exit_code,
         "durationMs": 0 if done else None,
     }

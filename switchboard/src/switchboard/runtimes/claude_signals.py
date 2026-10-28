@@ -256,6 +256,29 @@ def windows_from_rate_limit(info: Mapping[str, Any]) -> list[st.UsageWindow]:
 # end P1 Task 5
 
 
+# workspace Task 1
+def result_text(content: Any) -> str:
+    """A ToolResultBlock's content as text: text blocks joined by newlines,
+    any other block named only (`[image]`: its base64 data is never kept)."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return str(content)
+    parts = []
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "text":
+            parts.append(str(block.get("text") or ""))
+        else:
+            kind = block.get("type") if isinstance(block, dict) else None
+            parts.append(f"[{kind if isinstance(kind, str) else 'block'}]")
+    return "\n".join(parts)
+
+
+# end workspace Task 1
+
+
 class ConnectionSignals:
     """The signal state of one Claude connection. Never raises into the
     stream: every callback is guarded, as `ClaudeRuntime._report_tool` is."""
@@ -286,6 +309,17 @@ class ConnectionSignals:
                                 "is_error": block.is_error is True,
                             },
                         )
+                        # workspace Task 1: its content, for the transcript
+                        if hasattr(cb, "tool_result"):
+                            await self._guard(
+                                cb,
+                                "tool_result",
+                                self.run_id,
+                                block.tool_use_id,
+                                result_text(block.content),
+                                block.is_error is True,
+                            )
+                        # end workspace Task 1
                         await self._tool_state(cb, block.tool_use_id, "closed", name)
             elif isinstance(msg, ResultMessage):
                 sample = usage_sample(msg, self.segment(msg.session_id), next_seq())

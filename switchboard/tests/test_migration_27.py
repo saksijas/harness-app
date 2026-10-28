@@ -16,6 +16,9 @@ from switchboard.core.migrations import LATEST_VERSION, migrate, schema_version
 from switchboard.core.store import SCHEMA
 
 PAIR = {"pair_state", "pair_messages"}
+# workspace Task 1: migration 28 came after; these tests stop at 27
+UP_TO_27 = [m for m in migrations.MIGRATIONS if m[0] <= 27]
+# end workspace Task 1
 
 
 def db_at_version(tmp_path, version: int) -> sqlite3.Connection:
@@ -65,8 +68,10 @@ def seed(conn) -> None:
 
 
 def test_latest_version_is_27():
-    assert LATEST_VERSION == 27
-    assert migrations.MIGRATIONS[-1][0] == 27
+    # workspace Task 1: 27 stays; migration 28 (run_transcript) follows it
+    assert LATEST_VERSION >= 27
+    assert 27 in [v for v, _ in migrations.MIGRATIONS]
+    # end workspace Task 1
 
 
 def test_migration_27_drops_the_pair_tables_and_keeps_everything_else(tmp_path):
@@ -77,7 +82,7 @@ def test_migration_27_drops_the_pair_tables_and_keeps_everything_else(tmp_path):
     before_indexes = {n: t for n, t in indexes(conn).items() if t not in PAIR}
     before_rows = {t: dump(conn, t) for t in before_tables}
 
-    assert migrate(conn) == 27
+    assert migrate(conn, UP_TO_27) == 27
     assert not (PAIR & tables(conn))
     assert tables(conn) == before_tables
     assert indexes(conn) == before_indexes
@@ -96,7 +101,7 @@ def test_a_26_database_with_pair_rows_still_upgrades(tmp_path):
         " recipient, kind, text, created_at) VALUES ('pm1', 'wf1', 1, 'plan', 0,"
         " 'author', 'reviewer', 'message', 'hi', 'n')"
     )
-    assert migrate(conn) == 27
+    assert migrate(conn, UP_TO_27) == 27
     assert not (PAIR & tables(conn))
     assert dump(conn, "workflows")[0][0] == "wf1"
 
@@ -105,6 +110,6 @@ def test_a_fresh_database_reaches_27(tmp_path):
     conn = sqlite3.connect(tmp_path / "fresh.db", isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    assert migrate(conn) == 27
+    assert migrate(conn, UP_TO_27) == 27
     assert schema_version(conn) == 27
     assert not (PAIR & tables(conn))
