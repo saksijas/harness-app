@@ -5,7 +5,8 @@
 // screen at a time with a way back. The session header and the worktree
 // screen read the same tree rows as the tree, so a state is drawn once.
 import { useEffect, useState } from "react"; // workspace Task 8: useEffect
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router"; // workspace Task 9: useSearchParams
+import { FileView } from "../components/workspace/FileView"; // workspace Task 9
 import { WorktreePanel } from "../components/workspace/WorktreePanel"; // workspace Task 8
 import type { TreeRepo, TreeSession, TreeWorktree, WorkspaceTree as Tree } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
@@ -132,6 +133,19 @@ function SessionScreen({ found, runId, phone }: { found: Found | null; runId: st
 }
 
 function WorktreeScreen({ found, phone }: { found: Found | null; phone: boolean }) {
+  // workspace Task 9: ?file=<path>&line=<n> (lib/fileLinks.fileHref)
+  const [params, setParams] = useSearchParams();
+  const file = params.get("file");
+  const asked = Number(params.get("line"));
+  const line = Number.isInteger(asked) && asked >= 1 ? asked : null;
+  const closeFile = () =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete("file");
+      next.delete("line");
+      return next;
+    });
+  // end workspace Task 9
   if (!found)
     return (
       <section className="ws-screen">
@@ -153,7 +167,18 @@ function WorktreeScreen({ found, phone }: { found: Found | null; phone: boolean 
         </div>
       </header>
       <p className="ws-path muted small">{worktree.path}</p>
-      <WorktreePanel worktree={worktree} /> {/* workspace Task 8 */}
+      {/* workspace Task 9: a file:line link opens the file here; else the panel */}
+      {file !== null && worktree.task_id ? (
+        <div className="ws-panel-diff">
+          <button type="button" className="ws-panel-back" onClick={closeFile}>
+            Back to the worktree
+          </button>
+          <FileView taskId={worktree.task_id} path={file} line={line} />
+        </div>
+      ) : (
+        <WorktreePanel worktree={worktree} />
+      )}
+      {/* end workspace Task 9 */}
       <h2 className="ws-sub">Sessions</h2>
       {sessions.length > 0 ? (
         <ul className="ws-sessions" aria-label="Sessions">

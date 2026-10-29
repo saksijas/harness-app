@@ -64,6 +64,8 @@ export const keys = {
   worktreeDetail: (taskId: string) => ["task", taskId, "worktree"] as const,
   mainDetail: (alias: string) => ["worktree-main", alias] as const,
   fileDiff: (taskId: string, path: string) => ["task", taskId, "diff", path] as const,
+  // workspace Task 9
+  fileView: (taskId: string, path: string, line: number | null) => ["task", taskId, "file", path, line] as const,
 };
 
 // chat approvals: the approval cards of the orchestrator chat

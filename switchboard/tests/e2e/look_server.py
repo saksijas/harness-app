@@ -643,6 +643,11 @@ def seed_transcripts(core: Core, state: Path) -> dict[str, dict[str, str]]:
             ids[name] = tid
             ids[name.replace("Task", "Run").replace("task", "run")] = rid
         run = ids["run"]
+        # workspace Task 9: the recap's `src/app.py:12` is a real file
+        app_py = Path(core.get_task(ids["task"]).worktree or "") / "src" / "app.py"
+        app_py.parent.mkdir(parents=True, exist_ok=True)
+        app_py.write_text("".join(f"line {n}\n" for n in range(1, 41)))
+        # end workspace Task 9
 
         def add(kind: str, body: Any, **kw: Any) -> None:
             text = kind in ("user", "assistant", "system")

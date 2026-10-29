@@ -121,3 +121,31 @@ describe("switching sessions", () => {
   });
   // end workspace Task 8 review fix
 });
+
+// workspace Task 9: a file:line link lands on the worktree's file view.
+// Ways it can fail: the link's file and line not read from the URL; the
+// panel shown instead of the file; Back not returning to the panel.
+describe("a file:line link", () => {
+  it("opens the file at its line; Back returns to the panel", async () => {
+    mockMatchMedia(true);
+    Element.prototype.scrollIntoView = vi.fn();
+    const { calls } = renderApp(<App />, {
+      route: "/workspace/w/t_1?file=src%2Fa.py&line=3",
+      routes: {
+        ...ROUTES,
+        "GET /api/worktrees/file": () =>
+          json({ path: "src/a.py", text: "a\nb\nc\nd", start_line: 1, line: 3, total_lines: 4 }),
+        "GET /api/worktrees/detail": () =>
+          json({ branch: "sb/t_1", base: null, ahead: 0, behind: 0, files: [], total: 0, commits: [], pr: null, error: null }),
+      },
+    });
+    const code = await screen.findByLabelText("src/a.py");
+    expect(code.querySelector("[aria-current='true']")).toHaveAttribute("data-line", "3");
+    const asked = calls.find((c) => c.path.startsWith("/api/worktrees/file"))!;
+    expect(new URL(asked.path, "http://localhost").searchParams.get("line")).toBe("3");
+    await userEvent.click(screen.getByRole("button", { name: "Back to the worktree" }));
+    expect(await screen.findByRole("tablist", { name: "Worktree" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("src/a.py")).toBeNull();
+  });
+});
+// end workspace Task 9

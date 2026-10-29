@@ -201,3 +201,6 @@ export type Control = Schemas["ControlOut"];
 export type WorktreeDetail = Schemas["WorktreeDetailOut"];
 export type WorktreeFileDiff = Schemas["FileDiffOut"];
 // end workspace Task 8
+// workspace Task 9: a file's window (sb/web/worktree_detail_api.py)
+export type FileView = Schemas["FileViewOut"];
+// end workspace Task 9

@@ -456,3 +456,36 @@ test("the worktree panel: changes, a wide diff, commits and checks", async ({ pa
     await shoot(page, "workspace-session-panel", "light", who);
   }
 });
+
+// workspace Task 9: file:line links land on the file view. Ways it can
+// fail, written first: a link that goes nowhere (spec failure mode 3), the
+// line not marked or not in view, a phone page widened by a long line, and
+// a diff line number that does not open its line.
+
+test("a file:line link opens the file at its line", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const t = await talks(request, who);
+  await page.goto(`/app/workspace/s/${t.run}`);
+  const recap = transcript(page).locator("[data-kind='assistant']").filter({ hasText: "Line 1 of the recap." });
+  await recap.scrollIntoViewIfNeeded();
+  await recap.getByRole("link", { name: "src/app.py:12" }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/workspace/w/${t.task}\\?file=src%2Fapp\\.py&line=12$`));
+  const code = page.getByLabel("src/app.py", { exact: true });
+  const current = code.locator("[aria-current='true']");
+  await expect(current).toHaveAttribute("data-line", "12");
+  await expect(current).toContainText("line 12");
+  await expect(current).toBeInViewport();
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await checkPage(page, `workspace-file-${scheme}`);
+    await shoot(page, "workspace-file", scheme, who);
+  }
+  await page.getByRole("button", { name: "Back to the worktree" }).click();
+  await expect(page.getByRole("tablist", { name: "Worktree" })).toBeVisible();
+
+  // a diff's line number opens that line (the panel world's changed file)
+  const p = await panels(request, who);
+  await page.goto(`/app/workspace/w/${p.task}?diff=src%2Fapp.py`);
+  await page.getByRole("link", { name: "Line 1 of src/app.py" }).click();
+  await expect(page.getByLabel("src/app.py", { exact: true }).locator("[aria-current='true']")).toContainText("x = 3");
+});

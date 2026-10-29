@@ -93,6 +93,41 @@ class FileDiffOut(BaseModel):
     truncated: bool
 
 
+# workspace Task 9: the target of a file:line link (GET /worktrees/file)
+FILE_WINDOW = 200  # lines each side of the asked line
+
+
+class FileViewOut(BaseModel):
+    path: str
+    text: str  # the window's lines, redacted (activity.redact)
+    start_line: int  # the window's first line, from 1
+    line: int | None  # the asked line, clamped to the file; None: none asked
+    total_lines: int
+
+
+def file_window(path: str, text: str, line: int | None) -> FileViewOut:
+    """The lines around `line` (±FILE_WINDOW; from the top with no line),
+    through redact: a worktree file can hold a credential."""
+    from switchboard.activity import redact
+
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    total = len(lines)
+    target = None if line is None else max(1, min(line, total))
+    centre = target or 1
+    start = max(1, centre - FILE_WINDOW)
+    end = min(total, centre + FILE_WINDOW)
+    shown = "\n".join(lines[start - 1 : end])
+    return FileViewOut(
+        path=path, text=redact(shown), start_line=start, line=target,
+        total_lines=total,
+    )  # fmt: skip
+
+
+# end workspace Task 9
+
+
 def _watch_pr(core: Core, task_ids: list[str]) -> PrDetailOut | None:
     marks = ", ".join("?" * len(task_ids))
     row = core.conn.execute(
@@ -277,4 +312,26 @@ def worktree_detail_router(
             raise HTTPException(409, str(exc)[:500]) from exc
         return FileDiffOut(**asdict(got))
 
+    # workspace Task 9
+    @router.get("/worktrees/file", responses={404: {}, 409: {}})
+    async def worktree_file(
+        task_id: str = Query(min_length=1),
+        path: str = Query(min_length=1),
+        line: int | None = Query(default=None, ge=1),
+    ) -> FileViewOut:
+        task = _task(task_id)
+        parts = worktrees.worktree_relpath(path)
+        if not task.worktree or parts is None:
+            raise HTTPException(404, "not found: no such file in the worktree")
+        try:
+            data = await asyncio.to_thread(
+                worktrees.read_worktree_file, Path(task.worktree), parts
+            )
+        except worktrees.FileRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(404, "not found: no such file in the worktree") from exc
+        return file_window(path, data.decode("utf-8", "replace"), line)
+
+    # end workspace Task 9
     return router

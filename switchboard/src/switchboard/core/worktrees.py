@@ -915,6 +915,79 @@ def file_diff(
 # end workspace Task 8
 
 
+# workspace Task 9: a file in a worktree, for file:line links (spec §3). The
+# same safe walk as plan_keep.read_plan: every directory opened with
+# O_NOFOLLOW from the worktree down, the file with O_NOFOLLOW, then refused
+# unless it is a regular file with one link. Never a path outside the
+# worktree, never under .git. Blocking: call it with asyncio.to_thread.
+FILE_READ_CAP = 8 * 1024 * 1024
+
+
+class FileRefused(WorktreeError):
+    """The file is there but not shown (a symlink, a hard link, binary...)."""
+
+
+def worktree_relpath(path: str) -> tuple[str, ...] | None:
+    """The parts of a relative path inside a worktree; None for anything
+    else (absolute, empty parts, `.`/`..`, or under `.git`)."""
+    if not path or path.startswith("/") or "\\" in path or "\0" in path:
+        return None
+    parts = tuple(path.split("/"))
+    if any(p in ("", ".", "..") for p in parts) or parts[0] == ".git":
+        return None
+    return parts
+
+
+def read_worktree_file(worktree: Path, parts: tuple[str, ...]) -> bytes:
+    """The file at `parts` under `worktree`, at most FILE_READ_CAP bytes.
+    FileNotFoundError when it is not there; FileRefused for a symlink on the
+    way or at the end, a non-regular file, a hard-linked or a bigger one."""
+    import stat
+
+    fds: list[int] = []
+    try:
+        try:
+            fds.append(os.open(worktree, os.O_RDONLY | os.O_DIRECTORY))
+            for part in parts[:-1]:
+                fds.append(
+                    os.open(
+                        part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                        dir_fd=fds[-1],
+                    )
+                )  # fmt: skip
+            fd = os.open(
+                parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1]
+            )
+            fds.append(fd)
+        except FileNotFoundError:
+            raise
+        except OSError as exc:  # ELOOP (a symlink), ENOTDIR, ...
+            raise FileRefused("a symlink or not a plain path: not shown") from exc
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise FileRefused("not a regular file")
+        if st.st_nlink > 1:
+            raise FileRefused("a hard-linked file: not shown")
+        if st.st_size > FILE_READ_CAP:
+            raise FileRefused("too large to show (over 8 MB)")
+        chunks, left = [], FILE_READ_CAP + 1
+        while left > 0 and (chunk := os.read(fd, min(left, 1 << 16))):
+            chunks.append(chunk)
+            left -= len(chunk)
+        data = b"".join(chunks)
+        if len(data) > FILE_READ_CAP:
+            raise FileRefused("too large to show (over 8 MB)")
+        if b"\0" in data[:8192]:
+            raise FileRefused("a binary file: not shown")
+        return data
+    finally:
+        for f in reversed(fds):
+            os.close(f)
+
+
+# end workspace Task 9
+
+
 def ensure_worktree(
     repo: RepoConfig,
     root: Path,

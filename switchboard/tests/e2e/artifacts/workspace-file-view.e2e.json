@@ -1,0 +1,56 @@
+[
+  {
+    "end": {
+      "line": 900,
+      "start_line": 700
+    },
+    "middle": {
+      "line": 450,
+      "start_line": 250,
+      "total_lines": 900
+    },
+    "middle_ends": [
+      "line 250",
+      "line 650"
+    ],
+    "short": {
+      "line": 2,
+      "path": "short.txt",
+      "start_line": 1,
+      "text": "one\ntwo\nthree",
+      "total_lines": 3
+    },
+    "step": "1 windows",
+    "top": {
+      "line": null,
+      "start_line": 1
+    }
+  },
+  {
+    "conf": "NAME=app\nSERVICE_TOKEN=***",
+    "step": "2 the secret redacted"
+  },
+  {
+    "details": {
+      "blob.bin": "a binary file: not shown",
+      "hard.txt": "a hard-linked file: not shown",
+      "link.txt": "a symlink or not a plain path: not shown"
+    },
+    "refused": {
+      "../outside/secret.txt": 404,
+      ".git": 404,
+      "<tmp>/outside/secret.txt": 404,
+      "blob.bin": 409,
+      "hard.txt": 409,
+      "link.txt": 409,
+      "linked/secret.txt": 409,
+      "missing.py": 404,
+      "src/../short.txt": 404
+    },
+    "step": "3 refusals",
+    "tasks": {
+      "no_worktree": 404,
+      "unknown": 404
+    }
+  }
+]

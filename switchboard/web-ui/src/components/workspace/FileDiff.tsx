@@ -4,6 +4,8 @@
 // diff cut at 1 MB say so.
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { Link } from "react-router"; // workspace Task 9
+import { fileHref } from "../../lib/fileLinks"; // workspace Task 9
 import { api, unwrap } from "../../api/client";
 import { keys } from "../../api/queries";
 import { parseUnified } from "../../lib/diff";
@@ -43,9 +45,20 @@ export function FileDiff({ taskId, path }: { taskId: string; path: string }) {
         <pre className="ws-diff ws-diff-file" tabIndex={0} aria-label={`Diff of ${path}`} data-wrap={wrap}>
           {parsed.lines.map((line, n) => (
             <span key={n} className="ws-diff-line" data-op={line.op}>
-              <span className="ws-diff-no" aria-hidden="true">
-                {line.op === "@" ? "" : ((line.op === "-" ? line.old : line.new) ?? "")}
-              </span>
+              {/* workspace Task 9: a line of the new file links to its file view */}
+              {(line.op === "+" || line.op === " ") && line.new !== null ? (
+                <Link
+                  className="ws-diff-no"
+                  to={fileHref(taskId, { path, line: line.new, col: null })}
+                  aria-label={`Line ${line.new} of ${path}`}
+                >
+                  {line.new}
+                </Link>
+              ) : (
+                <span className="ws-diff-no" aria-hidden="true">
+                  {line.op === "@" ? "" : ((line.op === "-" ? line.old : line.new) ?? "")}
+                </span>
+              )}
               <span className="ws-diff-op" aria-hidden="true">
                 {line.op === "@" ? "" : line.op}
               </span>

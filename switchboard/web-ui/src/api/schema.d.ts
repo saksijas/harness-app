@@ -2252,6 +2252,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/worktrees/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Worktree File */
+        get: operations["worktree_file_api_worktrees_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3174,6 +3191,19 @@ export interface components {
             path: string;
             /** Truncated */
             truncated: boolean;
+        };
+        /** FileViewOut */
+        FileViewOut: {
+            /** Line */
+            line: number | null;
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number;
+            /** Text */
+            text: string;
+            /** Total Lines */
+            total_lines: number;
         };
         /** FilesOut */
         FilesOut: {
@@ -11075,6 +11105,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileDiffOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    worktree_file_api_worktrees_file_get: {
+        parameters: {
+            query: {
+                task_id: string;
+                path: string;
+                line?: number | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileViewOut"];
                 };
             };
             /** @description Not Found */
