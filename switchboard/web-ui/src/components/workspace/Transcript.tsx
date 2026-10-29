@@ -8,6 +8,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTyping } from "../../lib/hotkeys";
+import { keepSizeWhileHidden } from "../../lib/virtualSize"; // workspace Task 10 review fix
 import { findItems, toItems } from "../../lib/transcript";
 import { ErrorNotice } from "../Notice";
 import { ListSkeleton } from "../Skeleton";
@@ -17,16 +18,29 @@ import { useTranscript } from "./useTranscript";
 const BOTTOM_PX = 48;
 const TOP_PX = 400;
 
-export function Transcript({ runId, task }: { runId: string; task: string | null }) {
+export function Transcript({
+  runId,
+  task,
+  active = true, // workspace Task 10: false while a phone shows the Worktree view
+}: {
+  runId: string;
+  task: string | null;
+  active?: boolean;
+}) {
   const t = useTranscript(runId);
   const items = useMemo(() => toItems(t.log?.entries ?? []), [t.log]);
   const scroller = useRef<HTMLDivElement>(null);
+  // workspace Task 10 review fix: hidden rows measure 0; keep their sizes
+  const shown = useRef(active);
+  shown.current = active;
+  const measure = useMemo(() => keepSizeWhileHidden(() => shown.current), []);
   const v = useVirtualizer({
     count: items.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => 64,
     overscan: 8,
     getItemKey: (i) => items[i]!.key,
+    measureElement: measure,
   });
 
   // --- stick to the bottom; the pill while reading scrollback ---------------
@@ -67,17 +81,35 @@ export function Transcript({ runId, task }: { runId: string; task: string | null
     if (start !== undefined) v.scrollToOffset(start + anchor.current.offset);
   }, [firstKey, items, v]);
 
+  // workspace Task 10 review fix: hidden (a phone's Worktree view), the box
+  // loses its scroll offset in Chrome and Safari; keep the last one read,
+  // and on showing again put it back before paint (or the bottom, when the
+  // operator was there). No scroll is read while hidden, so the reset to 0
+  // never loads an older page.
+  const readTop = useRef(0);
+  const wasActive = useRef(active);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const showing = active && !wasActive.current;
+    wasActive.current = active;
+    if (!showing || !el || items.length === 0) return;
+    if (atBottom.current) v.scrollToIndex(items.length - 1, { align: "end" });
+    else el.scrollTop = readTop.current;
+  }, [active, items.length, v]);
+  // end workspace Task 10 review fix
+
   const { loadOlder, loadingOlder } = t;
   const older = t.log?.olderBefore ?? null;
   const onScroll = useCallback(() => {
     const el = scroller.current;
-    if (!el) return;
+    if (!el || !active) return; // workspace Task 10 review fix
+    readTop.current = el.scrollTop; // workspace Task 10 review fix
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_PX;
     if (atBottom.current) setUnseen(0);
     const top = v.getVirtualItems()[0];
     if (top) anchor.current = { key: String(top.key), offset: el.scrollTop - top.start };
     if (el.scrollTop < TOP_PX && older !== null && !loadingOlder) loadOlder();
-  }, [v, older, loadingOlder, loadOlder]);
+  }, [v, older, loadingOlder, loadOlder, active]);
 
   // a tool card stays open while its row scrolls out of the DOM and back
   const [openTools, setOpenTools] = useState<Set<string>>(() => new Set());
@@ -184,6 +216,7 @@ export function Transcript({ runId, task }: { runId: string; task: string | null
                   key={row.key}
                   ref={v.measureElement}
                   data-index={row.index}
+                  data-key={item.key}
                   data-hit={item.key === hitKey ? "true" : undefined}
                   className="ws-transcript-row"
                   style={{ transform: `translateY(${row.start}px)` }}

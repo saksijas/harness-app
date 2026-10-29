@@ -489,3 +489,92 @@ test("a file:line link opens the file at its line", async ({ page, request }, in
   await page.getByRole("link", { name: "Line 1 of src/app.py" }).click();
   await expect(page.getByLabel("src/app.py", { exact: true }).locator("[aria-current='true']")).toContainText("x = 3");
 });
+
+// workspace Task 10 (spec §5, Look refresh): phone polish. Ways it can fail,
+// written first: Back losing the list's scroll position; the worktree more
+// than one tap from a session; the header or composer under the notch or
+// the home indicator; sideways scroll or an axe failure on any of it.
+
+test("on a phone: Back keeps the list's place, one tap to the worktree", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "phone", "phone only");
+  const s = await ids(request, "phone");
+  const p = await panels(request, "phone");
+  await page.goto("/app/workspace");
+  await expect(tree(page)).toBeVisible();
+  // scroll the list, open a session, come Back: the same place
+  await page.evaluate(() => window.scrollTo(0, 300));
+  const y = await page.evaluate(() => window.scrollY);
+  await sessionRow(page, s.idleRun).click();
+  await expect(page).toHaveURL(/\/app\/workspace\/s\//);
+  await page.getByRole("link", { name: "Back to Workspace" }).click();
+  await expect(tree(page)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+  // the Transcript | Worktree switch
+  await page.goto(`/app/workspace/s/${p.run}`);
+  const view = page.getByRole("tablist", { name: "Session view" });
+  await view.getByRole("tab", { name: "Worktree" }).click();
+  await expect(page).toHaveURL(/\?view=worktree$/);
+  await expect(page.getByRole("list", { name: "Changed files" })).toBeVisible();
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await checkPage(page, `workspace-phone-worktree-${scheme}`);
+    await shoot(page, "workspace-phone-worktree", scheme, "phone");
+  }
+  await page.goBack();
+  await expect(page.getByRole("log", { name: "Transcript" })).toBeVisible();
+  // safe areas: the header and the composer pad by the insets
+  const pads = await page.evaluate(() => ({
+    head: getComputedStyle(document.querySelector(".ws-session-head")!).paddingTop,
+    composer: getComputedStyle(document.querySelector(".ws-composer")!).paddingBottom,
+  }));
+  expect(pads.head).not.toBe("");
+  expect(pads.composer).not.toBe("");
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await checkPage(page, `workspace-phone-session-${scheme}`);
+    await shoot(page, "workspace-phone-session", scheme, "phone");
+  }
+});
+
+// workspace Task 10 review fix: on a phone, Worktree and back keeps the
+// transcript where the operator was reading (failure mode 5), and the reset
+// a hidden box gets never loads an older page.
+test("on a phone: Worktree and back keeps the transcript's place", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "phone", "phone only");
+  const t = await talks(request, "phone");
+  await page.goto(`/app/workspace/s/${t.longRun}`);
+  await expect(transcript(page).getByText("Entry 2000", { exact: true })).toBeVisible();
+  const box = transcript(page);
+  await box.evaluate((el) => el.scrollBy(0, -1500));
+  await page.waitForTimeout(300);
+  const before = await box.evaluate((el) => el.scrollTop);
+  expect(before).toBeGreaterThan(400); // above the older-page threshold, below the top
+  // the first row in view, by key, and how far it sits from the box's top
+  const firstInView = () =>
+    box.evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      const rows = [...el.querySelectorAll<HTMLElement>("[data-key]")]
+        .map((r) => ({ key: r.dataset.key!, rect: r.getBoundingClientRect() }))
+        .filter((r) => r.rect.bottom > top)
+        .sort((a, b) => a.rect.top - b.rect.top);
+      return { key: rows[0]!.key, offset: Math.round(rows[0]!.rect.top - top) };
+    });
+  const seen = await firstInView();
+  const pages: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes(`/api/runs/${t.longRun}/transcript?`)) pages.push(r.url());
+  });
+  const view = page.getByRole("tablist", { name: "Session view" });
+  await view.getByRole("tab", { name: "Worktree" }).click();
+  await expect(page.getByRole("tablist", { name: "Worktree" })).toBeVisible();
+  await view.getByRole("tab", { name: "Transcript" }).click();
+  await expect(box).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(Math.abs((await box.evaluate((el) => el.scrollTop)) - before)).toBeLessThan(4);
+  // review fix: the same messages, not only the same offset (row sizes kept
+  // while hidden: virtual-core would cache the 0s display: none reports)
+  const again = await firstInView();
+  expect(again.key).toBe(seen.key);
+  expect(Math.abs(again.offset - seen.offset)).toBeLessThan(4);
+  expect(pages).toEqual([]); // no older page, no refetch
+});

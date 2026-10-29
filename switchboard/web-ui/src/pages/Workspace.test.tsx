@@ -8,7 +8,7 @@
  * 3. (with the composer) a draft carried over, so Enter sends it to the
  *    other agent.
  */
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
@@ -149,3 +149,106 @@ describe("a file:line link", () => {
   });
 });
 // end workspace Task 9
+
+// workspace Task 10: phone polish (spec §5). Ways it can fail, written
+// first: the worktree more than one tap away from a session on a phone (no
+// Transcript | Worktree switch), the switch on a desktop (where the panel is
+// beside the session), the choice not in the URL (Back loses it), and Back
+// from a session not returning the list to where it was scrolled.
+describe("on a phone", () => {
+  const DETAIL = { branch: "sb/t_1", base: null, ahead: 0, behind: 0, files: [], total: 0, commits: [], pr: null, error: null };
+  const PHONE_ROUTES = { ...ROUTES, "GET /api/worktrees/detail": () => json(DETAIL) };
+
+  it("a session switches between Transcript and Worktree in one tap", async () => {
+    mockMatchMedia(false);
+    const { router } = renderApp(<App />, { route: "/workspace/s/r_1", routes: PHONE_ROUTES });
+    const view = await screen.findByRole("tablist", { name: "Session view" });
+    const transcriptTab = within(view).getByRole("tab", { name: "Transcript" });
+    expect(transcriptTab).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("alpha one")).toBeInTheDocument();
+    await userEvent.click(within(view).getByRole("tab", { name: "Worktree" }));
+    expect(router.location.search).toBe("?view=worktree");
+    expect(await screen.findByRole("tablist", { name: "Worktree" })).toBeInTheDocument();
+    expect(screen.queryByRole("log", { name: "Transcript" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^Message the/ })).toBeNull();
+    await userEvent.click(within(view).getByRole("tab", { name: "Transcript" }));
+    expect(router.location.search).toBe("");
+    expect(await screen.findByRole("log", { name: "Transcript" })).toBeInTheDocument();
+  });
+
+  // review fix: the trip to Worktree keeps the session as it was
+  it("Worktree and back keeps the draft and fetches the transcript once", async () => {
+    mockMatchMedia(false);
+    const { calls } = renderApp(<App />, { route: "/workspace/s/r_1", routes: PHONE_ROUTES });
+    await screen.findByText("alpha one");
+    await userEvent.type(screen.getByRole("textbox", { name: "Message the build agent" }), "half a thought");
+    const view = screen.getByRole("tablist", { name: "Session view" });
+    await userEvent.click(within(view).getByRole("tab", { name: "Worktree" }));
+    expect(await screen.findByRole("tablist", { name: "Worktree" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Message the build agent", hidden: true })).not.toBeVisible();
+    await userEvent.click(within(view).getByRole("tab", { name: "Transcript" }));
+    expect(screen.getByRole("textbox", { name: "Message the build agent" })).toHaveValue("half a thought");
+    expect(screen.getByText("alpha one")).toBeVisible();
+    expect(calls.filter((c) => c.path.startsWith("/api/runs/r_1/transcript"))).toHaveLength(1);
+  });
+
+  // review fix 2: a hidden box loses its scroll offset in Chrome and Safari
+  // (display: none); the transcript puts its own back, and a reset to 0
+  // while hidden must not load an older page
+  it("Worktree and back returns the transcript to where it was read", async () => {
+    mockMatchMedia(false);
+    const older = { ...page("alpha one"), next_before: 1 };
+    const { calls } = renderApp(<App />, {
+      route: "/workspace/s/r_1",
+      routes: { ...PHONE_ROUTES, "GET /api/runs/r_1/transcript": () => json(older) },
+    });
+    await screen.findByText("alpha one");
+    const log = screen.getByRole("log", { name: "Transcript" });
+    let top = 0;
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 5000 });
+    Object.defineProperty(log, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = v;
+      },
+    });
+    top = 1234;
+    log.dispatchEvent(new Event("scroll"));
+    const view = screen.getByRole("tablist", { name: "Session view" });
+    await userEvent.click(within(view).getByRole("tab", { name: "Worktree" }));
+    top = 0; // what the browser does to a box under display: none
+    await userEvent.click(within(view).getByRole("tab", { name: "Transcript" }));
+    expect(top).toBe(1234);
+    expect(calls.filter((c) => c.path.startsWith("/api/runs/r_1/transcript"))).toHaveLength(1);
+  });
+
+  it("a desktop has no switch (the panel stands beside the session)", async () => {
+    mockMatchMedia(true);
+    renderApp(<App />, { route: "/workspace/s/r_1", routes: PHONE_ROUTES });
+    await screen.findByText("alpha one");
+    expect(screen.queryByRole("tablist", { name: "Session view" })).toBeNull();
+  });
+
+  it("Back from a session returns the list to where it was", async () => {
+    mockMatchMedia(false);
+    sessionStorage.clear();
+    const scrollTo = vi.fn();
+    vi.stubGlobal("scrollTo", scrollTo);
+    renderApp(<App />, { route: "/workspace", routes: PHONE_ROUTES });
+    await screen.findByRole("tree", { name: "Worktrees and sessions" });
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 340 });
+    window.dispatchEvent(new Event("scroll"));
+    scrollTo.mockClear();
+    await userEvent.click(document.querySelector<HTMLElement>('[data-run="r_1"]')!);
+    expect(await screen.findByText("alpha one")).toBeInTheDocument();
+    // review fix: a screen with no saved place opens at the top
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 0));
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+    scrollTo.mockClear();
+    await userEvent.click(screen.getByRole("link", { name: "Back to Workspace" }));
+    await screen.findByRole("tree", { name: "Worktrees and sessions" });
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 340));
+  });
+});
+// end workspace Task 10

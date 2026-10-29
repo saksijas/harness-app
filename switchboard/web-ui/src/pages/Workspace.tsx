@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react"; // workspace Task 8: useEffect
 import { Link, useParams, useSearchParams } from "react-router"; // workspace Task 9: useSearchParams
 import { FileView } from "../components/workspace/FileView"; // workspace Task 9
+import { useScrollMemory } from "../lib/scrollMemory"; // workspace Task 10
 import { WorktreePanel } from "../components/workspace/WorktreePanel"; // workspace Task 8
 import type { TreeRepo, TreeSession, TreeWorktree, WorkspaceTree as Tree } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
@@ -79,6 +80,20 @@ function Back() {
 }
 
 function SessionScreen({ found, runId, phone }: { found: Found | null; runId: string; phone: boolean }) {
+  // workspace Task 10: on a phone, Transcript | Worktree (`?view=worktree`,
+  // in the URL so Back returns to the transcript)
+  const [params, setParams] = useSearchParams();
+  const showWorktree = phone && params.get("view") === "worktree";
+  const [worktreeSeen, setWorktreeSeen] = useState(showWorktree);
+  if (showWorktree && !worktreeSeen) setWorktreeSeen(true);
+  const pickView = (worktreeView: boolean) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (worktreeView) next.set("view", "worktree");
+      else next.delete("view");
+      return next;
+    });
+  // end workspace Task 10
   if (!found?.session)
     return (
       <section className="ws-screen">
@@ -104,6 +119,28 @@ function SessionScreen({ found, runId, phone }: { found: Found | null; runId: st
           </p>
         </div>
       </header>
+      {/* workspace Task 10 */}
+      {phone && (
+        <div className="ws-segmented" role="tablist" aria-label="Session view">
+          <button type="button" role="tab" aria-selected={!showWorktree} onClick={() => pickView(false)}>
+            Transcript
+          </button>
+          <button type="button" role="tab" aria-selected={showWorktree} onClick={() => pickView(true)}>
+            Worktree
+          </button>
+        </div>
+      )}
+      {/* review fix: both views stay mounted, the other one hidden, so the
+          trip to Worktree and back keeps the draft, the scroll, open tool
+          cards and find, and never refetches the transcript; the panel
+          mounts on its first opening */}
+      {(showWorktree || worktreeSeen) && (
+        <div className="ws-phone-worktree" hidden={!showWorktree}>
+          <WorktreePanel key={worktree.key} worktree={worktree} />
+        </div>
+      )}
+      <div className="ws-session-body" hidden={showWorktree}>
+      {/* end workspace Task 10 */}
       <p className="ws-chip-row">
         <PermissionChip mode={session.permission_mode} /> {/* workspace Task 7 */}
         <span className="muted small">
@@ -125,9 +162,16 @@ function SessionScreen({ found, runId, phone }: { found: Found | null; runId: st
         )}
       </p>
       {/* workspace Task 6 */}
-      <Transcript runId={session.run_id} task={worktree.task_id ? worktree.key : null} />
+      <Transcript
+        runId={session.run_id}
+        task={worktree.task_id ? worktree.key : null}
+        active={!showWorktree} // workspace Task 10 review fix: it keeps its place
+      />
       {/* workspace Task 7 */}
       <SessionComposer session={session} taskId={worktree.task_id} label={`the ${session.role} agent`} />
+      {/* workspace Task 10 */}
+      </div>
+      {/* end workspace Task 10 */}
     </section>
   );
 }
@@ -215,6 +259,7 @@ export function Workspace() {
   const tree = query.data;
   const shown = tree ? filterTree(tree, filter) : null;
   const opened = runId !== undefined || key !== undefined;
+  useScrollMemory(tree !== undefined); // workspace Task 10: Back keeps each screen's place
   // workspace Task 8: the session's worktree panel, fixed or a toggle
   const roomy = useWide();
   const [sideOpen, setSideOpen] = useState(false);
