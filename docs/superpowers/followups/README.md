@@ -18,9 +18,9 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
-| [2](#phase-2-the-pr-loop) | The PR loop | 2c (2a, 2b and 2e shipped) | M | 2c shipping in the Phase 2c PR |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; CC4, CC8, 028, 029, 030, 042 idea |
-| [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003 | L | 5a built; the rest planned |
+| [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
+| [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
 
@@ -203,7 +203,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [028](#028--failures-classified-against-the-base-commit) | Failures classified against the base commit (inherited, regression, flaky, broken) | idea | M | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
 | [030](#030--context-hand-off-before-auto-compact) | Context hand-off before auto-compact | idea | S to M | 015 W3 (the resume note) |
-| [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | ready (spec) | L | shared blocks build, 034, 035 |
+| [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
 | [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
 | [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | ready | M | Pair build |
@@ -211,7 +211,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
 | [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | idea | S | Pair |
 | [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | idea | S | Pair |
-| [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos | idea | S | 041 (shipped) |
+| [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | spec | S | 041 (shipped) |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
@@ -630,7 +630,7 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 
 ### 042 — Grovekeeper code graph for unfamiliar repos
 
-**Status:** idea. **Size:** S. **Added:** 2026-10-22. **Source:** [rshrpe/grovekeeper](https://github.com/rshrpe/grovekeeper).
+**Status:** spec and plan: [2026-10-29-042-code-graph.md](../specs/2026-10-29-042-code-graph.md) (operator, 2026-10-29: graph only; the Obsidian memory, recall, nudge, exports and hooks are not taken). **Size:** S. **Added:** 2026-10-22. **Source:** [rshrpe/grovekeeper](https://github.com/rshrpe/grovekeeper).
 
 **What it is.** A wrapper around Graphify: one structural code graph per git worktree (no LLM, `GRAPHIFY_BACKEND=none`), rebuilt under a lock whenever a content fingerprint changes, served through an MCP server to Claude Code and Codex. It also keeps an Obsidian project memory behind explicit approvals.
 
@@ -669,8 +669,36 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 | [CC7](#cc7--capped-operator-memory) | Capped operator memory (**5b**) | idea | M | 008 (shipped) to judge it |
 | [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**; early slice built in 5a) | idea | M | 008 (shipped), CC3 |
 | [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice built in **5a**, rest **5b**) | idea | L | 001, 004, 008 (shipped), 009 |
+| [043](#043--budget-mode-frugal-normal-wild) | Budget mode: frugal, normal, wild (**5a**) | idea | S | CC2 (shipped) |
+| [044](#044--wasted-token-attribution-in-the-miner) | Wasted-token attribution in the Miner (**5a**) | idea | S | CC3 mining (built) |
+| [045](#045--per-job-cost-detail-and-a-re-price-command) | Per-job cost detail and a re-price command | idea | M | none; with 037 |
+| [046](#046--bucket-hardening-stale-samples-settle-once-serial-starts) | Bucket hardening: stale samples, settle once, serial starts | idea | S | none |
 
 ---
+
+### 043 — Budget mode: frugal, normal, wild
+
+**Status:** idea. **Size:** S. **Added:** 2026-10-29 (control-center gap review). **Source:** control-center `app/src/server/state.ts`.
+
+One operator dial in Settings and `switchboard.yaml` (`budget_mode`). The bucket and spare-quota scheduler (CC2), Scout and the Miner read it: **frugal** runs no spare-quota job and prefers cheaper models for helpers and judges; **normal** is today; **wild** lets spare-quota jobs use the whole window. It never touches a task's own caps or a gate. Flagged SENSITIVE in `change_config`.
+
+### 044 — Wasted-token attribution in the Miner
+
+**Status:** idea. **Size:** S. **Added:** 2026-10-29. **Source:** control-center `app/src/server/bucket/error-mining/scan.ts`.
+
+The Miner prices a cluster by input tokens today. Control-center prices a failure as the failing call's output plus the next assistant turn, counted once for a batch of parallel failures. That ranks clusters by what they really cost, which is the number 003 and CC3's instruction edits need.
+
+### 045 — Per-job cost detail and a re-price command
+
+**Status:** idea. **Size:** M. **Added:** 2026-10-29. **Source:** control-center `srv/session-usage.ts`, `srv/prices.ts`, `srv/jobs/backfill-cost.ts`.
+
+Price every run the way Claude Code's `/usage` does: subagent transcripts included, one entry per message id, 5-minute and 1-hour cache writes apart, one table per model; and `switchboard usage reprice` to re-price old runs when the table changes (the cache-TTL check found Sonnet priced as Opus). Feeds 037's per-task and per-week cost.
+
+### 046 — Bucket hardening: stale samples, settle once, serial starts
+
+**Status:** idea. **Size:** S. **Added:** 2026-10-29. **Source:** control-center `srv/bucket/window.ts`, `srv/bucket/runner.ts`.
+
+Check `improve/spare.py` and `improve/schedule.py` first; take what is missing: a usage sample older than 3 hours keeps the window closed; a stage left running by a restart is settled once; two starts at the same moment are serialised.
 
 ### 004 — Self-review, cleanup and maintenance
 
@@ -731,6 +759,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 - A **code guard** downgrades any risky "taken" to "needs the operator".
 - **Fixes are off by default.**
 - This is an input signal for 003 and 009 ("operator friction" and "agent friction").
+- **Auto-fix lane (2026-10-29 gap review):** control-center's `feedback/jobs.ts` starts a fix job for a `taken` item only in safe categories; a risky topic is overruled to the operator. Take it with CC6, as a composed task draft that waits for the operator's Start.
 
 ---
 
