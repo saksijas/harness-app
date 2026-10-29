@@ -929,11 +929,13 @@ class FileRefused(WorktreeError):
 
 def worktree_relpath(path: str) -> tuple[str, ...] | None:
     """The parts of a relative path inside a worktree; None for anything
-    else (absolute, empty parts, `.`/`..`, or under `.git`)."""
+    else (absolute, empty parts, `.`/`..`, or any `.git` in any case: a
+    case-insensitive file system opens `.GIT` as `.git`, and a nested one is
+    a submodule's)."""
     if not path or path.startswith("/") or "\\" in path or "\0" in path:
         return None
     parts = tuple(path.split("/"))
-    if any(p in ("", ".", "..") for p in parts) or parts[0] == ".git":
+    if any(p in ("", ".", "..") or p.casefold() == ".git" for p in parts):
         return None
     return parts
 
