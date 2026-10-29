@@ -171,11 +171,15 @@ export function QuestionCard({
   const workflow = !question.run_id && Boolean(question.workflow_id);
   const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
   const compose = composeOf(question); // compose questions fix
+  const limit = isLimit(compose); // compose limit questions fix
+  // compose limit questions fix: a composed task's budget is a failure the
+  // compose parts answer, never the delivery's failure parts.
+  const failure = question.kind === "failure" && !limit;
   const yesNo = !workflow && (question.kind === "permission" || question.kind === "approval");
   const title =
     workflowTitle(question) ?? runTitle(question) ?? TITLES[question.kind] ?? "A question"; // M4R Task 13: runTitle; repolish final fix (B-M4)
   // M4R Task 13: a stall or cap question's own lines (as Telegram's).
-  const m4r = question.kind === "failure" ? failureLines(body, !workflow) : null;
+  const m4r = failure ? failureLines(body, !workflow) : null;
   // end M4 Task 19
   // M4b final fix 6: a stack review's question cancels a review.
   const stack = isStackQuestion(question);
@@ -205,7 +209,7 @@ export function QuestionCard({
           </span>
         )}
         <strong className="question-title">{title}</strong>
-        {question.kind === "failure" && !m4r && (
+        {failure && !m4r && (
           <span className="pill err">{str(body.error_kind) || "error"}</span>
         )}
         {/* M4 Task 9: a workflow question has no run; it links its task. */}
@@ -224,12 +228,12 @@ export function QuestionCard({
       {yesNo && <ToolRequest body={body} />}
       {/* M4R Task 13: a stall or cap question reads its facts; a hook
           question adds its output tail or the hooks it refused (as text). */}
-      {question.kind === "failure" && !m4r && <Failure body={body} />}
+      {failure && !m4r && <Failure body={body} />}
       {m4r && <FailureFacts facts={m4r} />}
-      {question.kind === "failure" && <HookFacts body={body} />}
+      {failure && <HookFacts body={body} />}
       {/* end M4R Task 13 */}
       {/* M4 Task 19 */}
-      {question.kind === "failure" && workflow && <CapDetails body={body} />}
+      {failure && workflow && <CapDetails body={body} />}
       {gate === "plan" && <PlanGate question={question} />}
       {gate === "agent_config" && <AgentConfig body={body} />}
       {/* M4b Task 16: a stack review's agent-config gate (same body shape). */}
@@ -239,6 +243,7 @@ export function QuestionCard({
       {/* compose questions fix */}
       {compose === "ask" && <ComposeAsk body={body} />}
       {compose === "plan" && <ComposePlan body={body} />}
+      {limit && <ComposeLimit question={question} />}
       {/* end compose questions fix */}
       {question.kind === "decision" && !pending && (
         <DecisionSummary body={body} mockups={question.mockups} />
@@ -280,11 +285,11 @@ export function QuestionCard({
           </div>
         </>
       )}
-      {pending && question.kind === "failure" && !workflow && (
+      {pending && failure && !workflow && (
         <FailureActions body={body} busy={busy} onSend={send} />
       )}
       {/* M4 Task 19: failure, cap and agent-config questions of a workflow. */}
-      {pending && workflow && (question.kind === "failure" || gate === "agent_config") && (
+      {pending && workflow && (failure || gate === "agent_config") && (
         <WorkflowActions
           body={body}
           busy={busy}
@@ -311,7 +316,8 @@ export function QuestionCard({
       {/* end M4 Task 19 */}
       {/* compose questions fix */}
       {pending && compose === "ask" && <ComposeAskAnswer body={body} busy={busy} onSend={send} />}
-      {pending && compose === "plan" && <ComposePlanActions body={body} busy={busy} onSend={send} />}
+      {pending && compose === "plan" && <ComposeActions body={body} busy={busy} onSend={send} />}
+      {pending && limit && <ComposeActions body={body} busy={busy} onSend={send} />}
       {/* end compose questions fix */}
       {answer.error && (
         <p role="alert" className="error">
@@ -679,7 +685,9 @@ function isStackQuestion(question: Question): boolean {
 function workflowTitle(question: Question): string | undefined {
   if (question.run_id || !question.workflow_id) return undefined;
   const body = question.body;
-  if (question.kind === "approval") return COMPOSE_TITLES[str(body.compose)] ?? WORKFLOW_TITLES[str(body.gate)]; // compose questions fix
+  const compose = composeOf(question); // compose questions fix
+  if (compose) return composeTitle(compose);
+  if (question.kind === "approval") return WORKFLOW_TITLES[str(body.gate)];
   if (question.kind === "failure" && isStackQuestion(question)) return "Stack review failed";
   if (question.kind === "failure") return WORKFLOW_TITLES[str(body.error_kind)] ?? "Delivery failed";
   return undefined;
@@ -929,10 +937,20 @@ function RoutineAnswer({ busy, onSend }: { busy: boolean; onSend: (answer: Answe
 const COMPOSE_TITLES: Record<string, string> = {
   ask: "Question from the orchestrator",
   plan: "Plan approval",
+  // compose limit questions fix (compose/caps.py)
+  idle: "Task idle",
+  cap: "Turn limit reached",
+  budget: "Budget reached",
 };
 
-/** Telegram's words (channels/render.py COMPOSE_LABELS). */
-const COMPOSE_LABELS: Record<string, string> = { approve: "Approve", comment: "Comment", stop: "Stop" };
+/** Telegram's words (channels/render.py COMPOSE_LABELS, LIMIT_LABELS). */
+const COMPOSE_LABELS: Record<string, string> = {
+  approve: "Approve",
+  comment: "Comment",
+  stop: "Stop",
+  extend: "Extend", // compose limit questions fix
+  resume: "Resume",
+};
 
 const COMPOSE_CONFIRM: Record<string, string> = {
   stop: "Stop this task? This cancels the task and stops its agents.",
@@ -941,15 +959,86 @@ const COMPOSE_CONFIRM: Record<string, string> = {
 const COMPOSE_TEXT_MAX = 2000; // compose/questions.py COMMENT_MAX
 
 function composeLabel(action: string): string {
-  return COMPOSE_LABELS[action] ?? action;
+  return COMPOSE_LABELS[action] ?? sentenceCase(action); // compose limit questions fix
 }
 
-/** "ask" or "plan" for a composed task's question, else "". */
+/** compose limit questions fix: a composed task's question kind ("ask",
+ * "plan", "idle", "cap", "budget" or one this page does not know yet), else
+ * "". The budget question is a failure; the rest are approvals. */
 function composeOf(question: Question): string {
-  if (question.run_id || !question.workflow_id || question.kind !== "approval") return "";
-  const compose = str(question.body.compose);
-  return compose in COMPOSE_TITLES ? compose : "";
+  if (question.run_id || !question.workflow_id) return "";
+  if (question.kind !== "approval" && question.kind !== "failure") return "";
+  return str(question.body.compose);
 }
+
+// compose limit questions fix: every compose kind but ask and plan is
+// answered with one of body.actions; an unknown kind is never blank.
+function isLimit(compose: string): boolean {
+  return compose !== "" && compose !== "ask" && compose !== "plan";
+}
+
+function composeTitle(compose: string): string {
+  return COMPOSE_TITLES[compose] ?? `Task question (${compose})`;
+}
+
+function sentenceCase(word: string): string {
+  const text = word.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The question's plain sentence; a row raised before the server sent
+ * summary_plain gets the same sentence from its own keys. */
+function composeSummary(question: Question): string {
+  const body = question.body;
+  const said = str(body.summary_plain);
+  if (said) return said;
+  const title = str(body.task_title) || question.task_title || "";
+  const Title = title || "This task";
+  switch (str(body.compose)) {
+    case "idle":
+      return `Every agent on ${title || "this task"} is idle and nothing is waiting. Resume the task or stop it?`;
+    case "cap": {
+      const turns = num(body.turns);
+      const cap = num(body.turn_cap);
+      const used = turns !== undefined && cap !== undefined ? `used ${turns} of its ${cap}` : "used all its";
+      return `${Title} ${used} orchestrator turns. Extend the turn limit or stop the task?`;
+    }
+    case "budget":
+      return str(body.detail) || `${Title} reached its budget. Extend the budget or stop the task?`;
+    default:
+      return "";
+  }
+}
+
+const FACTS_HIDDEN = new Set(["compose", "actions", "summary_plain", "task_id", "task_title"]);
+
+/** An unknown kind's body, as key/values (never blank). */
+function composeFacts(body: Body): [string, string][] {
+  return Object.entries(body)
+    .filter(([key, value]) => !FACTS_HIDDEN.has(key) && value !== null && value !== undefined)
+    .map(([key, value]) => [key, oneLine(value)]);
+}
+
+function ComposeLimit({ question }: { question: Question }) {
+  const summary = composeSummary(question);
+  const facts = str(question.body.compose) in COMPOSE_TITLES ? [] : composeFacts(question.body);
+  return (
+    <>
+      {summary && <p>{summary}</p>}
+      {facts.length > 0 && (
+        <dl className="small compose-facts">
+          {facts.map(([key, value]) => (
+            <div key={key}>
+              <dt>{key}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
+  );
+}
+// end compose limit questions fix
 
 function ComposeAsk({ body }: { body: Body }) {
   return <p>{str(body.question)}</p>;
@@ -1012,7 +1101,8 @@ function ComposeAskAnswer({ body, busy, onSend }: { body: Body; busy: boolean; o
   );
 }
 
-function ComposePlanActions({ body, busy, onSend }: { body: Body; busy: boolean; onSend: (answer: Answer) => void }) {
+/** One button per body.action (a plan's Comment takes its text). */
+function ComposeActions({ body, busy, onSend }: { body: Body; busy: boolean; onSend: (answer: Answer) => void }) {
   const [text, setText] = useState("");
   const ask = useConfirm();
   const actions = failureActions(body);
@@ -1044,7 +1134,7 @@ function ComposePlanActions({ body, busy, onSend }: { body: Body; busy: boolean;
           <button
             key={action}
             type="button"
-            className={action === "approve" ? "primary" : action === "stop" ? "danger" : undefined}
+            className={composeTone(action, actions)}
             disabled={busy || (action === "comment" && text.trim() === "")}
             onClick={() => send(action)}
           >
@@ -1054,6 +1144,11 @@ function ComposePlanActions({ body, busy, onSend }: { body: Body; busy: boolean;
       </div>
     </>
   );
+}
+/** The first action that is not Stop or Comment is the primary one. */
+function composeTone(action: string, actions: string[]): "primary" | "danger" | undefined {
+  if (action === "stop") return "danger";
+  return action === actions.find((a) => a !== "stop" && a !== "comment") ? "primary" : undefined;
 }
 // end compose questions fix
 
@@ -1282,6 +1377,43 @@ function chatChoices(question: Question): { choices: ChatChoice[]; complete: boo
       complete: true,
     };
   }
+  // compose questions fix: the options (ask) or Approve and Stop (plan) in one
+  // tap; a free-text reply or a comment is typed on the question's page.
+  const compose = composeOf(question);
+  if (compose === "ask") {
+    return {
+      choices: stringList(body.options).map((choice) => ({ label: choice, answer: { action: "answer", choice } })),
+      complete: false,
+    };
+  }
+  if (compose === "plan") {
+    return {
+      choices: failureActions(body)
+        .filter((a) => a !== "comment")
+        .map((action) => ({
+          label: composeLabel(action),
+          tone: composeTone(action, failureActions(body)),
+          answer: { action },
+          confirm: COMPOSE_CONFIRM[action],
+        })),
+      complete: false,
+    };
+  }
+  // compose limit questions fix: one tap per action (a budget too, before
+  // the delivery's failure words below)
+  if (isLimit(compose)) {
+    const actions = failureActions(body);
+    return {
+      choices: actions.map((action) => ({
+        label: composeLabel(action),
+        tone: composeTone(action, actions),
+        answer: { action },
+        confirm: COMPOSE_CONFIRM[action],
+      })),
+      complete: true,
+    };
+  }
+  // end compose questions fix
   if (question.kind === "failure" && !workflow) {
     const own = labelSet(body) !== undefined;
     const all = failureActions(body).filter((a) => a !== RETRY_OTHER || otherAccounts(body).length > 0);
@@ -1309,29 +1441,6 @@ function chatChoices(question: Question): { choices: ChatChoice[]; complete: boo
       complete: true,
     };
   }
-  // compose questions fix: the options (ask) or Approve and Stop (plan) in one
-  // tap; a free-text reply or a comment is typed on the question's page.
-  const compose = composeOf(question);
-  if (compose === "ask") {
-    return {
-      choices: stringList(body.options).map((choice) => ({ label: choice, answer: { action: "answer", choice } })),
-      complete: false,
-    };
-  }
-  if (compose === "plan") {
-    return {
-      choices: failureActions(body)
-        .filter((a) => a !== "comment")
-        .map((action) => ({
-          label: composeLabel(action),
-          tone: action === "approve" ? "primary" : action === "stop" ? "danger" : undefined,
-          answer: { action },
-          confirm: COMPOSE_CONFIRM[action],
-        })),
-      complete: false,
-    };
-  }
-  // end compose questions fix
   if (question.kind === "decision") {
     const qs = decisionQuestions(body);
     const one = qs.length === 1 && !qs[0]!.multiSelect ? qs[0]! : null;
@@ -1348,20 +1457,22 @@ function ChatQuestionBody({ question, compact = false }: { question: Question; c
   const body = question.body;
   const workflow = !question.run_id && Boolean(question.workflow_id);
   const gate = workflow && question.kind === "approval" ? str(body.gate) : "";
-  const m4r = question.kind === "failure" ? failureLines(body, !workflow) : null;
+  const limit = isLimit(composeOf(question)); // compose limit questions fix
+  const m4r = question.kind === "failure" && !limit ? failureLines(body, !workflow) : null;
   return (
     <>
       {!compact && question.task_id && question.task_title && <p className="muted small">{question.task_title}</p>}
       {!workflow && (question.kind === "permission" || question.kind === "approval") && <ToolRequest body={body} />}
       {question.kind === "failure" && m4r && <FailureFacts facts={m4r} />}
       {question.kind === "failure" && !m4r && !workflow && <Failure body={body} />}
-      {question.kind === "failure" && workflow && str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
+      {question.kind === "failure" && workflow && !limit && str(body.summary_plain) && <p>{str(body.summary_plain)}</p>}
       {gate === "plan" && <PlanGate question={question} />}
       {(gate === "agent_config" || gate === "stack_config") && <AgentConfig body={body} />}
       {question.kind === "routine" && <Routine body={body} mockups={question.mockups} />}
       {/* compose questions fix */}
       {composeOf(question) === "ask" && <ComposeAsk body={body} />}
       {composeOf(question) === "plan" && <ComposePlan body={body} />}
+      {limit && <ComposeLimit question={question} />}
       {/* end compose questions fix */}
       {question.kind === "decision" &&
         decisionQuestions(body).map((q, i) => <p key={i}>{q.question}</p>)}
@@ -1388,6 +1499,11 @@ function chatPreview(question: Question): string {
   const workflow = !question.run_id && Boolean(question.workflow_id);
   if (question.kind === "routine") return firstLine(str(body.question) || str(body.text));
   if (composeOf(question) === "ask") return firstLine(str(body.question)); // compose questions fix
+  // compose limit questions fix
+  if (isLimit(composeOf(question))) {
+    const fact = composeFacts(body)[0];
+    return firstLine(composeSummary(question) || (fact ? `${fact[0]}: ${fact[1]}` : ""));
+  }
   if (question.kind === "decision") return firstLine(decisionQuestions(body)[0]?.question ?? "");
   if (!workflow && (question.kind === "permission" || question.kind === "approval")) {
     return firstLine(describeTool(str(body.tool), body.input).heading);
@@ -1436,7 +1552,7 @@ export function ChatQuestionCard({ question, compact = false }: { question: Ques
   // opens the inline answer (focus lands on the panel, never on a choice, so
   // a stray Enter cannot answer); one that needs typing opens its page.
   const plan = isPlanGate(question) && Boolean(question.task_id);
-  const failure = question.kind === "failure";
+  const failure = question.kind === "failure" && !isLimit(composeOf(question)); // compose limit questions fix: Answer
   const row: CompactRow | undefined = compact
     ? {
         kind: title,
