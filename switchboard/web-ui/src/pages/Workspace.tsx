@@ -14,6 +14,8 @@ import { ErrorNotice } from "../components/Notice";
 import { ListSkeleton } from "../components/Skeleton";
 import { StateDot } from "../components/workspace/StateDot";
 import { Transcript } from "../components/workspace/Transcript"; // workspace Task 6
+import { PermissionChip } from "../components/workspace/PermissionChip"; // workspace Task 7
+import { SessionComposer } from "../components/workspace/SessionComposer"; // workspace Task 7
 import { TreeSessionRow, roleText } from "../components/workspace/TreeSessionRow";
 import { useWorkspaceTree } from "../components/workspace/useWorkspaceTree";
 import {
@@ -24,7 +26,7 @@ import {
   worktreePath,
 } from "../components/workspace/WorkspaceTree";
 import { ageText } from "../lib/cards";
-import { FILTERS, PERMISSION_WORD, filterTree, stateText, type Filter } from "../lib/workspace";
+import { FILTERS, filterTree, stateText, type Filter } from "../lib/workspace";
 
 interface Found {
   repo: TreeRepo;
@@ -84,7 +86,7 @@ function SessionScreen({ found, runId, phone }: { found: Found | null; runId: st
         </div>
       </header>
       <p className="ws-chip-row">
-        <span className="ws-chip">{PERMISSION_WORD[session.permission_mode]}</span>
+        <PermissionChip mode={session.permission_mode} /> {/* workspace Task 7 */}
         <span className="muted small">
           {repo.alias}
           {worktree.branch ? ` · ${worktree.branch}` : ""}
@@ -105,6 +107,8 @@ function SessionScreen({ found, runId, phone }: { found: Found | null; runId: st
       </p>
       {/* workspace Task 6 */}
       <Transcript runId={session.run_id} task={worktree.task_id ? worktree.key : null} />
+      {/* workspace Task 7 */}
+      <SessionComposer session={session} taskId={worktree.task_id} label={`the ${session.role} agent`} />
     </section>
   );
 }

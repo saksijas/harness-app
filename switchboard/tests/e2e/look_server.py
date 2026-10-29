@@ -79,6 +79,12 @@ box diagram, file references), a Read, an Edit, a Bash call with 20 KB of
 output (served as a preview) and a closing line; and one whose run said 2000
 messages. `POST /_test/workspace_say {run_id, text}` appends an assistant
 row, as the runtime's message callback writes it.
+workspace Task 7: `POST /_test/workspace_control_world` -> `{phone|desktop:
+{composed, agent, agentRun, agentTitle}}`: per browser project, a composed
+task (admitted as the dashboard admits one, with the slug read stubbed:
+the world's repo has no GitHub remote) with one idle build agent: its
+child task, a real git worktree, its `compose_agents` row and an idle run
+with a session, so the session view offers Take over and Hand back.
 """
 
 import argparse
@@ -660,6 +666,66 @@ def seed_transcripts(core: Core, state: Path) -> dict[str, dict[str, str]]:
 # end workspace Task 6
 
 
+# workspace Task 7
+def seed_control(app: FastAPI, state: Path) -> dict[str, dict[str, str]]:
+    """{who: {composed, agent, agentRun, agentTitle}} (see the module doc)."""
+    from switchboard.compose import admit
+    from switchboard.workflow import intake
+
+    core: Core = app.state.core
+    config = app.state.manager.config
+    repo = RepoConfig(alias="app", path=state / "repo")
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        # the world's repo has no GitHub slug; admission only records it
+        slug_for, intake.slug_for = intake.slug_for, lambda _repo: "octo/app"
+        try:
+            got = admit.admit_composed(
+                core, config, title=f"Composed work for {who}", repo="app",
+                goal="Build it, tested", started_by="operator", origin="dashboard",
+            )  # fmt: skip
+        finally:
+            intake.slug_for = slug_for
+        assert got.error is None and got.task is not None, got.error
+        parent = got.task.id
+        title = f"Agent work for {who}"
+        child = core.create_task(title, "app").id
+        path, branch = worktrees.ensure_worktree(repo, state / "worktrees", child)
+        core.set_task_worktree(child, str(path), branch)
+        rid = f"r_look_ctl_{who}"
+        now = core.now()
+        with core.tx():
+            core.conn.execute(
+                "UPDATE tasks SET status = 'active', parent_id = ? WHERE id = ?",
+                (parent, child),
+            )
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, session_id, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, ?, 'idle',"
+                " ?, ?, ?)",
+                (rid, child, branch, f"sess-{rid}", now, now),
+            )
+            core.conn.execute(
+                "INSERT INTO compose_agents (agent_id, task_id, run_id, ordinal,"
+                " capability, runtime, state, brief_digest, created_at)"
+                " VALUES (?, ?, ?, 1, 'build', 'claude', 'idle', 'd', ?)",
+                (child, parent, rid, now),
+            )
+        # a session in the fake runtime: a sent message starts a turn there,
+        # and the heartbeat reads the run as live (as seed_worktrees)
+        app.state.manager.runtimes["claude"]._live.add(rid)
+        core.record_run_message(rid, "Waiting for the next step.")
+        out[who] = {
+            "composed": parent, "agent": child, "agentRun": rid, "agentTitle": title,
+        }  # fmt: skip
+    return out
+
+
+# end workspace Task 7
+
+
 # Pair Task 21
 def seed_feed(app: FastAPI, tag: str = "") -> dict[str, dict[str, str]]:
     """{who: {running, runningTitle, unread, unreadTitle}} (see the module doc).
@@ -1168,6 +1234,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return {"seq": transcript.append(core, body["run_id"], "assistant", made)}
 
     # end workspace Task 6
+    # workspace Task 7
+    controls: dict[str, dict[str, str]] = {}
+
+    @control.post("/workspace_control_world")
+    async def workspace_control_world() -> dict[str, dict[str, str]]:
+        if not controls:
+            controls.update(seed_control(app, state))
+        return controls
+
+    # end workspace Task 7
     # Pair Task 25
     navs: dict[str, dict[str, str]] = {}
 

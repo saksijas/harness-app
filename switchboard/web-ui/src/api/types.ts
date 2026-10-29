@@ -194,3 +194,6 @@ export type TreeSession = Schemas["SessionOut"];
 export type TranscriptEntry = Schemas["TranscriptEntryOut"];
 export type TranscriptPage = Schemas["TranscriptPage"];
 // end workspace Task 6
+// workspace Task 7: Take over and Hand back (sb/web/workspace_api.py)
+export type Control = Schemas["ControlOut"];
+// end workspace Task 7

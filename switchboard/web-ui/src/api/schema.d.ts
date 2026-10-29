@@ -1839,6 +1839,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Control */
+        get: operations["get_control_api_tasks__task_id__control_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/hand-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hand Back */
+        post: operations["hand_back_api_tasks__task_id__hand_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/health": {
         parameters: {
             query?: never;
@@ -2025,6 +2059,23 @@ export interface paths {
         put?: never;
         /** Start Draft */
         post: operations["start_draft_api_tasks__task_id__start_delivery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/take-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take Over */
+        post: operations["take_over_api_tasks__task_id__take_over_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2667,6 +2718,19 @@ export interface components {
             runtime: "claude" | "codex";
             /** Scope */
             scope: string;
+        };
+        /** ControlOut */
+        ControlOut: {
+            /** By */
+            by: string | null;
+            /** Can Take Over */
+            can_take_over: boolean;
+            /** Paused */
+            paused: boolean;
+            /** Publishing */
+            publishing: boolean;
+            /** Task Id */
+            task_id: string | null;
         };
         /** ConversationPage */
         ConversationPage: {
@@ -5350,6 +5414,15 @@ export interface components {
             step: string;
             /** Usual Seconds */
             usual_seconds: number | null;
+        };
+        /** TakeOverOut */
+        TakeOverOut: {
+            /** By */
+            by: string;
+            /** Paused */
+            paused: boolean;
+            /** Task Id */
+            task_id: string;
         };
         /** TaskBudgetOut */
         TaskBudgetOut: {
@@ -10055,6 +10128,72 @@ export interface operations {
             };
         };
     };
+    get_control_api_tasks__task_id__control_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hand_back_api_tasks__task_id__hand_back_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeOverOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_task_health_api_tasks__task_id__health_get: {
         parameters: {
             query?: never;
@@ -10439,6 +10578,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    take_over_api_tasks__task_id__take_over_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeOverOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

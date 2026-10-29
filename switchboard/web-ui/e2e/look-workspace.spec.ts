@@ -102,7 +102,8 @@ test("the session header shows the tree's state for every session", async ({ pag
   for (const scheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(`/app/workspace/s/${s.runningRun}`);
-    await expect(page.locator(".ws-session-head").getByText("Skips permissions")).toBeVisible();
+    // workspace Task 7: the chip sits under the header (spec §5), not in it
+    await expect(page.getByRole("region", { name: "Session" }).getByText("Skips permissions")).toBeVisible();
     await checkPage(page, `workspace-session-${scheme}`); // 9
     await shoot(page, "workspace-session", scheme, who);
     await page.goto(`/app/workspace/w/${s.running}`);
@@ -312,4 +313,88 @@ test("find searches the data and scrolls to the hit", async ({ page, request }, 
   await page.keyboard.press("Enter");
   await expect(page.getByText("1 of 1")).toBeVisible();
   await expect(transcript(page).locator("[data-hit='true']")).toContainText("Entry 1999");
+});
+
+// workspace Task 7 (Look spec part 3): the composer and the session's
+// controls. Each project drives its own composed task's agent
+// (/_test/workspace_control_world) and reads a manual task's idle session
+// (/_test/workspace_world).
+//
+// Ways it can fail, written first:
+// 7. a composer that the phone keyboard covers, Send under 44 px, or a
+//    message sent twice on a double tap;
+// 8. Stop or Take over without a confirm, or Take over shown on a manual
+//    task.
+
+type Ctl = Record<"composed" | "agent" | "agentRun" | "agentTitle", string>;
+async function ctls(request: Parameters<typeof seed>[0], who: string): Promise<Ctl> {
+  return (await seed<Record<string, Ctl>>(request, "/_test/workspace_control_world"))[who]!;
+}
+const controlOf = async (request: Parameters<typeof seed>[0], task: string) =>
+  (await (await request.get(`/api/tasks/${task}/control`)).json()) as { paused: boolean; by: string | null };
+
+test("the composer: one message per double tap, 44 px Send, never under the keyboard", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const c = await ctls(request, who);
+  await page.goto(`/app/workspace/s/${c.agentRun}`);
+  const box = page.getByRole("textbox", { name: /^Message the/ });
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await box.fill(`Double tap for ${who}`);
+  // 7. a double tap sends once
+  await send.dblclick();
+  const sent = transcript(page).getByText(`Double tap for ${who}`, { exact: true });
+  await expect(sent).toBeVisible({ timeout: 5_000 });
+  await page.waitForTimeout(1_000);
+  await expect(sent).toHaveCount(1);
+  await expect(box).toHaveValue("");
+  if (who === "phone") {
+    expect((await send.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // the composer stays in the visual viewport with the box focused
+    await box.focus();
+    const bottom = await page.locator(".ws-composer").evaluate((el) => el.getBoundingClientRect().bottom);
+    const visible = await page.evaluate(() => (window.visualViewport?.height ?? window.innerHeight) + (window.visualViewport?.offsetTop ?? 0));
+    expect(bottom).toBeLessThanOrEqual(visible + 1);
+  }
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await checkPage(page, `workspace-composer-${scheme}`);
+    await shoot(page, "workspace-composer", scheme, who);
+  }
+});
+
+test("Stop and Take over ask first; a manual task has no Take over", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const c = await ctls(request, who);
+  const s = await ids(request, who);
+  // 8. a manual task's session: no Take over
+  await page.goto(`/app/workspace/s/${s.idleRun}`);
+  await expect(page.getByRole("textbox", { name: /^Message the/ })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: "Take over" })).toHaveCount(0);
+
+  await page.goto(`/app/workspace/s/${c.agentRun}`);
+  // Stop: the agent is running its turn (the composer test's message)
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  if (await stop.isVisible()) {
+    await stop.click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Keep it" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  // Take over: asks; Keep it pauses nothing
+  await page.getByRole("button", { name: "Take over" }).click();
+  const ask = page.getByRole("alertdialog");
+  await expect(ask).toBeVisible();
+  await shoot(page, "workspace-take-over", "light", who);
+  await ask.getByRole("button", { name: "Keep it" }).click();
+  expect((await controlOf(request, c.agent)).paused).toBe(false);
+  await page.getByRole("button", { name: "Take over" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Take over" }).click();
+  await expect(page.getByRole("button", { name: "Hand back" })).toBeVisible();
+  expect(await controlOf(request, c.agent)).toMatchObject({ paused: true, by: "operator" });
+  await checkPage(page, "workspace-taken-over");
+  await page.getByRole("button", { name: "Hand back" }).click();
+  await expect(page.getByRole("button", { name: "Take over" })).toBeVisible();
+  expect((await controlOf(request, c.agent)).paused).toBe(false);
 });

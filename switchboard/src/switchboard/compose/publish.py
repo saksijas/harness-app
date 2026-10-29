@@ -68,6 +68,29 @@ _LOCKS: "weakref.WeakKeyDictionary[Core, dict[str, asyncio.Lock]]" = (
 )
 
 
+# workspace Task 7
+def publishing(core: Core, task_id: str) -> bool:
+    """Core is pushing the task's branch (or a `<branch>-<name>` of it) or
+    opening its PR right now: the dashboard's Take over waits for that."""
+    pr = _LOCKS.get(core, {}).get(task_id)
+    if pr is not None and pr.locked():
+        return True
+    try:
+        branch = records.get(core, task_id).branch
+    except NotFound:
+        return False
+    if not branch:
+        return False
+    mine = branch.casefold()
+    return any(
+        lock.locked() and (target == mine or target.startswith(mine + "-"))
+        for (_, target), lock in push_branch._LOCKS.get(core, {}).items()
+    )
+
+
+# end workspace Task 7
+
+
 def open_task(core: Core, task_id: str) -> records.ComposedTask:
     """The composed task, still open and not finished; else Refused."""
     c = records.get(core, task_id)  # NotFound: not a composed task

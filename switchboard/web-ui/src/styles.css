@@ -3533,3 +3533,21 @@ main { overflow-wrap: anywhere; }
 .ws-jump { position: absolute; bottom: var(--s3); left: 50%; transform: translateX(-50%); z-index: 2;
   border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 /* end workspace Task 6 */
+
+/* workspace Task 7 (spec §5): the composer at the bottom of the session
+   screen. It clears the home indicator (safe-area inset) and, on a phone,
+   the keyboard (--kb-inset, from visualViewport); the box grows to six
+   lines, then scrolls. Send is a 44px target on touch. The chips that ask
+   nobody (skips, full access) are tinted. */
+.ws-composer { flex: none; display: grid; gap: var(--s1); padding: var(--s2) 0 max(env(safe-area-inset-bottom), var(--kb-inset, 0px));
+  border-top: 1px solid var(--border); background: var(--bg); }
+.ws-composer > p { margin: 0; }
+.ws-compose-row { display: flex; gap: var(--s2); align-items: flex-end; min-width: 0; }
+.ws-compose-row textarea { flex: 1; min-width: 0; resize: none; max-height: calc(6 * 1.45em + 2 * var(--s2)); overflow-y: auto;
+  padding: var(--s2); line-height: 1.45; font: inherit; }
+.ws-send { flex: none; }
+.shell-phone .ws-send, .shell-phone .ws-compose-actions button { min-height: var(--tap); min-width: var(--tap); }
+.ws-compose-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.ws-paused { padding: var(--s1) var(--s2); border-left: 2px solid var(--attention); background: var(--surface-1); border-radius: var(--r-sm); }
+.ws-chip[data-mode="skips"], .ws-chip[data-mode="full_access"] { border-color: var(--attention); color: var(--attention); }
+/* end workspace Task 7 */

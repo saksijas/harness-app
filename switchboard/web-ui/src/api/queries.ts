@@ -58,6 +58,8 @@ export const keys = {
   // end Pair Task 21
   connectorApprovals: ["connector-approvals"] as const, // Connectors Task 8
   workspaceTree: ["workspace-tree"] as const, // workspace Task 5
+  // workspace Task 7: under the task prefix, so run and workflow events refresh it
+  control: (id: string) => ["task", id, "control"] as const,
 };
 
 // chat approvals: the approval cards of the orchestrator chat

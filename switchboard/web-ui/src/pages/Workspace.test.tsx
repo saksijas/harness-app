@@ -92,4 +92,17 @@ describe("switching sessions", () => {
     expect(screen.queryByText("alpha one")).toBeNull();
     expect(screen.getByRole("button", { name: "Find" })).toBeInTheDocument();
   });
+  // workspace Task 7 review fix
+  it("3. a draft stays with its session: the other agent's box is empty", async () => {
+    mockMatchMedia(true);
+    const { calls } = renderApp(<App />, { route: "/workspace/s/r_1", routes: ROUTES });
+    await screen.findByText("alpha one");
+    await userEvent.type(screen.getByRole("textbox", { name: "Message the build agent" }), "for the first");
+    await toSecond();
+    const box = screen.getByRole("textbox", { name: "Message the build agent" });
+    expect(box).toHaveValue("");
+    await userEvent.type(box, "{Enter}");
+    expect(calls.filter((c) => c.method === "POST" && c.path.includes("/send"))).toEqual([]);
+  });
+  // end workspace Task 7 review fix
 });
