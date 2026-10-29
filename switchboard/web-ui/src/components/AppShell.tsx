@@ -28,11 +28,12 @@ const TASKS: Tab = {
 };
 const ISSUES: Tab = { to: "/issues", label: "Issues", icon: "issues", owns: (p) => p.startsWith("/issues") };
 const WORKTREES: Tab = { to: "/worktrees", label: "Worktrees", icon: "worktree", owns: (p) => p.startsWith("/worktrees") };
+const WORKSPACE: Tab = { to: "/workspace", label: "Workspace", icon: "workspace", owns: (p) => /^\/workspace(\/|$)/.test(p) }; // workspace Task 5
 const CHAT: Tab = { to: "/chat", label: "Chat", icon: "chat", owns: (p) => p.startsWith("/chat") };
 const SETTINGS: Tab = { to: "/settings", label: "Settings", icon: "settings", owns: (p) => p.startsWith("/settings") };
-const TABS: Tab[] = [HOME, FEED, TASKS, ISSUES, WORKTREES, CHAT, SETTINGS];
+const TABS: Tab[] = [HOME, FEED, TASKS, WORKSPACE, ISSUES, WORKTREES, CHAT, SETTINGS]; // workspace Task 5: WORKSPACE
 const PHONE_TABS: Tab[] = [HOME, FEED, CHAT];
-export const MORE_TABS: Tab[] = [TASKS, ISSUES, WORKTREES, SETTINGS];
+export const MORE_TABS: Tab[] = [TASKS, WORKSPACE, ISSUES, WORKTREES, SETTINGS]; // workspace Task 5: WORKSPACE
 // end Pair Task 25
 
 export function useIsDesktop(): boolean {

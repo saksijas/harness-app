@@ -27,6 +27,23 @@ describe("keysFor", () => {
     // Pair Task 21: a run's status moves the Feed; a tool call does not
     expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.feed);
     expect(keysFor(event({ subject_type: "task", subject_id: "t_1", kind: "task.acknowledged" }))).toContainEqual(keys.feed);
+    // workspace Task 5: the tree follows a run's status, any task event and a
+    // pause or resume (run.message refreshes it through its own 2 s throttle,
+    // useWorkspaceTree); a tool call, a plain message or a step does not
+    for (const e of [
+      event({ kind: "run.status" }),
+      event({ subject_type: "task", subject_id: "t_1", kind: "task.created" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "workflow.paused" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "workflow.resumed" }),
+    ])
+      expect(keysFor(e)).toContainEqual(keys.workspaceTree);
+    for (const e of [
+      event({ kind: "run.tool" }),
+      event({ kind: "run.message" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "step.state" }),
+    ])
+      expect(keysFor(e)).not.toContainEqual(keys.workspaceTree);
+    // end workspace Task 5
     // A raised question names its run: that run view refreshes.
     expect(
       keysFor(

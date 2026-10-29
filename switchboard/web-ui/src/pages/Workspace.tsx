@@ -1,0 +1,214 @@
+// workspace Task 5 (spec 2026-10-28-workspace-ui §4, §5): the Workspace place.
+// The selection is in the URL (/workspace, /workspace/s/:runId,
+// /workspace/w/:key), so a link to a session works on a phone. A desktop
+// shows the tree beside the open session or worktree; a phone shows one
+// screen at a time with a way back. The session header and the worktree
+// screen read the same tree rows as the tree, so a state is drawn once.
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import type { TreeRepo, TreeSession, TreeWorktree, WorkspaceTree as Tree } from "../api/types";
+import { useIsDesktop } from "../components/AppShell";
+import { EmptyState } from "../components/EmptyState";
+import { NamedIcon } from "../components/icons";
+import { ErrorNotice } from "../components/Notice";
+import { ListSkeleton } from "../components/Skeleton";
+import { StateDot } from "../components/workspace/StateDot";
+import { TreeSessionRow, roleText } from "../components/workspace/TreeSessionRow";
+import { useWorkspaceTree } from "../components/workspace/useWorkspaceTree";
+import {
+  WorkspaceTree,
+  aheadText,
+  sessionPath,
+  worktreeLabel,
+  worktreePath,
+} from "../components/workspace/WorkspaceTree";
+import { ageText } from "../lib/cards";
+import { FILTERS, PERMISSION_WORD, filterTree, stateText, type Filter } from "../lib/workspace";
+
+interface Found {
+  repo: TreeRepo;
+  worktree: TreeWorktree;
+  session?: TreeSession;
+}
+
+function findSession(tree: Tree, runId: string): Found | null {
+  for (const repo of tree.repos)
+    for (const worktree of repo.worktrees) {
+      const session = [...worktree.sessions, ...worktree.earlier].find((s) => s.run_id === runId);
+      if (session) return { repo, worktree, session };
+    }
+  return null;
+}
+
+function findWorktree(tree: Tree, key: string): Found | null {
+  for (const repo of tree.repos) {
+    const worktree = repo.worktrees.find((w) => w.key === key);
+    if (worktree) return { repo, worktree };
+  }
+  return null;
+}
+
+function Back() {
+  return (
+    <Link to="/workspace" className="ws-back" aria-label="Back to Workspace">
+      <NamedIcon name="back" size={20} />
+    </Link>
+  );
+}
+
+function SessionScreen({ found, runId, phone }: { found: Found | null; runId: string; phone: boolean }) {
+  if (!found?.session)
+    return (
+      <section className="ws-screen">
+        {phone && <Back />}
+        <EmptyState
+          size="page"
+          title="This session is not in the workspace"
+          body="Its worktree may have been cleaned up."
+          action={<Link to={`/runs/${encodeURIComponent(runId)}`}>Open the run</Link>}
+        />
+      </section>
+    );
+  const { repo, worktree, session } = found;
+  return (
+    <section className="ws-screen" aria-label="Session">
+      <header className="ws-session-head">
+        {phone && <Back />}
+        <StateDot session={session} />
+        <div className="ws-head-text">
+          <h1>{worktreeLabel(worktree)}</h1>
+          <p className="muted small">
+            {[roleText(session), stateText(session), session.runtime, ageText(session.age_seconds)].join(" · ")}
+          </p>
+        </div>
+      </header>
+      <p className="ws-chip-row">
+        <span className="ws-chip">{PERMISSION_WORD[session.permission_mode]}</span>
+        <span className="muted small">
+          {repo.alias}
+          {worktree.branch ? ` · ${worktree.branch}` : ""}
+        </span>
+      </p>
+      {session.last_line && <p className="ws-last-line">{session.last_line}</p>}
+      <p className="ws-links">
+        <Link className="button" to={`/runs/${encodeURIComponent(session.run_id)}`}>
+          Open the run
+        </Link>
+        <Link className="button" to={worktreePath(worktree.key)}>
+          Worktree
+        </Link>
+        {worktree.task_id && (
+          <Link className="button" to={`/tasks/${encodeURIComponent(worktree.task_id)}`}>
+            Open task
+          </Link>
+        )}
+      </p>
+    </section>
+  );
+}
+
+function WorktreeScreen({ found, phone }: { found: Found | null; phone: boolean }) {
+  if (!found)
+    return (
+      <section className="ws-screen">
+        {phone && <Back />}
+        <EmptyState size="page" title="This worktree is not in the workspace" body="It may have been cleaned up." />
+      </section>
+    );
+  const { repo, worktree } = found;
+  const sessions = [...worktree.sessions, ...worktree.earlier];
+  return (
+    <section className="ws-screen" aria-label="Worktree">
+      <header className="ws-session-head">
+        {phone && <Back />}
+        <div className="ws-head-text">
+          <h1>{worktreeLabel(worktree)}</h1>
+          <p className="muted small">
+            {[repo.alias, worktree.branch, aheadText(worktree), worktree.dirty ? "changed" : null].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      </header>
+      <p className="ws-path muted small">{worktree.path}</p>
+      {sessions.length > 0 ? (
+        <ul className="ws-sessions" aria-label="Sessions">
+          {sessions.map((s) => (
+            <li key={s.run_id}>
+              <Link className="ws-row ws-session-row" to={sessionPath(s.run_id)}>
+                <TreeSessionRow session={s} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">No agent has worked here.</p>
+      )}
+      <p className="ws-links">
+        {worktree.task_id && (
+          <Link className="button" to={`/tasks/${encodeURIComponent(worktree.task_id)}`}>
+            Open task
+          </Link>
+        )}
+        <Link className="button" to="/worktrees">
+          All worktrees
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+export function Workspace() {
+  const desktop = useIsDesktop();
+  const { runId, key } = useParams();
+  const query = useWorkspaceTree();
+  const [filter, setFilter] = useState<Filter>("all");
+  const tree = query.data;
+  const shown = tree ? filterTree(tree, filter) : null;
+  const opened = runId !== undefined || key !== undefined;
+
+  const screen =
+    tree && runId !== undefined ? (
+      <SessionScreen found={findSession(tree, runId)} runId={runId} phone={!desktop} />
+    ) : tree && key !== undefined ? (
+      <WorktreeScreen found={findWorktree(tree, key)} phone={!desktop} />
+    ) : null;
+
+  const list = (
+    <div className="ws-list">
+      <header className="ws-list-head">
+        {desktop && opened ? <h2>Workspace</h2> : <h1>Workspace</h1>}
+        <div className="ws-filters" role="group" aria-label="Show">
+          {FILTERS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </header>
+      {query.isError && <ErrorNotice error={query.error} title="Could not load the workspace" onRetry={() => void query.refetch()} />}
+      {query.isPending && <ListSkeleton label="Loading the workspace" />}
+      {shown && shown.repos.length === 0 && (
+        <EmptyState
+          title={filter === "all" ? "No repos yet" : filter === "needs" ? "Nothing needs you" : "Nothing is running"}
+          body={filter === "all" ? "Add a repo in Settings and its worktrees show up here." : undefined}
+        />
+      )}
+      {shown && shown.repos.length > 0 && (
+        <WorkspaceTree tree={shown} desktop={desktop} selectedRun={runId} selectedKey={key} />
+      )}
+    </div>
+  );
+
+  if (!desktop)
+    return <div className="workspace-page" data-wide="false">{opened ? (screen ?? (query.isError ? <ErrorNotice error={query.error} title="Could not load the workspace" onRetry={() => void query.refetch()} /> : <ListSkeleton />)) : list}</div>;
+  return (
+    <div className="workspace-page" data-wide="true">
+      {list}
+      <div className="ws-main">
+        {screen ??
+          (!opened && (
+            <EmptyState size="page" title="Pick a session" body="Choose an agent session or a worktree on the left." />
+          ))}
+      </div>
+    </div>
+  );
+}

@@ -57,6 +57,7 @@ export const keys = {
   feedUnread: ["feed", "unread"] as const,
   // end Pair Task 21
   connectorApprovals: ["connector-approvals"] as const, // Connectors Task 8
+  workspaceTree: ["workspace-tree"] as const, // workspace Task 5
 };
 
 // chat approvals: the approval cards of the orchestrator chat

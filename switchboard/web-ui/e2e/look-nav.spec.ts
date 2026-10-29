@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { checkPage, needChromium, seed, shoot } from "./look";
 
-// Pair Task 25: the navigation. A rail of seven places on a desktop; a bar of
-// Home, Feed, Chat and More on a phone (More holds Tasks, Issues, Worktrees
+// Pair Task 25: the navigation. A rail of eight places (workspace Task 5) on a desktop; a bar of
+// Home, Feed, Chat and More on a phone (More holds Tasks, Workspace, Issues, Worktrees
 // and Settings). Each project acts on its own two tasks
 // (tests/e2e/look_server.py, /_test/nav_world).
 //
@@ -20,12 +20,14 @@ const PLACES = [
   { label: "Home", path: "/app/", h1: "Home" },
   { label: "Feed", path: "/app/feed", h1: "Feed" },
   { label: "Tasks", path: "/app/tasks", h1: "Tasks" },
+  { label: "Workspace", path: "/app/workspace", h1: "Workspace" }, // workspace Task 5
   { label: "Issues", path: "/app/issues", h1: "Issues" },
   { label: "Worktrees", path: "/app/worktrees", h1: "Worktrees" },
   { label: "Chat", path: "/app/chat", h1: "Orchestrator" },
   { label: "Settings", path: "/app/settings", h1: /^(Settings|General)$/ },
 ] as const;
 const PHONE_BAR = ["Home", "Feed", "Chat", "More"];
+const BEHIND_MORE = ["Tasks", "Workspace", "Issues", "Worktrees", "Settings"]; // workspace Task 5: Workspace
 
 const main = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
@@ -65,7 +67,7 @@ test("every place opens its page, is current alone, and the bar never covers con
 
   // every place: its page's h1 names it, and only it is current (2)
   for (const place of PLACES) {
-    if (phone && ["Tasks", "Issues", "Worktrees", "Settings"].includes(place.label)) {
+    if (phone && BEHIND_MORE.includes(place.label)) {
       await page.goto("/app/");
       await main(page).getByRole("button", { name: /^More/ }).click();
       const sheet = page.getByRole("dialog", { name: "More" });
@@ -85,7 +87,7 @@ test("every place opens its page, is current alone, and the bar never covers con
     expect(new URL(page.url()).pathname.replace(/\/$/, "")).toMatch(new RegExp(`^${place.path.replace(/\/$/, "")}`));
     if (phone) {
       // More is current on the pages it holds, and the bar's own items are not
-      const behindMore = ["Tasks", "Issues", "Worktrees", "Settings"].includes(place.label);
+      const behindMore = BEHIND_MORE.includes(place.label);
       const labels = await current(page);
       expect(labels, place.label).toHaveLength(1);
       expect(labels[0]).toMatch(new RegExp(behindMore ? "^More" : `^${place.label}`));

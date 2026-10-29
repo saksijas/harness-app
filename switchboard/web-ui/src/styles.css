@@ -3418,3 +3418,65 @@ main { overflow-wrap: anywhere; }
   margin: 0; max-width: var(--measure); white-space: pre-wrap; overflow-wrap: anywhere;
   font-family: var(--mono); font-size: var(--fs-mono); line-height: 1.5; }
 /* end 031 Task 10 */
+
+/* workspace Task 5 (spec 2026-10-28-workspace-ui §5): the Workspace place.
+   A desktop has the tree (280px) beside the open session or worktree; a
+   phone shows one screen. One dot per state (StateDot): its own glyph, never
+   colour alone. Long titles and lines end in "…" or wrap; the page never
+   scrolls sideways. */
+.workspace-page[data-wide="true"] { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.workspace-page[data-wide="true"] .ws-list { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; border-right: 1px solid var(--border); padding-right: var(--s2); }
+.ws-list-head { display: grid; gap: var(--s2); margin-bottom: var(--s2); }
+.ws-list-head :is(h1, h2) { margin: 0; font-size: var(--fs-lg); }
+.ws-filters { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.ws-filters button { border-radius: var(--r-pill); padding-inline: var(--s3); }
+.ws-filters button[aria-pressed="true"] { background: var(--accent-bubble); border-color: var(--accent); }
+.shell-phone .ws-filters button { min-height: var(--tap); }
+
+.ws-tree, .ws-tree ul, .ws-sessions { list-style: none; margin: 0; padding: 0; }
+.ws-tree [role="treeitem"]:focus-visible { outline: none; }
+.ws-tree [role="treeitem"]:focus-visible > .ws-row,
+.ws-tree a[role="treeitem"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ws-row { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 32px; padding: var(--s1) var(--s2); border-radius: var(--r-md); cursor: pointer; color: var(--text); text-decoration: none; }
+.ws-row:hover { background: var(--surface-2); }
+.ws-tree [aria-selected="true"] > .ws-row, .ws-tree a[aria-selected="true"] { background: var(--surface-3); }
+.ws-repo-row { font-weight: 600; }
+.shell-phone .ws-repo-row { position: sticky; top: 0; z-index: 1; background: var(--bg); min-height: var(--tap); }
+.ws-worktree-row { padding-left: var(--s3); }
+.shell-phone .ws-worktree-row { min-height: 56px; }
+.ws-tree [aria-level="3"] > .ws-row, .ws-tree a[aria-level="3"] { padding-left: calc(var(--s3) + 22px); }
+.ws-tree a[aria-level="4"] { padding-left: calc(var(--s3) + 38px); }
+.shell-phone .ws-session-row, .shell-phone .ws-earlier-row { min-height: var(--tap); }
+.ws-chevron { flex: none; display: inline-flex; width: 14px; transition: transform var(--dur-fast, 0ms); }
+.ws-chevron[data-open="true"] { transform: rotate(90deg); }
+.ws-dot-gap { flex: none; width: 14px; }
+.ws-worktree-text, .ws-session-text { display: grid; min-width: 0; flex: 1; }
+.ws-worktree-title, .ws-worktree-meta, .ws-session-role, .ws-session-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.ws-session { display: flex; align-items: center; gap: var(--s2); min-width: 0; flex: 1; }
+.ws-session-line { font-size: var(--fs-xs); color: var(--text-2, var(--text-3)); }
+.ws-age { flex: none; }
+
+.ws-dot { flex: none; position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--dot-tone, var(--text-3)); color: var(--bg); font: 700 10px/1 var(--mono); }
+.ws-dot.dot-attention { --dot-tone: var(--attention); }
+.ws-dot.dot-working { --dot-tone: var(--working); }
+.ws-dot.dot-success { --dot-tone: var(--success); }
+.ws-dot.dot-danger { --dot-tone: var(--danger); }
+.ws-dot.dot-neutral { --dot-tone: var(--text-3); }
+.ws-dot[data-glyph="spin"] { background: none; border: 2px solid var(--dot-tone); border-top-color: transparent; animation: status-spin 1s linear infinite; }
+.ws-dot[data-glyph="ring"] { background: none; border: 2px solid var(--dot-tone); }
+.ws-dot[data-glyph="dash"] { background: none; border: 2px dashed var(--dot-tone); }
+@media (prefers-reduced-motion: reduce) { .ws-dot[data-glyph="spin"] { animation: none; } }
+
+.ws-screen { display: grid; gap: var(--s3); min-width: 0; }
+.ws-session-head { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.ws-session-head h1 { margin: 0; font-size: var(--fs-lg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.ws-session-head p { margin: 0; }
+.ws-head-text { display: grid; min-width: 0; flex: 1; }
+.ws-back { flex: none; display: inline-grid; place-items: center; min-width: var(--tap); min-height: var(--tap); color: var(--text); }
+.ws-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+.ws-chip { padding: 2px var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-xs); }
+.ws-last-line, .ws-path { margin: 0; overflow-wrap: anywhere; }
+.ws-links { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
+.ws-tree [aria-selected="true"] .muted { color: var(--text-2); }
+/* end workspace Task 5 */

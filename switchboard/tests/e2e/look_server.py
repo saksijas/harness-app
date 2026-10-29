@@ -65,6 +65,13 @@ CLI Chat Task 6: then `seed_cli_ready` (ids under `ready: {long, short}`, their
 task titles under `ready_titles`): two live deliveries (PRs #81 and #82, still
 watched), one with a title long enough to be cut even at 2560px and one short
 ("Notebooks"), so Chat shows two PR-ready cards.
+workspace Task 5: `POST /_test/workspace_world` -> `{phone|desktop: {running,
+waiting, idle, failed, flip, <name>Run, <name>Title}}`: per browser project,
+five tasks with real git worktrees of the world's repo and one session each:
+one running (skip permissions on), one waiting on a question with an ended
+run before it, one idle whose last message is hostile, one failed, and one
+running that the spec turns idle through `POST /_test/workspace_flip
+{run_id}` (Core.set_run_status: a run.status event, as a turn end writes).
 """
 
 import argparse
@@ -511,6 +518,64 @@ def seed_worktrees(
 
 
 # end Pair Task 23
+
+
+# workspace Task 5
+WS_NAMES = ("running", "waiting", "idle", "failed", "flip")
+
+
+def seed_workspace(core: Core, state: Path, fake: Any) -> dict[str, dict[str, str]]:
+    """{who: {<name>, <name>Run, <name>Title}} (see the module doc). The
+    running runs keep a session (an id, and one in the fake runtime) and fresh
+    activity, so the heartbeat reads them as live (as seed_worktrees)."""
+    repo = RepoConfig(alias="app", path=state / "repo")
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    status = {
+        "running": "running",
+        "waiting": "waiting",
+        "idle": "idle",
+        "failed": "failed",
+        "flip": "running",
+    }
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        for name in WS_NAMES:
+            title = f"{name.capitalize()} work for {who}"
+            tid = core.create_task(title, "app").id
+            path, branch = worktrees.ensure_worktree(repo, state / "worktrees", tid)
+            core.set_task_worktree(tid, str(path), branch)
+            now = core.now()
+            runs = [(f"r_look_ws_{name}_{who}", status[name])]
+            if name == "waiting":
+                runs.insert(0, (f"r_look_ws_{name}_old_{who}", "done"))
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE tasks SET status = 'active' WHERE id = ?", (tid,)
+                )
+                for rid, st in runs:
+                    core.conn.execute(
+                        "INSERT INTO runs (id, task_id, runtime, role, account,"
+                        " worktree, branch, status, session_id, last_activity_at,"
+                        " created_at) VALUES (?, ?, 'claude', 'build', 'claude-a',"
+                        " NULL, ?, ?, ?, ?, ?)",
+                        (rid, tid, branch, st, f"sess-{rid}", now, now),
+                    )
+            rid = runs[-1][0]
+            if status[name] == "running":
+                fake._live.add(rid)
+            ids.update({name: tid, f"{name}Run": rid, f"{name}Title": title})
+        core.record_event(
+            "run", ids["runningRun"], "run.runtime.skip_permissions", on=True
+        )
+        core.record_run_message(ids["runningRun"], "Writing the failing test now.")
+        core.record_run_message(ids["idleRun"], HOSTILE)
+        core.raise_question(ids["waitingRun"], "free_text", {"text": "Which table?"})
+        out[who] = ids
+    return out
+
+
+# end workspace Task 5
 
 
 # Pair Task 21
@@ -988,6 +1053,22 @@ def make_app(port: int, state: Path) -> FastAPI:
         return feeds
 
     # end Pair Task 21
+    # workspace Task 5
+    spaces: dict[str, dict[str, str]] = {}
+
+    @control.post("/workspace_world")
+    async def workspace_world() -> dict[str, dict[str, str]]:
+        if not spaces:
+            fake = app.state.manager.runtimes["claude"]
+            spaces.update(seed_workspace(core, state, fake))
+        return spaces
+
+    @control.post("/workspace_flip")
+    async def workspace_flip(body: dict[str, Any]) -> dict[str, str]:
+        app.state.manager.runtimes["claude"]._live.discard(body["run_id"])
+        return {"status": core.set_run_status(body["run_id"], "idle").status}
+
+    # end workspace Task 5
     # Pair Task 25
     navs: dict[str, dict[str, str]] = {}
 

@@ -23,6 +23,7 @@ import { ReportPage } from "./pages/ReportPage"; // P1 Task 10
 import { TaskDetail } from "./pages/TaskDetail";
 import { Worktrees } from "./pages/Worktrees"; // Pair Task 23
 import { Feed } from "./pages/Feed"; // Pair Task 21
+import { Workspace } from "./pages/Workspace"; // workspace Task 5
 
 // repolish Task 4
 function Redirect({ to }: { to: string }) {
@@ -49,6 +50,11 @@ export function App() {
         <Route path="/issues" element={<Issues />} /> {/* Pair Task 22 */}
         <Route path="/worktrees" element={<Worktrees />} /> {/* Pair Task 23 */}
         <Route path="/feed" element={<Feed />} /> {/* Pair Task 21 */}
+        {/* workspace Task 5 */}
+        <Route path="/workspace" element={<Workspace />} />
+        <Route path="/workspace/s/:runId" element={<Workspace />} />
+        <Route path="/workspace/w/:key" element={<Workspace />} />
+        {/* end workspace Task 5 */}
         <Route path="/inbox" element={<Redirect to="/" />} />
         <Route path="/agents" element={<ToTasksMoving />} />
         <Route path="/questions" element={<Redirect to="/" />} />

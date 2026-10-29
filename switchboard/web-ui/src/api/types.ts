@@ -184,3 +184,9 @@ export type Feed = Schemas["FeedOut"];
 export type FeedThread = Schemas["FeedThreadOut"];
 export type FeedEntry = Schemas["FeedEntryOut"];
 // end Pair Task 21
+// workspace Task 5: the workspace tree (sb/web/workspace_api.py)
+export type WorkspaceTree = Schemas["WorkspaceTreeOut"];
+export type TreeRepo = Schemas["TreeRepoOut"];
+export type TreeWorktree = Schemas["TreeWorktreeOut"];
+export type TreeSession = Schemas["SessionOut"];
+// end workspace Task 5
