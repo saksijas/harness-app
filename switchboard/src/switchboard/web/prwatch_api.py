@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from switchboard.core.service import Core
 from switchboard.prwatch import actions, poller, store
-from switchboard.web.models import PrWatchLineOut
+from switchboard.web.models import PrStackRowOut, PrWatchLineOut  # stacked PRs
 
 if TYPE_CHECKING:
     from switchboard.web.stage_reads import StageReads  # P2e Task 5 fix round 1
@@ -192,3 +192,32 @@ def watch_line(
         **check_counts(w),
         # end P2e Task 4
     )
+
+
+# stacked PRs Task 5
+def pr_stack_out(core: Core, task_id: str) -> list[PrStackRowOut] | None:
+    """A composed task's recorded PR stack, bottom first, each with its
+    watch's state (None when the task is not composed or has no row)."""
+    from switchboard.compose import records
+
+    if not records.is_composed(core, task_id):
+        return None
+    out = []
+    for p in records.pr_rows(core, task_id):
+        w = store.watch_for_pr(core.conn, *_slug_number(p.url)) if p.number else None
+        row = PrStackRowOut(
+            position=p.position, number=p.number, url=p.url, head=p.head,
+            base=p.base, draft=bool(p.draft),
+            watch_state=w.state if w is not None else None,
+        )  # fmt: skip
+        out.append(row)
+    return out or None
+
+
+def _slug_number(url: str) -> tuple[str, int]:
+    from switchboard.prwatch import gh_reads
+
+    return gh_reads.parse_pr_url(url)
+
+
+# end stacked PRs Task 5

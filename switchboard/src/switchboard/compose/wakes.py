@@ -134,7 +134,8 @@ def _chat_tail(core: Core, message_id: str | None) -> str:
 
 
 def _state_words(core: Core, c: records.ComposedTask) -> str:
-    """The task's agents by state, its armed wait, an open question, a pause."""
+    """The task's agents by state, its armed wait, its PR stack, an open
+    question, a pause."""
     from switchboard.workflow import control
     from switchboard.workflow import records as wrecords
 
@@ -144,6 +145,10 @@ def _state_words(core: Core, c: records.ComposedTask) -> str:
     words = [", ".join(f"{n} {s}" for s, n in sorted(counts.items())) or "no agent"]
     if (wait := records.armed_wait(core, c.task_id)) is not None:
         words.append(f"waiting for {wait.until}")
+    # stacked PRs Task 5: a stack of two or more PRs, bottom first
+    stack = records.pr_rows(core, c.task_id)
+    if len(stack) > 1:
+        words.append("PRs " + " ← ".join(f"#{p.number}" for p in stack))
     if c.workflow_id is not None:
         if wrecords.pending_question(core, c.workflow_id) is not None:
             words.append("question open")

@@ -89,6 +89,7 @@ from switchboard.web.models import (
 )
 from switchboard.web.personas_api import error_item, persona_router, setup_out
 from switchboard.web.plans_api import docs_pr_of  # Plan docs PR
+from switchboard.web.prwatch_api import pr_stack_out  # stacked PRs Task 5
 from switchboard.web.prwatch_api import watch_line as prwatch_line  # P2 Task 4
 from switchboard.web.stream import EventStreams
 from switchboard.web.task_stage import task_out  # P2e Task 3
@@ -474,6 +475,7 @@ def api_router(
                 delivery=wapi.delivery_out(core, engine, wf),
                 linear=linear_api.link_out(core, task_id),  # M4L Task 11
                 pr_watch=prwatch_line(core, task_id),  # P2 Task 4
+                pr_stack=pr_stack_out(core, task_id),  # stacked PRs Task 5
                 github_issue=github_link(core, task_id),  # P2b Task 9
                 **helpers_api.detail_extras(core, task_id),  # P2c Task 7
             )

@@ -256,6 +256,37 @@ def test_a_stack_pr_on_the_wrong_base_is_not_finished(w):
     assert got.refused and f"base is main, not sb/{t}" in got.reason, got
 
 
+# --- showing the stack --------------------------------------------------------------
+
+
+def test_the_snapshot_index_and_detail_show_the_stack_in_order(w):
+    from switchboard.compose import wakes
+    from switchboard.core.snapshot import status_snapshot
+
+    plain, _ = approved_task(w, w.agents, title="Plain")
+    t, _, one, two = two_prs(w)
+    a, b = one["number"], two["number"]
+    snap = w.call(status_snapshot, w.core)
+    assert snap["pr_stacks"] == [
+        {"task_id": t, "prs": [f"#{a} sb/{t} → main", f"#{b} sb/{t}-api → sb/{t}"]}
+    ]
+    index = w.call(wakes._index, w.core)
+    assert any(line.startswith(f"- {t} (") and f"PRs #{a} ← #{b}" in line
+               for line in index), index  # fmt: skip
+    assert not any("PRs #" in line for line in index if plain in line)
+    detail = w.api("GET", f"/api/tasks/{t}").json()
+    assert [(p["position"], p["number"], p["head"], p["base"]) for p in
+            detail["pr_stack"]] == [(1, a, f"sb/{t}", "main"),
+                                    (2, b, f"sb/{t}-api", f"sb/{t}")]  # fmt: skip
+    assert detail["pr_stack"][0]["url"] == one["url"]
+    assert detail["pr_stack"][0]["watch_state"] is None  # not finished yet
+    assert "pr_stack" not in w.api("GET", f"/api/tasks/{plain}").json()
+    done = finish(w, t, pr_urls=[one["url"], two["url"]])
+    assert not done.refused, done
+    after = w.api("GET", f"/api/tasks/{t}").json()["pr_stack"]
+    assert [p["watch_state"] for p in after] == ["watching", "watching"]
+
+
 # --- merging: the next PR is retargeted -------------------------------------------
 
 

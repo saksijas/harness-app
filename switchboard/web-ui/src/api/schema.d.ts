@@ -4399,6 +4399,23 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** PrStackRowOut */
+        PrStackRowOut: {
+            /** Base */
+            base: string;
+            /** Draft */
+            draft: boolean;
+            /** Head */
+            head: string;
+            /** Number */
+            number: number | null;
+            /** Position */
+            position: number;
+            /** Url */
+            url: string;
+            /** Watch State */
+            watch_state: string | null;
+        };
         /** PrWatchLineOut */
         PrWatchLineOut: {
             /** Checks */
@@ -5448,6 +5465,8 @@ export interface components {
             persona_id: string | null;
             /** Phase */
             phase: string;
+            /** Pr Stack */
+            pr_stack?: components["schemas"]["PrStackRowOut"][] | null;
             pr_watch?: components["schemas"]["PrWatchLineOut"] | null;
             /** Queue Pos */
             queue_pos: number | null;
