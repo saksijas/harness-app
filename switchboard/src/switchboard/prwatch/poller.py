@@ -266,6 +266,15 @@ def _live(core: Core, w: WatchRow, *, parked_ok: bool = False) -> bool:
     )
 
 
+def _other_live(core: Core, w: WatchRow) -> bool:
+    """Another watch of `w`'s task is live (a stack's other PR, stacked PRs)."""
+    row = core.conn.execute(
+        "SELECT 1 FROM pr_watches WHERE task_id = ? AND id != ? AND state != 'stopped'",
+        (w.task_id, w.id),
+    ).fetchone()
+    return row is not None
+
+
 async def _ended(core: Core, w: WatchRow, pr: PrState, now: datetime) -> PollOutcome:
     merged = pr.state == "MERGED"
     reason: store.StopReason = "merged" if merged else "closed"
@@ -287,7 +296,8 @@ async def _ended(core: Core, w: WatchRow, pr: PrState, now: datetime) -> PollOut
         message_id = notices.notify_once_tx(core, w.id, reason, _text(w, line), now=now)
         # Pair Task 4: the PR ended: its task's items are over (the merged
         # or closed notice itself stays open until Telegram has it)
-        if w.task_id is not None:
+        # stacked PRs: only once no other watch of the task is live
+        if w.task_id is not None and not _other_live(core, w):
             from switchboard import attention_store
 
             attention_store.close_for_task_tx(core, w.task_id, f"pr {reason}")

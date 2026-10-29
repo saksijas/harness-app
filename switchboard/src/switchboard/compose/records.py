@@ -298,12 +298,13 @@ def pr_rows(core: Core, task_id: str) -> list[StackPr]:
 
 def pr_stack(core: Core, task_id: str) -> list[StackPr]:
     """The task's PRs, bottom first. A task with no rows whose composed_tasks
-    row has a PR (opened before migration 29, or adopted, B-R28) reads as a
-    one-PR stack: its branch into its workflow's base, `recorded=False`."""
+    row has a PR (opened before migration 29, or adopted, B-R28: a number
+    and no URL yet) reads as a one-PR stack: its branch into its workflow's
+    base, `recorded=False`."""
     if rows := pr_rows(core, task_id):
         return rows
     c = get(core, task_id)
-    if c.pr_url is None:
+    if c.pr_url is None and c.pr_number is None:
         return []
     base = None
     if c.workflow_id is not None:
@@ -313,7 +314,7 @@ def pr_stack(core: Core, task_id: str) -> list[StackPr]:
         base = got["base_ref"] if got else None
     legacy = StackPr(
         task_id=task_id, position=1, head=str(c.branch), base=base or "",
-        number=c.pr_number, url=c.pr_url, head_sha="", draft=0,
+        number=c.pr_number, url=c.pr_url or "", head_sha="", draft=0,
         created_at=c.updated_at, retargeted_at=None, recorded=False,
     )  # fmt: skip
     return [legacy]

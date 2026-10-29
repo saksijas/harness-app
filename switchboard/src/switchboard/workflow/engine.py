@@ -1405,8 +1405,25 @@ class DeliveryEngine:
 
     # 031 Task 5: a composed task's finish(pr) watches its PR as a delivery
     # does (origin "delivery", the same settings gates, once per task).
+    # stacked PRs: once per PR (a stack has a watch for each of its PRs; a
+    # PR watched before, even stopped, is never watched again).
     def watch_pr_of(self, task: Task, url: str) -> None:
-        self._watch_delivery(task, {"url": url})
+        settings = self.config.settings.pr_watch
+        if not (settings.enabled and settings.auto_watch_deliveries and url):
+            return
+        from switchboard.prwatch import gh_reads
+        from switchboard.prwatch.store import watch_for_pr
+
+        try:
+            slug, number = gh_reads.parse_pr_url(url)
+            if watch_for_pr(self.core.conn, slug, number) is not None:
+                return
+            self.core.start_watch(
+                slug=slug, number=number, url=url, task_id=task.id,
+                origin="delivery", settings=settings,
+            )  # fmt: skip
+        except Exception:
+            log.exception("watching the PR %s of %s failed", url, task.id)
 
     # end 031 Task 5
 
