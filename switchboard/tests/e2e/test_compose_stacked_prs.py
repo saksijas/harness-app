@@ -135,7 +135,6 @@ def test_open_pr_refusals(w):
     assert f"base must be sb/{t}" in reasons["a base that is not the top"]
     assert "not stacked" in reasons["a head not stacked on its base"]
     assert len(rows(w, t)) == 1
-    w.record("refusals", **reasons)
 
 
 def test_two_open_prs_at_once_make_one_row_per_position(w):
@@ -164,6 +163,20 @@ def test_no_stack_on_an_adopted_pr(w):
     assert refused["is_error"]
     assert f"this task continues PR #{pr.number}" in refused["result"]
     assert rows(w, t) == []
+
+
+def test_no_stack_in_an_eval_instance(w, tmp_path):
+    from switchboard.compose import publish
+
+    t, _ = stacked(w)  # pushed live; the capture is registered after
+    cap = publish.ComposeCapture(tmp_path / "capture")
+    w.call(lambda: publish.CAPTURES.__setitem__(w.core, cap))
+    try:
+        got = open_pr(w, t, branch=f"sb/{t}-api")
+    finally:
+        w.call(lambda: publish.CAPTURES.pop(w.core, None))
+    assert got.refused and "not captured in an eval" in got.reason, got
+    assert rows(w, t) == [] and cap.pr(t) is None
 
 
 def test_the_plan_check_runs_at_every_head(w):
