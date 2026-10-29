@@ -60,6 +60,10 @@ export const keys = {
   workspaceTree: ["workspace-tree"] as const, // workspace Task 5
   // workspace Task 7: under the task prefix, so run and workflow events refresh it
   control: (id: string) => ["task", id, "control"] as const,
+  // workspace Task 8: a task's are under the task prefix (run events refresh them)
+  worktreeDetail: (taskId: string) => ["task", taskId, "worktree"] as const,
+  mainDetail: (alias: string) => ["worktree-main", alias] as const,
+  fileDiff: (taskId: string, path: string) => ["task", taskId, "diff", path] as const,
 };
 
 // chat approvals: the approval cards of the orchestrator chat

@@ -945,6 +945,13 @@ def api_router(
     # workspace Task 7: the engine, for Take over and Hand back
     router.include_router(workspace_router(manager, engine=engine))
     # end workspace Task 3
+    # workspace Task 8: the worktree panel (GET /api/worktrees/detail, /diff).
+    from switchboard.web.worktree_detail_api import worktree_detail_router
+
+    router.include_router(
+        worktree_detail_router(manager, github=github, gh_runner=gh_runner)
+    )
+    # end workspace Task 8
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 

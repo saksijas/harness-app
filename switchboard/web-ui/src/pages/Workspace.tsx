@@ -4,8 +4,9 @@
 // shows the tree beside the open session or worktree; a phone shows one
 // screen at a time with a way back. The session header and the worktree
 // screen read the same tree rows as the tree, so a state is drawn once.
-import { useState } from "react";
+import { useEffect, useState } from "react"; // workspace Task 8: useEffect
 import { Link, useParams } from "react-router";
+import { WorktreePanel } from "../components/workspace/WorktreePanel"; // workspace Task 8
 import type { TreeRepo, TreeSession, TreeWorktree, WorkspaceTree as Tree } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
 import { EmptyState } from "../components/EmptyState";
@@ -27,6 +28,23 @@ import {
 } from "../components/workspace/WorkspaceTree";
 import { ageText } from "../lib/cards";
 import { FILTERS, filterTree, stateText, type Filter } from "../lib/workspace";
+
+// workspace Task 8: from 1280px the worktree panel stays beside the session
+const WIDE = "(min-width: 1280px)";
+function useWide(): boolean {
+  const read = () => typeof window.matchMedia === "function" && window.matchMedia(WIDE).matches;
+  const [wide, setWide] = useState(read);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(WIDE);
+    const on = () => setWide(mql.matches);
+    on();
+    mql.addEventListener("change", on);
+    return () => mql.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+// end workspace Task 8
 
 interface Found {
   repo: TreeRepo;
@@ -135,6 +153,8 @@ function WorktreeScreen({ found, phone }: { found: Found | null; phone: boolean 
         </div>
       </header>
       <p className="ws-path muted small">{worktree.path}</p>
+      <WorktreePanel worktree={worktree} /> {/* workspace Task 8 */}
+      <h2 className="ws-sub">Sessions</h2>
       {sessions.length > 0 ? (
         <ul className="ws-sessions" aria-label="Sessions">
           {sessions.map((s) => (
@@ -170,13 +190,27 @@ export function Workspace() {
   const tree = query.data;
   const shown = tree ? filterTree(tree, filter) : null;
   const opened = runId !== undefined || key !== undefined;
+  // workspace Task 8: the session's worktree panel, fixed or a toggle
+  const roomy = useWide();
+  const [sideOpen, setSideOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key !== "\\") return;
+      e.preventDefault();
+      setSideOpen((o) => !o);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  // end workspace Task 8
 
   const screen =
     tree && runId !== undefined ? (
       // keyed by run: switching sessions starts the transcript and composer afresh
       <SessionScreen key={runId} found={findSession(tree, runId)} runId={runId} phone={!desktop} />
     ) : tree && key !== undefined ? (
-      <WorktreeScreen found={findWorktree(tree, key)} phone={!desktop} />
+      // keyed by worktree: another one starts its panel afresh (review fix)
+      <WorktreeScreen key={key} found={findWorktree(tree, key)} phone={!desktop} />
     ) : null;
 
   const list = (
@@ -207,15 +241,30 @@ export function Workspace() {
 
   if (!desktop)
     return <div className="workspace-page" data-wide="false">{opened ? (screen ?? (query.isError ? <ErrorNotice error={query.error} title="Could not load the workspace" onRetry={() => void query.refetch()} /> : <ListSkeleton />)) : list}</div>;
+  // workspace Task 8: beside an open session, its worktree's panel (360px
+  // from 1280px; narrower, a toggle that overlays from the right, ⌘\)
+  const side = tree && runId !== undefined ? findSession(tree, runId) : null;
   return (
-    <div className="workspace-page" data-wide="true">
+    <div className="workspace-page" data-wide="true" data-side={side ? (roomy ? "fixed" : sideOpen ? "overlay" : "closed") : "none"}>
       {list}
       <div className="ws-main">
+        {side && !roomy && (
+          <button type="button" className="ws-side-toggle" aria-expanded={sideOpen} onClick={() => setSideOpen((o) => !o)}>
+            Worktree
+          </button>
+        )}
         {screen ??
           (!opened && (
             <EmptyState size="page" title="Pick a session" body="Choose an agent session or a worktree on the left." />
           ))}
       </div>
+      {side && (roomy || sideOpen) && (
+        <div className="ws-side" role="region" aria-label="Worktree panel">
+          <h2 className="ws-side-title">{worktreeLabel(side.worktree)}</h2>
+          <WorktreePanel key={side.worktree.key} worktree={side.worktree} />
+        </div>
+      )}
     </div>
   );
+  // end workspace Task 8
 }

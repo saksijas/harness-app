@@ -2218,6 +2218,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/worktrees/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Worktree Detail */
+        get: operations["worktree_detail_api_worktrees_detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/worktrees/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Worktree Diff */
+        get: operations["worktree_diff_api_worktrees_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2675,6 +2709,17 @@ export interface components {
              */
             status: "done" | "cancelled";
         };
+        /** CommitOut */
+        CommitOut: {
+            /** At */
+            at: string;
+            /** Author */
+            author: string;
+            /** Sha */
+            sha: string;
+            /** Subject */
+            subject: string;
+        };
         /** ConnectorAnswerOut */
         ConnectorAnswerOut: {
             /** Id */
@@ -3116,6 +3161,19 @@ export interface components {
             path: string;
             /** Untracked */
             untracked: boolean;
+        };
+        /** FileDiffOut */
+        FileDiffOut: {
+            /** Binary */
+            binary: boolean;
+            /** Bytes */
+            bytes: number;
+            /** Diff */
+            diff: string;
+            /** Path */
+            path: string;
+            /** Truncated */
+            truncated: boolean;
         };
         /** FilesOut */
         FilesOut: {
@@ -4447,6 +4505,31 @@ export interface components {
             problems: string[];
             /** Usable */
             usable: boolean;
+        };
+        /** PrCheckOut */
+        PrCheckOut: {
+            /** Name */
+            name: string;
+            /** State */
+            state: string;
+            /** Url */
+            url: string | null;
+        };
+        /** PrDetailOut */
+        PrDetailOut: {
+            /** Checks */
+            checks: components["schemas"]["PrCheckOut"][];
+            /** Number */
+            number: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "watch" | "github" | "none";
+            /** State */
+            state: string | null;
+            /** Url */
+            url: string;
         };
         /** PrOut */
         PrOut: {
@@ -5878,6 +5961,26 @@ export interface components {
         WorkspaceTreeOut: {
             /** Repos */
             repos: components["schemas"]["TreeRepoOut"][];
+        };
+        /** WorktreeDetailOut */
+        WorktreeDetailOut: {
+            /** Ahead */
+            ahead: number | null;
+            /** Base */
+            base: string | null;
+            /** Behind */
+            behind: number | null;
+            /** Branch */
+            branch: string | null;
+            /** Commits */
+            commits: components["schemas"]["CommitOut"][];
+            /** Error */
+            error: string | null;
+            /** Files */
+            files: components["schemas"]["FileChangeOut"][];
+            pr: components["schemas"]["PrDetailOut"] | null;
+            /** Total */
+            total: number;
         };
         /** WorktreeRowOut */
         WorktreeRowOut: {
@@ -10909,6 +11012,93 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    worktree_detail_api_worktrees_detail_get: {
+        parameters: {
+            query?: {
+                task_id?: string | null;
+                repo?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorktreeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    worktree_diff_api_worktrees_diff_get: {
+        parameters: {
+            query: {
+                task_id: string;
+                path: string;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileDiffOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

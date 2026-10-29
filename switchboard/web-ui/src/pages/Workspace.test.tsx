@@ -105,4 +105,19 @@ describe("switching sessions", () => {
     expect(calls.filter((c) => c.method === "POST" && c.path.includes("/send"))).toEqual([]);
   });
   // end workspace Task 7 review fix
+  // workspace Task 8 review fix: the worktree panel is keyed by worktree
+  it("4. another worktree starts on its own Changes tab", async () => {
+    mockMatchMedia(true);
+    const detail = { branch: "sb/t", base: null, ahead: 0, behind: 0, files: [], total: 0, commits: [], pr: null, error: null };
+    renderApp(<App />, {
+      route: "/workspace/w/t_1",
+      routes: { ...ROUTES, "GET /api/worktrees/detail": () => json(detail) },
+    });
+    await userEvent.click(await screen.findByRole("tab", { name: /Commits/ }));
+    expect(screen.getByRole("tab", { name: /Commits/ })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(screen.getByRole("treeitem", { name: /^Second/ }).querySelector(".ws-row") as HTMLElement);
+    expect(await screen.findByRole("heading", { level: 1, name: "Second" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: /Changes/ })).toHaveAttribute("aria-selected", "true");
+  });
+  // end workspace Task 8 review fix
 });

@@ -398,3 +398,61 @@ test("Stop and Take over ask first; a manual task has no Take over", async ({ pa
   await expect(page.getByRole("button", { name: "Take over" })).toBeVisible();
   expect((await controlOf(request, c.agent)).paused).toBe(false);
 });
+
+// workspace Task 8: the worktree panel. Each project reads its own task with
+// commits, changes and a PR watch (/_test/workspace_panel_world).
+//
+// Ways it can fail, written first:
+// a. a changed file, a commit or a check missing from its tab;
+// b. a diff wider than the phone widening the page (only the diff scrolls),
+//    or Wrap lines not wrapping it;
+// c. the panel not beside the session on a desktop;
+// d. an axe failure, light or dark.
+
+type Panel = Record<"task" | "run" | "title", string>;
+async function panels(request: Parameters<typeof seed>[0], who: string): Promise<Panel> {
+  return (await seed<Record<string, Panel>>(request, "/_test/workspace_panel_world"))[who]!;
+}
+
+test("the worktree panel: changes, a wide diff, commits and checks", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const p = await panels(request, who);
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(`/app/workspace/w/${p.task}`);
+    await expect(page.getByRole("heading", { level: 1, name: p.title })).toBeVisible();
+    // a. the changes, then a diff
+    const files = page.getByRole("list", { name: "Changed files" });
+    // committed and changed files first, then untracked (changed_files' order)
+    await expect(files.getByRole("button")).toHaveText([/README\.md/, /src\/app\.py/, /notes\.txt/]);
+    await checkPage(page, `workspace-panel-${scheme}`);
+    await shoot(page, "workspace-panel", scheme, who);
+    await files.getByRole("button", { name: /src\/app\.py/ }).click();
+    const diff = page.getByLabel("Diff of src/app.py");
+    await expect(diff.locator("[data-op='+']").first()).toContainText("x = 3");
+    // b. the long line scrolls inside the diff, never the page
+    expect(await diff.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await checkPage(page, `workspace-diff-${scheme}`);
+    await shoot(page, "workspace-diff", scheme, who);
+    await page.getByRole("button", { name: "Wrap lines" }).click();
+    expect(await diff.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(false);
+    await page.goBack();
+    await expect(files).toBeVisible();
+    // a. commits and checks
+    await page.getByRole("tab", { name: /Commits/ }).click();
+    await expect(page.getByRole("list", { name: "Commits" }).getByRole("listitem")).toHaveCount(2);
+    await page.getByRole("tab", { name: "PR" }).click();
+    await expect(page.getByRole("list", { name: "Checks" }).getByRole("listitem")).toHaveText([/Passed\s*test/, /Failed\s*lint/]);
+    await checkPage(page, `workspace-pr-${scheme}`);
+    await shoot(page, "workspace-pr", scheme, who);
+  }
+  if (who === "desktop") {
+    // c. beside the session (1280 px wide: fixed, no toggle)
+    await page.goto(`/app/workspace/s/${p.run}`);
+    const side = page.getByRole("region", { name: "Worktree panel" });
+    await expect(side.getByRole("list", { name: "Changed files" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Worktree", exact: true })).toHaveCount(0);
+    await checkPage(page, "workspace-session-panel");
+    await shoot(page, "workspace-session-panel", "light", who);
+  }
+});

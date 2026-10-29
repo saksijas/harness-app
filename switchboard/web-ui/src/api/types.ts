@@ -197,3 +197,7 @@ export type TranscriptPage = Schemas["TranscriptPage"];
 // workspace Task 7: Take over and Hand back (sb/web/workspace_api.py)
 export type Control = Schemas["ControlOut"];
 // end workspace Task 7
+// workspace Task 8: the worktree panel (sb/web/worktree_detail_api.py)
+export type WorktreeDetail = Schemas["WorktreeDetailOut"];
+export type WorktreeFileDiff = Schemas["FileDiffOut"];
+// end workspace Task 8

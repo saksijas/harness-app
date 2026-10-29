@@ -85,6 +85,11 @@ task (admitted as the dashboard admits one, with the slug read stubbed:
 the world's repo has no GitHub remote) with one idle build agent: its
 child task, a real git worktree, its `compose_agents` row and an idle run
 with a session, so the session view offers Take over and Hand back.
+workspace Task 8: `POST /_test/workspace_panel_world` -> `{phone|desktop:
+{task, run, title}}`: per browser project, a task whose real worktree has
+two commits, an uncommitted change with one very long line and an untracked
+file, an idle run, and a PR watch with a passing and a failing check: the
+worktree panel's Changes, Commits and PR, and a diff wider than a phone.
 """
 
 import argparse
@@ -726,6 +731,65 @@ def seed_control(app: FastAPI, state: Path) -> dict[str, dict[str, str]]:
 # end workspace Task 7
 
 
+# workspace Task 8
+PANEL_LONG = "x = " + "1234567890" * 30  # one line wider than any phone
+
+
+def seed_panel(app: FastAPI, state: Path) -> dict[str, dict[str, str]]:
+    """{who: {task, run, title}} (see the module doc)."""
+    from types import SimpleNamespace
+
+    from tests.e2e.m4_harness import commit_files
+
+    core: Core = app.state.core
+    # commit_files dates commits by a harness Clock: Core's clock, as one
+    clock: Any = SimpleNamespace(
+        git_date=lambda: core.clock().strftime("%Y-%m-%dT%H:%M:%S+0000")
+    )
+    repo = RepoConfig(alias="app", path=state / "repo")
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        title = f"Panel work for {who}"
+        tid = core.create_task(title, "app").id
+        path, branch = worktrees.ensure_worktree(repo, state / "worktrees", tid)
+        core.set_task_worktree(tid, str(path), branch)
+        commit_files(path, {"src/app.py": "x = 1\n"}, "Add the app", clock)
+        commit_files(path, {"src/app.py": "x = 2\n", "README.md": "# App\n"},
+                     "Change the app", clock)  # fmt: skip
+        (path / "src" / "app.py").write_text(f"x = 3\n{PANEL_LONG}\n")
+        (path / "notes.txt").write_text("a new file\n")
+        rid = f"r_look_panel_{who}"
+        now = core.now()
+        with core.tx():
+            core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, session_id, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, ?, 'idle',"
+                " ?, ?, ?)",
+                (rid, tid, branch, f"sess-{rid}", now, now),
+            )
+            core.conn.execute(
+                "INSERT INTO pr_watches (id, url, slug, number, task_id, origin,"
+                " state, pr_state, checks, checks_json, next_poll_at, deadline_at,"
+                " created_at, updated_at) VALUES (?, ?, 'octo/app', ?, ?, 'manual',"
+                " 'watching', 'OPEN', 'failing', ?, ?, ?, ?, ?)",
+                (
+                    f"pw_look_panel_{who}",
+                    f"https://example.com/octo/app/pull/{80 + len(out)}",
+                    80 + len(out), tid,
+                    '[["test", "pass"], ["lint", "fail"]]', now, now, now, now,
+                ),
+            )  # fmt: skip
+        core.record_run_message(rid, "Changed the app; tests next.")
+        out[who] = {"task": tid, "run": rid, "title": title}
+    return out
+
+
+# end workspace Task 8
+
+
 # Pair Task 21
 def seed_feed(app: FastAPI, tag: str = "") -> dict[str, dict[str, str]]:
     """{who: {running, runningTitle, unread, unreadTitle}} (see the module doc).
@@ -1244,6 +1308,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return controls
 
     # end workspace Task 7
+    # workspace Task 8
+    panels: dict[str, dict[str, str]] = {}
+
+    @control.post("/workspace_panel_world")
+    async def workspace_panel_world() -> dict[str, dict[str, str]]:
+        if not panels:
+            panels.update(seed_panel(app, state))
+        return panels
+
+    # end workspace Task 8
     # Pair Task 25
     navs: dict[str, dict[str, str]] = {}
 

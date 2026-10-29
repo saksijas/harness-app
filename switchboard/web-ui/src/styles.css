@@ -3551,3 +3551,50 @@ main { overflow-wrap: anywhere; }
 .ws-paused { padding: var(--s1) var(--s2); border-left: 2px solid var(--attention); background: var(--surface-1); border-radius: var(--r-sm); }
 .ws-chip[data-mode="skips"], .ws-chip[data-mode="full_access"] { border-color: var(--attention); color: var(--attention); }
 /* end workspace Task 7 */
+
+/* workspace Task 8 (spec §5): the worktree panel. From 1280px it stands
+   beside the open session (360px); between 1024 and 1279px it is a toggle
+   that overlays from the right. Tabs, files, commits and checks are plain
+   rows; a diff scrolls sideways inside itself until "Wrap lines" is on. */
+.workspace-page[data-side="fixed"] { grid-template-columns: 280px minmax(0, 1fr) 360px; }
+.ws-side { min-width: 0; display: grid; align-content: start; gap: var(--s2); max-height: 100dvh; overflow-y: auto;
+  border-left: 1px solid var(--border); padding-left: var(--s3); }
+.workspace-page[data-side="fixed"] .ws-side { position: sticky; top: 0; }
+.workspace-page[data-side="overlay"] .ws-side { position: fixed; top: 0; right: 0; bottom: 0; z-index: 20; width: min(360px, 90vw);
+  padding: var(--s3); background: var(--surface-1); }
+.ws-side-title { margin: 0; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.ws-main { position: relative; min-width: 0; }
+.ws-side-toggle { position: absolute; top: 0; right: 0; z-index: 3; }
+.ws-panel { display: grid; gap: var(--s2); min-width: 0; }
+.ws-panel-branch { margin: 0; overflow-wrap: anywhere; }
+.ws-tabs { display: flex; gap: var(--s1); border-bottom: 1px solid var(--border); }
+.ws-tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--text-2); padding-inline: var(--s2); }
+.ws-tabs [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.shell-phone .ws-tabs [role="tab"] { min-height: var(--tap); }
+.ws-tab-count { color: var(--text-3); }
+.ws-tabpanel { min-width: 0; }
+.ws-files, .ws-commits, .ws-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ws-file { display: flex; justify-content: space-between; gap: var(--s2); width: 100%; min-height: 32px; text-align: left;
+  border: 0; background: none; color: var(--text); font-family: var(--mono); font-size: var(--fs-xs); padding: var(--s1) var(--s2); border-radius: var(--r-sm); }
+.ws-file:hover { background: var(--surface-2); }
+.shell-phone .ws-file { min-height: var(--tap); }
+.ws-file-path { min-width: 0; overflow-wrap: anywhere; }
+.ws-file-counts { flex: none; }
+.ws-plus { color: var(--success); }
+.ws-minus { color: var(--danger); }
+.ws-commits li { display: grid; padding: var(--s1) var(--s2); min-width: 0; }
+.ws-commit-subject { overflow-wrap: anywhere; }
+.ws-checks li { display: flex; gap: var(--s2); padding: 2px var(--s2); min-width: 0; }
+.ws-check-state { flex: none; width: 7ch; font-size: var(--fs-xs); }
+.ws-checks li[data-state="fail"] .ws-check-state, .ws-checks li[data-state="cancel"] .ws-check-state, .ws-failing { color: var(--danger); }
+.ws-checks li[data-state="pass"] .ws-check-state { color: var(--success); }
+.ws-check-name { min-width: 0; overflow-wrap: anywhere; }
+.ws-pr p { margin: 0 0 var(--s1); }
+.ws-file-diff { margin: 0; display: grid; gap: var(--s1); min-width: 0; }
+.ws-file-diff-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-family: var(--mono); font-size: var(--fs-xs); }
+.ws-diff-file { max-height: none; }
+.ws-diff[data-wrap="true"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-panel-diff { display: grid; gap: var(--s2); min-width: 0; }
+.ws-panel-back { justify-self: start; }
+.ws-sub { margin: var(--s2) 0 0; font-size: var(--fs-md); }
+/* end workspace Task 8 */
