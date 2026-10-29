@@ -13,6 +13,7 @@ import { NamedIcon } from "../components/icons";
 import { ErrorNotice } from "../components/Notice";
 import { ListSkeleton } from "../components/Skeleton";
 import { StateDot } from "../components/workspace/StateDot";
+import { Transcript } from "../components/workspace/Transcript"; // workspace Task 6
 import { TreeSessionRow, roleText } from "../components/workspace/TreeSessionRow";
 import { useWorkspaceTree } from "../components/workspace/useWorkspaceTree";
 import {
@@ -71,7 +72,7 @@ function SessionScreen({ found, runId, phone }: { found: Found | null; runId: st
     );
   const { repo, worktree, session } = found;
   return (
-    <section className="ws-screen" aria-label="Session">
+    <section className="ws-screen ws-session-screen" aria-label="Session">
       <header className="ws-session-head">
         {phone && <Back />}
         <StateDot session={session} />
@@ -89,7 +90,6 @@ function SessionScreen({ found, runId, phone }: { found: Found | null; runId: st
           {worktree.branch ? ` · ${worktree.branch}` : ""}
         </span>
       </p>
-      {session.last_line && <p className="ws-last-line">{session.last_line}</p>}
       <p className="ws-links">
         <Link className="button" to={`/runs/${encodeURIComponent(session.run_id)}`}>
           Open the run
@@ -103,6 +103,8 @@ function SessionScreen({ found, runId, phone }: { found: Found | null; runId: st
           </Link>
         )}
       </p>
+      {/* workspace Task 6 */}
+      <Transcript runId={session.run_id} task={worktree.task_id ? worktree.key : null} />
     </section>
   );
 }
@@ -167,7 +169,8 @@ export function Workspace() {
 
   const screen =
     tree && runId !== undefined ? (
-      <SessionScreen found={findSession(tree, runId)} runId={runId} phone={!desktop} />
+      // keyed by run: switching sessions starts the transcript and composer afresh
+      <SessionScreen key={runId} found={findSession(tree, runId)} runId={runId} phone={!desktop} />
     ) : tree && key !== undefined ? (
       <WorktreeScreen found={findWorktree(tree, key)} phone={!desktop} />
     ) : null;

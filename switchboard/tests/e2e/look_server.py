@@ -72,6 +72,13 @@ one running (skip permissions on), one waiting on a question with an ended
 run before it, one idle whose last message is hostile, one failed, and one
 running that the spec turns idle through `POST /_test/workspace_flip
 {run_id}` (Core.set_run_status: a run.status event, as a turn end writes).
+workspace Task 6: `POST /_test/workspace_transcript_world` -> `{phone|desktop:
+{task, run, longTask, longRun}}`: per browser project, a resting task whose
+run's transcript holds a step prompt, a 300-line recap (headings, a list, a
+box diagram, file references), a Read, an Edit, a Bash call with 20 KB of
+output (served as a preview) and a closing line; and one whose run said 2000
+messages. `POST /_test/workspace_say {run_id, text}` appends an assistant
+row, as the runtime's message callback writes it.
 """
 
 import argparse
@@ -578,6 +585,81 @@ def seed_workspace(core: Core, state: Path, fake: Any) -> dict[str, dict[str, st
 # end workspace Task 5
 
 
+# workspace Task 6
+DIAGRAM = (
+    "┌──────────┐     ┌──────────┐",
+    "│  daemon  │ ──▶ │  sqlite  │",
+    "└──────────┘     └──────────┘",
+)
+RECAP_LINES = 280
+
+
+def recap_text() -> str:
+    """The seeded recap: what look-workspace.spec.ts checks line by line."""
+    lines = ["# Recap", "", "## Plan", "", "- write the test", "- make it pass", ""]
+    lines += [*DIAGRAM, ""]
+    lines += ["See src/app.py:12 and /etc/passwd:1.", ""]
+    lines += [f"Line {n} of the recap." for n in range(1, RECAP_LINES + 1)]
+    return "\n".join(lines)
+
+
+def seed_transcripts(core: Core, state: Path) -> dict[str, dict[str, str]]:
+    """{who: {task, run, longTask, longRun}} (see the module doc)."""
+    from switchboard.core import transcript
+
+    repo = RepoConfig(alias="app", path=state / "repo")
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        for name, title in (("task", "Transcript"), ("longTask", "Long transcript")):
+            tid = core.create_task(f"{title} work for {who}", "app").id
+            path, branch = worktrees.ensure_worktree(repo, state / "worktrees", tid)
+            core.set_task_worktree(tid, str(path), branch)
+            rid = f"r_look_tr_{name}_{who}"
+            now = core.now()
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE tasks SET status = 'active' WHERE id = ?", (tid,)
+                )
+                core.conn.execute(
+                    "INSERT INTO runs (id, task_id, runtime, role, account,"
+                    " worktree, branch, status, session_id, last_activity_at,"
+                    " created_at) VALUES (?, ?, 'claude', 'build', 'claude-a',"
+                    " NULL, ?, 'idle', ?, ?, ?)",
+                    (rid, tid, branch, f"sess-{rid}", now, now),
+                )
+            ids[name] = tid
+            ids[name.replace("Task", "Run").replace("task", "run")] = rid
+        run = ids["run"]
+
+        def add(kind: str, body: Any, **kw: Any) -> None:
+            text = kind in ("user", "assistant", "system")
+            made = transcript.text_body(body) if text else transcript.tool_body(body)
+            transcript.append(core, run, kind, made, **kw)  # noqa: B023
+
+        add("user", "Build the login page.", source="step")
+        add("assistant", recap_text())
+        add("tool_use", {"file_path": "src/app.py"}, tool="Read", tool_id="t1")
+        add("tool_result", "1: import os", tool_id="t1", is_error=False)
+        edit = {"file_path": "src/app.py", "old_string": "x = 1", "new_string": "x = 2"}
+        add("tool_use", edit, tool="Edit", tool_id="t2")
+        add("tool_result", "The file was updated.", tool_id="t2", is_error=False)
+        add("tool_use", {"command": "pytest -q"}, tool="Bash", tool_id="t3")
+        output = "".join(f"test_{n} passed\n" for n in range(1300)) + "END OF OUTPUT"
+        add("tool_result", output, tool_id="t3", is_error=False)
+        add("assistant", "Done. The tests pass.")
+        for n in range(1, 2001):
+            transcript.append(
+                core, ids["longRun"], "assistant", transcript.text_body(f"Entry {n}")
+            )
+        out[who] = ids
+    return out
+
+
+# end workspace Task 6
+
+
 # Pair Task 21
 def seed_feed(app: FastAPI, tag: str = "") -> dict[str, dict[str, str]]:
     """{who: {running, runningTitle, unread, unreadTitle}} (see the module doc).
@@ -1069,6 +1151,23 @@ def make_app(port: int, state: Path) -> FastAPI:
         return {"status": core.set_run_status(body["run_id"], "idle").status}
 
     # end workspace Task 5
+    # workspace Task 6
+    transcripts: dict[str, dict[str, str]] = {}
+
+    @control.post("/workspace_transcript_world")
+    async def workspace_transcript_world() -> dict[str, dict[str, str]]:
+        if not transcripts:
+            transcripts.update(seed_transcripts(core, state))
+        return transcripts
+
+    @control.post("/workspace_say")
+    async def workspace_say(body: dict[str, Any]) -> dict[str, int]:
+        from switchboard.core import transcript
+
+        made = transcript.text_body(str(body["text"]))
+        return {"seq": transcript.append(core, body["run_id"], "assistant", made)}
+
+    # end workspace Task 6
     # Pair Task 25
     navs: dict[str, dict[str, str]] = {}
 

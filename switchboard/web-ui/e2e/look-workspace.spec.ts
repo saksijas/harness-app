@@ -162,3 +162,154 @@ test("the keyboard reaches and opens a session", async ({ page, request }, info)
   await page.keyboard.press("ArrowRight");
   await expect(target).toBeVisible();
 });
+
+// workspace Task 6 (Look spec part 2): the session view. Each project reads
+// its own two runs (tests/e2e/look_server.py, /_test/workspace_transcript_world).
+//
+// Ways it can fail, written first:
+// 1. a message cut, or a heading, list or box diagram mangled (the seeded
+//    300-line recap with a box diagram is checked line by line);
+// 2. a tool card that won't expand, or an Edit without a diff; a preview
+//    that can't load the whole body;
+// 3. a file:line link that goes nowhere, or a path outside the worktree
+//    that becomes a link;
+// 4. a live message that doesn't appear within 2 s, or that appears twice
+//    after a reconnect;
+// 5. the view jumping to the bottom while the operator reads scrollback
+//    (the "Jump to latest" pill shows instead);
+// 6. 2000 entries that make the page slow (the DOM stays under 150 rows,
+//    and scrolling to the top loads older pages).
+
+type Talk = Record<"task" | "run" | "longTask" | "longRun", string>;
+const DIAGRAM = ["┌──────────┐     ┌──────────┐", "│  daemon  │ ──▶ │  sqlite  │", "└──────────┘     └──────────┘"];
+const RECAP_LINES = 280;
+
+async function talks(request: Parameters<typeof seed>[0], who: string): Promise<Talk> {
+  return (await seed<Record<string, Talk>>(request, "/_test/workspace_transcript_world"))[who]!;
+}
+const transcript = (page: Page) => page.getByRole("log", { name: "Transcript" });
+const rowsInDom = (page: Page) => transcript(page).locator("[data-index]").count();
+async function say(request: Parameters<typeof seed>[0], runId: string, text: string) {
+  const r = await request.post("/_test/workspace_say", { data: { run_id: runId, text } });
+  expect(r.ok()).toBeTruthy();
+}
+
+test("the recap renders whole: headings, list, diagram, every line", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const t = await talks(request, who);
+  await page.goto(`/app/workspace/s/${t.run}`);
+  const recap = transcript(page).locator("[data-kind='assistant']").filter({ hasText: "Line 1 of the recap." });
+  await recap.scrollIntoViewIfNeeded();
+  // 1. real heading levels (h2 down), the list, the diagram kept as written
+  await expect(recap.getByRole("heading", { level: 2, name: "Recap" })).toBeVisible();
+  await expect(recap.getByRole("heading", { level: 3, name: "Plan" })).toBeVisible();
+  await expect(recap.getByRole("listitem")).toHaveText(["write the test", "make it pass"]);
+  expect(await recap.locator("pre.md-diagram").textContent()).toBe(DIAGRAM.join("\n"));
+  const text = (await recap.textContent()) ?? "";
+  for (let n = 1; n <= RECAP_LINES; n++) expect(text, `line ${n}`).toContain(`Line ${n} of the recap.`);
+  // 3. a worktree path links to its file view; a path outside it does not
+  const link = recap.getByRole("link", { name: "src/app.py:12" });
+  await expect(link).toHaveAttribute("href", `/app/workspace/w/${t.task}?file=src%2Fapp.py&line=12`);
+  await expect(recap.getByRole("link", { name: /etc\/passwd/ })).toHaveCount(0);
+  await expect(recap).toContainText("/etc/passwd:1");
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await checkPage(page, `workspace-transcript-${scheme}`);
+    await shoot(page, "workspace-transcript", scheme, who);
+  }
+});
+
+test("tool cards expand: the Edit's diff, a result, a preview loaded whole", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const t = await talks(request, who);
+  await page.goto(`/app/workspace/s/${t.run}`);
+  // 2. collapsed by default, one line each; 44 px on a phone
+  const edit = transcript(page).getByRole("button", { name: /^Edit src\/app\.py/ });
+  await edit.scrollIntoViewIfNeeded();
+  await expect(edit).toHaveAttribute("aria-expanded", "false");
+  if (who === "phone") expect((await edit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await edit.click();
+  await expect(edit).toHaveAttribute("aria-expanded", "true");
+  const card = transcript(page).locator(".ws-tool").filter({ has: edit });
+  await expect(card.locator(".ws-diff [data-op='-']")).toHaveText(/x = 1/);
+  await expect(card.locator(".ws-diff [data-op='+']")).toHaveText(/x = 2/);
+  await expect(card).toContainText("The file was updated.");
+  const read = transcript(page).getByRole("button", { name: /^Read src\/app\.py/ });
+  await read.click();
+  await expect(transcript(page).locator(".ws-tool").filter({ has: read })).toContainText("1: import os");
+  const bash = transcript(page).getByRole("button", { name: /^Run pytest -q/ });
+  await bash.scrollIntoViewIfNeeded();
+  await bash.click();
+  const run = transcript(page).locator(".ws-tool").filter({ has: bash });
+  await expect(run).toContainText(/Showing the first 16 KB of \d+ KB\./);
+  await expect(run).not.toContainText("END OF OUTPUT");
+  await run.getByRole("button", { name: "Load the full output" }).click();
+  await expect(run).toContainText("END OF OUTPUT");
+  await checkPage(page, "workspace-tools");
+  await shoot(page, "workspace-tools", "light", who);
+});
+
+test("a live message shows within 2 s, once, also after a reconnect", async ({ page, context, request }, info) => {
+  const t = await talks(request, info.project.name);
+  await page.goto(`/app/workspace/s/${t.run}`);
+  await expect(transcript(page)).toContainText("Done. The tests pass.");
+  // 4. at the bottom: a new message shows, within 2 s
+  await say(request, t.run, `Live hello for ${info.project.name}`);
+  const hello = transcript(page).getByText(`Live hello for ${info.project.name}`, { exact: true });
+  await expect(hello).toBeVisible({ timeout: 2_000 });
+  // the stream drops and comes back: nothing twice, nothing lost
+  await context.setOffline(true);
+  await say(request, t.run, `While away for ${info.project.name}`);
+  await context.setOffline(false);
+  const away = transcript(page).getByText(`While away for ${info.project.name}`, { exact: true });
+  await expect(away).toBeVisible({ timeout: 15_000 });
+  await say(request, t.run, `After for ${info.project.name}`);
+  await expect(transcript(page).getByText(`After for ${info.project.name}`, { exact: true })).toBeVisible({ timeout: 5_000 });
+  await expect(hello).toHaveCount(1);
+  await expect(away).toHaveCount(1);
+});
+
+test("2000 entries: a small DOM, older pages on the way up, no jump while reading", async ({ page, request }, info) => {
+  const t = await talks(request, info.project.name);
+  await page.goto(`/app/workspace/s/${t.longRun}`);
+  await expect(transcript(page).getByText("Entry 2000", { exact: true })).toBeVisible();
+  // 6. only the rows near the view are in the DOM
+  expect(await rowsInDom(page)).toBeLessThan(150);
+  // 5. reading scrollback: a new message does not move the view
+  const box = transcript(page);
+  await box.evaluate((el) => el.scrollBy(0, -1500));
+  await page.waitForTimeout(300);
+  const before = await box.evaluate((el) => el.scrollTop);
+  await say(request, t.longRun, `Arrived while reading for ${info.project.name}`);
+  const pill = page.getByRole("button", { name: /Jump to latest \(1 new\)/ });
+  await expect(pill).toBeVisible({ timeout: 5_000 });
+  expect(Math.abs((await box.evaluate((el) => el.scrollTop)) - before)).toBeLessThan(4);
+  await pill.click();
+  await expect(transcript(page).getByText(`Arrived while reading for ${info.project.name}`)).toBeVisible();
+  await expect(pill).toHaveCount(0);
+  // 6. scrolling to the top loads older pages until the first entry
+  const first = transcript(page).getByText("Entry 1", { exact: true });
+  for (let i = 0; i < 60 && !(await first.isVisible()); i++) {
+    await box.evaluate((el) => el.scrollTo(0, 0));
+    await page.waitForTimeout(250);
+  }
+  await expect(first).toBeVisible();
+  expect(await rowsInDom(page)).toBeLessThan(150);
+  await checkPage(page, "workspace-long");
+});
+
+test("find searches the data and scrolls to the hit", async ({ page, request }, info) => {
+  const t = await talks(request, info.project.name);
+  await page.goto(`/app/workspace/s/${t.longRun}`);
+  await expect(transcript(page).getByText("Entry 2000", { exact: true })).toBeVisible();
+  if (info.project.name === "desktop") {
+    await page.keyboard.press("/");
+    await expect(page.getByRole("searchbox", { name: "Find in transcript" })).toBeFocused();
+  } else {
+    await page.getByRole("button", { name: "Find" }).click();
+  }
+  await page.getByRole("searchbox", { name: "Find in transcript" }).fill("Entry 1999");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("1 of 1")).toBeVisible();
+  await expect(transcript(page).locator("[data-hit='true']")).toContainText("Entry 1999");
+});

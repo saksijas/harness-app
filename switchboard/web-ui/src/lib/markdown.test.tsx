@@ -12,6 +12,7 @@
  *    Markdown headings start at h3.
  */
 import { render } from "@testing-library/react";
+import { MemoryRouter } from "react-router"; // workspace Task 6
 import { expect, test } from "vitest";
 import { Markdown, parseMarkdown } from "./markdown";
 
@@ -215,14 +216,20 @@ test("file references link into the worktree only when there is one", () => {
   const text = "Changed `src/x.py:42` and web/App.tsx#L10, not /etc/passwd:1 or https://example.com/a.py:3.";
   const off = render(<Markdown text={text} />).container;
   expect([...off.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([]);
-  const on = render(<Markdown text={text} fileLinks={{ task: "t_1" }} />).container;
+  // workspace Task 6: router links, so they keep the app's base path (/app)
+  const on = render(
+    <MemoryRouter basename="/app" initialEntries={["/app/workspace"]}>
+      <Markdown text={text} fileLinks={{ task: "t_1" }} />
+    </MemoryRouter>,
+  ).container;
   expect([...on.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
-    ["/workspace/w/t_1?file=src%2Fx.py&line=42", "src/x.py:42"],
-    ["/workspace/w/t_1?file=web%2FApp.tsx&line=10", "web/App.tsx#L10"],
+    ["/app/workspace/w/t_1?file=src%2Fx.py&line=42", "src/x.py:42"],
+    ["/app/workspace/w/t_1?file=web%2FApp.tsx&line=10", "web/App.tsx#L10"],
   ]);
+  // end workspace Task 6
   expect(on.querySelector("a code")?.textContent).toBe("src/x.py:42");
   expect(on.textContent).toContain("/etc/passwd:1");
-  expect(on.querySelector('a[href^="/workspace"]')).not.toHaveAttribute("target");
+  expect(on.querySelector('a[href^="/app/workspace"]')).not.toHaveAttribute("target"); // workspace Task 6: /app
 });
 
 test("transcript headings keep their real levels from h2", () => {

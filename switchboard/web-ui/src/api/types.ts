@@ -190,3 +190,7 @@ export type TreeRepo = Schemas["TreeRepoOut"];
 export type TreeWorktree = Schemas["TreeWorktreeOut"];
 export type TreeSession = Schemas["SessionOut"];
 // end workspace Task 5
+// workspace Task 6: a run's transcript (sb/web/transcript_api.py)
+export type TranscriptEntry = Schemas["TranscriptEntryOut"];
+export type TranscriptPage = Schemas["TranscriptPage"];
+// end workspace Task 6
