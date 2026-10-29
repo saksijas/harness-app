@@ -29,15 +29,15 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal  # workspace Task 7: Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException  # workspace Task 7: HTTPException
 from pydantic import BaseModel
 
 from switchboard.core import worktrees
 from switchboard.core.models import Event, Run
 from switchboard.core.runs import RunManager
-from switchboard.core.service import Core
+from switchboard.core.service import Core, NotFound  # workspace Task 7: NotFound
 from switchboard.steps import clean
 from switchboard.web.health_api import minutes_between
 from switchboard.web.worktrees_api import WorktreeRowOut, worktree_rows
@@ -305,8 +305,76 @@ async def workspace_tree(
     return WorkspaceTreeOut(repos=repos)
 
 
+# workspace Task 7: Take over and Hand back (spec §3). Deliver is gone
+# (031 Task 14), so a composed task is the one kind with something to take
+# over: Take over is its pause (control.pause, by the operator, via the
+# dashboard), Hand back its resume. A composed agent's own task (the
+# session's worktree) names its composed task. Refused (409) for a manual
+# task, a finished one, and while Core is pushing or opening its PR.
+
+
+class ControlOut(BaseModel):
+    task_id: str | None  # the composed task a take-over acts on; None: none
+    can_take_over: bool
+    paused: bool
+    by: str | None  # who paused it: operator | orchestrator
+    publishing: bool
+
+
+class TakeOverOut(BaseModel):
+    task_id: str
+    paused: bool
+    by: str
+
+
+def composed_of(core: Core, task_id: str) -> str | None:
+    """The composed task `task_id` is, or whose agent it is; None for any
+    other task."""
+    from switchboard.compose import records as compose_records
+
+    try:
+        return compose_records.get(core, task_id).task_id
+    except NotFound:
+        pass
+    try:
+        return compose_records.agent(core, task_id).task_id
+    except NotFound:
+        return None
+
+
+def control_of(core: Core, engine: Any, task_id: str) -> ControlOut:
+    from switchboard.compose import publish
+    from switchboard.compose import records as compose_records
+    from switchboard.workflow import control
+
+    core.get_task(task_id)  # NotFound
+    composed = composed_of(core, task_id)
+    if composed is None:
+        return ControlOut(
+            task_id=None, can_take_over=False, paused=False, by=None, publishing=False
+        )
+    c = compose_records.get(core, composed)
+    record = control.paused(core, c.workflow_id) if c.workflow_id else None
+    open_ = (
+        core.get_task(composed).status not in publish.CLOSED and not c.finished_outcome
+    )
+    return ControlOut(
+        task_id=composed,
+        can_take_over=engine is not None and open_ and c.workflow_id is not None,
+        paused=record is not None,
+        by=str(record.get("by")) if record is not None else None,
+        publishing=publish.publishing(core, composed),
+    )
+
+
+# end workspace Task 7
+
+
 def workspace_router(
-    manager: RunManager, *, clock: Callable[[], float] = time.monotonic
+    manager: RunManager,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    engine: Any | None = None,  # workspace Task 7
 ) -> APIRouter:
     """Mounted inside `api_router` (its Tailscale + same-origin guards)."""
     router = APIRouter()
@@ -315,4 +383,73 @@ def workspace_router(
     async def get_workspace_tree() -> WorkspaceTreeOut:
         return await workspace_tree(manager, clock=clock)
 
+    # workspace Task 7
+    from switchboard.workflow import control
+
+    core = manager.core
+
+    def _control(task_id: str) -> ControlOut:
+        try:
+            return control_of(core, engine, task_id)
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {exc}") from exc
+
+    def _composed(task_id: str) -> str:
+        got = _control(task_id)
+        if got.task_id is None:
+            raise HTTPException(409, "this task has nothing to take over")
+        if engine is None:
+            raise HTTPException(409, "the delivery engine is off")
+        return got.task_id
+
+    @router.get("/tasks/{task_id}/control")
+    async def get_control(task_id: str) -> ControlOut:
+        return _control(task_id)
+
+    @router.post("/tasks/{task_id}/take-over")
+    async def take_over(task_id: str) -> TakeOverOut:
+        from switchboard.compose import publish
+
+        composed = _composed(task_id)
+        if publish.publishing(core, composed):
+            raise HTTPException(
+                409, "Core is publishing this task; take over when it is done"
+            )
+        try:
+            got = await control.pause(
+                engine, composed, by="operator", via="dashboard", message_id=None,
+                reason="taken over from the dashboard",
+            )  # fmt: skip
+        except control.ControlRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return TakeOverOut(task_id=composed, paused=True, by=str(got.get("by")))
+
+    @router.post("/tasks/{task_id}/hand-back")
+    async def hand_back(task_id: str) -> TakeOverOut:
+        from switchboard.compose import publish
+        from switchboard.compose import records as compose_records
+
+        composed = _composed(task_id)
+        # review fix: the operator hands back only their own take-over of an
+        # open task; the orchestrator's pause is the orchestrator's to lift
+        c = compose_records.get(core, composed)
+        if core.get_task(composed).status in publish.CLOSED or c.finished_outcome:
+            raise HTTPException(
+                409, f"task {composed} is finished; nothing to hand back"
+            )
+        held = control.paused(core, c.workflow_id) if c.workflow_id else None
+        if held is not None and held.get("by") != "operator":
+            raise HTTPException(
+                409, "the orchestrator paused this task; ask it in Chat to resume"
+            )
+        # end review fix
+        try:
+            await control.resume(
+                engine, composed, by="operator", via="dashboard", message_id=None
+            )
+        except control.ControlRefused as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return TakeOverOut(task_id=composed, paused=False, by="operator")
+
+    # end workspace Task 7
     return router

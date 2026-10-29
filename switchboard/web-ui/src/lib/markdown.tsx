@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router"; // workspace Task 6: file links keep the app's base path
 import { fileHref, findFileRefs } from "./fileLinks";
 
 /** A text-only Markdown renderer for agent, operator and plan text
@@ -339,9 +340,9 @@ function inline(text: string, ctx: Ctx): ReactNode[] {
       const whole = ref.length === 1 && ref[0]!.start === 0 && ref[0]!.end === code.length;
       out.push(
         whole ? (
-          <a key={n++} href={fileHref(ctx.task!, ref[0]!)}>
+          <Link key={n++} to={fileHref(ctx.task!, ref[0]!)}>
             <code>{code}</code>
-          </a>
+          </Link>
         ) : (
           <code key={n++}>{code}</code>
         ),
@@ -377,9 +378,9 @@ function plain(text: string, ctx: Ctx, key: string): ReactNode[] {
   refs.forEach((ref, k) => {
     if (ref.start > last) out.push(text.slice(last, ref.start));
     out.push(
-      <a key={`${key}-${k}`} href={fileHref(ctx.task!, ref)}>
+      <Link key={`${key}-${k}`} to={fileHref(ctx.task!, ref)}>
         {text.slice(ref.start, ref.end)}
-      </a>,
+      </Link>,
     );
     last = ref.end;
   });

@@ -656,6 +656,25 @@ def api_router(
     @router.post("/runs/{run_id}/send")
     async def send(run_id: str, body: SendBody) -> SentOut:
         found(core.get_run, run_id)
+        # workspace Task 7: a composed agent's current run goes through
+        # compose_agents.message (an ended agent is refused, an opening run
+        # holds it), as the operator's own message
+        from switchboard.compose import agents as compose_agents
+        from switchboard.compose import records as compose_records
+
+        agent = compose_records.agent_for_run(core, run_id)
+        if agent is not None:
+            try:
+                await compose_agents.message(
+                    manager, core, agent.agent_id, body.text, body.mode,
+                    source="operator",
+                )  # fmt: skip
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except RunClosed as exc:
+                raise HTTPException(409, "run is closed") from exc
+            return SentOut(status="sent")
+        # end workspace Task 7
         try:
             await manager.send(run_id, body.text, body.mode)
         except RunClosed as exc:
@@ -923,8 +942,16 @@ def api_router(
     # workspace Task 3: the workspace tree (GET /api/workspace/tree).
     from switchboard.web.workspace_api import workspace_router
 
-    router.include_router(workspace_router(manager))
+    # workspace Task 7: the engine, for Take over and Hand back
+    router.include_router(workspace_router(manager, engine=engine))
     # end workspace Task 3
+    # workspace Task 8: the worktree panel (GET /api/worktrees/detail, /diff).
+    from switchboard.web.worktree_detail_api import worktree_detail_router
+
+    router.include_router(
+        worktree_detail_router(manager, github=github, gh_runner=gh_runner)
+    )
+    # end workspace Task 8
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 

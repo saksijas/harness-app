@@ -7,12 +7,13 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("AppShell (repolish Task 4)", () => {
   // Pair Task 25: seven places on a desktop rail; four on the phone bar
-  it("the desktop rail lists the seven places in order", async () => {
+  // workspace Task 5: Workspace goes after Tasks on the rail and in More
+  it("the desktop rail lists the eight places in order", async () => {
     mockMatchMedia(true);
     renderApp(<App />, { route: "/" });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const links = Array.from(nav.querySelectorAll("a")).map((a) => a.querySelector("span")?.textContent);
-    expect(links).toEqual(["Home", "Feed", "Tasks", "Issues", "Worktrees", "Chat", "Settings"]);
+    expect(links).toEqual(["Home", "Feed", "Tasks", "Workspace", "Issues", "Worktrees", "Chat", "Settings"]);
     expect(nav.querySelector("button")).toBeNull();
     expect(document.querySelector(".nav-rail nav")).not.toBeNull();
     expect(document.querySelector(".tabbar")).toBeNull();
@@ -26,7 +27,7 @@ describe("AppShell (repolish Task 4)", () => {
     expect(screen.getByRole("button", { name: /More/ })).toHaveAttribute("aria-haspopup", "dialog");
     expect(document.querySelector(".tabbar")).not.toBeNull();
   });
-  it("More lists Tasks, Issues, Worktrees and Settings, and is current on those pages", async () => {
+  it("More lists Tasks, Workspace, Issues, Worktrees and Settings, and is current on those pages", async () => {
     mockMatchMedia(false);
     const { router } = renderApp(<App />, { route: "/issues" });
     const more = await screen.findByRole("button", { name: /More/ });
@@ -35,12 +36,21 @@ describe("AppShell (repolish Task 4)", () => {
     fireEvent.click(more);
     const sheet = await screen.findByRole("dialog", { name: "More" });
     const names = within(sheet).getAllByRole("link").map((a) => a.textContent);
-    expect(names).toEqual(["Tasks", "Issues", "Worktrees", "Settings"]);
+    expect(names).toEqual(["Tasks", "Workspace", "Issues", "Worktrees", "Settings"]);
     expect(within(sheet).getByRole("link", { name: "Issues" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(within(sheet).getByRole("link", { name: "Worktrees" }));
     await waitFor(() => expect(router.location.pathname).toBe("/worktrees"));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "More" })).toBeNull());
   });
+  it("Workspace is current on its sessions and worktrees, Tasks is not", async () => {
+    mockMatchMedia(true);
+    renderApp(<App />, { route: "/workspace/s/r_1" });
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: /Workspace/ })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: /Tasks/ })).not.toHaveAttribute("aria-current");
+    expect(within(nav).getByRole("link", { name: /Worktrees/ })).not.toHaveAttribute("aria-current");
+  });
+  // end workspace Task 5
   it("More is not current on Home, Feed or Chat", async () => {
     mockMatchMedia(false);
     renderApp(<App />, { route: "/feed" });

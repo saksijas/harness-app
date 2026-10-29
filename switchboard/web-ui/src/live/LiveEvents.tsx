@@ -28,8 +28,18 @@ const LiveContext = createContext<Live>({ status: "offline", subscribe: () => ()
 export function keysFor(event: ApiEvent): QueryKey[] {
   // Pair Task 17: Home's board is built from the same rows as Home
   const stale = keysForBoard(event);
-  return stale.some((k) => k[0] === keys.home[0]) ? [...stale, keys.boards] : stale;
+  const board = stale.some((k) => k[0] === keys.home[0]) ? [...stale, keys.boards] : stale;
+  // workspace Task 5: the tree (run.message has its own throttle, useWorkspaceTree)
+  return movesTree(event) ? [...board, keys.workspaceTree] : board;
 }
+
+// workspace Task 5
+function movesTree(event: ApiEvent): boolean {
+  if (event.subject_type === "run") return event.kind === "run.status";
+  if (event.subject_type === "task") return true;
+  return event.kind === "workflow.paused" || event.kind === "workflow.resumed";
+}
+// end workspace Task 5
 
 function keysForBoard(event: ApiEvent): QueryKey[] {
   // end Pair Task 17

@@ -228,13 +228,19 @@ async def message(
     agent_id: str,
     text: str,
     mode: Literal["queue", "interrupt"] = "queue",
+    *,
+    # workspace Task 7: the dashboard's composer sends as the operator
+    source: Literal["orchestrator", "operator"] = "orchestrator",
 ) -> None:
     """The orchestrator's message to the agent's current run (source
     "orchestrator", fenced as `orchestrator_note`); `interrupt` stops its
     turn first. A queued agent gets it as its first prompt's postscript; one
     whose run is opening its session right now gets it held, then in that
     first prompt or right after the session opens (RunManager.
-    hold_agent_note). ValueError for an agent that has stopped."""
+    hold_agent_note). ValueError for an agent that has stopped.
+    workspace Task 7: `source="operator"` (the dashboard's composer) goes to
+    an open run as the operator's own message, unfenced; queued or held, it
+    is a note as the orchestrator's are."""
     agent = records.agent(core, agent_id)  # NotFound
     if agent.state in records.ENDED_STATES:
         raise ValueError(AGENT_STOPPED.format(id=agent_id))
@@ -252,6 +258,11 @@ async def message(
     if mode == "interrupt":
         with contextlib.suppress(RunClosed):  # an idle run has no turn to stop
             await manager.interrupt(agent.run_id)
+    # workspace Task 7: the operator's message is their own, not a note
+    if source == "operator":
+        await manager.send(agent.run_id, text, mode, source="operator")
+        return
+    # end workspace Task 7
     await manager.send(
         agent.run_id, fence(NOTE_LABEL, text), mode, source="orchestrator"
     )

@@ -1,0 +1,84 @@
+[
+  {
+    "control": {
+      "by": null,
+      "can_take_over": true,
+      "paused": false,
+      "publishing": false,
+      "task_id": "t1"
+    },
+    "step": "1 the control read, by an agent's task"
+  },
+  {
+    "detail": "Core is publishing this task; take over when it is done",
+    "publishing": true,
+    "status": 409,
+    "step": "2 take over while publishing"
+  },
+  {
+    "control": {
+      "by": "operator",
+      "can_take_over": true,
+      "paused": true,
+      "publishing": false,
+      "task_id": "t1"
+    },
+    "interrupted": [
+      "t2",
+      "t3"
+    ],
+    "pause": {
+      "by": "operator",
+      "via": "dashboard"
+    },
+    "response": {
+      "by": "operator",
+      "paused": true,
+      "task_id": "t1"
+    },
+    "step": "3 take over"
+  },
+  {
+    "step": "4 the operator's message to an agent",
+    "transcript": {
+      "body": "Use the users table.",
+      "source": "operator"
+    }
+  },
+  {
+    "response": {
+      "by": "operator",
+      "paused": false,
+      "task_id": "t1"
+    },
+    "second": {
+      "detail": "task t1 is not paused",
+      "status": 409
+    },
+    "step": "5 hand back",
+    "told": [
+      true,
+      true
+    ]
+  },
+  {
+    "status": 409,
+    "step": "6 a message to an ended agent"
+  },
+  {
+    "control": {
+      "by": null,
+      "can_take_over": false,
+      "paused": false,
+      "publishing": false,
+      "task_id": null
+    },
+    "hand_back": 409,
+    "step": "7 a manual task",
+    "take_over": {
+      "detail": "this task has nothing to take over",
+      "status": 409
+    },
+    "unknown": 404
+  }
+]

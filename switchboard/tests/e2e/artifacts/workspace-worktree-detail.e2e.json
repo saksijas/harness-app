@@ -1,0 +1,107 @@
+[
+  {
+    "ahead": 2,
+    "base_known": true,
+    "behind": 1,
+    "branch": "sb/t1",
+    "commits": [
+      "change a",
+      "add a and b"
+    ],
+    "files": [
+      {
+        "added": null,
+        "deleted": null,
+        "path": "big.txt",
+        "untracked": true
+      },
+      {
+        "added": null,
+        "deleted": null,
+        "path": "bin.dat",
+        "untracked": true
+      },
+      {
+        "added": 1,
+        "deleted": 0,
+        "path": "docs/b.md",
+        "untracked": false
+      },
+      {
+        "added": null,
+        "deleted": null,
+        "path": "link.txt",
+        "untracked": true
+      },
+      {
+        "added": null,
+        "deleted": null,
+        "path": "new.txt",
+        "untracked": true
+      },
+      {
+        "added": 1,
+        "deleted": 0,
+        "path": "src/a.py",
+        "untracked": false
+      }
+    ],
+    "pr": {
+      "checks": [
+        {
+          "name": "test",
+          "state": "pass",
+          "url": null
+        },
+        {
+          "name": "lint",
+          "state": "fail",
+          "url": null
+        }
+      ],
+      "number": 7,
+      "source": "watch",
+      "state": "OPEN",
+      "url": "https://example.com/octo/app/pull/7"
+    },
+    "step": "1 a task worktree"
+  },
+  {
+    "a": "+x = 3",
+    "big": {
+      "bytes": 2097152,
+      "truncated": true
+    },
+    "link": "+<tmp>/secret.txt",
+    "new": [
+      "+hello",
+      "+world"
+    ],
+    "refused": {
+      "": 422,
+      "../secret.txt": 404,
+      "<tmp>/secret.txt": 404,
+      "later.py": 404,
+      "src/../src/a.py": 404
+    },
+    "step": "2 diffs"
+  },
+  {
+    "main": {
+      "branch": "main",
+      "first_commit": "main moves on"
+    },
+    "quiet": {
+      "commits": [],
+      "files": [],
+      "pr": null
+    },
+    "refused": {
+      "both": 422,
+      "neither": 422,
+      "no_repo": 404,
+      "unknown": 404
+    },
+    "step": "3 a quiet task, the main checkout, and refusals"
+  }
+]
