@@ -304,6 +304,11 @@ class ScriptedBrain:
     async def ask(self, prompt: str) -> BrainReply:
         self.w.brain_prompts.append(prompt)
         self.w.brain_accounts.append(self.account)
+        # limit failover: `brain_script["limited"]` = {alias: CLI text}; a
+        # turn on that account ends on its usage limit
+        limited = self.w.brain_script.get("limited", {})
+        if self.account in limited:
+            return BrainReply(self.session_id, True, limited[self.account], True)
         event = prompt.removeprefix(RETRY_NOTE)
         head = event.split("\n\nStatus snapshot:\n", 1)[0]
         if head.startswith("[user_message]") and "deliver:" in head:

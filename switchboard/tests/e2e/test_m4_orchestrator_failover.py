@@ -19,7 +19,12 @@ Ways it could fail (written before the code):
 - a switch is journaled twice, or not at all, or the daemon restarting in the
   middle of a switch (copy done, nothing recorded) copies again destructively,
   or forgets which account it uses;
-- Settings and the API do not say which account the orchestrator uses now.
+- Settings and the API do not say which account the orchestrator uses now;
+- limit failover: the account the orchestrator is on hits its limit during a
+  turn (nothing had marked it cooling) and the wake is retried on it until the
+  orchestrator is declared unavailable, instead of running again on the next
+  ready account; or the limited account is not put in cooldown, or the user's
+  message is lost.
 """
 
 import json
@@ -216,7 +221,28 @@ def test_orchestrator_failover(tmp_path, monkeypatch):
             note="could not move" in w.brain_prompts[-1],
             **used(w),
         )
-        w.record("8 done", total_switches=len(switches(w)))
+        # 8. limit failover: claude-b (in use, nothing marks it cooling) ends
+        # a turn on its usage limit; it cools down and the same wake runs
+        # again on claude-c, the message handled once
+        uncool(w, "claude-c")
+        w.brain_script["limited"] = {"claude-b": "You've hit your session limit"}
+        before = len(w.brain_prompts)
+        w.chat("over the limit")
+        w.wait(lambda: len(w.brain_prompts) >= before + 2, "the retry on claude-c")
+        w.settle()
+        w.brain_script.pop("limited")
+        cooled = w.call(lambda: st.get_state(w.core, "claude-b"))
+        assert w.brain_accounts[before:] == ["claude-b", "claude-c"]
+        assert cooled.cooldown_kind == "session"
+        w.record(
+            "8 limit mid-turn: claude-b cools, the wake runs on claude-c",
+            accounts=w.brain_accounts[before:],
+            cooldown=[cooled.cooldown_kind, cooled.cooldown_reason],
+            switch=switches(w)[-1],
+            chat=chat_lines(w)[-1],
+            **used(w),
+        )
+        w.record("9 done", total_switches=len(switches(w)))
         w.write_artifact(ARTIFACT)
     finally:
         w.stop()

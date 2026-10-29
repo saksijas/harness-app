@@ -587,7 +587,7 @@ def test_default_is_unchanged(tmp_path, monkeypatch):
 # --- 2. the orchestrator ------------------------------------------------------
 
 
-def test_orchestrator_connectors(tmp_path, monkeypatch):
+def test_orchestrator_connectors(tmp_path, monkeypatch, caplog):
     w = ConnectorWorld(tmp_path, monkeypatch, settings={"connectors": CONNECTORS})
     w.start()
     try:
@@ -723,31 +723,32 @@ def test_orchestrator_connectors(tmp_path, monkeypatch):
             routine_question={"strict": routine.strict_mcp_config},
         )
 
-        # 5. an unexpected server after connect closes the session.
+        # 5. softer check (2026-10-29), a deliberate change: an unexpected
+        # server after connect no longer closes the session; it loads, and
+        # the check warns naming it.
         w.account_servers.append(
             {"name": "evil", "status": "connected", "scope": "user",
              "config": {"type": "stdio"}}
         )  # fmt: skip
         w.call(w.app.state.orchestrator.reset, "test", notify=False)
         before = len(w.clis)
-        chat(w, "And list my issues.")
-        refused = w.wait(
-            lambda: [
-                e
-                for e in w.call(w.core.events_for, "orchestrator", "orchestrator")
-                if e["kind"] == "orchestrator.connectors_refused"
-            ],
-            "the refused session",
-        )
-        bad = w.wait(lambda: w.clis[before:] and w.clis[before], "the new session")
-        w.wait(lambda: bad.closed, "the refused session closed")
-        assert "evil" in refused[0]["reason"]
+        with caplog.at_level("WARNING", "switchboard.runtimes.connector_session"):
+            chat(w, "And list my issues.")
+            kept = w.wait(lambda: w.clis[before:] and w.clis[before], "the new session")
+            w.settle()
+        refused = [
+            e
+            for e in w.call(w.core.events_for, "orchestrator", "orchestrator")
+            if e["kind"] == "orchestrator.connectors_refused"
+        ]
+        assert refused == [] and not kept.closed
+        assert "evil" in caplog.text
         w.account_servers.pop()
         record(
             w,
-            "4 an unexpected server: the session closed",
-            reason=refused[0]["reason"],
-            closed=bad.closed,
+            "4 an unexpected server: loaded, with a warning",
+            refused=len(refused),
+            closed=kept.closed,
         )
 
         # 6. a stop ends a waiting approval; a start expires what a killed

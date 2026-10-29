@@ -103,7 +103,28 @@
     "using": "claude-b"
   },
   {
-    "step": "8 done",
-    "total_switches": 4
+    "accounts": [
+      "claude-b",
+      "claude-c"
+    ],
+    "chat": "claude-b is at its limit until 12:40; using claude-c (the conversation restarts from the current status)",
+    "cooldown": [
+      "session",
+      "You've hit your session limit"
+    ],
+    "session": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "session_in": "claude-c",
+    "settings": "claude-c",
+    "step": "8 limit mid-turn: claude-b cools, the wake runs on claude-c",
+    "switch": {
+      "from": "claude-b",
+      "reason": "session cooldown until 2026-10-05T12:40:00+00:00",
+      "to": "claude-c"
+    },
+    "using": "claude-c"
+  },
+  {
+    "step": "9 done",
+    "total_switches": 5
   }
 ]
