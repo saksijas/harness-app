@@ -478,6 +478,7 @@ class ClaudeBrain:
                     session_id=msg.session_id,
                     is_error=msg.is_error,
                     text=msg.result or "",
+                    limited=_limited(msg),  # limit failover
                 )
         raise RuntimeError("orchestrator stream ended without a result")
 
@@ -617,6 +618,25 @@ class ClaudeBrain:
         if kind == "write":  # Connectors Task 4
             return PermissionResultDeny(message=CONNECTOR_DENIED)
         return PermissionResultDeny(message=DENIED)
+
+
+# limit failover: the CLI's usage-limit end of a turn (a 429, or its own
+# words when the status is missing)
+_LIMIT_WORDS = re.compile(
+    r"hit your (?:session|weekly|usage|monthly spend|\w+) limit|limit reached",
+    re.I,
+)
+
+
+def _limited(msg: ResultMessage) -> bool:
+    if not msg.is_error:
+        return False
+    if getattr(msg, "api_error_status", None) == 429:
+        return True
+    return bool(_LIMIT_WORDS.search(msg.result or ""))
+
+
+# end limit failover
 
 
 # skip permissions

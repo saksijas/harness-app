@@ -322,9 +322,9 @@
         "step": "3 run_idle: strict MCP, no connector; a question's: connectors"
       },
       {
-        "closed": true,
-        "reason": "MCP servers other than Switchboard's and the allowlisted connectors loaded: 'evil'",
-        "step": "4 an unexpected server: the session closed"
+        "closed": false,
+        "refused": 0,
+        "step": "4 an unexpected server: loaded, with a warning"
       },
       {
         "events": [

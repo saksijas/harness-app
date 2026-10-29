@@ -8,7 +8,7 @@ reports `claude.ai Linear`. Ways it can fail (written before the fix):
    server and refuses the whole session (the orchestrator cannot wake).
 3. Toggling uses Switchboard's spelling instead of the CLI's, so the
    connector stays on.
-4. A real foreign server stops being refused.
+4. A real foreign server loads with a warning (softer check, 2026-10-29).
 5. The old spelling breaks.
 """
 
@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from switchboard.runtimes.connector_session import ConnectorsRefused, check_servers
+from switchboard.runtimes.connector_session import check_servers
 
 OWN = "switchboard"
 
@@ -66,15 +66,19 @@ def test_listed_stays_unlisted_goes_off(linear: str, docs: str) -> None:
     assert (linear, False) not in cli.toggled  # 1: Linear stays on
 
 
-def test_a_foreign_server_still_refuses() -> None:
+def test_a_foreign_server_loads_with_a_warning(caplog) -> None:
+    # softer check (2026-10-29), a deliberate change: no longer refused
     local = {"name": "my-local", "status": "connected", "config": {"type": "stdio"}}
     cli = Cli([claude_ai("claude.ai Linear"), local])
-    with pytest.raises(ConnectorsRefused):  # 4
-        check(cli, ["Linear"])
+    assert check(cli, ["Linear"]) == []  # 4
+    assert "my-local" in caplog.text
 
 
-def test_a_lookalike_name_without_the_claude_ai_transport_refuses() -> None:
+def test_a_lookalike_name_without_the_claude_ai_transport_is_not_a_connector(
+    caplog,
+) -> None:
     fake = {"name": "claude.ai Linear", "status": "connected"}
     fake["config"] = {"type": "stdio"}
-    with pytest.raises(ConnectorsRefused):
-        check(Cli([fake]), ["Linear"])
+    cli = Cli([fake])
+    assert check(cli, []) == []  # not switched off as a connector
+    assert cli.toggled == [] and "claude.ai Linear" in caplog.text

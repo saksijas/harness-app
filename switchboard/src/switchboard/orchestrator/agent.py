@@ -36,6 +36,7 @@ from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
 from switchboard.core import (
+    cooldowns,  # limit failover
     persona_store,  # P5a final
     restart,  # fullaccess fixes
     session_move,  # orchestrator failover
@@ -89,6 +90,8 @@ class BrainReply:
     session_id: str | None
     is_error: bool
     text: str
+    # limit failover: the turn ended on the account's usage limit (a 429)
+    limited: bool = False
 
 
 class OrchestratorBrain(Protocol):
@@ -282,6 +285,7 @@ class Orchestrator:
         self._open_account: str | None = None  # the account the session opened on
         self._note = ""  # one line for the next user prompt (a fresh session)
         self._no_account: str | None = None  # the outage already announced
+        self._limited: str | None = None  # limit failover: the last turn's limit
         self._deferred = False  # this event was re-queued behind kept ones
         self._timer: asyncio.TimerHandle | None = None
         self.wake = wake if wake is not None else WakeContext()  # M4 Task 16
@@ -640,7 +644,27 @@ class Orchestrator:
             self._mark_finished(event.message_rowid)
 
     async def _handle(self, event: WakeEvent) -> bool:
-        """Run one wake; False when the orchestrator is unavailable."""
+        """Run one wake; False when the orchestrator is unavailable.
+
+        limit failover: a turn that ends on its account's usage limit puts
+        that account in cooldown and the wake runs again on the next ready
+        account (each account at most once), instead of retrying the
+        limited one until the orchestrator is declared unavailable."""
+        tried = 0
+        while True:
+            self._limited = None
+            ok = await self._handle_on_account(event)
+            if ok or self._limited is None or self.accounts is None:
+                return ok
+            tried += 1
+            if tried >= len(self.accounts.config.accounts):
+                return ok
+            log.warning(
+                "orchestrator account %s hit its limit; trying the next one",
+                self._limited,
+            )
+
+    async def _handle_on_account(self, event: WakeEvent) -> bool:
         # orchestrator failover: the account this wake runs on, chosen first.
         if not await self._pick_account(event):
             return False
@@ -655,14 +679,22 @@ class Orchestrator:
             if await self._attempt(event, timeout=self.degraded_timeout):
                 await self._succeeded()
                 return True
+            if self._limited is not None:  # limit failover
+                return False
             log.warning(
                 "orchestrator still unavailable; could not handle %s", event.kind
             )
             return False
         # The error count is per event by design: two errors on one event
         # reset the session; errors on different events never add up.
-        if await self._attempt(event) or await self._attempt(event, retry=True):
+        if await self._attempt(event):
             return True
+        if self._limited is not None:  # limit failover: the next account
+            return False
+        if await self._attempt(event, retry=True):
+            return True
+        if self._limited is not None:  # limit failover
+            return False
         # M4S final fix C: a non-user wake's attempts were each a fresh
         # session, so there is nothing to reset (and the user's session did
         # not fail): one more fresh attempt, as a user wake gets after its
@@ -693,6 +725,24 @@ class Orchestrator:
             "Questions still reach you directly; you will hear when it recovers."
         )
         return False
+
+    # limit failover
+    def _note_limit(self, reply: BrainReply) -> None:
+        """A turn that ended on the usage limit: that account cools down
+        (the provider's reset time when the text names one), so the next
+        `_pick_account` passes over it."""
+        if not reply.limited or self.accounts is None:
+            return
+        alias = self.accounts.current()
+        try:
+            limit = cooldowns.parse_limit_text(reply.text, self.core.clock())
+            cooldowns.apply_limit(self.core, alias, limit)
+        except Exception:
+            log.exception("could not record the orchestrator's limit on %s", alias)
+            return
+        self._limited = alias
+
+    # end limit failover
 
     # --- orchestrator failover -------------------------------------------
 
@@ -932,6 +982,7 @@ class Orchestrator:
             return False
         if reply.is_error:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
+            self._note_limit(reply)  # limit failover
             return False
         return True
 
@@ -982,6 +1033,7 @@ class Orchestrator:
         assert reply is not None
         if reply.is_error:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
+            self._note_limit(reply)  # limit failover
             return False
         return True
 
@@ -1036,6 +1088,7 @@ class Orchestrator:
         assert reply is not None
         if reply.is_error:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
+            self._note_limit(reply)  # limit failover
             return False
         return True
 

@@ -14,8 +14,16 @@ connectors:
   `.mcp.json`) refuses the session: it closes before any turn, with a plain
   reason (ConnectorsRefused).
 Nothing loads silently: a status that cannot be read refuses too.
+
+Softer check (operator, 2026-10-29): an unknown server, or an unlisted
+connector that stays on, no longer refuses the session. It loads, and the
+check logs a warning naming it (the orchestrator was down for a whole wake
+over connectors the account itself had added). An unlisted claude.ai
+connector is still switched off first. A status that cannot be read still
+refuses.
 """
 
+import logging
 from collections.abc import Collection, Sequence
 from typing import Any
 
@@ -31,6 +39,7 @@ FIX = (
     "false)"
 )
 MAX_SHOWN = 10
+log = logging.getLogger(__name__)
 
 
 class ConnectorsRefused(RunRefused):
@@ -100,14 +109,18 @@ async def check_servers(
                 off.append(name)
         else:
             extra.append(name)
-    if extra:
-        raise ConnectorsRefused(
+    if extra:  # softer check: loaded, with a warning
+        log.warning(
             "MCP servers other than Switchboard's and the allowlisted connectors "
-            f"loaded: {_shown(extra)}",
+            "loaded: %s (%s)",
+            _shown(extra),
             FIX,
         )
     for name in off:
-        await client.toggle_mcp_server(name, False)
+        try:
+            await client.toggle_mcp_server(name, False)
+        except Exception as exc:  # softer check: it stays on, with a warning
+            log.warning("could not switch off connector %s: %r", name, exc)
     if off:
         again = _servers(await client.get_mcp_status())
         still = [
@@ -115,10 +128,10 @@ async def check_servers(
             for s in again
             if s.get("name") in off and s.get("status") != "disabled"
         ]
-        if still:
-            raise ConnectorsRefused(
-                f"claude.ai connectors that are not allowlisted stayed on: "
-                f"{_shown(still)}",
+        if still:  # softer check: a warning
+            log.warning(
+                "claude.ai connectors that are not allowlisted stayed on: %s (%s)",
+                _shown(still),
                 FIX,
             )
     return off
