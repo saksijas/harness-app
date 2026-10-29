@@ -4,7 +4,8 @@ Code alone polls GitHub: the `pr_watch` job (every 60 s) runs `poll_due`,
 which passes over each due watch one at a time. One pass, in order:
 
 1. `pr_state`. MERGED or CLOSED: stop the watch with that reason, notify
-   once, run the merge hook (`merge_next.on_merged`) for a merge. Done.
+   once, run the merge hook (`merge_next.on_merged`) for a merge, then the
+   stack hook (`restack.on_ended`: a composed stack's next PR). Done.
 2. Past `deadline_at`: stop `timeout`, notify once. Done.
 3. `pr_items`, every page of all three endpoints. The first successful pass
    of a manual watch records what is there as the baseline (no notice); a
@@ -195,7 +196,7 @@ async def _poll(
     try:
         pr = await gh_reads.pr_state(auth, w.slug, w.number, runner=runner)
         if pr.state in ("MERGED", "CLOSED"):
-            return await _ended(core, w, pr, now)
+            return await _ended(core, w, pr, now, auth=auth, runner=runner)
         if iso(now) >= w.deadline_at:
             return _timed_out(core, w, s, now)
         items = await gh_reads.pr_items(auth, w.slug, w.number, runner=runner)
@@ -275,7 +276,15 @@ def _other_live(core: Core, w: WatchRow) -> bool:
     return row is not None
 
 
-async def _ended(core: Core, w: WatchRow, pr: PrState, now: datetime) -> PollOutcome:
+async def _ended(
+    core: Core,
+    w: WatchRow,
+    pr: PrState,
+    now: datetime,
+    *,
+    auth: GitHubAuth | None = None,  # stacked PRs Task 4
+    runner: Runner = run_cmd,
+) -> PollOutcome:
     merged = pr.state == "MERGED"
     reason: store.StopReason = "merged" if merged else "closed"
     title = _title(core, w)
@@ -310,6 +319,15 @@ async def _ended(core: Core, w: WatchRow, pr: PrState, now: datetime) -> PollOut
             await merge_next.on_merged(core, stopped, now=now)
         except Exception:
             log.exception("the merge hook failed for watch %s", w.id)
+    # stacked PRs Task 4: the next PR of a composed stack is retargeted
+    if auth is not None:
+        from switchboard.prwatch import restack
+
+        try:
+            await restack.on_ended(core, w, pr, auth=auth, runner=runner, now=now)
+        except Exception:
+            log.exception("the stack hook failed for watch %s", w.id)
+    # end stacked PRs Task 4
     return "stopped"
 
 

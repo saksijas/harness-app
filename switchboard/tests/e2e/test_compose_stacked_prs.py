@@ -34,7 +34,7 @@ import pytest
 
 from switchboard.compose import records
 from tests.e2e.compose_harness import ComposeWorld, approved_task, outcome
-from tests.e2e.m4_harness import notices
+from tests.e2e.m4_harness import SLUG, gh_calls, notices
 
 CODE = "def login():\n    return True\n"
 API = "def api():\n    return 1\n"
@@ -254,6 +254,127 @@ def test_a_stack_pr_on_the_wrong_base_is_not_finished(w):
     w.set_gh(**{k: v for k, v in state.items() if k != "calls"})
     got = finish(w, t, pr_urls=[one["url"], two["url"]])
     assert got.refused and f"base is main, not sb/{t}" in got.reason, got
+
+
+# --- merging: the next PR is retargeted -------------------------------------------
+
+
+def gh_read(w: ComposeWorld, pr: dict, state: str = "OPEN", **over) -> None:
+    """The watcher's read of `pr` (a fake gh `pr_reads` row), like `w.merge`."""
+    gh = w.gh_state()
+    reads = gh.setdefault("pr_reads", {})
+    reads[f"{SLUG}#{pr['number']}"] = {
+        "number": pr["number"], "url": pr["url"], "state": state,
+        "headRefOid": w.remote_sha(pr["head"]) or pr["headRefOid"],
+        "baseRefName": pr["base"], "headRefName": pr["head"],
+        "author": pr["author"], "isDraft": False, "isCrossRepository": False,
+        "mergedAt": None, "issue_comments": [], "review_comments": [],
+        "reviews": [], "checks": "none", **over,
+    }  # fmt: skip
+    w.set_gh(**{k: v for k, v in gh.items() if k != "calls"})
+
+
+def finished_stack(w: ComposeWorld) -> tuple[str, dict, dict]:
+    t, _, one, two = two_prs(w)
+    done = finish(w, t, pr_urls=[one["url"], two["url"]])
+    assert not done.refused, done
+    gh_read(w, two)
+    return t, one, two
+
+
+def gh_base(w: ComposeWorld, pr: dict) -> str:
+    return next(p["base"] for p in w.prs() if p["number"] == pr["number"])
+
+
+def stack_lines(w: ComposeWorld) -> list[str]:
+    return [n["text"] for n in notices(w) if "PR #" in n["text"]]
+
+
+def test_a_stack_opens_finishes_merges_and_retargets(w):
+    t, one, two = finished_stack(w)
+    w.set_gh(pr_edit=True)
+    w.merge(one)
+    w.tick(seconds=60)
+    assert gh_base(w, two) == "main"
+    edits = gh_calls(w, "pr", "edit")
+    assert edits == [["pr", "edit", str(two["number"]), f"--repo={SLUG}",
+                      "--base=main"]]  # fmt: skip
+    stack = rows(w, t)
+    assert [r["base"] for r in stack] == ["main", "main"]
+    assert watches(w, t) == [
+        {"number": one["number"], "state": "stopped"},
+        {"number": two["number"], "state": "watching"},
+    ]
+    moved = [x for x in stack_lines(w) if "now targets main" in x]
+    assert len(moved) == 1 and "Core moved it" in moved[0], stack_lines(w)
+    # the top PR is still watched: nothing of the task closed for the merge
+    # (a newer interrupt replaces the task's older one, as for one PR)
+    assert closed_for_merge(w, t) == [], closed_for_merge(w, t)
+    # the top PR merges: nothing more is edited, the task's items close
+    w.merge({**two, "base": "main"})
+    w.tick(minutes=6)
+    assert len(gh_calls(w, "pr", "edit")) == 1
+    assert [x["state"] for x in watches(w, t)] == ["stopped", "stopped"]
+    assert open_items(w, t) == [], open_items(w, t)
+    assert [i["event_kind"] for i in w.interrupts(t)].count("pr.merged") == 2
+    events = [
+        {k: e.get(k) for k in ("kind", "number", "base_before", "base", "by")}
+        for e in w.call(w.core.events_for, "task", t)
+        if e["kind"].startswith("compose.pr_")
+    ]
+    w.record(
+        "1 a stack of two PRs: opened, finished, merged, retargeted",
+        stack=stack, events=events, edits=edits, notices=stack_lines(w),
+        watches=watches(w, t),
+    )  # fmt: skip
+    w.write_artifact("compose_stacked_prs")
+
+
+def open_items(w: ComposeWorld, t: str) -> list[str]:
+    got = w.rows(
+        "SELECT id FROM attention_items WHERE task_id = ? AND closed_at IS NULL", t
+    )
+    return [r["id"] for r in got]
+
+
+def closed_for_merge(w: ComposeWorld, t: str) -> list[dict]:
+    return [
+        e
+        for e in w.call(w.core.events_for, "task", t)
+        if e["kind"] == "attention.closed" and e.get("why") == "pr merged"
+    ]
+
+
+def test_a_failed_retarget_asks_the_operator(w):
+    t, one, two = finished_stack(w)  # no pr_edit: the fake refuses the edit
+    w.merge(one)
+    w.tick(seconds=60)
+    assert gh_base(w, two) == f"sb/{t}"
+    assert rows(w, t)[1]["base"] == f"sb/{t}"
+    by_hand = [x for x in stack_lines(w) if x.startswith("Retarget PR")]
+    assert len(by_hand) == 1 and "by hand" in by_hand[0], stack_lines(w)
+
+
+def test_github_retargeted_it_already(w):
+    t, one, two = finished_stack(w)
+    w.set_gh(pr_edit=True)
+    gh_read(w, two, baseRefName="main")  # the merged head branch was deleted
+    w.merge(one)
+    w.tick(seconds=60)
+    assert gh_calls(w, "pr", "edit") == []
+    assert rows(w, t)[1]["base"] == "main"
+    assert any("GitHub moved it" in x for x in stack_lines(w)), stack_lines(w)
+
+
+def test_a_lower_pr_closed_unmerged_is_not_retargeted(w):
+    t, one, _ = finished_stack(w)
+    w.set_gh(pr_edit=True)
+    gh_read(w, one, state="CLOSED")
+    w.tick(seconds=60)
+    assert gh_calls(w, "pr", "edit") == []
+    assert rows(w, t)[1]["base"] == f"sb/{t}"
+    closed = [x for x in stack_lines(w) if "closed without merging" in x]
+    assert any(f"still targets sb/{t}" in x for x in closed), stack_lines(w)
 
 
 def second_agent(w: ComposeWorld, t: str) -> str:

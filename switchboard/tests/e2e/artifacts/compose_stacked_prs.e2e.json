@@ -1,0 +1,68 @@
+[
+  {
+    "edits": [
+      [
+        "pr",
+        "edit",
+        "2",
+        "--repo=octo/app",
+        "--base=main"
+      ]
+    ],
+    "events": [
+      {
+        "base": "main",
+        "base_before": null,
+        "by": null,
+        "kind": "compose.pr_opened",
+        "number": 1
+      },
+      {
+        "base": "sb/t1",
+        "base_before": null,
+        "by": null,
+        "kind": "compose.pr_opened",
+        "number": 2
+      },
+      {
+        "base": "main",
+        "base_before": "sb/t1",
+        "by": "core",
+        "kind": "compose.pr_retargeted",
+        "number": 2
+      }
+    ],
+    "notices": [
+      "PR #1 merged (Add login); stopped watching it.",
+      "PR #2 now targets main (PR #1 merged; Core moved it). If #1 was squash-merged, #2 still shows its commits until sb/t1-api merges main: a build agent merges main into it and push_branch pushes that (a fast-forward; Core never rebases or force-pushes).",
+      "PR #2 merged (Add login); stopped watching it."
+    ],
+    "stack": [
+      {
+        "base": "main",
+        "draft": 0,
+        "head": "sb/t1",
+        "number": 1,
+        "position": 1
+      },
+      {
+        "base": "main",
+        "draft": 0,
+        "head": "sb/t1-api",
+        "number": 2,
+        "position": 2
+      }
+    ],
+    "step": "1 a stack of two PRs: opened, finished, merged, retargeted",
+    "watches": [
+      {
+        "number": 1,
+        "state": "stopped"
+      },
+      {
+        "number": 2,
+        "state": "stopped"
+      }
+    ]
+  }
+]

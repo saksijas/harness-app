@@ -295,3 +295,27 @@ async def view_pr(
         raise GhUncertain("gh returned a pull request without isCrossRepository")
     return dataclasses.replace(pr, head_ref=head, base_ref=base, cross_repo=cross)
     # end Orchestrator control
+
+
+# stacked PRs Task 4: Core's retarget of a stack's next PR once the PR below
+# it merged. One fixed argv shape; a non-zero exit is GhFailed (the caller
+# re-reads the PR before it says anything).
+async def edit_pr_base(
+    auth: GitHubAuth,
+    *,
+    slug: str,
+    number: int,
+    base: str,
+    runner: Runner = run_cmd,
+) -> None:
+    from switchboard.workflow.gitops import BRANCH_RE
+
+    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        raise ValueError("bad pull request number")
+    if not BRANCH_RE.fullmatch(base) or base.startswith("-") or ".." in base:
+        raise ValueError("bad base branch")
+    args = ["pr", "edit", str(number), f"--repo={slug}", f"--base={base}"]
+    await _gh(auth, args, 30.0, runner)
+
+
+# end stacked PRs Task 4
