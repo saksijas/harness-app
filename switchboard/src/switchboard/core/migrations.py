@@ -844,6 +844,22 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end workspace Task 1
+    # stacked PRs Task 1: a composed task's PRs in stack order (compose/records
+    # .pr_stack); no backfill: a task without rows reads its composed_tasks PR.
+    (
+        29,
+        (
+            "CREATE TABLE compose_prs("
+            " task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " position INTEGER NOT NULL CHECK(position >= 1),"
+            " head TEXT NOT NULL, base TEXT NOT NULL,"
+            " number INTEGER, url TEXT NOT NULL,"
+            " head_sha TEXT NOT NULL, draft INTEGER NOT NULL DEFAULT 0,"
+            " created_at TEXT NOT NULL, retargeted_at TEXT,"
+            " PRIMARY KEY(task_id, position), UNIQUE(task_id, head))",
+        ),
+    ),
+    # end stacked PRs Task 1
 ]
 
 
