@@ -219,6 +219,13 @@ async def _poll(
         # P2 Task 8
         await delta.maybe_delta(core, w, now=now, settings=s, auth=auth, runner=runner)
         # end P2 Task 8
+        # stacked PRs review M1: a retarget a lower PR's merge left pending
+        from switchboard.prwatch import restack
+
+        try:
+            await restack.retry_on_pass(core, w, pr, auth=auth, runner=runner, now=now)
+        except Exception:
+            log.exception("the pending retarget of watch %s failed", w.id)
     return outcome
 
 

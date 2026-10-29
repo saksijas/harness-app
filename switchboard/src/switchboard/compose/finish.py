@@ -279,7 +279,7 @@ def unfinished(core: Core) -> list[str]:
         # stacked PRs: a PR of the stack with no watch
         "   OR (c.finished_outcome = 'pr' AND EXISTS (SELECT 1 FROM compose_prs p"
         "     WHERE p.task_id = c.task_id AND NOT EXISTS (SELECT 1 FROM pr_watches w"
-        "     WHERE w.task_id = c.task_id AND w.url = p.url)))"
+        "     WHERE w.task_id = c.task_id AND w.number = p.number)))"
         ") ORDER BY c.task_id",
         (*OUTCOMES, *records.LIVE_STATES),
     ).fetchall()

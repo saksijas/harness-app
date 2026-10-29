@@ -51,6 +51,8 @@ M4b Task 4 (read-only stack reviews):
 - stacked PRs Task 4: with `"pr_edit": true`, `pr edit <n> --repo=<slug>
   --base=<b>` (that shape only) moves the PR's `base` (and its pr_reads
   row's baseRefName); `fail.edit` "error" exits 1 and changes nothing.
+  `view_faults: {"<n>": k}` makes the next k `pr view <n>` calls fail as
+  `fail.view` "error" does (an HTTP 500).
 
 P2 Task 1 (PR watcher reads; the module is prwatch/gh_reads.py):
 - State key `pr_reads["<slug>#<n>"]` (the old `prs` list is unchanged):
@@ -346,6 +348,12 @@ def pr_view(state: dict, argv: list[str]) -> int:
     repo = flag(argv, "--repo")
     # end M4b Task 4
     target = argv[2] if len(argv) > 2 else ""
+    # stacked PRs review M1: a read of one PR fails k times
+    faults = state.get("view_faults") or {}
+    if faults.get(target, 0) > 0:
+        faults[target] -= 1
+        save(state)
+        return error()
     # P2 Task 1
     row = p2_row(state, repo, target)
     if row is not None or fail_p2(state, "pr_view") or "pr_reads" in state:

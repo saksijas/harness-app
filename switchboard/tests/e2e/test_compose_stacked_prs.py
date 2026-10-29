@@ -410,6 +410,61 @@ def test_github_retargeted_it_already(w):
     assert any("GitHub moved it" in x for x in stack_lines(w)), stack_lines(w)
 
 
+def test_a_failed_read_before_the_edit_retargets_on_a_later_pass(w):
+    """Review M1: the read of the next PR fails (twice: whichever of the
+    merge hook and the next PR's own pass comes first) before any edit. No
+    "edit failed" or "by hand" text, the row keeps its base, a pending
+    retarget is recorded, and the next PR's later pass retargets it."""
+    from switchboard.compose import finish as compose_finish
+
+    t, one, two = finished_stack(w)
+    w.set_gh(pr_edit=True, view_faults={str(two["number"]): 2})
+    w.merge(one)
+    w.tick(seconds=60)
+    assert gh_calls(w, "pr", "edit") == []
+    assert not [x for x in stack_lines(w) if "edit failed" in x or "by hand" in x]
+    assert rows(w, t)[1]["base"] == f"sb/{t}"
+    pending = [
+        e
+        for e in w.call(w.core.events_for, "task", t)
+        if e["kind"] == "compose.pr_retarget_pending"
+    ]
+    assert len(pending) == 1 and pending[0]["number"] == two["number"], pending
+    w.tick(minutes=16)  # the next PR's watch backs off, then passes
+    assert gh_base(w, two) == "main" and rows(w, t)[1]["base"] == "main"
+    assert len(gh_calls(w, "pr", "edit")) == 1
+    moved = [x for x in stack_lines(w) if "now targets main" in x]
+    assert len(moved) == 1, stack_lines(w)
+    assert not [x for x in stack_lines(w) if "edit failed" in x or "by hand" in x]
+    assert w.call(compose_finish.unfinished, w.core) == []
+
+
+def test_a_hand_watched_stack_pr_still_gets_the_tasks_watch(w):
+    """Review M2: the operator watched the top PR by hand (no task) before
+    finish: the task's watch of it still exists, and the task is not
+    unfinished, before or after a restart."""
+    from switchboard.compose import finish as compose_finish
+    from switchboard.prwatch import actions
+
+    t, _, one, two = two_prs(w)
+    settings = w.manager.config.settings.pr_watch
+    manual, created = w.call(actions.watch, w.core, settings, two["url"])
+    assert created and manual.task_id is None
+    done = finish(w, t, pr_urls=[one["url"], two["url"]])
+    assert not done.refused, done
+    assert [(x["number"], x["state"]) for x in watches(w, t)] == [
+        (one["number"], "watching"),
+        (two["number"], "watching"),
+    ]
+    live = w.rows("SELECT id FROM pr_watches WHERE state != 'stopped'")
+    assert len(live) == 2  # one watch per PR: the hand watch is the task's now
+    assert w.call(compose_finish.unfinished, w.core) == []
+    w.restart()
+    w.settle()
+    assert w.call(compose_finish.unfinished, w.core) == []
+    assert len(watches(w, t)) == 2
+
+
 def test_a_lower_pr_closed_unmerged_is_not_retargeted(w):
     t, one, _ = finished_stack(w)
     w.set_gh(pr_edit=True)
