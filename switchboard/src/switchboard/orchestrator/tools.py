@@ -433,9 +433,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "End a run for good. A run with a pending question is refused unless "
         "the user asked to cancel it: then dismiss_question=true cancels its "
         "question (never answers it), only while you handle a user message.",
-        _schema(
-            {"run_id": _STR, "dismiss_question": {"type": "boolean"}}, ["run_id"]
-        ),
+        _schema({"run_id": _STR, "dismiss_question": {"type": "boolean"}}, ["run_id"]),
     ),
     # M4S Task 21: when a non-user wake may close (description).
     (
@@ -471,8 +469,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "On the operator's own message you may also answer a routine "
         "question you escalated, with what they told you (logged with their "
         "message), and any other question for them with answer: the object "
-        "the dashboard sends, e.g. {\"allow\": true} (permission), "
-        "{\"answers\": {...}} (decision), {\"action\": \"retry_step\"} "
+        'the dashboard sends, e.g. {"allow": true} (permission), '
+        '{"answers": {...}} (decision), {"action": "retry_step"} '
         "(a failure: retry unblocks a stuck delivery). Never a plan approval."
         # end fullaccess
         # orchestrator first
@@ -616,7 +614,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "keeps a backup and writes it at once (the user gets a quiet notice "
         "with the full diff); it takes effect on the next daemon restart. "
         "changes: a map of dotted key path to the new value, e.g. "
-        "{\"connectors.claude\": [\"Linear\"]}. Accounts, the repo list, "
+        '{"connectors.claude": ["Linear"]}. Accounts, the repo list, '
         "CLI paths, credential dirs, worker isolation, hooks, plugins, the "
         "state and repo roots and the web login are never changed this way. "
         "reason: one line. Only while you handle a user message.",
@@ -667,9 +665,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "is a github.com PR or issue link, owner/repo#N or alias#N. Returns "
         "state, merged_at, checks and counts; title, author, branches, check "
         "names, changed files and the last comments come fenced as data.",
-        _schema(
-            {"ref": {"type": "string", "maxLength": repo_tools.REF_MAX}}, ["ref"]
-        ),
+        _schema({"ref": {"type": "string", "maxLength": repo_tools.REF_MAX}}, ["ref"]),
     ),
     # end Orchestrator repo tools
     # Orchestrator control
@@ -878,17 +874,23 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
     # 031 Task 5: Core publishes a composed task (agents never do).
     (
         "open_pr",
-        "Open a composed task's one pull request: its branch (pushed with "
-        "push_branch first) into the default branch, with title and body; "
-        "draft optional. Outside the user's message only with the operator's "
-        "approved plan unchanged at the branch's tip. Refused when the task "
-        "continues an existing PR. Returns number and url.",
+        "Open the next pull request of a composed task's stack, with title and "
+        "body; draft optional. branch: the head, the task's branch by default "
+        "or an sb/<task>-<name> branch the task pushed with push_branch. "
+        "base: the default branch for the first PR, then the head of the PR "
+        "below (the default when left out), so each PR targets the one below "
+        "it. Outside the user's message only with the operator's approved "
+        "plan unchanged at the head's tip. Refused when the task continues an "
+        "existing PR, the head is not pushed, already has a PR or is not on "
+        "its base. Returns number, url, position, branch and base.",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
                 "title": _TITLE,
                 "body": _TEXT,
                 "draft": {"type": "boolean"},
+                "branch": {"type": "string", "maxLength": BRANCH_MAX},
+                "base": {"type": "string", "maxLength": BRANCH_MAX},
             },
             ["task", "title", "body"],
         ),
@@ -897,15 +899,23 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "finish",
         "End a composed task. outcome pr (with pr_url: Core verifies the PR is "
         "the task's branch at its pushed tip, not a draft or a fork, then the "
-        "task is done and its PR watched), answered (no PR needed; stop every "
-        "agent first) or cancelled (on the user's message it also dismisses an "
-        "open question). pr and answered wait while the operator's question "
-        "is open.",
+        "task is done and its PR watched; a task with a stack of PRs passes "
+        "pr_urls instead, its whole stack bottom first, each PR verified at "
+        "its own head and base and watched), answered (no PR needed; stop "
+        "every agent first) or cancelled (on the user's message it also "
+        "dismisses an open question). pr and answered wait while the "
+        "operator's question is open.",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
                 "outcome": {"type": "string", "enum": ["pr", "answered", "cancelled"]},
                 "pr_url": {"type": "string", "maxLength": 300},
+                "pr_urls": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 300},
+                    "minItems": 1,
+                    "maxItems": 10,
+                },
             },
             ["task", "outcome"],
         ),
@@ -1000,7 +1010,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                 "command": {"type": "string", "maxLength": 4000},
                 "cwd": {"type": "string", "maxLength": 1000},
                 "timeout_seconds": {
-                    "type": "integer", "minimum": 1,
+                    "type": "integer",
+                    "minimum": 1,
                     "maximum": 540,  # fullaccess fixes: host_command.MAX_TIMEOUT
                 },
                 "reason": {"type": "string", "maxLength": 500},
@@ -3104,9 +3115,7 @@ class OrchestratorTools(ComposeTools):
             return _error(str(exc))
         return _ok(got)
 
-    def _placed_worktree(
-        self, args: dict[str, Any]
-    ) -> tuple[Path, str] | ToolResult:
+    def _placed_worktree(self, args: dict[str, Any]) -> tuple[Path, str] | ToolResult:
         """The checkout place_file writes into, and its task's repo: the run
         of this wake's own question (question_id), or an agent of this wake's
         tasks (agent_id); the operator's message: any of either."""

@@ -75,15 +75,16 @@ INSERT = (
 
 
 def test_latest_version_is_28():
-    assert LATEST_VERSION == 28
-    assert migrations.MIGRATIONS[-1][0] == 28
+    # stacked PRs Task 1: 28 stays; migration 29 (compose_prs) follows it
+    assert LATEST_VERSION >= 28
+    assert 28 in [v for v, _ in migrations.MIGRATIONS]
 
 
 def test_a_fresh_database_reaches_28_with_the_table(tmp_path):
     conn = sqlite3.connect(tmp_path / "fresh.db", isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    assert migrate(conn) == 28
+    assert migrate(conn) == LATEST_VERSION
     assert "run_transcript" in tables(conn)
     cols = conn.execute("PRAGMA table_info(run_transcript)").fetchall()
     assert [c["name"] for c in cols] == COLUMNS
@@ -99,7 +100,7 @@ def test_a_27_database_upgrades_and_keeps_everything(tmp_path):
     before_indexes = indexes(conn)
     before_rows = {t: dump(conn, t) for t in before_tables}
 
-    assert migrate(conn) == 28
+    assert migrate(conn, [m for m in migrations.MIGRATIONS if m[0] <= 28]) == 28
     assert schema_version(conn) == 28
     assert tables(conn) == before_tables | {"run_transcript"}
     assert indexes(conn) == {**before_indexes, "run_transcript_tool": "run_transcript"}

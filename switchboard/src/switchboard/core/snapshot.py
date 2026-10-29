@@ -185,6 +185,7 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
         "accounts": capacity_dicts(core, core.clock()),
         # end P1 Task 5
         **_pr_watches(core),  # P2 Task 4
+        **_pr_stacks(core),  # stacked PRs Task 5
         **_github_issues(core),  # P2b Task 8
         **_helpers(core),  # P2c Task 7
     }
@@ -250,6 +251,36 @@ def _pr_watches(core: Core) -> dict[str, Any]:
 
 
 # end P2 Task 4
+
+
+# stacked PRs Task 5
+def _pr_stacks(core: Core) -> dict[str, Any]:
+    """Each composed stack of two or more PRs whose task is open or still
+    watched, bottom first (`#12 sb/t → main`). The key is left out when
+    there is none, so a snapshot without a stack keeps its exact shape."""
+    rows = core.conn.execute(
+        "SELECT p.task_id, p.number, p.head, p.base FROM compose_prs p"
+        " JOIN tasks t ON t.id = p.task_id"
+        " WHERE p.task_id IN (SELECT task_id FROM compose_prs GROUP BY task_id"
+        "   HAVING COUNT(*) > 1)"
+        " AND (t.status NOT IN ('done', 'cancelled') OR EXISTS (SELECT 1"
+        "   FROM pr_watches w WHERE w.task_id = p.task_id AND w.state != 'stopped'))"
+        " ORDER BY p.task_id, p.position"
+    ).fetchall()
+    stacks: dict[str, list[str]] = {}
+    for r in rows:
+        line = f"#{r['number']} {r['head']} → {r['base']}"
+        stacks.setdefault(r["task_id"], []).append(line)
+    if not stacks:
+        return {}
+    return {
+        "pr_stacks": [
+            {"task_id": t, "prs": prs} for t, prs in list(stacks.items())[:LIST_CAP]
+        ]
+    }
+
+
+# end stacked PRs Task 5
 
 
 # P2b Task 8

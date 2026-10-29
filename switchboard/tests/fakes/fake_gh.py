@@ -48,6 +48,11 @@ M4b Task 4 (read-only stack reviews):
   append their argv to `state["forbidden"]` and exit 1. With
   `"read_only": true` (every M4b world) `pr create` is forbidden too, and so
   is anything but `api user`, `auth status|git-credential`, `pr view|list`.
+- stacked PRs Task 4: with `"pr_edit": true`, `pr edit <n> --repo=<slug>
+  --base=<b>` (that shape only) moves the PR's `base` (and its pr_reads
+  row's baseRefName); `fail.edit` "error" exits 1 and changes nothing.
+  `view_faults: {"<n>": k}` makes the next k `pr view <n>` calls fail as
+  `fail.view` "error" does (an HTTP 500).
 
 P2 Task 1 (PR watcher reads; the module is prwatch/gh_reads.py):
 - State key `pr_reads["<slug>#<n>"]` (the old `prs` list is unchanged):
@@ -343,6 +348,12 @@ def pr_view(state: dict, argv: list[str]) -> int:
     repo = flag(argv, "--repo")
     # end M4b Task 4
     target = argv[2] if len(argv) > 2 else ""
+    # stacked PRs review M1: a read of one PR fails k times
+    faults = state.get("view_faults") or {}
+    if faults.get(target, 0) > 0:
+        faults[target] -= 1
+        save(state)
+        return error()
     # P2 Task 1
     row = p2_row(state, repo, target)
     if row is not None or fail_p2(state, "pr_view") or "pr_reads" in state:
@@ -405,8 +416,39 @@ def api_method(argv: list[str]) -> str:
     return "GET"
 
 
+def base_edit(state: dict, argv: list[str]) -> bool:
+    """stacked PRs Task 4: Core's one allowed PR write (see the docstring)."""
+    return (
+        bool(state.get("pr_edit"))
+        and argv[:2] == ["pr", "edit"]
+        and len(argv) == 5
+        and argv[2].isdigit()
+        and argv[3].startswith("--repo=")
+        and argv[4].startswith("--base=")
+    )
+
+
+def pr_edit(state: dict, argv: list[str]) -> int:
+    if fail(state, "edit") == "error":
+        return error()
+    slug, base, number = flag(argv, "--repo"), flag(argv, "--base"), int(argv[2])
+    for pr in state["prs"]:
+        if pr["number"] == number and same(pr.get("repo", slug), slug):
+            pr["base"] = base
+            row = (state.get("pr_reads") or {}).get(f"{slug}#{number}")
+            if row is not None:
+                row["baseRefName"] = base
+            save(state)
+            print(pr["url"])
+            return 0
+    print("no pull requests found", file=sys.stderr)
+    return 1
+
+
 def forbidden(state: dict, argv: list[str]) -> bool:
     cmd = argv[:2]
+    if base_edit(state, argv):  # stacked PRs Task 4
+        return False
     # P2b Task 2
     if p2b_post(argv) is not None:
         return not state.get("issues_write")
@@ -979,6 +1021,8 @@ def main(argv: list[str]) -> int:
             return 0
         if cmd == ["pr", "create"]:
             return pr_create(state, argv)
+        if base_edit(state, argv):  # stacked PRs Task 4
+            return pr_edit(state, argv)
         # P3 Task 2
         if (
             cmd == ["pr", "list"]

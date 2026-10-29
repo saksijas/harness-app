@@ -511,3 +511,47 @@ async def test_list_is_wide_enough_and_can_filter_by_author(gh, tmp_path):
     assert ours.number == 31
     argv = state(gh_dir)["calls"][-1]
     assert "--limit=100" in argv and "--author=sb-bot" in argv
+
+
+# stacked PRs Task 4: `edit_pr_base`, Core's retarget of a stack's next PR.
+# Failure modes: an argv that is not the one fixed shape (a flag value read
+# as a flag, a number or base that is not one); stderr in the message; the
+# fake allowing `pr edit` without the state's `pr_edit`.
+async def test_edit_pr_base_argv_and_failures(tmp_path):
+    auth = GitHubAuth("gh", tmp_path)
+    seen = []
+
+    def runner_for(code):
+        async def runner(argv, env, timeout):
+            seen.append(argv)
+            return CmdResult(code, "", "ghp_x")
+
+        return runner
+
+    await g.edit_pr_base(auth, slug="o/r", number=13, base="main", runner=runner_for(0))
+    assert seen[-1] == ["gh", "pr", "edit", "13", "--repo=o/r", "--base=main"]
+    with pytest.raises(g.GhFailed) as err:
+        await g.edit_pr_base(
+            auth, slug="o/r", number=13, base="main", runner=runner_for(1)
+        )
+    assert "ghp_" not in str(err.value)
+    for number, base in ((0, "main"), (True, "main"), (1, "-x"), (1, "a..b")):
+        with pytest.raises(ValueError):
+            await g.edit_pr_base(
+                auth, slug="o/r", number=number, base=base, runner=runner_for(0)
+            )
+
+
+async def test_fake_edits_a_base_only_when_allowed(gh, tmp_path):
+    auth, gh_dir = gh
+    set_state(gh_dir, branch_heads={"sb/t_1": "d" * 40, "sb/t_1-api": "e" * 40})
+    await g.create_pr(
+        auth, slug="octo/app", base="sb/t_1", head="sb/t_1-api", title="T",
+        body_file=body_file(tmp_path), draft=False,
+    )  # fmt: skip
+    with pytest.raises(g.GhFailed):
+        await g.edit_pr_base(auth, slug="octo/app", number=1, base="main")
+    assert state(gh_dir)["prs"][0]["base"] == "sb/t_1"
+    set_state(gh_dir, pr_edit=True)
+    await g.edit_pr_base(auth, slug="octo/app", number=1, base="main")
+    assert state(gh_dir)["prs"][0]["base"] == "main"

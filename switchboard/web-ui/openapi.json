@@ -7235,6 +7235,63 @@
         "title": "PrOut",
         "type": "object"
       },
+      "PrStackRowOut": {
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "string"
+          },
+          "draft": {
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "head": {
+            "title": "Head",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "watch_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watch State"
+          }
+        },
+        "required": [
+          "position",
+          "number",
+          "url",
+          "head",
+          "base",
+          "draft",
+          "watch_state"
+        ],
+        "title": "PrStackRowOut",
+        "type": "object"
+      },
       "PrWatchLineOut": {
         "properties": {
           "checks": {
@@ -10699,6 +10756,20 @@
           "phase": {
             "title": "Phase",
             "type": "string"
+          },
+          "pr_stack": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PrStackRowOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Stack"
           },
           "pr_watch": {
             "anyOf": [

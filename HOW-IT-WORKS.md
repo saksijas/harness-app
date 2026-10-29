@@ -95,7 +95,7 @@ plan gate, a Builder, Core's sandboxed validation, a Reviewer on another account
 correction cycles, and Core's publish of exactly one PR. **Composed tasks replaced it**
 ([§3b](#3b-composed-tasks-design-b)): the orchestrator composes each task's workflow from
 agents, under the same floor in Core (plan approval, the secrets scan, no force-push,
-nothing to the default branch, the one CI question, exactly one PR, you merge). Every
+nothing to the default branch, the one CI question, only the PRs Core opened, you merge). Every
 entry point that made a delivery (the dashboard's New task, "deliver: ..." in chat,
 Linear, GitHub issues, Improve, merge-next drafts, PR fix-ups, helper proposals) now
 admits a composed task.
@@ -353,11 +353,21 @@ orchestrator tools, and each passes one check, `publish_gate` (`compose/approval
 **`push_branch {task, agent_id, target_branch?}`** pushes one build agent's committed
 branch `sb/<agent>` to the task's branch (default) or `sb/<task>-<name>`
 (`compose/publish.py`, through `push_branch`'s own checks). **`open_pr {task, title,
-body, draft?}`** opens the task's one PR from its branch (refused when the task continues
-an adopted PR). **`finish {task, outcome, pr_url?}`** ends the task: `pr` verifies the PR
-(the task's branch at its pushed tip, not a draft, not a fork, no second PR), raises
+body, draft?, branch?, base?}`** opens the next PR of the task's stack (refused when the
+task continues an adopted PR). Its head is the task's branch (default) or an
+`sb/<task>-<name>` branch this task pushed. Its base is the default branch for the first
+PR, then the head of the PR below it, so a stack is one line built bottom-up; any other
+base is refused with the expected one named, and so is a head that already has a PR or
+does not contain its base's GitHub tip. Each head gets the same checks as one PR: its
+GitHub tip, the plan check at that tip, never the default branch. Every PR is a row of
+`compose_prs` (migration 29: task, position, head, base, number, URL); the bottom one is
+also the task's `pr_url`/`pr_number`, which the intake write-back and agents' own-PR
+access read. **`finish {task, outcome, pr_url?, pr_urls?}`** ends the task: `pr` verifies
+the PR (the task's branch at its pushed tip, not a draft, not a fork, no second PR), raises
 **PR ready** (one interrupt), closes the task `done`, stops its agents and watches the PR,
-which later raises **PR merged**; `answered` closes it `done` with a quiet Feed line, and
+which later raises **PR merged**. A task with a stack passes `pr_urls`, exactly its stack
+bottom first: each PR is verified so at its own head and its recorded base, one notice
+lists them, and each is watched. `answered` closes it `done` with a quiet Feed line, and
 is refused while an agent is live; `cancelled` stops the agents and cancels the task.
 `pr` and `answered` wait while your question on the task is open; a `cancelled` from your
 own message dismisses that question (`question.dismissed`), from any other wake it waits
@@ -655,6 +665,8 @@ Switchboard opens one PR per delivery. The **PR watcher** keeps following it, an
 | **Stop watching** / **Re-watch** | ends or resumes the watch |
 | **Start review** | on a delta re-review draft, starts the review |
 | **Start delivery** | on a draft made by a merged docs PR, starts the build (merge-next, below) |
+
+**A composed task's stack** (`open_pr` with `branch`/`base`, [§3b](#3b-composed-tasks-design-b)) has one watch per PR. When one merges, Core moves the next PR of the stack (the one based on the merged head) to the merged PR's own base. If GitHub already made that move (it does when the merged head branch is deleted), Core only records it. Otherwise it edits the PR's base (`github_pr.edit_pr_base`, Core's one PR write besides `create`) and reads the PR again. One notice says what happened. After a squash merge the next PR still shows the lower PR's commits until its branch merges the default branch: a build agent merges it in, and the task's push sends that as a fast-forward (Core never rebases or force-pushes). A failed edit, or a read that still shows the old base, gets one "Retarget PR #N by hand" notice; a lower PR closed without merging gets one notice and no edit. A failed read of the next PR (a rate limit too) is not a failed edit: Core records the retarget as pending (`compose.pr_retarget_pending`), says nothing yet, and retries it after the next PR's own next successful pass, a restart included. A stack PR you already watch by hand becomes the task's watch at `finish`, not a second one. The task's items close only when its last watch ends. The status snapshot's `pr_stacks`, the wake index (`PRs #12 ← #13`) and the task page's **Pull requests** panel show the stack bottom first.
 
 **Send to builder is a fix delivery on the PR's own branch.** It adopts the same PR, never opens a second one, and never force-pushes. If someone moved the branch while it was building, publication refuses and asks you. Its trusted base is the original delivery's base, and the hook guard flags hooks committed on the PR branch. A PR that was retargeted to another base is refused. Comment text reaches the builder only inside a fence.
 
@@ -1350,7 +1362,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- workspace Task 1 -->now version 28<!-- end workspace Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- stacked PRs Task 1 -->now version 29<!-- end stacked PRs Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |

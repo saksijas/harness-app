@@ -441,9 +441,7 @@ class ComposeTools:
             why = getattr(exc, "agent_reason", None) or exc.reason
             return _error(f"task not opened: {why}. Fix: {exc.fix}")
         except (LinearConflict, GhIssueConflict) as exc:
-            return _error(
-                f"task not opened: {exc}; follow it in the status snapshot"
-            )
+            return _error(f"task not opened: {exc}; follow it in the status snapshot")
         except AdmissionRefused as exc:
             return _error(f"task not opened: {exc.reason}. Fix: {exc.fix}")
         c = records.get(self.core, task_id)
@@ -519,9 +517,11 @@ class ComposeTools:
         return _ok(got)
 
     async def open_pr(self, args: dict[str, Any]) -> dict[str, Any]:
-        """{task, title, body, draft?}: the task's one PR, from its branch."""
+        """{task, title, body, draft?, branch?, base?}: the next PR of the
+        task's stack, from its branch or an sb/<task>-<name> it pushed."""
         from switchboard.orchestrator.repo_tools import Refused
         from switchboard.orchestrator.tools import (
+            BRANCH_MAX,  # stacked PRs
             ID_MAX,
             NO_ENGINE,
             TEXT_MAX,
@@ -540,17 +540,23 @@ class ComposeTools:
         title = _str_arg(args, "title", max_length=TITLE_MAX).strip()
         body = _str_arg(args, "body", max_length=TEXT_MAX)
         draft = _bool_arg(args, "draft")
+        # stacked PRs: the head and base (publish.open_pr checks them)
+        refs = {
+            k: _str_arg(args, k, max_length=BRANCH_MAX).strip() or None
+            for k in ("branch", "base")
+            if args.get(k) is not None
+        }
         try:
             got = await publish.open_pr(
                 self.core, self.manager.config, self._gh_runner(), self.wake,
-                task_id, title=title or task_id, body=body, draft=draft,
+                task_id, title=title or task_id, body=body, draft=draft, **refs,
             )  # fmt: skip
         except Refused as exc:
             return _error(str(exc))
         return _ok(got)
 
     async def finish(self, args: dict[str, Any]) -> dict[str, Any]:
-        """{task, outcome, pr_url?}: end the composed task."""
+        """{task, outcome, pr_url?, pr_urls?}: end the composed task."""
         from switchboard.orchestrator.repo_tools import Refused
         from switchboard.orchestrator.tools import (
             ID_MAX,
@@ -570,10 +576,20 @@ class ComposeTools:
         pr_url = args.get("pr_url")
         if pr_url is not None and (not isinstance(pr_url, str) or len(pr_url) > 300):
             raise ToolInputError("pr_url must be a pull request link")
+        # stacked PRs: the stack's links, bottom first
+        pr_urls = args.get("pr_urls")
+        if pr_urls is not None and (
+            not isinstance(pr_urls, list)
+            or not 1 <= len(pr_urls) <= records.STACK_MAX
+            or not all(isinstance(u, str) and 0 < len(u) <= 300 for u in pr_urls)
+        ):
+            raise ToolInputError(
+                f"pr_urls must be 1 to {records.STACK_MAX} pull request links"
+            )
         try:
             text = await compose_finish.finish(
                 self.engine, self.core, self.manager.config, self._gh_runner(),
-                self.wake, task_id, outcome, pr_url,
+                self.wake, task_id, outcome, pr_url, pr_urls,
             )  # fmt: skip
         except Refused as exc:
             return _error(str(exc))
@@ -641,9 +657,7 @@ class ComposeTools:
         if mode not in ("queue", "interrupt"):
             raise ToolInputError("mode must be queue or interrupt")
         try:
-            await compose_agents.message(
-                self.manager, self.core, agent_id, text, mode
-            )
+            await compose_agents.message(self.manager, self.core, agent_id, text, mode)
         except ValueError as exc:
             raise ToolInputError(str(exc)) from None
         state = records.agent(self.core, agent_id).state
@@ -700,8 +714,7 @@ class ComposeTools:
             )
         if waker.check(task_id):
             said += (
-                "; the condition holds already: you will be woken right after this"
-                " turn"
+                "; the condition holds already: you will be woken right after this turn"
             )
         return _ok(said)
 
