@@ -104,6 +104,9 @@ _GATE_TITLES = {"plan": "A plan is ready for your approval"}
 _COMPOSE_TITLES = {
     "plan": "A plan is ready for your approval",
     "ask": "The orchestrator has a question",
+    # compose limit questions fix (the budget is a failure: "Over its budget")
+    "cap": "A task reached its turn limit",
+    "idle": "A task is idle",
 }
 _FAILURE_TITLES = {"stalled": "Delivery stalled", "budget": "Over its budget"}
 
