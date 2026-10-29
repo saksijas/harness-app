@@ -1387,6 +1387,62 @@ table.accounts td button {
   max-width: 100%;
 }
 
+/* workspace Task 4: tables, quotes, rules, task lists and box diagrams. A
+   wide table or diagram scrolls inside its own block; the page never does. */
+.markdown .md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: var(--s2) 0;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.markdown th,
+.markdown td {
+  border: 1px solid var(--border);
+  padding: var(--s1) var(--s2);
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+
+.markdown th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+.markdown blockquote {
+  margin: var(--s2) 0;
+  padding: 0 var(--s3);
+  border-left: 3px solid var(--border);
+  color: var(--text-2);
+}
+
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: var(--s3) 0;
+}
+
+.markdown li.md-task {
+  list-style: none;
+}
+
+.markdown li.md-task > input {
+  margin: 0 var(--s2) 0 calc(-1 * var(--s4));
+  vertical-align: middle;
+}
+
+.markdown pre.md-diagram {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
+/* end workspace Task 4 */
+
 .timeline {
   margin: 12px 0;
 }
