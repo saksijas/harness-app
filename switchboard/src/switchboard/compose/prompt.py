@@ -36,6 +36,11 @@ request_plan_approval, ask_operator (one question; one open per task), \
 open_pr and finish (outcome pr, answered or cancelled).
 - push_branch: Core pushes one build agent's committed branch to the task's \
 branch or sb/<task>-<name>, fast-forward only; scoped like the tools above.
+- Stacked PRs: open_pr with branch (an sb/<task>-<name> the task pushed) \
+opens the next PR on the one below it (base: the default branch first, then \
+the head of the PR below); stack each branch on the planned one. finish \
+with pr_urls, the whole stack bottom first. When a lower PR merges, Core \
+retargets the next one.
 - Read-only on any wake: notebook_read (a task's notebook; this wake's \
 tasks only when it is not the operator's message), progress (Core's timings, \
 agents, turns and wait for a task), linear_read (one Linear issue, fenced), \
