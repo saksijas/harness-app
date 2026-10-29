@@ -273,6 +273,16 @@ class RuntimeCallbacks(Protocol):
 
     # end M4R Task 1
 
+    # workspace Task 1: a tool's result for the transcript, after its
+    # `run.runtime.tool_result` event. `content` is text (Claude) or the
+    # item's JSON-able result (Codex); never raises. A callbacks object
+    # without it is not told.
+    async def tool_result(
+        self, run_id: str, tool_id: str, content: Any, is_error: bool
+    ) -> None: ...
+
+    # end workspace Task 1
+
     # Pair Task 1: the pair server's tools and the push scan (Tasks 6-8 fill
     # them in; a callbacks object that does not override them refuses).
     async def pair_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:

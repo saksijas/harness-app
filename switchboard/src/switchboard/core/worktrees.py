@@ -757,6 +757,23 @@ def changed_files(repo: RepoConfig, worktree: Path | None, branch: str) -> Chang
     return ChangedFiles(base=base[:12], files=kept, total=len(files))
 
 
+# workspace Task 3
+def ahead_behind(repo: RepoConfig, branch: str) -> tuple[int, int]:
+    """(ahead, behind) of `branch` against the repo's default branch: its
+    commits the default branch lacks, and the other way round. Read-only, no
+    global config, bounded. Blocking: call it with asyncio.to_thread."""
+    out = _no_global(
+        repo.path,
+        ["rev-list", "--left-right", "--count", f"{repo.default_branch}...{branch}"],
+        GIT_TIMEOUT_SECONDS,
+    )
+    behind, ahead = (int(n) for n in out.split())
+    return ahead, behind
+
+
+# end workspace Task 3
+
+
 def ensure_worktree(
     repo: RepoConfig,
     root: Path,

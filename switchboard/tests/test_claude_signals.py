@@ -800,3 +800,51 @@ async def test_a_failing_tool_result_is_recorded_with_the_tools_id(tmp_path):
         ("event", "run.runtime.tool_result", {"tool_id": "tu_ok", "is_error": False}),
         ("event", "run.runtime.tool_result", {"tool_id": "tu_bad", "is_error": True}),
     ]
+
+
+# --- workspace Task 1: a tool's result reaches the transcript ------------------
+# Ways it can fail, written first: the result's text is lost, or an image's
+# base64 data is passed on; a callbacks object without `tool_result` stops the
+# stream; the result goes out before the tool closes in the heartbeat.
+class ResultRecorder(Recorder):
+    async def tool_result(self, run_id, tool_id, content, is_error):
+        self._call("tool_result", tool_id, content, is_error)
+
+
+async def test_a_tool_result_carries_its_text_but_no_image_data(tmp_path):
+    rt, rec, client = await open_run(tmp_path, ResultRecorder())
+    blocks = [
+        {"type": "text", "text": "line one"},
+        {"type": "image", "source": {"type": "base64", "data": "QUJD" * 100}},
+        {"type": "text", "text": "line two"},
+    ]
+    await feed(
+        rt,
+        client,
+        assistant(tool("tu_1"), tool("tu_2")),
+        UserMessage(
+            content=[
+                ToolResultBlock(tool_use_id="tu_1", content="plain", is_error=True),
+                ToolResultBlock(tool_use_id="tu_2", content=blocks),
+                ToolResultBlock(tool_use_id="tu_3", content=None),
+            ]
+        ),
+    )
+    assert rec.named("tool_result") == [
+        ("tool_result", "tu_1", "plain", True),
+        ("tool_result", "tu_2", "line one\n[image]\nline two", False),
+        ("tool_result", "tu_3", "", False),
+    ]
+    assert "QUJD" not in repr(rec.calls)
+
+
+async def test_a_raising_tool_result_leaves_the_stream_going(tmp_path):
+    rec = ResultRecorder()
+    rec.raising.add("tool_result")
+    rt, rec, client = await open_run(tmp_path, rec)
+    await feed(rt, client, assistant(tool("tu_1")), results("tu_1"), totals(1, 1))
+    assert rec.named("tool_state")[-1] == ("tool_state", "tu_1", "closed", "Bash")
+    assert rec.named("finished")
+
+
+# end workspace Task 1

@@ -35,6 +35,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     plan_keep,
     port_lease,  # P1 Task 2
     session_move,
+    transcript,  # workspace Task 1
     workspace_env,  # P1 Task 1
     worktrees,
 )
@@ -362,6 +363,11 @@ def _redacted(value: Any) -> Any:
 
 
 # end agents gh
+
+
+def _tid(tool_id: str | None) -> str | None:
+    """A runtime's tool id, bounded as `run.tool` bounds it (workspace Task 1)."""
+    return tool_id[:200] if tool_id else None
 
 
 def _reason_rows(refusals: tuple[capacity.Refusal, ...]) -> list[dict[str, str]]:
@@ -1953,6 +1959,7 @@ class RunManager:
             # w1b I3: recorded before the session opens, so a retry of a run
             # that crashed before its session started restates it.
             self.core.record_event("run", run.id, STEP_PROMPT_EVENT, text=text)
+            self._transcribe(run.id, "user", text, source="step")  # workspace Task 1
         # M4S Task 19: a manual run gets the repository's instruction files
         # from the default branch (its remote-tracking ref, else the local
         # branch), never the worktree, fenced as data after the prompt (a
@@ -2346,6 +2353,7 @@ class RunManager:
             return
         self.core.record_run_message(run_id, text)
         self.heartbeat.observe_message(run_id, self.core.clock())  # M4R Task 5
+        self._transcribe(run_id, "assistant", text)  # workspace Task 1
 
     async def tool_use(
         self,
@@ -2362,6 +2370,11 @@ class RunManager:
         self.core.record_run_tool(run_id, tool[:100], summary, tool_id)
         self.heartbeat.observe_tool_call(run_id, tool[:100], summary, self.core.clock())
         # end M4R Task 5
+        # workspace Task 1: the full input, redacted, for the transcript
+        self._transcribe(
+            run_id, "tool_use", tool_input, tool=tool[:100], tool_id=_tid(tool_id)
+        )
+        # end workspace Task 1
         # repolish Task 9: TodoWrite's list is the run's plan; best effort.
         if tool == "TodoWrite":
             try:
@@ -2372,6 +2385,34 @@ class RunManager:
             except Exception:
                 log.exception("plan of run %s not recorded", run_id)
         # end repolish Task 9
+
+    # workspace Task 1
+    async def tool_result(
+        self, run_id: str, tool_id: str, content: Any, is_error: bool
+    ) -> None:
+        """A tool's result (RuntimeCallbacks): the transcript only, never an
+        event; never raises."""
+        if self._closed(run_id):
+            return
+        self._transcribe(
+            run_id, "tool_result", content, tool_id=_tid(tool_id), is_error=is_error
+        )
+
+    def _transcribe(self, run_id: str, kind: str, value: Any, **cols: Any) -> None:
+        """One transcript row: text whole for user and assistant, a tool's
+        input or result through the capped redaction. Logged, never raised:
+        it runs inside the agent's stream."""
+        try:
+            body = (
+                transcript.text_body(value)
+                if kind in ("user", "assistant")
+                else transcript.tool_body(value)
+            )
+            transcript.append(self.core, run_id, kind, body, **cols)
+        except Exception:
+            log.exception("transcript %s of run %s not recorded", kind, run_id)
+
+    # end workspace Task 1
 
     # M4R Task 1 (a no-op until Task 5); M4R Task 5: the heartbeat's open
     # tools. Memory only: nothing is written here.
@@ -4527,6 +4568,7 @@ class RunManager:
         # end Pair Task 4
         await self._deliver(run, text, mode)
         self.core.record_run_message(run_id, f"[{source}] {text}")
+        self._transcribe(run_id, "user", text, source=source)  # workspace Task 1
 
     async def interrupt(self, run_id: str) -> None:
         """Stop the run's current turn; its session stays open."""

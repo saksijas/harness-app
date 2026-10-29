@@ -1256,3 +1256,29 @@ class InboxOkOut(BaseModel):
 
 
 # end repolish Task 14
+
+
+# workspace Task 2: the transcript read API (web/transcript_api.py)
+class TranscriptEntryOut(BaseModel):
+    seq: int  # the row's seq (a legacy run's: its event id)
+    at: str
+    kind: Literal["user", "assistant", "tool_use", "tool_result", "system"]
+    source: str | None  # user: operator | orchestrator | core | step
+    tool: str | None
+    tool_id: str | None
+    is_error: bool | None
+    # a tool body over 16 KiB: its first 16 KiB (`preview`), the rest at
+    # `body_url`; text (user, assistant, system) always comes whole
+    body: str
+    body_bytes: int  # the size before any cap, as recorded
+    preview: bool
+    body_url: str | None
+
+
+class TranscriptPage(BaseModel):
+    entries: list[TranscriptEntryOut]  # oldest first
+    next_before: int | None  # pass as `before` for older entries
+    legacy: bool  # a run from before the transcript: its events, mapped
+
+
+# end workspace Task 2

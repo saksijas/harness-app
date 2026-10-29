@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from switchboard.core import plan_keep, port_lease, worktrees
+from switchboard.core import plan_keep, port_lease, transcript, worktrees
 from switchboard.core.service import Core
 
 log = logging.getLogger(__name__)
@@ -45,6 +45,13 @@ async def sweep_closed_workspaces(
     for row in _candidates(core):
         if await sweep_task(core, lifecycle, row["id"]):
             swept.append(row["id"])
+    # workspace Task 1: closed tasks' transcripts past their keep days
+    try:
+        keep = lifecycle.config.settings.transcript_keep_days
+        transcript.prune(core, now - timedelta(days=keep))
+    except Exception:
+        log.exception("pruning the run transcripts failed")
+    # end workspace Task 1
     return swept
 
 

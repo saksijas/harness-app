@@ -1,0 +1,201 @@
+[
+  {
+    "repos": [
+      {
+        "alias": "app",
+        "default_branch": "main",
+        "worktrees": [
+          {
+            "ahead": null,
+            "behind": null,
+            "branch": "main",
+            "dirty": null,
+            "earlier": [],
+            "key": "main:app",
+            "kind": "main",
+            "path": "repos/app",
+            "sessions": [],
+            "task_title": null
+          },
+          {
+            "ahead": 2,
+            "behind": 1,
+            "branch": "sb/t1",
+            "dirty": false,
+            "earlier": [],
+            "key": "t1",
+            "kind": "task",
+            "path": "worktrees/app/t1",
+            "sessions": [
+              {
+                "age_seconds": 366,
+                "agent_id": null,
+                "last_line": "Writing the **failing** test now.",
+                "permission_mode": "skips",
+                "quiet_minutes": 6,
+                "run_id": "r1",
+                "runtime": "claude",
+                "state": "running"
+              },
+              {
+                "age_seconds": 367,
+                "agent_id": null,
+                "last_line": "",
+                "permission_mode": "asks",
+                "quiet_minutes": 6,
+                "run_id": "r2",
+                "runtime": "claude",
+                "state": "running"
+              }
+            ],
+            "task_title": "Running build"
+          },
+          {
+            "ahead": 0,
+            "behind": 1,
+            "branch": "sb/t2",
+            "dirty": false,
+            "earlier": [],
+            "key": "t2",
+            "kind": "task",
+            "path": "worktrees/app/t2",
+            "sessions": [
+              {
+                "age_seconds": 2105,
+                "agent_id": null,
+                "last_line": "",
+                "permission_mode": "asks",
+                "quiet_minutes": 35,
+                "run_id": "r3",
+                "runtime": "claude",
+                "state": "quiet"
+              }
+            ],
+            "task_title": "Quiet build"
+          },
+          {
+            "ahead": 0,
+            "behind": 1,
+            "branch": "sb/t3",
+            "dirty": false,
+            "earlier": [
+              {
+                "age_seconds": 243,
+                "agent_id": null,
+                "last_line": "",
+                "permission_mode": "asks",
+                "quiet_minutes": null,
+                "run_id": "r5",
+                "runtime": "claude",
+                "state": "ended"
+              },
+              {
+                "age_seconds": 244,
+                "agent_id": null,
+                "last_line": "",
+                "permission_mode": "asks",
+                "quiet_minutes": null,
+                "run_id": "r6",
+                "runtime": "claude",
+                "state": "ended"
+              }
+            ],
+            "key": "t3",
+            "kind": "task",
+            "path": "worktrees/app/t3",
+            "sessions": [
+              {
+                "age_seconds": 242,
+                "agent_id": null,
+                "last_line": "",
+                "permission_mode": "asks",
+                "quiet_minutes": null,
+                "run_id": "r4",
+                "runtime": "claude",
+                "state": "waiting"
+              }
+            ],
+            "task_title": "Waiting build"
+          },
+          {
+            "ahead": 0,
+            "behind": 1,
+            "branch": "sb/t4",
+            "dirty": false,
+            "earlier": [],
+            "key": "t4",
+            "kind": "leftover",
+            "path": "worktrees/app/t4",
+            "sessions": [],
+            "task_title": "Closed build"
+          }
+        ]
+      },
+      {
+        "alias": "lib",
+        "default_branch": "main",
+        "worktrees": [
+          {
+            "ahead": null,
+            "behind": null,
+            "branch": "main",
+            "dirty": null,
+            "earlier": [],
+            "key": "main:lib",
+            "kind": "main",
+            "path": "repos/lib",
+            "sessions": [],
+            "task_title": null
+          },
+          {
+            "ahead": 0,
+            "behind": 0,
+            "branch": "sb/t5",
+            "dirty": false,
+            "earlier": [],
+            "key": "t5",
+            "kind": "task",
+            "path": "worktrees/lib/t5",
+            "sessions": [
+              {
+                "age_seconds": 61,
+                "agent_id": "t5",
+                "last_line": "",
+                "permission_mode": "sandboxed",
+                "quiet_minutes": null,
+                "run_id": "r7",
+                "runtime": "codex",
+                "state": "idle"
+              }
+            ],
+            "task_title": "Agent 1"
+          },
+          {
+            "ahead": 0,
+            "behind": 0,
+            "branch": "sb/t6",
+            "dirty": false,
+            "earlier": [],
+            "key": "t6",
+            "kind": "task",
+            "path": "worktrees/lib/t6",
+            "sessions": [
+              {
+                "age_seconds": 0,
+                "agent_id": "t6",
+                "last_line": "",
+                "permission_mode": "asks",
+                "quiet_minutes": null,
+                "run_id": "r8",
+                "runtime": "claude",
+                "state": "failed"
+              }
+            ],
+            "task_title": "Agent 2"
+          }
+        ]
+      }
+    ],
+    "step": "1 two repos, their worktrees and sessions"
+  }
+]

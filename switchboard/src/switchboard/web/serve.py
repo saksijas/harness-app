@@ -106,8 +106,13 @@ def stop_streams_first(server: Any, app: Any) -> None:
     if original is None or streams is None:
         return
 
+    # workspace Task 2: the per-run transcript streams end with them
+    runs = getattr(app.state, "transcript_streams", None)
+
     async def shutdown(sockets: list[socket.socket] | None = None) -> None:
         streams.stop()
+        if runs is not None:
+            runs.stop()
         await original(sockets=sockets)
 
     server.shutdown = shutdown

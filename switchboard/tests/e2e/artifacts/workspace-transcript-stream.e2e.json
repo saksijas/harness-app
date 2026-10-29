@@ -1,0 +1,53 @@
+[
+  {
+    "page": [
+      {
+        "body": "one",
+        "kind": "assistant",
+        "seq": 1
+      },
+      {
+        "body": "two",
+        "kind": "assistant",
+        "seq": 2
+      },
+      {
+        "body": "three",
+        "kind": "assistant",
+        "seq": 3
+      }
+    ],
+    "same_as_page": true,
+    "step": "1 a reconnect resumes after its seq",
+    "streamed_ids": [
+      "2",
+      "3"
+    ]
+  },
+  {
+    "frames": [
+      {
+        "data": "{\"id\": 3}",
+        "event": "reset",
+        "id": "3"
+      }
+    ],
+    "rows": 0,
+    "step": "2 too far behind resets"
+  },
+  {
+    "after": [
+      "idle"
+    ],
+    "before": [
+      "running"
+    ],
+    "step": "3 a turn's end is a state frame"
+  },
+  {
+    "dashboard_stream": 200,
+    "retry_after": "5",
+    "seventeenth": 503,
+    "step": "4 the run streams have their own cap"
+  }
+]

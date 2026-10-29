@@ -724,3 +724,70 @@ def test_item_failed_reads_status_and_exit_code_only() -> None:
     assert item_failed({"exitCode": True}) is False  # a boolean is no exit code
     assert item_failed({"exitCode": None}) is False
     assert item_failed(None) is False
+
+
+# --- workspace Task 1: a tool's result reaches the transcript ------------------
+# Ways it can fail, written first: a command's output or exit code, a file
+# change's diffs or an MCP call's result is lost; a message item is called a
+# tool result; a callbacks object without `tool_result` is told anyway.
+class Results(Signals):
+    async def tool_result(self, run_id, tool_id, content, is_error):
+        self.events.append(("result", tool_id, content, is_error))
+
+
+async def test_a_command_result_carries_its_output_and_exit_code(tmp_path) -> None:
+    steps = [
+        {"command_started": {"id": "c1", "command": "make"}},
+        {"command_done": {"id": "c1", "exit": 2, "output": "boom\n"}},
+        say("it failed"),
+        {"complete": {"status": "completed"}},
+    ]
+    _fake, _rt, cb = await run_turn(tmp_path, steps, Results())
+    assert cb.only("result") == [
+        ("result", "c1", {"output": "boom\n", "exit_code": 2}, True)
+    ]
+
+
+async def test_file_change_and_mcp_results_carry_their_content(
+    tmp_path, monkeypatch
+) -> None:
+    from switchboard.runtimes.codex import CodexRuntime
+
+    monkeypatch.setattr(
+        CodexRuntime, "_pinned_servers", staticmethod(lambda spec: frozenset({"db"}))
+    )
+    diff = "@@ -1 +1 @@\n-a\n+b\n"
+    change = item(
+        "fileChange",
+        changes=[{"path": "a.py", "kind": {"type": "update"}, "diff": diff}],
+        status="completed",
+    )
+    call = item(
+        "mcpToolCall",
+        server="db",
+        tool="query",
+        arguments={"sql": "select 1"},
+        result={"content": [{"type": "text", "text": "1"}]},
+        error=None,
+        status="completed",
+    )
+    steps = [
+        started(change),
+        completed(change),
+        started(call),
+        completed(call),
+        {"complete": {"status": "completed"}},
+    ]
+    _fake, _rt, cb = await run_turn(tmp_path, steps, Results())
+    assert cb.only("result") == [
+        ("result", "i_fileChange", {"changes": change["changes"]}, False),
+        (
+            "result",
+            "i_mcpToolCall",
+            {"result": call["result"], "error": None},
+            False,
+        ),
+    ]
+
+
+# end workspace Task 1

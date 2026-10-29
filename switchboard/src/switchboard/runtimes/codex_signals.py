@@ -92,6 +92,25 @@ def item_failed(item: Any) -> bool:
     )
 
 
+# workspace Task 1
+def result_content(item: dict[str, Any]) -> dict[str, Any]:
+    """What a finished tool item gave back: a command's output and exit code,
+    a file change's changes (with their unified diffs), an MCP call's result
+    and error."""
+    kind = item.get("type")
+    if kind == "commandExecution":
+        return {
+            "output": item.get("aggregatedOutput") or "",
+            "exit_code": item.get("exitCode"),
+        }
+    if kind == "fileChange":
+        return {"changes": item.get("changes") or []}
+    return {"result": item.get("result"), "error": item.get("error")}
+
+
+# end workspace Task 1
+
+
 def _count(breakdown: dict[str, Any], key: str) -> int:
     """A token count; a missing, negative, fractional, boolean or string
     value counts as 0 (never guessed at)."""
@@ -196,6 +215,16 @@ class SessionSignals:
                     TOOL_RESULT,
                     {"tool_id": ident, "is_error": item_failed(item)},
                 )
+                # workspace Task 1: its content, for the transcript
+                await _tell(
+                    cb,
+                    "tool_result",
+                    run_id,
+                    ident,
+                    result_content(item),
+                    item_failed(item),
+                )
+                # end workspace Task 1
                 name = self.open_tools.pop(ident, UNKNOWN_TOOL)
                 await _tell(cb, "tool_state", run_id, ident, "closed", name)
         elif method == TURN_COMPLETED:

@@ -250,6 +250,8 @@ def build(
     )
     # end M4R Task 5
     live = streams or EventStreams(core)
+    # workspace Task 2: the per-run transcript streams, their own 16 slots
+    run_live = EventStreams(core, max_streams=16)
     # Pair Task 3: the daemon's one Presence (which task each dashboard
     # stream shows). Bound to Core, so every gate call decides with it.
     presence = attention_store.Presence()
@@ -923,6 +925,7 @@ def build(
             yield
         finally:
             live.stop()
+            run_live.stop()  # workspace Task 2
             await host_commands.stop()  # fullaccess: its group is killed
             for task in background:
                 await _stop(task)
@@ -983,6 +986,7 @@ def build(
             manager,
             chat=chat,
             streams=live,
+            transcript_streams=run_live,  # workspace Task 2
             # M3c Task 10: "Check now", the GitHub picker and POST /repos.
             health=monitor,
             github=github_auth(config),
@@ -1034,6 +1038,7 @@ def build(
     app.state.orchestrator = orchestrator
     app.state.compose_waker = compose_waker  # 031 Task 7
     app.state.streams = live
+    app.state.transcript_streams = run_live  # workspace Task 2
     app.state.presence = presence  # Pair Task 3
     app.state.connector_approvals = connector_approvals  # Connectors Task 3
     app.state.health = monitor  # M3c Task 3
