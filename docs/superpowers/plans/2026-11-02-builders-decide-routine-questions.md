@@ -118,8 +118,7 @@ The tests come first, following AGENTS.md:
   `RULES`) with `SWITCHBOARD_UPDATE_ARTIFACTS=1`, and any other artifact
   the touched tier flags (`skip_permissions`, `pair_guards`).
 - `tests/test_persona_seed.py`: the builder seed carries the rule.
-- If change 5 ships: `tests/test_improve_asks.py` (or the existing asks test
-  file) gets a composed ask with an `agent` keyed by its capability, one
+- If change 5 ships: `tests/e2e/test_asks_improve.py` (and its artifact) gets a composed ask with an `agent` keyed by its capability, one
   without it keyed as today, and an unknown agent id refused.
 - AGENTS.md is prose with no test. It is checked by reading the
   `repo_instructions_untrusted` section of the next composed build agent.
