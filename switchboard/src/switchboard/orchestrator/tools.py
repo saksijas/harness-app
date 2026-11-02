@@ -803,7 +803,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "question per task. Only for scope, risk, money or the operator's "
         "taste: resolve everything else with your tools. Outside the "
         "operator's message pass why (one line: why your tools could not "
-        "resolve it) and recommendation (what you would pick and why).",
+        "resolve it) and recommendation (what you would pick and why). When "
+        "it is an agent's question, pass agent (its id).",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
@@ -817,6 +818,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                 # orchestrator first
                 "why": {"type": "string", "maxLength": 300},
                 "recommendation": {"type": "string", "maxLength": 500},
+                "agent": {"type": "string", "maxLength": ID_MAX},  # builders decide
             },
             ["task", "question", "options"],
         ),

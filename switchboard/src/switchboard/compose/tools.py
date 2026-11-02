@@ -248,12 +248,15 @@ class ComposeTools:
         rec = args.get("recommendation")
         rec = rec if isinstance(rec, str) else ""
         # end orchestrator first
+        agent = args.get("agent")  # builders decide
+        agent = agent.strip() if isinstance(agent, str) and agent.strip() else None
         try:
             with self.core.tx():
                 qid = compose_questions.raise_ask_tx(
                     self.core, task_id, question=question, options=options,
                     why=why, recommendation=rec,  # orchestrator first
                     require_why=self.wake.kind != "user_message",
+                    agent=agent,  # builders decide
                 )  # fmt: skip
         except ValueError as exc:
             raise ToolInputError(str(exc)) from None

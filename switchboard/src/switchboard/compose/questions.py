@@ -35,6 +35,7 @@ NEEDS_WHY = (
 # end orchestrator first
 SUMMARY_LINE_MAX = 200
 ONE_OPEN = "one open question per task: wait for the answer"
+NOT_AN_AGENT = "{agent} is not an agent of {task}"  # builders decide
 COMPOSE_KINDS = ("plan", "ask")  # Task 8 adds cap and idle
 # 031 Task 8: the limits' questions (compose/caps.py): the turn cap and a
 # task left with nothing to move it (approvals), and the task's budget (a
@@ -145,10 +146,13 @@ def raise_ask_tx(
     why: str | None = None,
     recommendation: str | None = None,
     require_why: bool = False,  # outside the operator's message
+    agent: str | None = None,  # builders decide
 ) -> str:
     """`ask_operator`: the question (cleaned, at most QUESTION_MAX) with 1 to
     ASK_MAX_OPTIONS options (one line each, at most OPTION_MAX, distinct),
-    and an open point in the notebook that its answer closes. ValueError,
+    and an open point in the notebook that its answer closes. With `agent`
+    (builders decide), an agent of this task whose question it is: Core
+    stores its id and capability (the asks check counts by it). ValueError,
     with nothing written, for anything else."""
     text = notebook._clean(question) if isinstance(question, str) else ""
     if not text:
@@ -173,6 +177,16 @@ def raise_ask_tx(
             raise ValueError(ONE_OPEN)
         raise ValueError(NEEDS_WHY)
     # end orchestrator first
+    # builders decide: the asking agent, Core's own record of it
+    asker = None
+    if agent is not None:
+        try:
+            asker = records.agent(core, agent)
+        except records.NotFound:
+            asker = None
+        if asker is None or asker.task_id != task_id:
+            raise ValueError(NOT_AN_AGENT.format(agent=agent, task=task_id))
+    # end builders decide
     point = notebook.open_point_tx(core, task_id, text)
     body = {
         "compose": "ask",
@@ -187,6 +201,8 @@ def raise_ask_tx(
     if recommendation and _one_line(recommendation):
         body["recommendation"] = _one_line(recommendation)[:RECOMMENDATION_MAX]
     # end orchestrator first
+    if asker is not None:  # builders decide
+        body["agent"], body["capability"] = asker.agent_id, asker.capability
     return _raise_tx(core, task_id, body)
 
 

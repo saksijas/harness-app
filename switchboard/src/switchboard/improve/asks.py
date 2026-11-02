@@ -17,7 +17,8 @@ own, and counts three kinds of pattern:
   keyed by (repo, question kind, the gate, compose kind or error kind);
 - `decision`: a run's decision or approval question, a routine question
   handed to you (`escalated`), a composed task's `ask_operator`, keyed by
-  (repo, role, kind).
+  (repo, role, kind); an ask for an agent (builders decide) by the
+  agent's capability, as Core stored it.
 
 A pattern seen `improve.asks_min_count` times becomes a `new` finding (source
 `asks`, kind `idea`, fingerprint `asks:` + 16 hex of the key's sha256). An
@@ -52,6 +53,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from switchboard.compose.ceiling import CAPABILITIES  # builders decide
 from switchboard.config import ImproveSettings, repo_full_access
 from switchboard.core import approvals, grants
 from switchboard.core.models import ROUTINE_KIND, Question
@@ -304,9 +306,13 @@ def _workflow_question(
     action = (q.answer or {}).get("action")
     compose = q.body.get("compose")
     if compose == "ask":
-        key = ("decision", task.repo, "", "ask")
+        # builders decide: by the asking agent's capability, Core's own
+        cap = q.body.get("capability")
+        cap = cap if cap in CAPABILITIES else ""
+        who = f"{cap} agents of composed tasks" if cap else "composed tasks"
+        key = ("decision", task.repo, cap, "ask")
         c = clusters.setdefault(
-            key, Cluster(key, "decision", task.repo, "questions from composed tasks")
+            key, Cluster(key, "decision", task.repo, f"questions from {who}")
         )
         c.add(q, task.id, sample=_decision_sample(q))
         return
