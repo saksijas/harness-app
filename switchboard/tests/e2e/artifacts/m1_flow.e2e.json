@@ -8,7 +8,7 @@
       "resumed": [],
       "sent": [],
       "started": [
-        "# Task: E2E task\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. When finished, summarize what you changed."
+        "# Task: E2E task\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. Decide routine choices yourself (tests you cannot run, test fallout, findings outside the task, repo conventions) and list them in your summary; ask only for scope, risk, money or taste. When finished, summarize what you changed."
       ]
     },
     "http": "POST /api/tasks",
@@ -96,7 +96,7 @@
         ]
       ],
       "started": [
-        "# Task: E2E task\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. When finished, summarize what you changed."
+        "# Task: E2E task\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. Decide routine choices yourself (tests you cannot run, test fallout, findings outside the task, repo conventions) and list them in your summary; ask only for scope, risk, money or taste. When finished, summarize what you changed."
       ]
     },
     "http": "POST /api/runs/{run_id}/send",

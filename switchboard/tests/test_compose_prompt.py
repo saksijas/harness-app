@@ -91,6 +91,25 @@ def test_prompt_states_every_rule() -> None:
     assert "finish" in example and "not a recipe" in example
 
 
+# builders decide: routine agent questions stay off the operator
+def test_prompt_keeps_routine_agent_questions_off_the_operator() -> None:
+    text = " ".join(COMPOSE_RULES.split()).lower()
+    for rule in (
+        "answer an agent's routine question yourself (message_agent, and note "
+        "the decision)",
+        "a suite it cannot run locally",
+        "test fallout from a removal the brief asks for",
+        "a review finding outside the brief (a follow-up, not a question)",
+        "a choice a repo convention settles",
+        "are not scope",
+        "check it sent a recommendation, and pass it on",
+    ):
+        assert rule in text, rule
+
+
+# end builders decide
+
+
 def test_the_chat_prompt_is_unchanged_while_compose_is_off() -> None:
     today = system_prompt(REPOS)
     assert hashlib.sha256(today.encode()).hexdigest() == CHAT_PROMPT_SHA256

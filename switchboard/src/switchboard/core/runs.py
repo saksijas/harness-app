@@ -413,7 +413,13 @@ def build_prompt(task: Task, capability: str = "build", gh: str | None = None) -
         parts.append(
             "Work in the current directory (a git worktree on its own branch). "
             "Commit your work with clear messages. Ask with AskUserQuestion when a "
-            "product decision is needed. When finished, summarize what you changed."
+            "product decision is needed. "
+            # builders decide (spec 2026-11-02)
+            "Decide routine choices yourself (tests you cannot run, test "
+            "fallout, findings outside the task, repo conventions) and list "
+            "them in your summary; ask only for scope, risk, money or taste. "
+            # end builders decide
+            "When finished, summarize what you changed."
         )
     if gh:  # agents gh
         parts.append(gh)

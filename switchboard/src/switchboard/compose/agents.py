@@ -97,6 +97,16 @@ RULES = (
     ".switchboard/fetched/ in your checkout."
     # end orchestrator first
 )
+# builders decide (spec 2026-11-02): which choices are the agent's own
+DECIDE = (
+    "Decide routine choices yourself (tests you cannot run, test fallout "
+    "from a change the brief asks for, findings outside the brief, repo "
+    "conventions) and record each under Decisions in your report. Ask the "
+    "orchestrator only for scope, risk, money or taste, with your "
+    "recommendation and what you will do meanwhile."
+)
+RULES = f"{RULES} {DECIDE}"
+# end builders decide
 
 
 def scratch_dir(config: Config, agent_id: str) -> Path:
