@@ -15,6 +15,15 @@ All notable changes to Switchboard are recorded here. The format follows
   session. Tasks, decisions and notices stay global. The old chat is "Before sessions".
   Migration 31.
 
+- **Agents for every agent (048).** Agents' first tab, **All agents**, lists every agent
+  Switchboard starts. Runs are listed, and so are the new agent sessions (migration 32):
+  orchestrator turns, asks, and the PR judge and labeller folded under *Short runs*. Each agent
+  opens to its live transcript. **Ask** answers a side question about any agent in its own
+  session, with packed, fenced context, and never interrupts it. Limits: one open ask per
+  agent, 40 a day. **Steer** messages a live run after a confirm. Settings > General > **Chat
+  look** adds a terminal look (monospace, `●` / `❯` / `⎿` markers): Auto makes it the look on a
+  desktop, and phones stay hybrid.
+
 - **Jam (047).** A chat about one repo with a read-only agent, apart from the orchestrator
   chat. Spec / Note / Roadmap item buttons turn the conversation into versioned drafts;
   Publish opens a draft PR through Core (the plan docs PR's path), Send as task posts the
