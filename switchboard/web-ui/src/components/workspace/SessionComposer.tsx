@@ -55,12 +55,15 @@ export function SessionComposer({
   session,
   taskId,
   label,
+  confirmSend = false,
 }: {
   session: TreeSession;
   /** The session's task (its worktree's), for Take over; null: none. */
   taskId: string | null;
   /** "the builder": the box reads "Message the builder". */
   label: string;
+  /** 048 Task 6 (plan P6): ask before a send (the Agents view's Steer). */
+  confirmSend?: boolean;
 }) {
   const client = useQueryClient();
   const { confirm, dialog } = useConfirm();
@@ -116,10 +119,22 @@ export function SessionComposer({
     onSettled: refresh,
   });
 
-  const submit = (mode: "queue" | "interrupt") => {
+  const submit = async (mode: "queue" | "interrupt") => {
     const body = text.trim();
     if (!body || inFlight.current) return;
     inFlight.current = true;
+    // 048 Task 6 (plan P6): steering changes what the agent does; ask first
+    if (confirmSend) {
+      const ok = await confirm({
+        title: "Steer this agent?",
+        consequence: "Your message goes into the agent's own session and changes what it does next.",
+        confirmLabel: "Send",
+      });
+      if (!ok) {
+        inFlight.current = false;
+        return;
+      }
+    }
     send.reset();
     send.mutate({ text, mode });
   };
@@ -127,7 +142,7 @@ export function SessionComposer({
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || coarse()) return;
     e.preventDefault();
-    submit("queue");
+    void submit("queue");
   };
 
   const askStop = async () => {
@@ -195,14 +210,14 @@ export function SessionComposer({
               pressed.current = false; // the long press sent it
               return;
             }
-            submit("queue");
+            void submit("queue");
           }}
           onPointerDown={(e) => {
             if (e.pointerType !== "touch") return;
             pressed.current = false;
             press.current = setTimeout(() => {
               pressed.current = true;
-              submit("interrupt");
+              void submit("interrupt");
             }, LONG_PRESS_MS);
           }}
           onPointerUp={() => press.current && clearTimeout(press.current)}
@@ -212,7 +227,7 @@ export function SessionComposer({
         </button>
       </div>
       <div className="ws-compose-actions">
-        <button type="button" disabled={empty || send.isPending} onClick={() => submit("interrupt")}>
+        <button type="button" disabled={empty || send.isPending} onClick={() => void submit("interrupt")}>
           Interrupt and send
         </button>
         {LIVE.has(session.state) && (
