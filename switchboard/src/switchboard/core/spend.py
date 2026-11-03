@@ -384,3 +384,47 @@ def window_limits(value: str) -> tuple[timedelta, float] | None:
 
 
 # end 056 Task 3
+
+
+# --- 056 Task 5: as text (`switchboard spend`) ------------------------------
+
+
+def _usd(v: float | None) -> str:
+    return "no price" if v is None else f"${v:,.2f}"
+
+
+def text(s: dict[str, Any]) -> str:
+    t = s["totals"]
+    head = (
+        f"Spend today ({s['start'][:10]} UTC)"
+        if s["period"] == "day"
+        else f"Spend this week (from {s['start'][:10]} UTC)"
+    )
+    lines = [
+        head,
+        f"Total: {_usd(t['cost_usd'])} known"
+        + (f" ({t['unpriced']} usage rows without a price)" if t["unpriced"] else "")
+        + f"; tokens {t['tokens']:,} (in {t['input_tokens']:,}, out"
+        f" {t['output_tokens']:,}, cache write {t['cache_write_tokens']:,};"
+        f" cache read {t['cache_read_tokens']:,}, not counted)",
+        "Top spenders:" if s["top"] else "Top spenders: none",
+    ]
+    for r in s["top"]:
+        where = f"task {r['task_id']}" if r["task_id"] else "no task"
+        lines.append(
+            f"  {_usd(r['cost_usd']):>10}  {r['tokens']:>12,} tok  {r['role']}"
+            f"  {r['label']}  {r['agent_id']} ({where}, {r['account'] or 'unknown'},"
+            f" {r['cost_source']})"
+        )
+    for name, key, rows_ in (
+        ("By role", "role", s["by_role"]),
+        ("By account", "account", s["by_account"]),
+    ):
+        parts = [f"{g[key]} {_usd(g['cost_usd'])}" for g in rows_]
+        lines.append(f"{name}: {', '.join(parts) or 'none'}")
+    trend = ", ".join(f"{d['day'][5:]} {_usd(d['cost_usd'])}" for d in s["trend"])
+    lines.append(f"Last 7 days: {trend}")
+    return "\n".join(lines)
+
+
+# end 056 Task 5

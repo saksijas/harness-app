@@ -11168,6 +11168,310 @@
         "title": "SnoozedOut",
         "type": "object"
       },
+      "SpendAccountOut": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cost_usd",
+          "tokens",
+          "agents",
+          "unpriced",
+          "account"
+        ],
+        "title": "SpendAccountOut",
+        "type": "object"
+      },
+      "SpendAgentOut": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "cache_read_tokens": {
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "cost_source": {
+            "title": "Cost Source",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "run",
+              "session"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "source",
+          "role",
+          "label",
+          "task_id",
+          "repo",
+          "account",
+          "input_tokens",
+          "output_tokens",
+          "cache_read_tokens",
+          "cache_write_tokens",
+          "tokens",
+          "cost_usd",
+          "cost_source"
+        ],
+        "title": "SpendAgentOut",
+        "type": "object"
+      },
+      "SpendControlsOut": {
+        "properties": {
+          "crew": {
+            "title": "Crew",
+            "type": "boolean"
+          },
+          "daily_usd": {
+            "title": "Daily Usd",
+            "type": "number"
+          },
+          "hold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpendHoldOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "enum": [
+              "frugal",
+              "normal",
+              "wild"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "mode_source": {
+            "enum": [
+              "home",
+              "config"
+            ],
+            "title": "Mode Source",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "today_usd": {
+            "title": "Today Usd",
+            "type": "number"
+          },
+          "week_usd": {
+            "title": "Week Usd",
+            "type": "number"
+          },
+          "weekly_usd": {
+            "title": "Weekly Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "today_usd",
+          "week_usd",
+          "daily_usd",
+          "weekly_usd",
+          "hold",
+          "mode",
+          "mode_source",
+          "crew"
+        ],
+        "title": "SpendControlsOut",
+        "type": "object"
+      },
+      "SpendDayOut": {
+        "properties": {
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "cost_usd",
+          "tokens"
+        ],
+        "title": "SpendDayOut",
+        "type": "object"
+      },
+      "SpendHoldOut": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "cap": {
+            "title": "Cap",
+            "type": "number"
+          },
+          "drained": {
+            "title": "Drained",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "used": {
+            "title": "Used",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "period",
+          "used",
+          "cap",
+          "at",
+          "drained"
+        ],
+        "title": "SpendHoldOut",
+        "type": "object"
+      },
+      "SpendModeIn": {
+        "properties": {
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "frugal",
+                  "normal",
+                  "wild"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          }
+        },
+        "title": "SpendModeIn",
+        "type": "object"
+      },
       "SpendOut": {
         "properties": {
           "cap_usd": {
@@ -11184,6 +11488,194 @@
           "cap_usd"
         ],
         "title": "SpendOut",
+        "type": "object"
+      },
+      "SpendRoleOut": {
+        "properties": {
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cost_usd",
+          "tokens",
+          "agents",
+          "unpriced",
+          "role"
+        ],
+        "title": "SpendRoleOut",
+        "type": "object"
+      },
+      "SpendTaskOut": {
+        "properties": {
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "cost_usd",
+          "tokens"
+        ],
+        "title": "SpendTaskOut",
+        "type": "object"
+      },
+      "SpendTotalsOut": {
+        "properties": {
+          "agents": {
+            "title": "Agents",
+            "type": "integer"
+          },
+          "by_source": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "By Source",
+            "type": "object"
+          },
+          "cache_read_tokens": {
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input_tokens",
+          "output_tokens",
+          "cache_read_tokens",
+          "cache_write_tokens",
+          "tokens",
+          "cost_usd",
+          "unpriced",
+          "agents",
+          "by_source"
+        ],
+        "title": "SpendTotalsOut",
+        "type": "object"
+      },
+      "SpendViewOut": {
+        "properties": {
+          "by_account": {
+            "items": {
+              "$ref": "#/components/schemas/SpendAccountOut"
+            },
+            "title": "By Account",
+            "type": "array"
+          },
+          "by_role": {
+            "items": {
+              "$ref": "#/components/schemas/SpendRoleOut"
+            },
+            "title": "By Role",
+            "type": "array"
+          },
+          "by_task": {
+            "items": {
+              "$ref": "#/components/schemas/SpendTaskOut"
+            },
+            "title": "By Task",
+            "type": "array"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "week"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "top": {
+            "items": {
+              "$ref": "#/components/schemas/SpendAgentOut"
+            },
+            "title": "Top",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/SpendTotalsOut"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/SpendDayOut"
+            },
+            "title": "Trend",
+            "type": "array"
+          }
+        },
+        "required": [
+          "period",
+          "start",
+          "end",
+          "totals",
+          "top",
+          "by_role",
+          "by_account",
+          "by_task",
+          "trend"
+        ],
+        "title": "SpendViewOut",
         "type": "object"
       },
       "StackCombinedOut": {
@@ -22207,6 +22699,214 @@
           }
         },
         "summary": "Read Scorecard"
+      }
+    },
+    "/api/spend": {
+      "get": {
+        "operationId": "read_spend_api_spend_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "day",
+                "week"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendViewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Spend"
+      }
+    },
+    "/api/spend/controls": {
+      "get": {
+        "operationId": "read_controls_api_spend_controls_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendControlsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Controls"
+      }
+    },
+    "/api/spend/lift": {
+      "post": {
+        "operationId": "lift_api_spend_lift_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendControlsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lift"
+      }
+    },
+    "/api/spend/mode": {
+      "post": {
+        "operationId": "set_mode_api_spend_mode_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpendModeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendControlsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Mode"
       }
     },
     "/api/stack-reviews": {
