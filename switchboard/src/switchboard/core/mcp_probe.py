@@ -178,7 +178,8 @@ def _kill(proc: asyncio.subprocess.Process) -> None:
 
 
 async def _probe_stdio(d: ServerDef, timeout: float, cap: int) -> list[dict[str, Any]]:
-    assert d.command is not None
+    if d.command is None or not os.path.isabs(d.command):
+        raise _fail("the server's command is not an absolute path", d)
     try:
         proc = await asyncio.create_subprocess_exec(
             d.command,

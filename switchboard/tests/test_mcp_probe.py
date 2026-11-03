@@ -202,3 +202,8 @@ def test_http_cap_and_bad_names():
 
     with pytest.raises(ProbeError, match="name agents cannot call"):
         run(probe(_url(), transport=_http(bad)))
+
+
+def test_relative_command_never_runs():
+    with pytest.raises(ProbeError, match="absolute"):
+        run(probe(ServerDef("x", "stdio", "python3", (), None, {}, None)))
