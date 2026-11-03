@@ -107,7 +107,7 @@ test("servers installed from chat are listed per scope", async () => {
       }),
   });
   renderPage(<Integrations />);
-  const table = await screen.findByRole("table", { name: "Installed MCP servers" });
+  const table = await screen.findByRole("table", { name: "Servers installed from chat" });
   expect(table.querySelector("img")).toBeNull();
   expect(table).toHaveTextContent(`sentry${HOSTILE}`);
   expect(table).toHaveTextContent("jams on app");

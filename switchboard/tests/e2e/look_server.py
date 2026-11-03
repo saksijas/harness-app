@@ -89,6 +89,10 @@ a note, and an archived jam (rows only).
 050 Task 3: `POST /_test/situation_world` -> `{phone|desktop: {task, run,
 title}}`: per browser project, a manual task whose run failed after its
 Bash call `uv run pytest -q` exited 1, its failure question waiting.
+049 Task 12: `POST /_test/mcp_install_world` -> `{phone|desktop: {id,
+name}}`: per browser project, an orchestrator install of an https MCP
+server waiting for its `Authorization` header; the daemon's probe is a
+fake that lists `search` (read-only) and `create_issue`.
 048 Task 6: `POST /_test/agents_world` -> `{phone|desktop: {run, title, ask,
 judge}}`: per browser project, an idle build run with a transcript, an
 answered ask about it and a short PR-judge session (rows only).
@@ -776,6 +780,37 @@ def seed_situation(core: Core) -> dict[str, dict[str, str]]:
 
 
 # end 050 Task 3
+
+
+# 049 Task 12
+def seed_mcp_installs(installer: Any) -> dict[str, dict[str, str]]:
+    """{who: {id, name}}: per browser project, a drafted orchestrator
+    install of an https server that needs its Authorization header. The
+    probe is a fake (no network): it lists one read-only and one write tool."""
+    from switchboard.core import mcp_pins
+    from switchboard.core.mcp_install_draft import Draft
+
+    async def probe(d: Any) -> list[dict[str, Any]]:
+        return [
+            {"name": "search", "read_only": True},
+            {"name": "create_issue", "read_only": False},
+        ]
+
+    installer._prober = probe
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        name = f"sentry-{who}"
+        d = mcp_pins.ServerDef(
+            name, "http", None, (), "https://mcp.sentry.dev/mcp", {}, None,
+            {"Authorization": ""},
+        )  # fmt: skip
+        draft = Draft(name, "@orchestrator", mcp_pins.canonical(d), None, False)
+        row = installer.start(draft, "m_look")
+        out[who] = {"id": row.id, "name": name}
+    return out
+
+
+# end 049 Task 12
 
 
 def seed_agents(core: Core) -> dict[str, dict[str, str]]:
@@ -1575,6 +1610,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return situation_rows
 
     # end 050 Task 3
+    # 049 Task 12
+    mcp_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/mcp_install_world")
+    async def mcp_install_world() -> dict[str, dict[str, str]]:
+        if not mcp_rows:
+            mcp_rows.update(seed_mcp_installs(app.state.manager.mcp_installer))
+        return mcp_rows
+
+    # end 049 Task 12
 
     @control.post("/workspace_say")
     async def workspace_say(body: dict[str, Any]) -> dict[str, int]:
