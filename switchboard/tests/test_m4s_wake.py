@@ -261,12 +261,18 @@ def test_every_orchestrator_tool_is_classified() -> None:
     assert tail[-4:-2] == ("note", "notebook_read")
     assert tail[-5] == "push_branch"
     # 031 Task 14, a deliberate change: amend_delivery went with Deliver.
-    assert tail[-9:-5] == (
+    # 050 Task 9, a deliberate change: the card's three actions after resume,
+    # user-wake tools (D12).
+    assert tail[-12:-5] == (
         "pause_delivery",
         "resume_delivery",
+        "retry_task",
+        "resume_task",
+        "start_over_task",
         "read_task_notes",
         "progress",
     )
+    assert {"retry_task", "resume_task", "start_over_task"} <= policy.USER_WAKE_TOOLS
     # end 031 Task 3
     # end 031 Task 2
     # end Orchestrator control

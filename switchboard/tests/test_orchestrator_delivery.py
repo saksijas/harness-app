@@ -471,6 +471,10 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # Orchestrator control, a deliberate change: refused too.
         "pause_delivery": {"task_id": task_id},
         "resume_delivery": {"task_id": task_id},
+        # 050 Task 9, a deliberate change: refused too.
+        "retry_task": {"task_id": task_id},
+        "resume_task": {"task_id": task_id},
+        "start_over_task": {"task_id": task_id},
         "read_task_notes": {"task_id": task_id},
         "progress": {},
         # end Orchestrator control

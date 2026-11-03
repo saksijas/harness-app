@@ -428,6 +428,39 @@ def base_edit(state: dict, argv: list[str]) -> bool:
     )
 
 
+# 050 Task 8: Core's close of a started-over task's PR, allowed only when
+# the world sets `pr_close` (like `pr_edit`); the PR's state is CLOSED and
+# the comment kept in `closed_comments`.
+def pr_close_allowed(state: dict, argv: list[str]) -> bool:
+    return (
+        bool(state.get("pr_close"))
+        and argv[:2] == ["pr", "close"]
+        and len(argv) == 5
+        and argv[2].isdigit()
+        and argv[3].startswith("--repo=")
+        and argv[4].startswith("--comment=")
+    )
+
+
+def pr_close(state: dict, argv: list[str]) -> int:
+    if fail(state, "close") == "error":
+        return error()
+    slug, number = flag(argv, "--repo"), int(argv[2])
+    for pr in state["prs"]:
+        if pr["number"] == number and same(pr.get("repo", slug), slug):
+            pr["state"] = "CLOSED"
+            state.setdefault("closed_comments", []).append(
+                {"number": number, "comment": flag(argv, "--comment")}
+            )
+            save(state)
+            return 0
+    print("no pull requests found", file=sys.stderr)
+    return 1
+
+
+# end 050 Task 8
+
+
 def pr_edit(state: dict, argv: list[str]) -> int:
     if fail(state, "edit") == "error":
         return error()
@@ -448,6 +481,8 @@ def pr_edit(state: dict, argv: list[str]) -> int:
 def forbidden(state: dict, argv: list[str]) -> bool:
     cmd = argv[:2]
     if base_edit(state, argv):  # stacked PRs Task 4
+        return False
+    if pr_close_allowed(state, argv):  # 050 Task 8
         return False
     # P2b Task 2
     if p2b_post(argv) is not None:
@@ -1023,6 +1058,8 @@ def main(argv: list[str]) -> int:
             return pr_create(state, argv)
         if base_edit(state, argv):  # stacked PRs Task 4
             return pr_edit(state, argv)
+        if pr_close_allowed(state, argv):  # 050 Task 8
+            return pr_close(state, argv)
         # P3 Task 2
         if (
             cmd == ["pr", "list"]

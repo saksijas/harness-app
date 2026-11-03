@@ -1236,6 +1236,10 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         # Orchestrator control
         "pause_delivery": [{"task_id": task}],
         "resume_delivery": [{"task_id": task}],
+        # 050 Task 9: the card's actions (user-wake tools)
+        "retry_task": [{"task_id": task}],
+        "resume_task": [{"task_id": task}],
+        "start_over_task": [{"task_id": task}],
         "read_task_notes": [{"task_id": task}, {"task_id": task, "name": "brief"}],
         "progress": [{"task_id": task}, {}],
         # end Orchestrator control

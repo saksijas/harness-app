@@ -3801,3 +3801,5 @@ main { overflow-wrap: anywhere; }
 .situation-explain-text { margin: 0; white-space: pre-wrap; }
 .situation-error { color: var(--danger); margin: 0; }
 /* end 050 Task 3 */
+/* 050 Task 10 */
+.situation-keep-plan { display: flex; gap: var(--s1); align-items: center; margin-top: var(--s2); }

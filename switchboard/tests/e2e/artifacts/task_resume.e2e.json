@@ -1,0 +1,18 @@
+{
+  "worlds": {
+    "resume_stopped_run": [
+      {
+        "how": "resumed_run",
+        "prompt": "You were stopped; continue from where you were.",
+        "same_session": true,
+        "step": "1 Resume made a new run on the old session"
+      },
+      {
+        "fresh_session": true,
+        "restated": true,
+        "step": "2 a refused resume fell back to the restated prompt",
+        "tail": true
+      }
+    ]
+  }
+}
