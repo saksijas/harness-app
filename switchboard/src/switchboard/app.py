@@ -1018,6 +1018,7 @@ def build(
             config_hint=config_hint,  # M3c Task 10 fixes
             engine=engine,  # M4 Task 17
             linear=lambda: getattr(app.state, "linear", None),  # M4L Task 11
+            ask_client=lambda: getattr(app.state, "ask_client", None),  # 048 Task 4
         ),
         prefix="/api",
     )

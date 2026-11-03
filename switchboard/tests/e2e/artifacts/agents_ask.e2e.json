@@ -1,0 +1,20 @@
+{
+  "worlds": {
+    "ask_running_run": [
+      {
+        "ask_transcript": [
+          "user",
+          "system",
+          "assistant"
+        ],
+        "run_rows_added": 0,
+        "second_open_ask": 409,
+        "step": "1 asked a running run: answered in its own session"
+      },
+      {
+        "status": 429,
+        "step": "2 the daily cap refuses the third ask"
+      }
+    ]
+  }
+}
