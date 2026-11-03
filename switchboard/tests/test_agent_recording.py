@@ -18,6 +18,7 @@ import json
 from claude_agent_sdk import AssistantMessage, TextBlock, ToolUseBlock
 
 from switchboard.core import agent_sessions as ag
+from switchboard.core import chat_sessions
 from switchboard.orchestrator.agent import (
     AGENT_CHAT_KEY,
     SESSION_KEY,
@@ -79,7 +80,10 @@ async def test_new_sid_ends_old_row(core) -> None:
     orch, _ = make(core, brain)
     await orch.handle(WakeEvent("user_message", "x"))
     # the chat moves to another session (a reset, a move, 051's New session)
-    core.set_kv(SESSION_KEY, "s-other")
+    # 051: the session id lives on the current chat session (kv mirrors it)
+    chat_sessions.set_runtime(
+        core, chat_sessions.current(core).id, "s-other", None
+    )  # fmt: skip
     await orch.handle(WakeEvent("user_message", "y"))
     old, new = sessions(core)
     assert (old["status"], new["status"]) == ("done", "running")
