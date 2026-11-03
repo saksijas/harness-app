@@ -17,10 +17,10 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 050, 049, 028, 030, 053, 034 (the gate), 052, 054 | M to L | 047, 051, 048 and the nav shipped; one item at a time |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 034 (the gate: live checks), 052, 054 | M to L | queue code shipped 2026-11-03; 034 live checks are the operator's |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 029 idea; 028 and 030 shipped |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
-0. **Next up (operator, 2026-11-03):** 047 Jam, 051 chat sessions, the nav reorganization and 048 Agents shipped. Then 050 (every task explains itself and can be restarted), 049 (install MCPs from chat), 028 and 030, then 053 (make the failing Look specs pass). After that, **034 is the gate**: its live checks must pass before any more autonomy. Then 052 (Switchboard runs under crew) and 054 (the protocol loop), and only then does Switchboard build Phase 4 onward itself across the operator's accounts. The rest of the order below still applies after these.
+0. **Next up (operator, 2026-11-03):** the whole build queue shipped on 2026-11-03: 047, 051, the nav reorganization, 048, 050, 049, 028, 030, 053, and 034's code (#165). Now **034 is the gate**: its live checks must pass before any more autonomy. Then 052 (Switchboard runs under crew) and 054 (the protocol loop), and only then does Switchboard build Phase 4 onward itself across the operator's accounts. The rest of the order below still applies after these.
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -73,43 +73,12 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ## Next up (operator priority, 2026-11-03)
 
-**Why.** The operator wants to think out loud about one repo with an agent and come away with a spec or a note, outside the orchestrator chat. They also want to open any agent Switchboard started, read what it is doing, and ask it things, all in a terminal-style chat. After these come three quality items from phase 4: [028](#028--failures-classified-against-the-base-commit), [030](#030--context-hand-off-before-auto-compact) and [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics).
+**Why.** The operator wants to think out loud about one repo with an agent and come away with a spec or a note, outside the orchestrator chat. They also want to open any agent Switchboard started, read what it is doing, and ask it things, all in a terminal-style chat. After these came the phase 4 quality items 028 and 030 (both shipped) and [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics), the gate.
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [050](#050--every-task-explains-itself-and-can-be-retried-or-started-over) | Every task explains itself and can be retried or started over | idea | M | 048 (the agent view) |
-| [053](#053--make-the-failing-look-specs-pass) | Make the failing Look specs pass (tier 2: CI and stage health) | idea | S to M | none |
 | [052](#052--fleet-rules-for-switchboard-built-work) | Fleet rules for Switchboard-built work: Switchboard runs under crew | idea | S to M | crew v1 (saksijas/crew), 034 gate |
 | [054](#054--protocol-loop-switchboard-measures-tunes-and-versions-its-own-rules) | Protocol loop: Switchboard measures, tunes and versions its own rules | idea | M | 052, 034 gate, 008 evals |
-| [049](#049--install-an-mcp-server-from-chat) | Install an MCP server from chat | idea | M | M4S MCP pins (shipped), 012 later |
-
-### 050 — Every task explains itself and can be retried or started over
-
-**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M.
-
-**Problem.** In the operator's words: *"We have those tasks but I don't see anything that describes or helps me understand what's going on, and if a task fails or is stopped I can't reset it or start all over again."* Today the Workspace shows a raw transcript, not an explanation. The web UI has no Retry, Restart or Resume button: only Queue, Close, Take over and Hand back (`web/api.py`, `web/workspace_api.py`). The only way back is asking the orchestrator (`retry_step`, `resume_delivery`), and that only covers some cases.
-
-**Idea.**
-- **A "what is going on" card** at the top of every task and agent view, written by Core from its own data (stage, step, run states, last tool lines, the failure's error and exit code), not by a model: *Doing now*, *Done so far*, *Why it stopped* (failed: the error in plain words with the failing command; stopped: who stopped it and when), and *What you can do*. An **Explain** button may add a short model summary of the transcript, marked as such.
-- **Three buttons** on a failed or stopped task, each a Core action with a confirm:
-  - **Retry**: rerun the failed step on the same branch and worktree, with the failure fed into the prompt;
-  - **Resume**: continue a stopped or paused task where it was;
-  - **Start over**: a new attempt of the same brief from fresh main on a new branch; the old attempt stays as history and its PR (if any) is closed with a link to the new one.
-- The same three are orchestrator tools, so "start that over" in chat does the same thing.
-
-**Done looks like.** A failed composed task shows "Failed at build step 3: `pytest` exited 1 (2 failures in test_x.py)" and the three buttons. Start over gives a new run on a new branch within a few seconds, and the task page links both attempts.
-
-**Open questions.**
-- Start over: keep the approved plan, or re-plan from the brief? (Default: ask, with "keep the plan" first.)
-- Retry limit per task before it asks the operator (default 3)?
-
-### 053 — Make the failing Look specs pass
-
-**Status:** idea. **Added:** 2026-11-03. **Effort:** S to M. **Tier 2** (in the crew-protocol sense: it protects CI and stage health), so it ranks above any new feature.
-
-**Problem.** About 22 Look (Playwright) checks fail on main and have been treated as notes by every build today: `look-chat` (desktop permission rows), `look-cli-chat`, `look-workspace` (a `runs.id` UNIQUE error in the test world), `look-card`, `look-wide`, and an axe rule on scrollable markdown tables. A red suite that everyone has learned to ignore hides real regressions.
-
-**Done looks like.** Every Look spec passes on main at phone and desktop width, in light and dark. A known flake is fixed, not skipped.
 
 ### 052 — Fleet rules for Switchboard-built work
 
@@ -189,28 +158,6 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 **Open questions.**
 - Which defaults are knobs and which stay fixed? (Default: anything an agent picked as "D" or "P" in a plan is a knob candidate. Security and Rule-of-Two settings are never knobs.)
 - Does the scorecard live in Switchboard's UI, in crew's status, or both? (Default: both, with Switchboard as the source.)
-
-### 049 — Install an MCP server from chat
-
-**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M.
-
-**Problem.** In the operator's words: *"I wanna be able to install MCPs directly in chat."* Today an MCP server reaches an agent only by hand. A repo opts in (`allow_mcp`), the operator pins each server with `switchboard repo mcp-pin` (`core/mcp_pins.py`), and the orchestrator's `change_config` can only toggle claude.ai connectors (`connectors.claude`).
-
-**Idea.**
-- In the orchestrator chat or a jam, the operator says "install the X MCP" or pastes a URL, a command or a `.mcp.json` snippet. The orchestrator drafts an **install card**: name, transport (stdio or URL), command or URL, env keys (values asked for separately and kept in Core's secret store, never in chat), which agents get it (orchestrator, jam, builders of a repo), and the tools it lists.
-- Core does the install, not the agent. It runs the server once in a sandbox to list its tools, writes the definition, pins it, and shows the card for **one tap to approve**. Nothing loads before the tap.
-- OAuth servers: the card carries the sign-in link; Core holds the token.
-- Remove and re-pin are the same card with a diff.
-
-**Rules it must keep (M4S).** No unpinnable launcher (`npx`, `uvx`, `bunx`, `sh -c` downloads). Chat offers to install the package to a fixed path first and pin that binary. A server never reaches a builder that holds untrusted input and can also send data out unless the Rule of Two check allows it (`security/rule_of_two.py`). Untrusted text (a pasted README) never installs anything by itself; only the operator's own message starts an install.
-
-**Done looks like.** "Install the Sentry MCP for the jam on repo X" ends in an approve card. After the tap, the next jam session lists Sentry's tools, and doctor shows the new pin.
-
-**Open questions.**
-- Scope default: only the asking chat (orchestrator or that jam), or every agent on the repo?
-- Fold into 012 (tool gateway: agents reach tools through Core) now, or ship the direct install first?
-
----
 
 ## Phase 0: prove v1.0.0 live
 
@@ -343,9 +290,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | ready | S to L | 008 (shipped) for W5 |
 | [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | idea | M | 015 (checklist), 008 (shipped) to judge it |
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | idea | S | none |
-| [028](#028--failures-classified-against-the-base-commit) | Failures classified against the base commit (inherited, regression, flaky, broken) | idea | M | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
-| [030](#030--context-hand-off-before-auto-compact) | Context hand-off before auto-compact | idea | S to M | 015 W3 (the resume note) |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
 | [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
@@ -473,28 +418,6 @@ If an agent's turn ends with "shall I...?" or a recommendation it did not carry 
 
 ---
 
-### 028 — Failures classified against the base commit
-
-**Status:** idea. **Value:** high. **Effort:** M. **Added:** 2026-10-15. **Source:** agentico `internal/agent/verification_executor.go`, `testing_contract_baseline.go` ([review](../research/reports/2026-10-15-agentico-review.md)).
-
-**Problem.** When a required validation command fails, Core cannot tell whether the candidate broke it or `main` was already red. The Builder then spends correction cycles on failures it did not cause, and the reviewer sees noise.
-
-**Idea.** On a failed required command, Core re-runs that command once at `base_sha`, in the same offline validation sandbox on a detached checkout, and classifies each failure:
-- **inherited:** it fails the same way at base;
-- **regression:** base passes, and a confirming re-run of the candidate fails again;
-- **flaky:** base passes and the confirming re-run passes;
-- **broken command:** it cannot run at either commit (a missing tool, a bad argv).
-
-Only regressions go into the correction prompt and block the review. Inherited and flaky failures are shown to the reviewer and the operator as notes, never as a skip or xfail list. A broken command is the operator's to fix in `repos.yaml`.
-
-**Done looks like.** A delivery on a repo whose `main` is red goes through review with "inherited: N failures" on the task page, and corrections only ever name regressions. The receipts record the class and the base result.
-
-**Open questions.**
-- Is a failure signature (test ids) enough to call two failures "the same way", or are exit codes enough at first?
-- Should an inherited failure be raised to the operator once per repo (main is red), rather than once per delivery?
-
----
-
 ### 029 — A pass that admits a failure is not a pass
 
 **Status:** idea. **Value:** medium. **Effort:** S. **Added:** 2026-10-15. **Source:** agentico `internal/agent/report_integrity.go` ([review](../research/reports/2026-10-15-agentico-review.md)).
@@ -508,22 +431,6 @@ Only regressions go into the correction prompt and block the review. Inherited a
 **Open questions.**
 - Fits CC4's post-filter. Land it there, or alone first, as the cheaper step?
 - Measure the false positives on Phase 3's review evals before turning it on.
-
----
-
-### 030 — Context hand-off before auto-compact
-
-**Status:** idea. **Value:** medium. **Effort:** S to M. **Added:** 2026-10-15. **Source:** agentico `internal/agent/implement.go` (the hand-off at 60% context use) ([review](../research/reports/2026-10-15-agentico-review.md)).
-
-**Problem.** Long build turns reach the model's auto-compact. A compacted session loses detail in the middle of the work, and the summary is the model's own, not the Builder's notes.
-
-**Idea.** Core watches each build run's context use, which the runtime reports per turn. Past a threshold (60% by default, below the auto-compact point), Core tells the Builder in its next message to commit what exists, write the resume note from 015 W3 (what is unfinished, and the command that resumes it), and end the turn. Core then continues in a fresh session of the same persona, with the plan, the resume note and the diff so far. The run's caps and the heartbeat carry over, and a hand-off is a task event.
-
-**Done looks like.** A fake runtime that reports rising context use gets exactly one hand-off message, and the fresh session starts with the note. A real long build (Phase 0 style live check) finishes without an auto-compact.
-
-**Open questions.**
-- Codex reports context use differently. Should it be Claude only at first?
-- Should the threshold be a per-persona setting, or one setting in `delivery:`?
 
 ---
 
@@ -617,7 +524,7 @@ Brainstorm after Pair lands.
 
 ### 034 — Prove it live: a week of real Pair use, the eval baseline, attention metrics
 
-**Status:** ready (after the Pair build). **Effort:** M (mostly operator time). **Order:** before 031.
+**Status:** code shipped (#165: the gate checklist G1–G6 plus L1-030 and L3-030, interrupts per day, the Gate tile and tab on Home, `switchboard gate`, Telegram `/gate`, and the `record_gate_result` tool). **Waiting on:** the operator running the eight live checks and recording them on the Gate tab. **Effort:** M (mostly operator time).
 
 **Problem.** Phases 2b, 2c, 2e, 3, 5a and Pair shipped with their Phase 0 live checks still open, and the eval baseline (L-P3) has never run. The 2026-10-19 bugs came from real use, not from tests:
 - a run that sat for 20 h without a session;
@@ -1557,3 +1464,8 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **051 Orchestrator chat sessions:** shipped (PRs #145, #146). Chat has a New session button and past sessions in a sidebar (the shared `SessionSidebar`). A past session resumes, or starts a fresh session seeded with a summary. Telegram `/new` works, and old messages are filed under "Before sessions". [Spec](../specs/2026-11-03-051-orchestrator-chat-sessions-design.md), [plan](../plans/2026-11-03-051-plan.md), [execution record](../plans/2026-11-03-051-execution.md).
 - **Nav reorganization:** shipped (PR #147). The rail is Home (Needs you, Activity), Agents (Tasks, Sessions, Worktrees, Issues), Chat, Jam and Settings; old links redirect.
 - **048 Agents tab and terminal look:** shipped (PRs #149–#151). The agent registry covers runs plus orchestrator turns, the judge, the labeller and asks. The All agents tab has an agent view with Ask (the agent is not interrupted) and Steer. The terminal look is on desktop and the hybrid look on phones, with a setting. [Spec](../specs/2026-11-03-048-050-agents-and-task-recovery-design.md), [plan](../plans/2026-11-03-048-plan.md), [execution record](../plans/2026-11-03-048-execution.md).
+- **050 Every task explains itself; Retry, Resume, Start over:** shipped (PRs #152–#154). A situation card is built from Core data: doing now, done so far, why it stopped (the failing command and exit code), and Explain. Retry respawns a failed agent; Resume continues a stopped run; Start over makes a new attempt from fresh main, with the plan kept or replanned and the old PR closed. All three are also orchestrator tools, and `stop(by=)` records who stopped a run. [Plan](../plans/2026-11-03-050-plan.md), [execution record](../plans/2026-11-03-050-execution.md).
+- **049 Install an MCP server from chat:** shipped (PRs #156–#160). It installs from a URL, a command, a snippet or a package, turning `npx` and `uvx` lines into pinned packages. An approve card takes the secrets as password fields; Core probes the server, pins it and loads it for the orchestrator, jams or builders. It also has `remove_mcp`, a doctor check and a Settings card. [Plan](../plans/2026-11-03-049-plan.md), [execution record](../plans/2026-11-03-049-execution.md).
+- **028 Failures classified against the base commit:** shipped (PR #161). A failed check is re-run at the base commit and classed as a regression, inherited, flaky, a broken command or unclassified. Only regressions read as failures to fix; the operator is told once about inherited failures and broken commands. [Spec](../specs/2026-11-03-028-failure-classes-design.md), [execution record](../plans/2026-11-03-028-execution.md).
+- **030 Context hand-off before auto-compact:** shipped (PR #162). At 60% context use the builder commits, writes a resume note and ends its turn; it then continues in a new run with a fresh session, recorded as a `rotate:context` stop. It works for Claude and for Codex's main thread. [Spec](../specs/2026-11-03-030-context-handoff-design.md), [execution record](../plans/2026-11-03-030-execution.md).
+- **053 Look specs green:** shipped (PR #163, plus #164 for two vitest failures). The Look specs went from 33 failures to 0 and pass in any order. It fixed 8 product bugs: keyboard access to scrollable tables, heading levels, diff line numbers, messages to old runs, a confirm dialog answering on an outside click, the Details panel overflow, Chat on a phone, and the issues cache.

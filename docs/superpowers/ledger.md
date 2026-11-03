@@ -179,6 +179,29 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | actual | |
 | gap and cause | |
 
+### Build queue, 2026-11-03 (one item at a time, one agent per item, light tests)
+Actual wall-clock is from the plan or first build commit to the last PR opened, taken from git and the PRs. Estimates written before the build are marked "(pre)"; the others were written after the build started.
+
+| item | tasks | estimate | actual | PRs | notes |
+| --- | --- | --- | --- | --- | --- |
+| 047 Jam | 9 | 3.5–4h (post) | ~1h10m | #139–#142 | see its own section |
+| 051 Chat sessions | 5 | 1.5–2h (pre) | ~35 min | #145, #146 | 6 fix rounds; conflicted with the nav PR, restacked by the main session |
+| Nav reorganization | ~3 | not estimated | ~15 min | #147 | Sonnet; a stash mix-up across worktrees, nothing lost |
+| 048 Agents + terminal look | 9 | 1.5–2h (pre) | ~40 min | #149–#151 | restack onto 051 by one agent (~8 min) |
+| 050 Situation card, Retry, Resume, Start over | 10 | 1.5–2h (pre) | ~35 min | #152–#154 | left two pinned tests red on main (tool count, prompt hash); fixed inside 049's stack |
+| 049 MCP install from chat | 12 | ~2h (pre) | ~55 min | #156–#160 | security self-review found and fixed 5 leaks |
+| 028 Failure classes | 5 | ~45 min (pre) | ~15 min | #161 | stacked on 049 so migrations 33 and 34 land in order |
+| 030 Context hand-off | 4 | ~45 min (pre) | ~15 min | #162 | design change: a new run instead of reviving a stopped one |
+| 053 Look specs green | — | not estimated | ~1h40m | #163, #164 | 33 failures → 0, 8 product bugs fixed; about 10 full Look runs at 4–5 min each |
+| 034 Gate (code part) | 8 | ~45 min (pre) | ~20 min | #165 | the 8 live checks are the operator's |
+
+**Gap and cause:** the actuals ran about 2.5–3× faster than the estimates. One agent per item built natively and reviewed each task before the next, with specs and plans written in the morning and light tests. The cost moved to three places:
+- **Integration.** Restacks after squash merges, migration ordering, and pinned tests broken by one PR and fixed in another. The main session did this captain work by hand, about 1h in total.
+- **Look runs.** These were the slowest checks.
+- **No live checks.** Nothing was checked live (the 034 gate).
+
+**Tokens:** about 0.2–0.5M reported per item agent, about 3.5M for the day across agents.
+
 ## Rates (update as data comes in)
 
 - **A clean wave** of 3–6 parallel tasks: **~25–50 min** for small tasks (M4L), **~1–1.75h** for M4-sized tasks.
@@ -187,6 +210,7 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 - **Security fix round:** M4S's took **~2h with 5 parallel fix agents** after a NOT READY verdict; budget 2–3h when the review finds a Critical.
 - **Tokens per task agent:** **35–80M** (120–220 calls, each re-reading a 300–450k context) with full-document briefs on Opus; slim briefs on Sonnet ran **140–280k** reported tokens for a docs task (M4R Task 17, M4S final docs).
 - **M5 (slim briefs, Sonnet for 12 of 29 agents, waves merged on a side branch):** ~11M tokens per agent on average; 19 build tasks plus a wave review, two final reviews and a 3-group fix round in **~4h** wall-clock. Use this as the rate for well-planned milestones: about **13 minutes and 11M tokens per task**.
+- **The build queue of 2026-11-03:** about **15–55 min per item** (4–12 tasks) with one agent per item, plus about 10–20 min of the main session's captain work per item when stacks or migrations interact. Look-heavy work runs at about 4–5 min per full suite run.
 - **One agent built natively with small fenced tasks (047 Jam, 2026-11-03):** about **8 min a task including per-task review**, and ~0.5M reported tokens for 9 tasks. It is much cheaper than per-task subagents, but the touched tier is not a 5-minute check when shared modules change.
 
 ## Lessons
@@ -204,3 +228,6 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 11. **Merge waves on a side branch while the gate runs on the integration branch,** then fast-forward. No wave waits for a 20–30 minute gate.
 12. **The touched tier is not always light.** A change to `core/runs.py` or the persona seed selects about 340 test files. That ran 45+ min and was stopped at 6% (047). Plan tasks so shared-module changes are small and fenced, and say up front which test files prove them, instead of relying on the touched tier.
 13. **Record the estimate before the build, every time.** 047 started without one and had to be estimated afterwards.
+14. **Squash merges break stacks.** After the bottom of a stack is squash-merged, rebase the next branch with `--onto origin/main <old base>`, never a plain rebase. Merging a stack top-down (each PR into its base, the bottom one into main last) avoids the problem entirely.
+15. **A PR that changes a pinned list must update the pin in the same PR.** 050 added three orchestrator tools and left the tool-count and prompt-hash pins red on main. Pin tests belong in each item's named tests.
+16. **Order migrations by stacking.** Two open PRs with migrations 33 and 34 are stacked, so 34 can never land first.
