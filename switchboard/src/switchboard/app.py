@@ -243,6 +243,14 @@ def build(
     connector_approvals.expire_pending()
     manager.connector_approvals = connector_approvals
     # end Connectors Task 3
+    # 049 Task 6: MCP servers installed from chat; a check that was running
+    # when the daemon stopped fails (Retry on the card).
+    from switchboard.core.mcp_installs import McpInstaller
+
+    mcp_installer = McpInstaller(core, config)
+    mcp_installer.expire_on_start()
+    manager.mcp_installer = mcp_installer
+    # end 049 Task 6
     # M4R Task 5: the heartbeat (check_stalls in the tick) measures process
     # CPU with the host's probe unless one is injected.
     manager.heartbeat.probe = (
@@ -1041,6 +1049,15 @@ def build(
         dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
     )
     # end Connectors Task 3
+    # 049 Task 6: the MCP install cards, behind the same guards
+    from switchboard.web.mcp_installs_api import mcp_installs_router
+
+    app.include_router(
+        mcp_installs_router(mcp_installer),
+        prefix="/api",
+        dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
+    )
+    # end 049 Task 6
     # Orchestrator push_branch: the agent/CI push question's Allow / Deny
     from switchboard.web.push_ci_api import push_ci_router
 
@@ -1075,6 +1092,7 @@ def build(
     app.state.transcript_streams = run_live  # workspace Task 2
     app.state.presence = presence  # Pair Task 3
     app.state.connector_approvals = connector_approvals  # Connectors Task 3
+    app.state.mcp_installer = mcp_installer  # 049 Task 6
     app.state.health = monitor  # M3c Task 3
     # P1 Task 7: later tasks register their jobs on it
     app.state.jobs = job_runner
