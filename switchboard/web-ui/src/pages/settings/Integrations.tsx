@@ -134,7 +134,7 @@ function InstalledMcp() {
       {rows.length === 0 ? (
         <p className="muted">No MCP server is installed from chat. Ask the orchestrator to install one.</p>
       ) : (
-        <table className="integrations-table small" aria-label="Installed MCP servers">
+        <table className="integrations-table small" aria-label="Servers installed from chat">
           <thead>
             <tr>
               <th scope="col">Server</th>
