@@ -780,7 +780,7 @@ def build(
     # 054 Task 3: the nightly scorecard report and the knob sync (crew on only)
     from switchboard.jobs import crew_jobs
 
-    crew_jobs.register(job_runner, config)
+    crew_jobs.register(job_runner, config, gh_runner=gh_runner or run_cmd)
     # end 054 Task 3
 
     async def tick_forever() -> None:

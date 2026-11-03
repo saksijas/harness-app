@@ -90,6 +90,8 @@ async def test_off_registers_nothing_and_calls_nothing(core, config, fake):
 async def test_on_registers_both_and_the_sync_runs(core, on, fake):
     runner = JobRunner(core)
     crew_jobs.register(runner, on)
-    assert set(runner._jobs) == {"scorecard_report", "knobs_sync"}
+    assert set(runner._jobs) == {"scorecard_report", "knobs_sync", "protocol_proposals"}
+    # no GitHub login (gh_config_dir): the proposal pass does nothing
+    assert await crew_jobs.review_proposals(core, on, gh_runner=None) is None
     await crew_jobs.sync_knobs(core, EVENING, on.settings)
     assert "switchboard.tasks.retry_limit" in fake.knobs()

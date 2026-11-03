@@ -9,6 +9,9 @@ the jobs runner and registered only while `crew.enabled` is on.
   retry). A day not sent by midnight is not sent later.
 - `knobs_sync` (every 10 minutes): `knobs.sync`, register every knob and
   read crew's values back.
+- `protocol_proposals` (every 30 minutes): crew's rule-proposal PRs labelled
+  and judged by 008's evals (`protocol.review_proposals`); nothing without a
+  GitHub login (`gh_config_dir`).
 """
 
 import logging
@@ -22,6 +25,7 @@ log = logging.getLogger(__name__)
 
 REPORT_EVERY = timedelta(minutes=15)
 SYNC_EVERY = timedelta(minutes=10)
+PROPOSALS_EVERY = timedelta(minutes=30)
 REPORT_FROM = (22, 30)  # UTC; crew's learner runs from 23:00 UTC
 REPORTED = "scorecard.reported_day"
 
@@ -64,8 +68,26 @@ async def sync_knobs(core: Core, now: datetime, settings: Any) -> None:
         await knobs.sync(core, settings)
 
 
-def register(runner: Any, config: Any) -> None:
-    """Both jobs on `runner`, only while crew is on (D1)."""
+async def review_proposals(
+    core: Core, config: Any, *, gh_runner: Any, evals: Any = None
+) -> list[str] | None:
+    from switchboard.core import protocol
+    from switchboard.core.github import github_auth
+
+    auth = github_auth(config)
+    if not config.settings.crew.enabled or auth is None:
+        return None
+    return await protocol.review_proposals(
+        core, config, auth=auth, runner=gh_runner,
+        evals=evals or protocol.CliEvalRunner(config),
+    )  # fmt: skip
+
+
+def register(
+    runner: Any, config: Any, *, gh_runner: Any = None, evals: Any = None
+) -> None:
+    """The three jobs on `runner`, only while crew is on (D1)."""
+    from switchboard.core.github import run_cmd
     from switchboard.jobs.runner import Job
 
     if not config.settings.crew.enabled:
@@ -77,5 +99,15 @@ def register(runner: Any, config: Any) -> None:
     async def sync(core: Core, now: datetime) -> None:
         await sync_knobs(core, now, config.settings)
 
+    async def proposals(core: Core, now: datetime) -> None:
+        for p in (
+            await review_proposals(
+                core, config, gh_runner=gh_runner or run_cmd, evals=evals
+            )
+            or []
+        ):
+            log.warning("protocol proposals: %s", p)
+
     runner.register(Job("scorecard_report", REPORT_EVERY, report))
     runner.register(Job("knobs_sync", SYNC_EVERY, sync))
+    runner.register(Job("protocol_proposals", PROPOSALS_EVERY, proposals))
