@@ -16,6 +16,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - [4d. Improve: Switchboard working on itself](#4d-improve-switchboard-working-on-itself)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
    - [5a. Helpers](#5a-helpers)
+   - <!-- 047 -->[5c. Jam: thinking out loud about one repo](#5c-jam-thinking-out-loud-about-one-repo)<!-- end 047 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1056,6 +1057,24 @@ A working agent can ask for a helper. The tool is called `request_agent`, and it
 - **Home and the Tasks list:** helper side tasks do not crowd the lists. Home's "Moving" row leaves out helpers and drafts that wait on your Start (the Start decision already shows as a card), and the Tasks list tucks each helper under its parent with a "Helper" tag.
 
 The code is in `switchboard/src/switchboard/helpers/` (`store`, `decide`, `start`, `test_kind`, `proposals`, `cli`). Plan: [Phase 2c plan](docs/superpowers/plans/2026-10-14-switchboard-p2c-helper-agents.md).
+
+## 5c. Jam: thinking out loud about one repo
+
+<!-- 047 -->
+A **jam** is a chat about one repository with an agent that can read it and change nothing, kept apart from the orchestrator chat. You talk an idea through, then turn the conversation into a **spec**, a **note** or a **roadmap item**, which Core publishes as a draft PR or sends to the orchestrator as a brief. Spec: [2026-11-03-jam-design](docs/superpowers/specs/2026-11-03-jam-design.md); plan: [2026-11-03-jam-plan](docs/superpowers/plans/2026-11-03-jam-plan.md).
+
+**The agent.** Each jam is a plan-mode task (`origin: jam`) run by the seeded `jam` persona on Claude. Its checkout is a detached, read-only checkout of the repo's default branch at the jam's `base_sha`. Its run gets the helper tools (read, search, read-only Bash) and nothing else: no Write or Edit, no web, no gh, no MCP, no connectors, no full access, whatever the persona row says. Nothing it does wakes the orchestrator.
+
+**Sessions.** Every message is stored first. A live run gets it at once. Otherwise a new run starts and **resumes the stored session** on the account that holds it (the scheduler prefers that account). When the session cannot be resumed (that account is out, or the runtime refuses the session id), a fresh session starts. It is seeded with Core's recap of the stored transcript (the last 40 turns, at most 60 KB) and the latest drafts, all fenced as data, and the transcript shows "continued in a new session". With no free account the message waits and the queued run carries it. A jam quiet for 7 days has its idle run stopped and its checkout released. **Archive** does the same and makes the jam read-only until **Unarchive**. **Refresh to latest main** moves the checkout, and the next turn is told it moved.
+
+**Drafts.** **Spec / Note / Roadmap item** send the agent a Core-written turn with the kind's template, and the reply must be `switchboard.jam_output/1`. A bad reply gets one retry; a second one is kept as an "unformatted" note, so nothing is lost. Revising a draft makes the next version (every version is kept, with a diff). A draft is refused while the agent is answering, and your messages wait while a draft is being written, so the next turn is always the draft's.
+
+**Publishing.** **Publish** uses the plan docs PR's path (`workflow/docs_pr.publish_doc`): Core fetches, runs the secret scans, commits with git plumbing, pushes without force, and creates or adopts one draft PR per output, on `sb/jam-<jam>-<output>`. Specs go to the docs folder as `<date>-<slug>-design.md` and notes to `docs/notes/`. A roadmap item is inserted into `docs/superpowers/followups/README.md` before `## Done`, numbered after the highest item. **Send as task** posts the draft into the orchestrator chat as your message. **Download .md** is always there.
+
+**Where you see it.** The **Jam** place in the dashboard has the stored jams on the side, grouped by repo, with search, a state dot, output chips and a collapsed Archived group. On the right is a clean new jam (a repo picker and an empty `❯` composer) or a stored jam at `/jam/<id>`: its whole transcript, the composer and the Outputs panel. On a phone the sidebar is a drawer, and Chat | Outputs are tabs. API: `/api/jams` (see the spec's §7).
+
+The code is in `switchboard/src/switchboard/jams/` (`store`, `prompt`, `service`, `distil`, `publish`), with hooks in `core/runs.py` fenced `047`.
+<!-- end 047 -->
 
 ---
 
