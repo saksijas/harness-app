@@ -3,14 +3,17 @@
 // Core's; only Explain's answer is a model's, and it says so.
 import { useState } from "react";
 import { Link } from "react-router";
-import { useExplain, useExplainAnswer, useSituation } from "../../api/situation";
-import { kindChip } from "../../lib/situation";
+import { useExplain, useExplainAnswer, useRecoveryAction, useSituation } from "../../api/situation";
+import { CONFIRMS, cardButtons, kindChip } from "../../lib/situation";
+import { useConfirm } from "../ConfirmDialog";
 
 export function SituationCard({ taskId, runId }: { taskId: string; runId?: string | null }) {
   const situation = useSituation(taskId);
   const explain = useExplain();
   const [askId, setAskId] = useState<string | null>(null);
   const answer = useExplainAnswer(askId);
+  const recover = useRecoveryAction(taskId); // 050 Task 7
+  const { confirm, dialog } = useConfirm();
   const s = situation.data;
   if (!s) return null;
   const why = s.why_stopped;
@@ -52,6 +55,25 @@ export function SituationCard({ taskId, runId }: { taskId: string; runId?: strin
         </p>
       )}
       <div className="situation-actions">
+        {/* 050 Task 7: Retry, Resume (Start over: Task 10) */}
+        {cardButtons(s.actions)
+          .filter((b) => b.name !== "start_over")
+          .map((b) => (
+            <button
+              key={b.name}
+              type="button"
+              className={b.disabled ? "ghost" : "primary"}
+              disabled={b.disabled || recover.isPending}
+              title={b.title}
+              aria-describedby={b.disabled ? `why-${b.name}` : undefined}
+              onClick={() => {
+                const name = b.name as "retry" | "resume";
+                void confirm(CONFIRMS[name]).then((ok) => ok && recover.mutate(name));
+              }}
+            >
+              {b.label}
+            </button>
+          ))}
         {subject && (
           <button
             type="button"
@@ -63,7 +85,16 @@ export function SituationCard({ taskId, runId }: { taskId: string; runId?: strin
           </button>
         )}
       </div>
+      {cardButtons(s.actions)
+        .filter((b) => b.disabled && b.title && b.name !== "start_over")
+        .map((b) => (
+          <p key={b.name} id={`why-${b.name}`} className="small muted situation-why-not">
+            {b.label}: {b.title}
+          </p>
+        ))}
+      {recover.isError && <p className="small situation-error">{(recover.error as Error).message}</p>}
       {explain.isError && <p className="small situation-error">{(explain.error as Error).message}</p>}
+      {dialog}
       {askId && (
         <div className="situation-explain">
           <p className="small muted">model summary</p>

@@ -47,3 +47,22 @@ export function cardButtons(actions: SituationAction[]): CardButton[] {
       title: a.enabled ? undefined : (a.why_not ?? undefined),
     }));
 }
+
+// 050 Task 7: each action's confirm (Core runs it after the confirm)
+export const CONFIRMS: Record<ActionName, { title: string; consequence: string; confirmLabel: string }> = {
+  retry: {
+    title: "Retry this task?",
+    consequence: "The failed part runs again on the same branch, told why it failed.",
+    confirmLabel: "Retry",
+  },
+  resume: {
+    title: "Resume this task?",
+    consequence: "It continues where it stopped, in the same session when it can.",
+    confirmLabel: "Resume",
+  },
+  start_over: {
+    title: "Start this task over?",
+    consequence: "A new task starts from fresh main; this one is cancelled and its open PRs are closed.",
+    confirmLabel: "Start over",
+  },
+};

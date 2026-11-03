@@ -27,6 +27,11 @@ test("a failed task's card", async ({ page, request }, info) => {
     await expect(card).toContainText("$ uv run pytest -q");
     await expect(card).toContainText("exit 1");
     await expect(card.getByRole("button", { name: "Explain" })).toBeVisible();
+    // 050 Task 7: Retry offered (its failure question offers retry), Resume
+    // disabled with Core's reason
+    await expect(card.getByRole("button", { name: "Retry" })).toBeEnabled();
+    await expect(card.getByRole("button", { name: "Resume" })).toBeDisabled();
+    await expect(card).toContainText("Resume: nothing is stopped or paused");
     await checkPage(page, `situation task ${scheme} ${who}`);
     await shoot(page, "situation-task", scheme, who);
 

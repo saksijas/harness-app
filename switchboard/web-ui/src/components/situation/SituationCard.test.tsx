@@ -86,3 +86,47 @@ describe("SituationCard", () => {
     expect(await screen.findByRole("link", { name: "Fix login (attempt 2)" })).toHaveAttribute("href", "/tasks/t_2");
   });
 });
+
+// 050 Task 7: Retry and Resume
+describe("SituationCard buttons", () => {
+  const acts = [
+    { name: "retry", enabled: true, why_not: null },
+    { name: "resume", enabled: false, why_not: "nothing is stopped or paused" },
+  ];
+
+  it("shows Retry and Resume, a disabled one with its reason", async () => {
+    renderApp(<SituationCard taskId="t_1" />, { routes: { "GET /api/tasks/t_1/situation": () => json(card({ actions: acts })) } });
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(retry).toBeEnabled();
+    const resume = screen.getByRole("button", { name: "Resume" });
+    expect(resume).toBeDisabled();
+    expect(screen.getByText("Resume: nothing is stopped or paused")).toBeInTheDocument();
+  });
+
+  it("asks before it posts, then posts the action", async () => {
+    const { calls } = renderApp(<SituationCard taskId="t_1" />, {
+      routes: {
+        "GET /api/tasks/t_1/situation": () => json(card({ actions: acts })),
+        "POST /api/tasks/t_1/retry": () => json({ how: "answered" }),
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("The failed part runs again on the same branch");
+    expect(calls.some((c) => c.path === "/api/tasks/t_1/retry")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/tasks/t_1/retry")).toBe(true));
+  });
+
+  it("shows Core's refusal", async () => {
+    renderApp(<SituationCard taskId="t_1" />, {
+      routes: {
+        "GET /api/tasks/t_1/situation": () => json(card({ actions: acts })),
+        "POST /api/tasks/t_1/retry": () => json({ detail: "3 retries used: start over or ask in Chat" }, 409),
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("3 retries used: start over or ask in Chat")).toBeInTheDocument();
+  });
+});
