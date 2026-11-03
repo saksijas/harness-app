@@ -29,7 +29,10 @@ from switchboard.core.service import NotFound
 from switchboard.core.store import new_id
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from switchboard.config import Config
+    from switchboard.core.mcp_pins import Pin
     from switchboard.core.service import Core
 
 SUBJECT = "mcp_install"
@@ -416,3 +419,350 @@ def server_def(
 
 
 # end 049 Task 1
+
+
+# 049 Task 5: the state machine (spec §5).
+WORK_STATES = frozenset({"installing", "probing"})
+RESTARTED = "the daemon restarted while this was being checked; Retry"
+CHANGED = "it changed since it was checked; Retry"
+FIX = "re-install it from chat"
+
+
+def _bad_value(value: Any) -> bool:
+    return (
+        not isinstance(value, str)
+        or len(value.encode("utf-8")) > MAX_VALUE
+        or any(c in value for c in "\r\n\x00")
+    )
+
+
+def hashes_of(d: ServerDef, roots: "Sequence[Path]") -> dict[str, Any]:
+    """What approve compares and a pin stores. Blocking file IO."""
+    from switchboard.core import mcp_pins
+
+    path, digest, files = mcp_pins.hash_files(d, roots)
+    return {
+        "definition_sha256": mcp_pins.definition_sha256(d),
+        "env_sha256": mcp_pins.env_sha256(d),
+        "command_path": path,
+        "command_sha256": digest,
+        "file_args": files,
+    }
+
+
+def _pin_hashes(p: "Pin") -> dict[str, Any]:
+    return {
+        "definition_sha256": p.definition_sha256,
+        "env_sha256": p.env_sha256,
+        "command_path": p.command_path,
+        "command_sha256": p.command_sha256,
+        "file_args": list(p.file_args),
+    }
+
+
+class McpInstaller:
+    """Drives an install from its draft to `active` (or `removed`). The
+    probe and the package install are injectable for tests. Every error
+    text it stores or raises is one cleaned line with the install's values
+    redacted."""
+
+    def __init__(
+        self,
+        core: "Core",
+        config: "Config",
+        *,
+        prober: Any = None,
+        packager: Any = None,
+        roots: "Sequence[Path] | None" = None,
+    ) -> None:
+        self.core = core
+        self.config = config
+        self._prober = prober
+        self._packager = packager
+        self._roots = None if roots is None else tuple(roots)
+        self._tasks: set[Any] = set()
+
+    def roots(self) -> tuple[Path, ...]:
+        from switchboard.core.mcp_pins import forbidden_roots
+
+        return self._roots if self._roots is not None else forbidden_roots(self.config)
+
+    # --- drafting ------------------------------------------------------------
+
+    def _next(self, row: Install) -> str:
+        if row.package is not None and not row.package.get("dir"):
+            return "installing"
+        return "probing"
+
+    def _missing(self, row: Install) -> list[str]:
+        have = read_secrets(self.config, row.id)
+        return [k for k in row.keys if k not in have]
+
+    def start(self, draft: Any, message_id: str) -> Install:
+        """Store a draft; a re-pin when the name is active in its scope (the
+        previous install's values are copied for the keys both have)."""
+        prev = active_for(self.core, draft.scope, draft.name)
+        row = create(
+            self.core,
+            scope=draft.scope,
+            name=draft.name,
+            action="install",
+            definition=draft.definition,
+            package=draft.package,
+            message_id=message_id,
+            previous_id=prev.id if prev else None,
+        )
+        if prev is not None:
+            old = read_secrets(self.config, prev.id)
+            kept = {k: v for k, v in old.items() if k in row.keys}
+            if kept:
+                write_secrets(self.config, row.id, kept)
+        if not self._missing(row):
+            row = set_state(self.core, row.id, self._next(row))
+        return row
+
+    def draft_remove(self, scope: str, name: str, message_id: str) -> Install:
+        prev = active_for(self.core, scope, name)
+        if prev is None:
+            raise InstallError(f"{q(name)} is not installed for {scope_label(scope)}")
+        row = create(
+            self.core,
+            scope=scope,
+            name=name,
+            action="remove",
+            definition=prev.definition,
+            package=prev.package,
+            message_id=message_id,
+            previous_id=prev.id,
+            state="ready",
+        )
+        return self._copy_tools(row, prev)
+
+    def _copy_tools(self, row: Install, prev: Install) -> Install:
+        """The removal card lists what goes away: the active install's tools."""
+        with self.core.tx():
+            self.core.conn.execute(
+                "UPDATE mcp_installs SET tools_json = ? WHERE id = ?",
+                (_dump(prev.tools), row.id),
+            )
+        return get(self.core, row.id)
+
+    # --- secrets -------------------------------------------------------------
+
+    def save_secrets(self, install_id: str, values: dict[str, Any]) -> Install:
+        """Store values for declared keys (merged with the stored ones). A
+        complete set moves the install on (re-probed: the values changed)."""
+        row = get(self.core, install_id)
+        if row.action != "install" or row.state not in (
+            "needs_secrets", "failed", "ready",
+        ):  # fmt: skip
+            raise WrongState(f"MCP install {install_id} is {row.state}")
+        if not isinstance(values, dict) or not values:
+            raise InstallError("no values given")
+        unknown = [k for k in values if k not in row.keys]
+        if unknown:
+            raise InstallError(f"{q(str(unknown[0]))} is not a key of this server")
+        for k, v in values.items():
+            if _bad_value(v):
+                raise InstallError(
+                    f"the value of {q(k)} must be one line of at most "
+                    f"{MAX_VALUE // 1024} KB"
+                )
+        merged = {**read_secrets(self.config, row.id), **values}
+        write_secrets(self.config, row.id, merged)
+        if self._missing(row):
+            if row.state != "needs_secrets":
+                row = set_state(self.core, row.id, "needs_secrets")
+            return row
+        return set_state(self.core, row.id, self._next(row))
+
+    # --- checking --------------------------------------------------------------
+
+    def _fail(self, row: Install, exc: BaseException) -> Install:
+        from switchboard.core.mcp_probe import redact_values
+        from switchboard.steps import clean
+
+        values = read_secrets(self.config, row.id).values()
+        line = clean(redact_values(str(exc), values)) or "the check failed"
+        return set_state(
+            self.core, row.id, "failed", event="mcp_install.failed", probe_error=line
+        )
+
+    async def advance(self, install_id: str) -> Install:
+        """installing -> probing -> ready | failed. Returns the row as it
+        ends; a row in another state is returned as it is."""
+        import asyncio
+
+        from switchboard.core import mcp_pins
+        from switchboard.core.mcp_packages import PackageError
+        from switchboard.core.mcp_probe import ProbeError
+
+        row = get(self.core, install_id)
+        try:
+            if row.state == "installing":
+                assert row.package is not None
+                packager = self._packager
+                if packager is None:
+                    from switchboard.core.mcp_packages import install as packager
+                values = read_secrets(self.config, row.id)
+                env = {k: values[k] for k in row.env_keys if k in values}
+                package, d = await packager(
+                    self.config, row.id, row.name, row.package, env=env
+                )
+                row = set_state(
+                    self.core, row.id, "probing",
+                    package=package, definition=mcp_pins.canonical(d),
+                )  # fmt: skip
+            if row.state == "probing":
+                d = server_def(self.config, row)
+                prober = self._prober
+                if prober is None:
+                    from switchboard.core.mcp_probe import probe as prober
+                tools = await prober(d)
+                hashes = await asyncio.to_thread(hashes_of, d, self.roots())
+                row = get(self.core, row.id)
+                if row.state != "probing":  # discarded or failed meanwhile
+                    return row
+                row = set_state(
+                    self.core, row.id, "ready", event="mcp_install.ready",
+                    tools=tools[:MAX_TOOLS], hashes=hashes, probe_error=None,
+                )  # fmt: skip
+        except (ProbeError, PackageError, mcp_pins.PinProblem, OSError) as exc:
+            return self._fail(get(self.core, install_id), exc)
+        return row
+
+    def kick(self, install_id: str) -> None:
+        """Run `advance` in the background (the API and the tool return at
+        once); a crash fails the install rather than leaving it hanging."""
+        import asyncio
+
+        async def go() -> None:
+            try:
+                await self.advance(install_id)
+            except Exception as exc:  # stored as one clean line
+                with contextlib.suppress(Exception):
+                    row = get(self.core, install_id)
+                    if row.state in WORK_STATES:
+                        self._fail(row, exc)
+
+        task = asyncio.get_running_loop().create_task(go())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    # --- answers ---------------------------------------------------------------
+
+    def approve(self, install_id: str, by: str) -> Install:
+        """One tap: pin and activate (or unpin and remove), in one
+        transaction. Refuses when the server's files, definition or values
+        differ from what the probe checked (TOCTOU, Review Focus 2)."""
+        from switchboard.core import mcp_pins
+
+        row = get(self.core, install_id)
+        if row.state != "ready":
+            raise WrongState(f"MCP install {install_id} is {row.state}")
+        now = self.core.now()
+        if row.action == "remove":
+            with self.core.tx():
+                mcp_pins.unpin(self.core, row.scope, "claude", row.name, by)
+                got = set_state(
+                    self.core, row.id, "removed", event="mcp_install.removed",
+                    answered_at=now, answered_by=by,
+                )  # fmt: skip
+                if row.previous_id is not None:
+                    prev = get(self.core, row.previous_id)
+                    if prev.state == "active":
+                        set_state(self.core, prev.id, "removed")
+            return got
+        d = server_def(self.config, row)
+        try:
+            with self.core.tx():
+                pin = mcp_pins.pin_one(
+                    self.core, row.scope, "claude", d, by, roots=self.roots()
+                )
+                if _pin_hashes(pin) != row.hashes:
+                    raise WrongState(f"{q(row.name)}: {CHANGED}")
+                got = set_state(
+                    self.core, row.id, "active", event="mcp_install.approved",
+                    pin_id=pin.id, answered_at=now, answered_by=by,
+                )  # fmt: skip
+                if row.previous_id is not None:
+                    prev = get(self.core, row.previous_id)
+                    if prev.state == "active":
+                        set_state(
+                            self.core, prev.id, "superseded",
+                            event="mcp_install.superseded",
+                        )  # fmt: skip
+        except mcp_pins.PinProblem as exc:
+            raise WrongState(f"{q(row.name)}: {CHANGED}") from exc
+        return got
+
+    def deny(self, install_id: str, by: str) -> Install:
+        row = get(self.core, install_id)
+        if row.state not in ("needs_secrets", "ready", "failed"):
+            raise WrongState(f"MCP install {install_id} is {row.state}")
+        return set_state(
+            self.core, install_id, "denied", event="mcp_install.denied",
+            answered_at=self.core.now(), answered_by=by,
+        )  # fmt: skip
+
+    def discard(self, install_id: str, by: str) -> Install:
+        row = get(self.core, install_id)
+        if row.state not in ("needs_secrets", "failed"):
+            raise WrongState(f"MCP install {install_id} is {row.state}")
+        return set_state(
+            self.core, install_id, "discarded", event="mcp_install.discarded",
+            answered_at=self.core.now(), answered_by=by,
+        )  # fmt: skip
+
+    def retry(self, install_id: str) -> Install:
+        row = get(self.core, install_id)
+        if row.action != "install" or row.state not in ("failed", "ready"):
+            raise WrongState(f"MCP install {install_id} is {row.state}")
+        if self._missing(row):
+            return set_state(self.core, install_id, "needs_secrets")
+        return set_state(self.core, install_id, self._next(row))
+
+    def expire_on_start(self) -> list[str]:
+        """Daemon start: a check that was running died with the process."""
+        out = []
+        for row in list_installs(self.core, WORK_STATES):
+            with contextlib.suppress(WrongState):
+                set_state(
+                    self.core, row.id, "failed", event="mcp_install.failed",
+                    probe_error=RESTARTED,
+                )  # fmt: skip
+                out.append(row.id)
+        return out
+
+    # --- the card ----------------------------------------------------------------
+
+    def diff(self, row: Install) -> dict[str, Any] | None:
+        """A re-pin's changes against the install it replaces (None when it
+        replaces nothing). Keys and names only, never a value."""
+        if row.previous_id is None or row.action != "install":
+            return None
+        prev = get(self.core, row.previous_id)
+        a, b = prev.definition, row.definition
+        changed = [
+            k for k in ("transport", "command", "args", "url")
+            if a.get(k) != b.get(k)
+        ]  # fmt: skip
+        old_tools = {t["name"] for t in prev.tools or ()}
+        new_tools = {t["name"] for t in row.tools or ()}
+        old_keys, new_keys = set(prev.keys), set(row.keys)
+        return {
+            "changed": changed,
+            "keys_added": sorted(new_keys - old_keys),
+            "keys_removed": sorted(old_keys - new_keys),
+            "version_from": (prev.package or {}).get("version"),
+            "version_to": (row.package or {}).get("version"),
+            "tools_added": sorted(new_tools - old_tools)
+            if row.tools is not None
+            else [],
+            "tools_removed": sorted(old_tools - new_tools)
+            if row.tools is not None
+            else [],
+        }
+
+
+# end 049 Task 5
