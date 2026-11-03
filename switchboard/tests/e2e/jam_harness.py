@@ -58,11 +58,9 @@ class JamWorld(World):
         run = self.run(jam_id)
         rt = self.fake(run.runtime)
         self.call(rt.say, run.id, text)
+        # awaited whole: Core's answer to the turn (a draft read, a retry
+        # sent) is done when this returns
         self.call(self.manager.turn_finished, run.id, text)
-        self.wait(
-            lambda: self.call(self.core.get_run, run.id).status == "idle",
-            "the jam run's idle",
-        )
 
     def started(self, jam_id: str) -> list[tuple[Any, str]]:
         ids = {r.id for r in self.runs(jam_id)}

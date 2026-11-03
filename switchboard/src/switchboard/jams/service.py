@@ -115,7 +115,8 @@ def current_run(core: Core, jam: Jam) -> Run | None:
     return runs[0] if runs else None
 
 
-def _check_open(manager: Any, jam: Jam) -> None:
+def check_open(manager: Any, jam: Jam) -> None:
+    """ValueError: archived, or its repo is gone from the config."""
     if jam.archived_at is not None:
         raise ValueError(ARCHIVED)
     try:
@@ -135,12 +136,18 @@ async def send(manager: Any, jam_id: str, text: str, *, kind: str = "operator") 
     module docstring). ValueError: archived, repo gone, empty, too long."""
     core: Core = manager.core
     jam = store.get(core, jam_id)  # NotFound
-    _check_open(manager, jam)
+    check_open(manager, jam)
     text = text.strip()
     if not text:
         raise ValueError("the message is empty")
     if len(text) > TEXT_MAX:
         raise ValueError(f"the message is over {TEXT_MAX} characters; shorten it")
+    # 047 Task 4: the turn that ends next is the draft's (distil.py, D11)
+    from switchboard.jams import distil
+
+    if kind == "operator" and distil.busy(core, jam):
+        raise ValueError(distil.BUSY)
+    # end 047 Task 4
     with core.tx():
         message = store.add_message_tx(core, jam.jam_id, kind, text)  # type: ignore[arg-type]
         store.touch_tx(core, jam.jam_id)
@@ -212,6 +219,41 @@ async def unarchive(manager: Any, jam_id: str) -> Jam:
         store.unarchive_tx(core, jam.jam_id)
         store.touch_tx(core, jam.jam_id)
     return store.get(core, jam.jam_id)
+
+
+# 047 Task 7
+BUSY_TURN = "the agent is answering; refresh when it is idle"
+
+
+async def refresh(manager: Any, jam_id: str, *, engine: Any = None) -> Jam:
+    """Move the jam to the default branch's latest commit (plan D7): refused
+    while a turn runs or a draft is being written; else the idle run stops,
+    the checkout goes, and the next message's run (resuming the session) is
+    told where the checkout is now."""
+    from switchboard.jams import distil
+
+    core: Core = manager.core
+    jam = store.get(core, jam_id)
+    check_open(manager, jam)
+    run = current_run(core, jam)
+    if run is not None and run.status in ("starting", "running", "waiting"):
+        raise ValueError(BUSY_TURN)
+    if distil.busy(core, jam):
+        raise ValueError(distil.BUSY)
+    sha = await base_sha(manager, engine, manager.config.repo(jam.repo))
+    if sha == jam.base_sha:
+        return jam
+    if run is not None and run.status == "idle":
+        await manager.stop(run.id)
+    await release_checkout(manager, jam)
+    with core.tx():
+        store.set_base_tx(core, jam.jam_id, sha)
+        store.touch_tx(core, jam.jam_id)
+        core._event("task", jam.task_id, "jam.refreshed", base_sha=sha)
+    return store.get(core, jam.jam_id)
+
+
+# end 047 Task 7
 
 
 async def release_checkout(manager: Any, jam: Jam) -> None:

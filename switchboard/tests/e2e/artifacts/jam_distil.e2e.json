@@ -1,0 +1,36 @@
+[
+  {
+    "output": "o1",
+    "slug": "queue-priorities",
+    "step": "distilled",
+    "version": 1
+  },
+  {
+    "step": "revised",
+    "versions": [
+      1,
+      2
+    ]
+  },
+  {
+    "outputs": [
+      [
+        "spec",
+        false
+      ],
+      [
+        "note",
+        false
+      ],
+      [
+        "note",
+        true
+      ]
+    ],
+    "step": "retries"
+  },
+  {
+    "distilling": false,
+    "step": "stale distil closed"
+  }
+]
