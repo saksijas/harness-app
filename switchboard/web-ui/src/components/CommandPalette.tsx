@@ -19,11 +19,18 @@ import { NamedIcon } from "./icons";
 import { Kbd } from "./Kbd";
 import { useNewTask } from "./NewTaskSheet";
 
-// P2e Task 5: Home · Tasks · Chat (Settings pages follow)
+// nav reorganize: the five places, then the tabs inside Home and Agents (Settings pages follow)
 const PLACES = [
   { to: "/", label: "Home", keys: "g h" },
+  { to: "/?view=activity", label: "Activity", keys: "g f" },
+  { to: "/agents", label: "Agents", keys: "g a" },
   { to: "/tasks", label: "Tasks", keys: "g t" },
+  { to: "/workspace", label: "Sessions", keys: "" },
+  { to: "/worktrees", label: "Worktrees", keys: "g w" },
+  { to: "/issues", label: "Issues", keys: "g i" },
   { to: "/chat", label: "Chat", keys: "g c" },
+  { to: "/jam", label: "Jam", keys: "g j" },
+  { to: "/settings", label: "Settings", keys: "g s" },
 ];
 
 const titleOf = (t: Pick<Task, "short_title" | "title">) => t.short_title || t.title;
@@ -94,7 +101,7 @@ function Items({ close }: { close: () => void }) {
         {PLACES.map((p) => (
           <Command.Item key={p.to} value={`go ${p.label}`} onSelect={go(p.to)}>
             {p.label}
-            <Kbd keys={p.keys} />
+            {p.keys && <Kbd keys={p.keys} />}
           </Command.Item>
         ))}
         {SETTINGS_PAGES.map((p) => (

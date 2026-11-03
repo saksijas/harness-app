@@ -3674,3 +3674,8 @@ main { overflow-wrap: anywhere; }
 .jam-page[data-wide="false"] { display: grid; gap: var(--s2); padding-inline: 0; }
 .shell-phone .jam-distil button, .shell-phone .jam-draft-actions button { min-height: var(--tap); }
 /* end 047 Task 8 */
+
+/* nav reorganize: the tab strip inside Home and Agents */
+.section-tabs { flex: none; display: flex; gap: var(--s1); margin-bottom: var(--s2); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.section-tabs a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s4); border-bottom: 2px solid transparent; color: var(--text-2); font-size: var(--fs-md); text-decoration: none; white-space: nowrap; }
+.section-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
