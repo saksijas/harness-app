@@ -896,6 +896,199 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Jams */
+        get: operations["list_jams_api_jams_get"];
+        put?: never;
+        /** Create Jam */
+        post: operations["create_jam_api_jams_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Jam */
+        get: operations["get_jam_api_jams__jam_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Jam */
+        post: operations["archive_jam_api_jams__jam_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/distil": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Distil Jam */
+        post: operations["distil_jam_api_jams__jam_id__distil_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Message */
+        post: operations["send_message_api_jams__jam_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/outputs/{output_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish Output
+         * @description 409 detail {code, message} with code `refused` or `findings` (then
+         *     `findings` and `findings_digest`, sent back as `allow_findings`), as
+         *     the plan docs PR's; 502 `failed`.
+         */
+        post: operations["publish_output_api_jams__jam_id__outputs__output_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/outputs/{output_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Output */
+        post: operations["send_output_api_jams__jam_id__outputs__output_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/outputs/{output_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Output Versions */
+        get: operations["output_versions_api_jams__jam_id__outputs__output_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/outputs/{output_id}/versions/{version}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download */
+        get: operations["download_api_jams__jam_id__outputs__output_id__versions__version__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Jam */
+        post: operations["refresh_jam_api_jams__jam_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Jam */
+        post: operations["unarchive_jam_api_jams__jam_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/linear": {
         parameters: {
             query?: never;
@@ -3883,6 +4076,149 @@ export interface components {
             problems: string[];
             /** Rows */
             rows: components["schemas"]["IssueRowOut"][];
+        };
+        /** JamChipOut */
+        JamChipOut: {
+            /** Kind */
+            kind: string;
+            /** Output Id */
+            output_id: string;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Unformatted */
+            unformatted: boolean;
+            /** Version */
+            version: number;
+        };
+        /** JamDetailOut */
+        JamDetailOut: {
+            /** Distilling */
+            distilling: boolean;
+            jam: components["schemas"]["JamOut"];
+            /** Outputs */
+            outputs: components["schemas"]["JamOutputOut"][];
+            /** Run Id */
+            run_id: string | null;
+            /** Run Ids */
+            run_ids: string[];
+            /** State */
+            state: string | null;
+        };
+        /** JamDistilIn */
+        JamDistilIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "spec" | "note" | "roadmap";
+        };
+        /** JamIn */
+        JamIn: {
+            /** Repo */
+            repo: string;
+            /** Title */
+            title?: string | null;
+        };
+        /** JamMessageIn */
+        JamMessageIn: {
+            /** Revising */
+            revising?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** JamOut */
+        JamOut: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Base Sha */
+            base_sha: string;
+            /** Created At */
+            created_at: string;
+            /** Jam Id */
+            jam_id: string;
+            /** Last Active At */
+            last_active_at: string;
+            /** Repo */
+            repo: string;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+        };
+        /** JamOutputOut */
+        JamOutputOut: {
+            /** Branch */
+            branch: string | null;
+            /** Created At */
+            created_at: string;
+            /** Kind */
+            kind: string;
+            /** Markdown */
+            markdown: string;
+            /** Output Id */
+            output_id: string;
+            /** Path */
+            path: string | null;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Slug */
+            slug: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Unformatted */
+            unformatted: boolean;
+            /** Version */
+            version: number;
+        };
+        /** JamPublishIn */
+        JamPublishIn: {
+            /** Allow Findings */
+            allow_findings?: string | null;
+            /** Version */
+            version: number;
+        };
+        /** JamRowOut */
+        JamRowOut: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Base Sha */
+            base_sha: string;
+            /** Created At */
+            created_at: string;
+            /** Jam Id */
+            jam_id: string;
+            /** Last Active At */
+            last_active_at: string;
+            /** Last Line */
+            last_line: string;
+            /** Outputs */
+            outputs: components["schemas"]["JamChipOut"][];
+            /** Repo */
+            repo: string;
+            /** Run Id */
+            run_id: string | null;
+            /** State */
+            state: string | null;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+        };
+        /** JamSendIn */
+        JamSendIn: {
+            /** Version */
+            version: number;
+        };
+        /** JamSentOut */
+        JamSentOut: {
+            /** Status */
+            status: string;
         };
         /** LinearDeliverIn */
         LinearDeliverIn: {
@@ -8144,6 +8480,426 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_jams_api_jams_get: {
+        parameters: {
+            query?: {
+                repo?: string | null;
+                archived?: boolean;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamRowOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_jam_api_jams_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_jam_api_jams__jam_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_jam_api_jams__jam_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    distil_jam_api_jams__jam_id__distil_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamDistilIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamSentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_message_api_jams__jam_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamSentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_output_api_jams__jam_id__outputs__output_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+                output_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamPublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOutputOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_output_api_jams__jam_id__outputs__output_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+                output_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamSendIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOutputOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    output_versions_api_jams__jam_id__outputs__output_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+                output_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOutputOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_api_jams__jam_id__outputs__output_id__versions__version__download_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+                output_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_jam_api_jams__jam_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_jam_api_jams__jam_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

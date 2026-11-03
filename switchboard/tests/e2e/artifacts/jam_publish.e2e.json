@@ -1,0 +1,25 @@
+[
+  {
+    "commits": 2,
+    "path": "docs/plans/2026-10-05-queue-priorities-design.md",
+    "step": "spec published"
+  },
+  {
+    "status": 409,
+    "step": "secret refused"
+  },
+  {
+    "number": "050",
+    "replaced": true,
+    "step": "roadmap item"
+  },
+  {
+    "messages": 1,
+    "step": "sent as task"
+  },
+  {
+    "base_sha": "sha1",
+    "opened": "resume",
+    "step": "refreshed"
+  }
+]

@@ -46,7 +46,8 @@ import os
 import re
 import tempfile
 import unicodedata
-from dataclasses import dataclass
+from collections.abc import Callable  # 047 Task 6
+from dataclasses import dataclass, field  # 047 Task 6: field
 from pathlib import Path
 from typing import Any
 
@@ -103,6 +104,39 @@ class DocsPrNeedsConfirm(DocsPrRefused):
 class Commit:
     sha: str | None  # None: the plan is already there (nothing to push)
     parent: str
+
+
+# 047 Task 6: one publish path for a plan task's plan and a jam's output
+Subject = tuple[str, str]  # (events subject_type, subject_id)
+
+
+@dataclass(frozen=True)
+class Doc:
+    """What `publish_doc` commits and opens a draft PR for. `subject` keys
+    the journal (events), the lock and the PR body file; `path_for(base)`
+    names the file when no earlier attempt did (`_remembered`); `data_for
+    (base, path)` builds the file's bytes from the default branch (None:
+    `text`); `receipt_extra` joins the receipt before `committed`."""
+
+    subject: Subject
+    repo: RepoConfig
+    text: str
+    sha256: str
+    branch: str
+    title: str
+    body_for: Callable[[str], str]
+    message: str
+    path_for: Callable[[str], str]
+    where: str  # where the operator fixes a scan finding, in the refusal
+    data_for: Callable[[str, str], bytes] | None = None
+    receipt_extra: dict[str, Any] = field(default_factory=dict)
+    already: str = (
+        "The plan is already on {base} at {path}; there is nothing to open a "
+        "docs PR for."
+    )
+
+
+# end 047 Task 6
 
 
 # --- pure helpers ----------------------------------------------------------------
@@ -165,21 +199,23 @@ def commit_message(title: str, task_id: str) -> str:
 # --- the journal (task events) ---------------------------------------------------
 
 
-def last_receipt(core: Core, task_id: str) -> dict[str, Any] | None:
+def last_receipt(
+    core: Core, task_id: str, subject_type: str = "task"
+) -> dict[str, Any] | None:
     row = core.conn.execute(
-        "SELECT data_json FROM events WHERE subject_type = 'task'"
+        "SELECT data_json FROM events WHERE subject_type = ?"
         " AND subject_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
-        (task_id, RECEIPT_EVENT),
+        (subject_type, task_id, RECEIPT_EVENT),
     ).fetchone()
     return json.loads(row["data_json"]) if row is not None else None
 
 
-def _our_shas(core: Core, task_id: str) -> set[str]:
-    """Every SHA Switchboard pushed or tried to push to the task's branch."""
+def _our_shas(core: Core, task_id: str, subject_type: str = "task") -> set[str]:
+    """Every SHA Switchboard pushed or tried to push to the subject's branch."""
     rows = core.conn.execute(
-        "SELECT data_json FROM events WHERE subject_type = 'task'"
+        "SELECT data_json FROM events WHERE subject_type = ?"
         " AND subject_id = ? AND kind IN (?, ?)",
-        (task_id, OP_EVENT, RECEIPT_EVENT),
+        (subject_type, task_id, OP_EVENT, RECEIPT_EVENT),
     ).fetchall()
     out = set()
     for row in rows:
@@ -190,8 +226,8 @@ def _our_shas(core: Core, task_id: str) -> set[str]:
     return out
 
 
-def _journal(core: Core, task_id: str, **data: Any) -> None:
-    core.record_task_event(task_id, OP_EVENT, **data)
+def _journal(core: Core, subject: "Subject", **data: Any) -> None:
+    core.record_event(subject[0], subject[1], OP_EVENT, **data)
 
 
 # --- git (blocking: call from a thread) ------------------------------------------
@@ -258,14 +294,14 @@ def make_commit(
 # --- the click -------------------------------------------------------------------
 
 
-def _remembered(core: Core, task_id: str) -> dict[str, Any]:
+def _remembered(core: Core, task_id: str, subject_type: str = "task") -> dict[str, Any]:
     """The path and title of the latest push attempt or receipt: a retry
     (after a failed `gh pr create`, on another day, with a new heading)
     keeps the one file and the one title."""
     rows = core.conn.execute(
-        "SELECT data_json FROM events WHERE subject_type = 'task'"
+        "SELECT data_json FROM events WHERE subject_type = ?"
         " AND subject_id = ? AND kind IN (?, ?) ORDER BY id DESC",
-        (task_id, OP_EVENT, RECEIPT_EVENT),
+        (subject_type, task_id, OP_EVENT, RECEIPT_EVENT),
     ).fetchall()
     for row in rows:
         data = json.loads(row["data_json"])
@@ -311,6 +347,30 @@ async def open_docs_pr(
                 ) from exc
 
 
+# 047 Task 6
+async def publish_locked(
+    engine: Any, doc: Doc, allow_findings: str | None = None
+) -> dict[str, Any]:
+    """`publish_doc` serialised per subject, inside a guard scope, with
+    anything unexpected as DocsPrFailed (as `open_docs_pr` does)."""
+    lock = _LOCKS.setdefault(f"{doc.subject[0]}:{doc.subject[1]}", asyncio.Lock())
+    async with lock:
+        with worktrees.guard_scope():
+            try:
+                return await publish_doc(engine, doc, allow_findings)
+            except (DocsPrRefused, DocsPrFailed):
+                raise
+            except Exception as exc:  # git, gh, remote_auth, file IO
+                log.exception("docs PR of %s failed", doc.subject)
+                raise DocsPrFailed(
+                    "Opening the docs PR failed (git or GitHub); nothing more was "
+                    "done. Try again: Switchboard checks GitHub before any effect."
+                ) from exc
+
+
+# end 047 Task 6
+
+
 async def _open(
     engine: Any, task_id: str, seen_sha256: str, allow_findings: str | None
 ) -> dict[str, Any]:
@@ -341,79 +401,111 @@ async def _open(
             "The plan changed since you read it. Read the new version, then "
             "open the docs PR again."
         )
-    data = plan.text.encode("utf-8")
-    branch = branch_of(task.id)
-    base = repo.default_branch
     known = _remembered(core, task.id)
     title = known.get("title") or pr_title(plan.text, task)
+    day = core.clock().strftime("%Y-%m-%d")
+    doc = Doc(
+        subject=("task", task.id),
+        repo=repo,
+        text=plan.text,
+        sha256=plan.sha256,
+        branch=branch_of(task.id),
+        title=title,
+        body_for=lambda path: pr_body(task.id, path),
+        message=commit_message(title, task.id),
+        path_for=lambda base: (
+            f"{docs_dir(repo, base)}/{day}-{file_slug(plan.text, task)}.md"
+        ),
+        where=".switchboard/plan.md",
+        receipt_extra={"plan_sha256": plan.sha256},
+    )
+    return await publish_doc(engine, doc, allow_findings)
+
+
+async def publish_doc(
+    engine: Any, doc: Doc, allow_findings: str | None
+) -> dict[str, Any]:
+    """Fetch, scan, commit, push and create or adopt the one draft PR of
+    `doc.branch` (the module docstring's steps 2 to 6); the receipt, also
+    recorded as `RECEIPT_EVENT` on `doc.subject`. Callers hold the lock."""
+    core: Core = engine.core
+    repo, slug = doc.repo, doc.repo.github
+    assert slug is not None
+    st, sid = doc.subject
+    branch = doc.branch
+    base = repo.default_branch
+    known = _remembered(core, sid, st)
+    title = doc.title
     worktrees.hold(repo, await worktrees.guard_git_config(core, repo, engine.config))
     auth = await engine.remote_auth()
     fetched = await asyncio.to_thread(gitops.fetch_target, auth, repo, slug, base)
     path = known.get("path")
     if path is None:
-        folder = await asyncio.to_thread(docs_dir, repo, fetched.target_sha)
-        day = core.clock().strftime("%Y-%m-%d")
-        path = f"{folder}/{day}-{file_slug(plan.text, task)}.md"
-    body_text = pr_body(task.id, path)
-    # The text scan over the plan, the title and the body: a secret refuses
+        path = await asyncio.to_thread(doc.path_for, fetched.target_sha)
+    body_text = doc.body_for(path)
+    # The text scan over the file, the title and the body: a secret refuses
     # here; other findings join the commit scan's (operator confirm).
     scan = await asyncio.to_thread(
         exfil_scan.scan_published,
-        [(path, plan.text), *publication.pr_texts(title, body_text)],
+        [(path, doc.text), *publication.pr_texts(title, body_text)],
     )
-    _refuse_secrets(scan.findings)
+    _refuse_secrets(scan.findings, doc.where)
     remote = await asyncio.to_thread(gitops.ls_remote, auth, repo, slug, branch)
     if remote is not None:
-        if remote not in _our_shas(core, task.id):
+        if remote not in _our_shas(core, sid, st):
             raise DocsPrRefused(
                 f"The branch {branch} is on GitHub at {remote[:12]}, which "
                 "Switchboard did not push; nothing was force-pushed."
             )
         await asyncio.to_thread(gitops.fetch_target, auth, repo, slug, branch)
-    # The task's one docs PR: a closed or merged one (or someone else's)
+    # The subject's one docs PR: a closed or merged one (or someone else's)
     # refuses before anything is pushed to its branch.
     login = await _login(engine)
     await _prs(engine, slug, branch, base, login)
     parent = remote or fetched.target_sha
+    data = (
+        doc.text.encode("utf-8")
+        if doc.data_for is None
+        else await asyncio.to_thread(doc.data_for, parent, path)
+    )
     commit = await asyncio.to_thread(
         make_commit,
         repo,
         engine.state_dir,
-        task.id,
+        sid,
         parent=parent,
         path=path,
         data=data,
-        message=commit_message(title, task.id),
+        message=doc.message,
         date=core.clock().strftime("%Y-%m-%dT%H:%M:%S+0000"),
     )
     if commit.sha is None and remote is None:
-        raise DocsPrRefused(
-            f"The plan is already on {base} at {path}; there is nothing to open "
-            "a docs PR for."
-        )
+        raise DocsPrRefused(doc.already.format(base=base, path=path))
     if commit.sha is not None:
         await _commit_scan(
             repo,
             parent,
             commit.sha,
             fetched.target_sha,
-            plan,
+            doc.sha256,
             allow_findings,
             scan.findings,
         )
     head = commit.sha or parent
     if commit.sha is not None:
-        await _push(core, auth, repo, slug, task.id, branch, head, path, title)
-    receipt = await _pr(engine, task.id, slug, branch, base, title, body_text, login)
+        await _push(core, auth, repo, slug, doc.subject, branch, head, path, title)
+    receipt = await _pr(
+        engine, doc.subject, slug, branch, base, title, body_text, login
+    )
     receipt.update(
         branch=branch,
         path=path,
         head_sha=head,
         title=title,
-        plan_sha256=plan.sha256,
+        **doc.receipt_extra,
         committed=commit.sha is not None,
     )
-    core.record_task_event(task.id, RECEIPT_EVENT, **receipt)
+    core.record_event(st, sid, RECEIPT_EVENT, **receipt)
     return receipt
 
 
@@ -422,7 +514,7 @@ async def _commit_scan(
     parent: str,
     head: str,
     target: str,
-    plan: plan_ready.LivePlan,
+    plan_sha256: str,  # 047 Task 6: the published text's sha256
     allow_findings: str | None,
     published: list[exfil_scan.Finding],
 ) -> None:
@@ -438,7 +530,7 @@ async def _commit_scan(
     found = [*published, *scan.findings]
     if not found:
         return
-    digest = findings_digest(plan.sha256, found)
+    digest = findings_digest(plan_sha256, found)
     if allow_findings == digest:
         return
     shown_list = sorted({exfil_scan.display(f) for f in found})[:20]
@@ -451,15 +543,16 @@ async def _commit_scan(
     )
 
 
-def _refuse_secrets(findings: list[exfil_scan.Finding]) -> None:
+def _refuse_secrets(
+    findings: list[exfil_scan.Finding], where: str = ".switchboard/plan.md"
+) -> None:
     """A secret-class finding is never published: a plain refusal."""
     secrets = [f for f in findings if f.kind in exfil_scan.SECRET_KINDS]
     if secrets:
         shown = "; ".join(exfil_scan.display(f) for f in secrets[:5])
         raise DocsPrRefused(
             f"The pre-PR scan found a possible secret or data leak: {shown}. "
-            "Nothing was pushed; remove it from .switchboard/plan.md and try "
-            "again."
+            f"Nothing was pushed; remove it from {where} and try again."
         )
 
 
@@ -468,7 +561,7 @@ async def _push(
     auth: Any,
     repo: RepoConfig,
     slug: str,
-    task_id: str,
+    subject: Subject,
     branch: str,
     sha: str,
     path: str,
@@ -476,7 +569,7 @@ async def _push(
 ) -> None:
     _journal(
         core,
-        task_id,
+        subject,
         phase="push",
         state="attempted",
         sha=sha,
@@ -488,12 +581,12 @@ async def _push(
     if not pushed.ok:  # any non-zero push is uncertain: reconcile
         remote = await asyncio.to_thread(gitops.ls_remote, auth, repo, slug, branch)
         if remote != sha:
-            _journal(core, task_id, phase="push", state="failed", sha=sha)
+            _journal(core, subject, phase="push", state="failed", sha=sha)
             raise DocsPrFailed(
                 f"The push of {branch} did not succeed; nothing was force-pushed. "
                 "Try again."
             )
-    _journal(core, task_id, phase="push", state="succeeded", sha=sha)
+    _journal(core, subject, phase="push", state="succeeded", sha=sha)
 
 
 async def _login(engine: Any) -> str:
@@ -536,7 +629,7 @@ async def _prs(
 
 async def _pr(
     engine: Any,
-    task_id: str,
+    subject: Subject,
     slug: str,
     branch: str,
     base: str,
@@ -553,10 +646,10 @@ async def _pr(
         if attempt == 1:
             break
         body_file = await asyncio.to_thread(
-            publication.body_path, engine.state_dir, f"docs-{task_id}"
+            publication.body_path, engine.state_dir, f"docs-{subject[1]}"
         )
         await asyncio.to_thread(publication._write_body, body_file, body_text)
-        _journal(core, task_id, phase="pr", state="attempted", branch=branch)
+        _journal(core, subject, phase="pr", state="attempted", branch=branch)
         try:
             await github_pr.create_pr(
                 engine.github,
@@ -572,7 +665,7 @@ async def _pr(
             created = True
         except GitHubError as exc:  # may exist: the next pass lists first
             log.warning("gh pr create for %s: %s", branch, exc)
-            _journal(core, task_id, phase="pr", state="uncertain", branch=branch)
+            _journal(core, subject, phase="pr", state="uncertain", branch=branch)
     raise DocsPrFailed(
         "The pull request could not be confirmed. Try again: Switchboard lists "
         "the branch's PRs before it creates one."

@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses  # 047 Task 2
 import json
 import logging
 import os  # M4 final security review (M6)
@@ -830,6 +831,94 @@ class RunManager:
             gh_fallback=gh_fallback,  # agents gh
         )
 
+    # 047 Task 2: jams (switchboard/jams)
+    def _jam_of(self, task_id: str) -> Any:
+        """The jam whose task is `task_id`, or None."""
+        from switchboard.jams import store as jam_store
+
+        return jam_store.for_task(self.core, task_id)
+
+    async def _jam_workspace(
+        self, task: Task, jam: Any, repo: RepoConfig, git_config: str | None
+    ) -> tuple[Path, str]:
+        """The jam's detached, read-only checkout of its `base_sha` where the
+        task's worktree would be (closing the task removes it); made again
+        when it is gone (cleanup, Refresh, the idle stop)."""
+        path = self.config.settings.worktree_root / repo.alias / task.id
+        if not path.exists():
+            path = await asyncio.to_thread(
+                worktrees.helper_checkout, repo, self.config.settings.worktree_root,
+                task.id, jam.base_sha, git_config=git_config,
+            )  # fmt: skip
+        self.core.set_task_worktree(task.id, str(path), "")
+        return path, ""
+
+    def _jam_previous(self, task_id: str, run_id: str | None = None) -> Any:
+        """The jam's newest earlier run that opened a session, or None."""
+        for r in self.core.list_runs(task_id=task_id):
+            if r.id != run_id and r.session_id:
+                return r
+        return None
+
+    def _jam_open(self, jam: Any, run: Run) -> tuple[str, str | None, list[Any]]:
+        """(the prompt, the session to resume or None, the messages it
+        carries). The messages no run got yet are this run's from now on.
+        Operator 2026-11-03: the jam's stored session is resumed when the run
+        landed on the account that holds it; else (or the first time) a fresh
+        session starts with Core's seed."""
+        from switchboard.jams import store as jam_store
+
+        pending = jam_store.undelivered(self.core, jam.jam_id)
+        with self.core.tx():
+            jam_store.deliver_tx(self.core, [m.id for m in pending], run.id)
+        # the jam's stored conversation shows what this run was given
+        for m in pending:
+            who = "operator" if m.kind == "operator" else "core"
+            self._transcribe(run.id, "user", m.text, source=who)
+        self.core.record_event("run", run.id, "jam.base", base_sha=jam.base_sha)
+        prev = self._jam_previous(run.task_id, run.id)
+        same = prev is not None and prev.account == run.account
+        if prev is not None and same and prev.runtime == run.runtime:
+            from switchboard.jams.prompt import REOPENED
+
+            text = "\n\n".join(m.text for m in pending) or REOPENED
+            # 047 Task 7: the checkout moved (Refresh) since that session
+            if self._jam_base_of(prev.id) not in (None, jam.base_sha):
+                from switchboard.jams.prompt import moved_line
+
+                text = f"{moved_line(jam)}\n\n{text}"
+            # end 047 Task 7
+            return text, prev.session_id, pending
+        text = self._jam_fresh(jam, run.id, pending, continued=prev is not None)
+        return text, None, pending
+
+    def _jam_base_of(self, run_id: str) -> str | None:
+        """The jam commit the run's checkout was at (its `jam.base` event)."""
+        for e in reversed(self.core.events_for("run", run_id)):
+            if e["kind"] == "jam.base":
+                return str(e.get("base_sha"))
+        return None
+
+    def _jam_fresh(
+        self, jam: Any, run_id: str, pending: list[Any], *, continued: bool
+    ) -> str:
+        """Core's seeded first prompt; `continued`: the jam had a session
+        before, and the transcript says it went on in a new one."""
+        from switchboard.jams import prompt as jam_prompt
+
+        if continued:
+            self._transcribe(run_id, "system", jam_prompt.CONTINUED, source="core")
+            self.core.record_event("run", run_id, "jam.continued_fresh")
+        return jam_prompt.first_prompt(self.core, jam, pending, exclude_run=run_id)
+
+    def _jam_clear_session(self, run_id: str) -> None:
+        with self.core.tx():
+            self.core.conn.execute(
+                "UPDATE runs SET session_id = NULL WHERE id = ?", (run_id,)
+            )
+
+    # end 047 Task 2
+
     async def _agent_workspace(
         self, task: Task, agent: Any, repo: RepoConfig, git_config: str | None
     ) -> tuple[Path, str]:
@@ -945,6 +1034,19 @@ class RunManager:
     # end 031 Task 6
 
     def _spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
+        spec = self._spec_of(run, resuming=resuming)
+        # 047 Task 2: a jam run is locked down whatever its persona row says
+        if self._jam_of(run.task_id) is not None:
+            spec = dataclasses.replace(
+                spec, tools=HELPER_TOOLS, helper=True, gh=None, gh_fallback=False,
+                mcp_pins=None, allow_mcp=False, connectors=(),
+                connector_read_tools=(), full_access=False, routine_tool=False,
+                helper_tool=False, plugins=(), skills=(),
+            )  # fmt: skip
+        # end 047 Task 2
+        return spec
+
+    def _spec_of(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
         # 031 Task 6: a composed child's spec comes from its ceiling only
         if (agent := self._compose_agent(task.id)) is not None:
@@ -1689,6 +1791,9 @@ class RunManager:
         task = self.core.get_task(task_id)
         # 031 Task 6: a composed agent (never a step)
         agent = self._compose_agent(task_id) if launch is None else None
+        # 047 Task 2: a jam's task (never a step or a composed agent)
+        jam = self._jam_of(task_id) if launch is None and agent is None else None
+        # end 047 Task 2
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -1751,6 +1856,10 @@ class RunManager:
                 if launch is not None
                 else snap.preferred_accounts
             )
+            # 047 Task 3: a jam goes back to the account that holds its session
+            if jam is not None and (prev := self._jam_previous(task_id)) is not None:
+                preferred = (prev.account, *preferred)
+            # end 047 Task 3
             excluded = launch.exclude_accounts if launch is not None else ()
             # P1 Task 7: a pinned start excludes every other account
             if account is not None:
@@ -1842,6 +1951,10 @@ class RunManager:
                     task, agent, repo, git_config
                 )
             # end 031 Task 6
+            # 047 Task 2: a detached checkout at the jam's commit
+            elif jam is not None:
+                path, branch = await self._jam_workspace(task, jam, repo, git_config)
+            # end 047 Task 2
             else:
                 # P1 Task 3: a manual run's new worktree gets the operator's
                 # copy-list (a delivery's build worktree gets it in
@@ -1869,6 +1982,7 @@ class RunManager:
             if (
                 launch is None
                 and agent is None  # 031 Task 6
+                and jam is None  # 047 Task 2: a jam writes no plan file
                 and task.mode == "plan"
                 and task.workflow == "manual"
                 and snap.capability == "read_only"
@@ -1949,6 +2063,15 @@ class RunManager:
 
             text = core_text = prompt_for(self.core, agent)
         # end 031 Task 6
+        # 047 Task 2: Core's jam prompt with what no run got yet (plan D3)
+        jam_pending: list[Any] = []
+        if jam is not None and prompt is None:
+            text, jam_resume, jam_pending = self._jam_open(jam, run)
+            core_text = text
+            if jam_resume is not None:  # operator 2026-11-03: the stored session
+                resume = jam_resume
+                self.core.set_session(run.id, jam_resume)
+        # end 047 Task 2
         if launch is not None:
             text = launch.prompt
             if launch.resume_session and account == launch.resume_account:
@@ -2011,7 +2134,21 @@ class RunManager:
                     source=skip_permissions_source(self.config, task.repo),
                 )  # fmt: skip
             # end skip permissions
-            if resume:
+            if resume and jam is not None:
+                # 047 Task 3: a session that cannot be resumed continues in a
+                # fresh one, seeded from what is stored (nothing is lost)
+                try:
+                    await self.runtimes[runtime].resume(spec, text)
+                except RunRefused:
+                    raise
+                except Exception:
+                    log.warning("jam run %s could not resume; fresh session", run.id)
+                    text = self._jam_fresh(jam, run.id, jam_pending, continued=True)
+                    self._jam_clear_session(run.id)
+                    spec = self._open_spec(self.core.get_run(run.id))
+                    await self.runtimes[runtime].start(spec, text)
+                # end 047 Task 3
+            elif resume:
                 await self.runtimes[runtime].resume(spec, text)
             else:
                 await self.runtimes[runtime].start(spec, text)
@@ -3049,6 +3186,18 @@ class RunManager:
             await self.pump_queue()
             return
         # end 031 Task 6
+        # 047 Task 3: a jam's idle is the operator's to read in the jam: no
+        # plan notice, no run_idle (the orchestrator never hears of a jam)
+        if self._jam_of(self.core.get_run(run_id).task_id) is not None:
+            # 047 Task 4: a draft asked for is this turn's answer
+            from switchboard.jams import distil as jam_distil
+
+            await jam_distil.on_turn(self, run_id, summary)
+            # end 047 Task 4
+            self._turn_finished_item(run_id)
+            await self.pump_queue()
+            return
+        # end 047 Task 3
         # P2c Task 3: a helper child's turn is its result (the whole text).
         from switchboard.helpers import start as helper_start
 

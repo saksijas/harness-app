@@ -117,6 +117,7 @@ milestone has a spec, a plan and an execution record (see the
 - **Orchestrator account failover:** the orchestrator moves to a ready Claude account when
   its own is at its limit.
 - **Kept plans:** a plan-mode run's `plan.md` survives its worktree.
+- **Jam:** a chat about one repo with a read-only agent, kept apart from the orchestrator; turn it into a spec, a note or a roadmap item, published as a draft PR or sent as a brief. Stored jams sit on the side and resume their session ([how it works](HOW-IT-WORKS.md#5c-jam-thinking-out-loud-about-one-repo)).
 - **The dashboard:** rebuilt phone-first (the repolish, then the Phase 2e overhaul): Home,
   Tasks, Chat and Settings, every task with its pipeline and one next action, light and dark
   themes, an agents panel with live activity in plain English. It now builds with pnpm.

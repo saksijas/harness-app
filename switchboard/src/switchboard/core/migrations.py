@@ -860,6 +860,44 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end stacked PRs Task 1
+    # 047 Task 1: the jam tables (spec 2026-11-03-jam-design §3, plan D2)
+    (
+        30,
+        (
+            "CREATE TABLE jams("
+            " jam_id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id),"
+            " repo TEXT NOT NULL, title TEXT NOT NULL, base_sha TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, last_active_at TEXT NOT NULL,"
+            " archived_at TEXT)",
+            "CREATE TABLE jam_messages("
+            " id TEXT PRIMARY KEY, jam_id TEXT NOT NULL REFERENCES jams(jam_id),"
+            " kind TEXT NOT NULL"
+            " CHECK(kind IN ('operator', 'distil', 'revise', 'retry')),"
+            " text TEXT NOT NULL, created_at TEXT NOT NULL, run_id TEXT)",
+            "CREATE INDEX jam_messages_jam ON jam_messages(jam_id, run_id)",
+            "CREATE TABLE jam_outputs("
+            " output_id TEXT NOT NULL, jam_id TEXT NOT NULL REFERENCES jams(jam_id),"
+            " kind TEXT NOT NULL CHECK(kind IN ('spec', 'note', 'roadmap')),"
+            " version INTEGER NOT NULL CHECK(version >= 1),"
+            " title TEXT NOT NULL, slug TEXT NOT NULL, markdown TEXT NOT NULL,"
+            " status TEXT NOT NULL DEFAULT 'draft'"
+            " CHECK(status IN ('draft', 'published', 'sent')),"
+            " unformatted INTEGER NOT NULL DEFAULT 0,"
+            " pr_url TEXT, branch TEXT, path TEXT, created_at TEXT NOT NULL,"
+            " PRIMARY KEY(output_id, version))",
+            "CREATE INDEX jam_outputs_jam ON jam_outputs(jam_id)",
+            "CREATE TABLE jam_distils("
+            " id TEXT PRIMARY KEY, jam_id TEXT NOT NULL REFERENCES jams(jam_id),"
+            " kind TEXT NOT NULL CHECK(kind IN ('spec', 'note', 'roadmap')),"
+            " output_id TEXT, message_id TEXT,"
+            " state TEXT NOT NULL CHECK(state IN ('requested', 'done', 'failed')),"
+            " attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX one_open_distil_per_jam"
+            " ON jam_distils(jam_id) WHERE state = 'requested'",
+        ),
+    ),
+    # end 047 Task 1
 ]
 
 
