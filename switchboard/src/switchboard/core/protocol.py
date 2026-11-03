@@ -5,8 +5,9 @@
 defaults), each with the 008 eval set that judges a change to it.
 
 `review_proposals` is the `protocol_proposals` job's body. For each repo with
-a `github:` slug and each open PR on crew's proposal branch
-(`crew/proposal-…`), once per PR head:
+a `github:` slug and each open PR with crew's `crew:proposal` label (crew
+v1.2 labels every rule proposal; the branch name is not used), once per PR
+head:
 1. label it `protocol`;
 2. match its changed files to the manifest;
 3. no rule file (or no manifest): one comment saying so, no eval;
@@ -41,7 +42,8 @@ from switchboard.core.service import Core
 log = logging.getLogger(__name__)
 
 MANIFEST = "docs/protocol/protocol.yaml"
-PREFIX = "crew/proposal-"
+CLIENT = "switchboard"  # crew's client name for Switchboard's rule files
+PROPOSAL_LABEL = "crew:proposal"  # crew v1.2: on every rule-proposal PR
 LABEL = "protocol"
 LABEL_COLOR = "5319e7"
 LABEL_TEXT = "crew rule proposal: judged by Switchboard's evals"
@@ -215,6 +217,24 @@ class CliEvalRunner:
 # --- the proposal watcher -------------------------------------------------------
 
 
+def is_proposal(pr: dict) -> bool:
+    """crew's label on the PR (gh's `labels: [{name}]`), whatever its branch."""
+    return any(
+        isinstance(lab, dict) and lab.get("name") == PROPOSAL_LABEL
+        for lab in pr.get("labels") or []
+    )
+
+
+def rules_repo(config: Any) -> tuple[str, str] | None:
+    """(slug, manifest path) for `crew rules register`: the first configured
+    repo with a `github:` slug whose checkout has the manifest. crew keeps
+    one rule repo per client, so later ones are not registered."""
+    for repo in config.repos:
+        if repo.github and (Path(repo.path) / MANIFEST).is_file():
+            return repo.github, MANIFEST
+    return None
+
+
 def _row(core: Core, slug: str, number: int, sha: str) -> Any:
     return core.conn.execute(
         "SELECT * FROM protocol_reviews WHERE repo = ? AND number = ? AND head_sha = ?",
@@ -311,7 +331,8 @@ async def review_proposals(
         try:
             out = await gh(
                 "pr", "list", f"--repo={slug}", "--state=open", f"--limit={LIST_LIMIT}",
-                "--json=number,url,headRefName,headRefOid,files",
+                f"--label={PROPOSAL_LABEL}",
+                "--json=number,url,headRefName,headRefOid,files,labels",
             )  # fmt: skip
             prs = [p for p in json.loads(out or "[]") if isinstance(p, dict)]
         except Exception as exc:
@@ -319,7 +340,7 @@ async def review_proposals(
             continue
         labelled = False
         for pr in prs:
-            if not str(pr.get("headRefName", "")).startswith(PREFIX):
+            if not is_proposal(pr):
                 continue
             try:
                 number, sha = int(pr["number"]), str(pr["headRefOid"])

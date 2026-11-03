@@ -1,9 +1,10 @@
 // 054 Task 6 (spec 2026-11-03-054 §2): Settings → Advanced → Knobs. The
 // defaults crew may tune within their bounds, read-only: the value in use,
-// the config default, crew's value, the bounds and what Switchboard knows of
-// the trial. Pin tells crew never to tune that knob (Switchboard registers
-// it with its bounds collapsed). Shown only while crew is on.
-import { knobBounds, useKnobs, usePinKnob } from "../../api/protocol";
+// the config default, crew's value, the bounds and crew's latest trial (054
+// v1.2: running until when, or kept/reverted with the numbers it was judged
+// on). Pin tells crew never to tune that knob (crew's own pin, which also
+// ends a trial running on it). Shown only while crew is on.
+import { knobBounds, trialText, useKnobs, usePinKnob } from "../../api/protocol";
 import { plainError } from "../../lib/plainError";
 
 export function KnobsCard() {
@@ -48,6 +49,7 @@ export function KnobsCard() {
                 <dd>{r.state}</dd>
               </div>
             </dl>
+            {r.trial && <p className="knob-trial small">{trialText(r.trial)}</p>}
             <label className="knob-pin">
               <input
                 type="checkbox"

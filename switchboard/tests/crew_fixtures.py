@@ -79,8 +79,11 @@ class FakeCrew:
     def trial(self, name: str, direction: int) -> Any:
         """One learner step of `name` (crew's `Knob.step`: an eighth of the
         range, at least 1; the next or previous choice), written to the lock
-        as a trial does. None (nothing written) when it is at its bound."""
+        and recorded as a running trial, as a trial does. None (nothing
+        written) when it is at its bound or pinned (crew v1.2's pin)."""
         k = self.knobs()[name]
+        if name in self.state.get("pins", {}):
+            return None
         lock = self.state.get("lock", {})
         v = lock.get(name, k["value"])
         if k.get("choices"):
@@ -92,8 +95,63 @@ class FakeCrew:
             new = min(max(v + direction * size, k["min"]), k["max"])
             new = None if new == v else new
         if new is not None:
-            self.set(lock={**lock, name: new})
+            trials = dict(self.state.get("trials", {}))
+            trials[name] = {
+                "outcome": "running", "old_value": v, "new_value": new,
+                "direction": direction, "signal": k.get("signal"),
+                "started_at": "2026-11-03T23:00:00+00:00",
+                "trial_until": "2026-11-04T23:00:00+00:00", "ended_at": None,
+                "baseline": {}, "numbers": None, "reason": None,
+            }  # fmt: skip
+            self.set(lock={**lock, name: new}, trials=trials)
         return new
+
+    def end_trial(self, name: str, outcome: str, numbers: dict | None = None,
+                  reason: str | None = None) -> None:  # fmt: skip
+        """crew's next-night verdict on the running trial: `kept` leaves the
+        lock value, `reverted` puts the old value back."""
+        trials = dict(self.state.get("trials", {}))
+        t = dict(trials[name])
+        t.update(outcome=outcome, ended_at="2026-11-04T23:00:00+00:00",
+                 numbers=numbers, reason=reason)  # fmt: skip
+        trials[name] = t
+        lock = dict(self.state.get("lock", {}))
+        if outcome != "kept":
+            lock[name] = t["old_value"]
+        self.set(trials=trials, lock=lock)
+
+    def pins(self) -> dict[str, str]:
+        return dict(self.state.get("pins", {}))
+
+    def rules(self) -> dict[str, dict[str, str]]:
+        return dict(self.state.get("rules", {}))
+
+    def proposal(
+        self,
+        number: int,
+        client: str,
+        manifest_text: str,
+        edit: str,
+        kind: str = "weekly",
+        day: str = "2026-11-03",
+    ) -> dict[str, Any]:
+        """The PR crew v1.2's learner opens in a registered client's repo
+        (`gh pr list --json` shape): branch `crew/proposal-<day>-<client>-
+        <kind>`, the `crew:proposal` label, the edited rule file and the
+        manifest (its version bumped). `edit` must be a path the manifest
+        lists, as crew drops any other."""
+        import yaml
+
+        listed = [r["path"] for r in yaml.safe_load(manifest_text)["rules"]]
+        assert client in self.rules(), f"{client} never ran `crew rules register`"
+        assert edit in listed, f"crew never edits {edit}: not in the manifest"
+        repo = self.rules()[client]["repo"]
+        return {
+            "number": number, "url": f"https://github.com/{repo}/pull/{number}",
+            "headRefName": f"crew/proposal-{day}-{client}-{kind}",
+            "headRefOid": f"{number:040d}", "labels": [{"name": "crew:proposal"}],
+            "files": [{"path": edit}, {"path": self.rules()[client]["manifest"]}],
+        }  # fmt: skip
 
     # end 054
 

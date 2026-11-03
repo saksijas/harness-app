@@ -22,10 +22,20 @@ direction}}: `knob register` replaces a row, as crew's `insert or replace`),
 `lock` ({name: value}: knobs.lock.yaml, what a trial wrote; `knob get`
 clamps it into the bounds as crew does) and `metrics` ({day: {name:
 value}}: `metric put`). Names are crew's `<client>.<name>`, never `crew.`.
+
+054 v1.2 (crew 0.1.2, crew#7): `pins` ({name: reason}: `knob pin|unpin`; a
+pin ends a running trial and reverts its lock value, as crew does),
+`trials` ({name: trial}: the latest trial, as `knob get --json`'s `trial`),
+`knob list` as `{knobs: [...]}`, `metric put --batch` (JSON lines on stdin,
+all checked before any is stored, `bad_metric`), and `rules`
+({client: {repo, manifest}}: `rules register|list`). Every call holds an
+exclusive lock on `$CREW_HOME/fake_crew.lock`, so two jobs calling at once
+never lose each other's writes, and the state is written atomically.
 """
 
 # ruff: noqa: E501 (crew's JSON shapes, kept one object per line)
 
+import fcntl
 import json
 import os
 import re
@@ -48,7 +58,9 @@ def load() -> dict:
 
 
 def save(s: dict) -> None:
-    STATE.write_text(json.dumps(s, indent=1, sort_keys=True))
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s, indent=1, sort_keys=True))
+    tmp.replace(STATE)
     sync_flag_file(s)
 
 
@@ -184,19 +196,43 @@ def knob_value(s: dict, name: str):
     return k["min"] if v < k["min"] else k["max"]
 
 
+def knob_state(s: dict, name: str) -> dict:
+    """crew v1.2's `knob get --json` object."""
+    k = s["knobs"][name]
+    pins = s.get("pins", {})
+    return {"name": name, "value": knob_value(s, name), "default": k["value"],
+            "min": num(k["min"]), "max": num(k["max"]), "choices": k["choices"],
+            "source": "client", "pinned": name in pins,
+            "pinned_at": NOW if name in pins else None,
+            "pin_reason": pins.get(name) or None,
+            "trial": s.get("trials", {}).get(name)}  # fmt: skip
+
+
 def knob(s: dict, argv: list[str]) -> int:
     sub = argv[1] if len(argv) > 1 else ""
     if sub == "list":
-        return emit(
-            {"lines": [f"{n} {knob_value(s, n)}" for n in sorted(s.get("knobs", {}))]}
-        )
+        return emit({"knobs": [knob_state(s, n) for n in sorted(s.get("knobs", {}))]})
     name = argv[2] if len(argv) > 2 else ""
     if sub == "get":
         if name not in s.get("knobs", {}):
             return refuse("unknown_knob", f"unknown knob {name}")
-        k = s["knobs"][name]
-        return emit({"name": name, "value": knob_value(s, name), "min": num(k["min"]),
-                     "max": num(k["max"]), "choices": k["choices"]})  # fmt: skip
+        return emit(knob_state(s, name))
+    if sub in ("pin", "unpin"):
+        if name not in s.get("knobs", {}):
+            return refuse("unknown_knob", f"unknown knob {name}")
+        pins = s.setdefault("pins", {})
+        changed = (name not in pins) if sub == "pin" else (name in pins)
+        if sub == "pin":
+            t = s.get("trials", {}).get(name)
+            if t and t["outcome"] == "running":  # crew: the trial ends, reverted
+                s.setdefault("lock", {})[name] = t["old_value"]
+                t.update(outcome="ended", ended_at=NOW, reason="pinned")
+            pins[name] = opt(argv, "--reason") or ""
+        else:
+            pins.pop(name, None)
+        save(s)
+        out = {"name": name, "pinned": sub == "pin"}
+        return emit(out | {"changed": changed} if sub == "pin" else out)
     if sub != "register":
         return refuse("usage", f"unknown knob command {sub!r}", 64)
     m = KNOB_NAME.match(name)
@@ -239,7 +275,73 @@ def knob(s: dict, argv: list[str]) -> int:
     return emit({"lines": [f"registered {name} = {k['value']!r}"]})
 
 
+DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def metric_batch(s: dict, argv: list[str]) -> int:
+    """crew v1.2: JSON lines on stdin; every line checked, then all stored."""
+    default = opt(argv, "--day") or NOW[:10]
+    rows = []
+    for i, line in enumerate(sys.stdin.read().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            return refuse("bad_metric", f"line {i}: not JSON")
+        name, value = (
+            d.get("name") if isinstance(d, dict) else None,
+            (d or {}).get("value"),
+        )
+        m = KNOB_NAME.match(name or "")
+        if not m or m.group(1) == "crew":
+            return refuse(
+                "bad_metric",
+                f"line {i}: name must be <client>.<name> with a client other than crew: {name!r}",
+            )
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return refuse("bad_metric", f"line {i}: value must be a number: {value!r}")
+        day = d.get("day", default)
+        if not DAY.match(str(day)):
+            return refuse("bad_metric", f"line {i}: bad day {day!r}")
+        rows.append((day, name, float(value)))
+    for day, name, value in rows:
+        s.setdefault("metrics", {}).setdefault(day, {})[name] = value
+    save(s)
+    return emit({"put": len(rows)})
+
+
+def rules_cmd(s: dict, argv: list[str]) -> int:
+    sub = argv[1] if len(argv) > 1 else ""
+    if sub == "list":
+        return emit({"clients": [{"client": c, **r, "registered_at": NOW}
+                                 for c, r in sorted(s.get("rules", {}).items())]})  # fmt: skip
+    if sub != "register" or len(argv) < 3:
+        return refuse("usage", "rules register <client> --repo R --manifest P", 64)
+    client, repo, manifest = argv[2], opt(argv, "--repo"), opt(argv, "--manifest")
+    if not re.match(r"^[a-z0-9][a-z0-9_-]*$", client) or client == "crew":
+        return refuse(
+            "bad_rules", f"client must be a lowercase name other than crew: {client!r}"
+        )
+    if not repo or not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo):
+        return refuse("bad_rules", f"--repo must be owner/name: {repo!r}")
+    if not manifest or manifest.startswith("/") or ".." in manifest.split("/"):
+        return refuse(
+            "bad_rules",
+            f"--manifest must be a relative path inside the repo: {manifest!r}",
+        )
+    row = {"repo": repo, "manifest": manifest}
+    changed = s.get("rules", {}).get(client) != row
+    s.setdefault("rules", {})[client] = row
+    save(s)
+    return emit(
+        {"client": client, "repo": repo, "manifest": manifest, "changed": changed}
+    )
+
+
 def metric(s: dict, argv: list[str]) -> int:
+    if argv[1:2] == ["put"] and "--batch" in argv:
+        return metric_batch(s, argv)
     if argv[1:2] != ["put"] or len(argv) < 4:
         return refuse("usage", "metric put <name> <value>", 64)
     name = argv[2]
@@ -261,11 +363,17 @@ def metric(s: dict, argv: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     HOME.mkdir(parents=True, exist_ok=True)
+    with (HOME / "fake_crew.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return locked_main(argv)
+
+
+def locked_main(argv: list[str]) -> int:
     with CALLS.open("a") as f:
         f.write(json.dumps({"argv": argv, "session": os.environ.get("CREW_SESSION"),
                             "env": sorted(os.environ)}) + "\n")  # fmt: skip
     if argv[:1] == ["--version"]:
-        print(load().get("version", "crew 0.1.1"))
+        print(load().get("version", "crew 0.1.2"))
         return 0
     s = load()
     if s.get("hang"):
@@ -402,6 +510,8 @@ def main(argv: list[str]) -> int:
         return knob(s, argv)
     if cmd == "metric":  # 054
         return metric(s, argv)
+    if cmd == "rules":  # 054 v1.2
+        return rules_cmd(s, argv)
     return refuse("usage", f"unknown command {cmd!r}", 64)
 
 

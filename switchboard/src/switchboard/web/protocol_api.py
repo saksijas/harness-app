@@ -4,11 +4,11 @@
   rows, whether crew is on (Home shows the tile only then) and the last day
   reported to crew.
 - `GET /knobs` -> `KnobsOut`: each knob's effective value, config default,
-  crew's value, bounds, state and pin. Read-only: values change in the
-  config file or through crew.
+  crew's value, bounds, state, pin and crew's latest trial (054 v1.2).
+  Read-only: values change in the config file or through crew.
 - `POST /knobs/{key}/pin {pinned}` -> `KnobsOut`: pin or unpin, as the
-  operator via the web; with crew reachable the knob is registered again at
-  once (collapsed bounds when pinned), else at the next sync. 404 for a key
+  operator via the web; with crew reachable crew hears of it at once
+  (`crew knob pin|unpin`, crew v1.2), else at the next sync. 404 for a key
   that is not a knob, 409 while crew is off.
 
 Mounted inside `api_router`: the login and same-origin guards apply.
@@ -42,6 +42,26 @@ class ScorecardOut(BaseModel):
     reported_day: str | None
 
 
+class TrialNumbersOut(BaseModel):
+    day: str | None = None
+    trial: dict[str, float] = Field(default_factory=dict)
+    baseline: dict[str, float] = Field(default_factory=dict)
+
+
+class KnobTrialOut(BaseModel):
+    """crew's latest trial of the knob (crew v1.2 `knob get --json`)."""
+
+    outcome: str  # running | kept | reverted | ended
+    old_value: Value | None = None
+    new_value: Value | None = None
+    signal: str | None = None
+    started_at: str | None = None
+    trial_until: str | None = None
+    ended_at: str | None = None
+    numbers: TrialNumbersOut | None = None  # None while running
+    reason: str | None = None
+
+
 class KnobOut(BaseModel):
     key: str
     label: str
@@ -54,6 +74,7 @@ class KnobOut(BaseModel):
     choices: list[str] | None
     pinned: bool
     state: str
+    trial: KnobTrialOut | None = None
 
 
 class KnobsOut(BaseModel):

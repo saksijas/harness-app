@@ -6,6 +6,16 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **054 on crew v1.2 (`crew 0.1.2`, saksijas/crew#7).** A knob's Pin is now crew's own pin, not
+  collapsed bounds, so a trial running on it ends. The Knobs card shows crew's latest trial
+  (on trial until when, or kept or reverted with its numbers). At start Switchboard registers
+  `docs/protocol/protocol.yaml` with `crew rules register`, so crew's learner can propose edits
+  to the rule files. Proposals are matched by crew's `crew:proposal` label, not the branch. The
+  nightly scorecard is one `crew metric put --batch` call. `switchboard doctor` needs crew
+  0.1.2 or later while crew is on.
+
 ### Added
 
 - **The protocol loop (054).** With crew on, Switchboard reports a daily scorecard to crew at

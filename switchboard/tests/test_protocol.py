@@ -10,6 +10,10 @@ Failure modes, written before the code (AGENTS.md):
    no account", or a pending result is never retried;
 6. Switchboard merges, approves or closes the PR (any gh call but list,
    label and comment).
+054 v1.2:
+7. a proposal is matched by its branch instead of crew's `crew:proposal`
+   label (an unlabelled `crew/proposal-…` branch is judged, or a labelled
+   PR on another branch is not).
 """
 
 import json
@@ -44,8 +48,13 @@ class FakeGh:
     async def __call__(self, argv, env, timeout):
         self.calls.append(list(argv))
         verb = tuple(argv[1:3])
-        if verb == ("pr", "list"):
-            return CmdResult(0, json.dumps(self.prs), "")
+        if verb == ("pr", "list"):  # gh's --label filter
+            want = [a.split("=", 1)[1] for a in argv if a.startswith("--label=")]
+            prs = [
+                p for p in self.prs
+                if all(w in [x["name"] for x in p.get("labels", [])] for w in want)
+            ]  # fmt: skip
+            return CmdResult(0, json.dumps(prs), "")
         if verb in {("label", "create"), ("pr", "edit"), ("pr", "comment")}:
             return CmdResult(0, "", "")
         return CmdResult(1, "", f"unexpected gh call {argv}")
@@ -61,9 +70,11 @@ class FakeEvals:
         return self.outcome
 
 
-def pr(number, head="crew/proposal-2026-11-03-weekly", files=(), sha=SHA):
+def pr(number, head="crew/proposal-2026-11-03-switchboard-weekly", files=(), sha=SHA,
+       labels=("crew:proposal",)):  # fmt: skip
     return {"number": number, "url": f"https://github.com/{SLUG}/pull/{number}",
             "headRefName": head, "headRefOid": sha,
+            "labels": [{"name": n} for n in labels],
             "files": [{"path": f} for f in files]}  # fmt: skip
 
 
@@ -123,7 +134,7 @@ async def test_a_proposal_with_rule_files_gets_the_eval_comment(
 ):
     gh = FakeGh([pr(7, files=["docs/review-checklist.md",
                               "switchboard/src/switchboard/personas_seed.yaml"]),
-                 pr(8, head="sb/t_1")])  # fmt: skip
+                 pr(8, head="sb/t_1", labels=())])  # fmt: skip
     evals = FakeEvals(protocol.EvalOutcome("passed", "passed 4/4 (run r1)"))
     assert await review(core, repo_cfg, gh, evals, tmp_path) == []
     assert evals.runs == [("delivery", repo_cfg.repos[0].alias, SHA)]  # one set, once
@@ -145,6 +156,28 @@ async def test_a_proposal_with_rule_files_gets_the_eval_comment(
     gh.prs = [pr(7, files=["docs/review-checklist.md"], sha="b" * 40)]
     await review(core, repo_cfg, gh, evals, tmp_path)
     assert len(evals.runs) == 2 and len(gh.bodies(7)) == 2
+
+
+async def test_proposals_are_matched_by_crews_label(core, repo_cfg, tmp_path):
+    gh = FakeGh([
+        pr(5, head="crew/proposal-2026-11-03-weekly", labels=(),
+           files=["docs/review-checklist.md"]),
+        pr(6, head="renamed-by-hand", files=["docs/review-checklist.md"]),
+        pr(4, head="feature", labels=("protocol",), files=["docs/review-checklist.md"]),
+    ])  # fmt: skip
+    evals = FakeEvals(protocol.EvalOutcome("passed", "passed 4/4 (run r1)"))
+    assert await review(core, repo_cfg, gh, evals, tmp_path) == []
+    (listing,) = [c for c in gh.calls if c[1:3] == ["pr", "list"]]
+    assert "--label=crew:proposal" in listing
+    assert gh.bodies(5) == [] and gh.bodies(4) == []
+    assert "passed 4/4" in gh.bodies(6)[0]
+    assert protocol.is_proposal(pr(1)) and not protocol.is_proposal(pr(1, labels=()))
+
+
+def test_rules_repo_is_the_first_with_a_manifest(config, repo_cfg):
+    assert protocol.rules_repo(repo_cfg) == (SLUG, protocol.MANIFEST)
+    repo_cfg.repos[0].github = None
+    assert protocol.rules_repo(repo_cfg) is None
 
 
 async def test_no_rule_file_no_eval(core, repo_cfg, tmp_path):

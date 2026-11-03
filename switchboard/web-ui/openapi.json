@@ -6485,6 +6485,16 @@
           "state": {
             "title": "State",
             "type": "string"
+          },
+          "trial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnobTrialOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6501,6 +6511,113 @@
           "state"
         ],
         "title": "KnobOut",
+        "type": "object"
+      },
+      "KnobTrialOut": {
+        "description": "crew's latest trial of the knob (crew v1.2 `knob get --json`).",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "new_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Value"
+          },
+          "numbers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrialNumbersOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Value"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "trial_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trial Until"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "KnobTrialOut",
         "type": "object"
       },
       "KnobsOut": {
@@ -13749,6 +13866,37 @@
           "earlier"
         ],
         "title": "TreeWorktreeOut",
+        "type": "object"
+      },
+      "TrialNumbersOut": {
+        "properties": {
+          "baseline": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Baseline",
+            "type": "object"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "trial": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Trial",
+            "type": "object"
+          }
+        },
+        "title": "TrialNumbersOut",
         "type": "object"
       },
       "UsageOut": {

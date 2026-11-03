@@ -780,7 +780,9 @@ def build(
     # 054 Task 3: the nightly scorecard report and the knob sync (crew on only)
     from switchboard.jobs import crew_jobs
 
-    crew_jobs.register(job_runner, config, gh_runner=gh_runner or run_cmd)
+    crew_rules_start = crew_jobs.register(
+        job_runner, config, gh_runner=gh_runner or run_cmd
+    )
     # end 054 Task 3
 
     async def tick_forever() -> None:
@@ -967,6 +969,11 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        # 054 v1.2: Switchboard's rule files registered with crew at start
+        # (crew on only); a failure is tried again at each knob sync
+        if crew_rules_start is not None:
+            background.append(asyncio.create_task(crew_rules_start()))
+        # end 054 v1.2
         # 052 v1.1: crew's stop-all file, one stat() a second, so a stop-all
         # from the operator's shell interrupts at once, not at the next tick
         if manager.crew is not None:

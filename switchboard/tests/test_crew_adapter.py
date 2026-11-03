@@ -228,10 +228,10 @@ async def test_controls_and_captain(fake, c):
 
 
 def test_version_sync(fake, c):
-    assert c.version_sync() == "crew 0.1.1"
-    fake.set(version="crew 0.1.0")
+    assert c.version_sync() == "crew 0.1.2"
+    fake.set(version="crew 0.1.1")  # 054 v1.2: pins, trials, rules, --batch
     with pytest.raises(
-        crew.CrewUnavailable, match=r"too old: Switchboard needs crew v1\.1"
+        crew.CrewUnavailable, match=r"too old: Switchboard needs crew v1\.2"
     ):
         c.version_sync()
 
@@ -251,7 +251,7 @@ async def test_knob_register_get_and_lock(fake, c):
     )  # fmt: skip
     got = await c.knob_get("switchboard.tasks.retry_limit")
     assert got == {"name": "switchboard.tasks.retry_limit", "value": 3, "min": 1,
-                   "max": 5, "choices": None}  # fmt: skip
+                   "max": 5, "choices": None, "pinned": False, "trial": None}  # fmt: skip
     argv = fake.commands()[0]
     assert argv[:3] == ["knob", "register", "switchboard.tasks.retry_limit"]
     assert argv[argv.index("--value") + 1] == "3"
@@ -271,13 +271,53 @@ async def test_knob_choices_and_refusals(fake, c):
     assert unknown.value.code == "unknown_knob"
 
 
-async def test_collapsed_bounds_cannot_step_and_clamp_the_lock(fake, c):
+async def test_pin_unpin_and_list(fake, c):
+    """054 v1.2: crew's pin; a pin mid-trial ends it and reverts the value."""
     await c.knob_register("switchboard.n", 3, min=1, max=5)
     assert fake.trial("switchboard.n", +1) == 4
-    await c.knob_register("switchboard.n", 3, min=3, max=3)  # pinned
-    assert (await c.knob_get("switchboard.n"))["value"] == 3  # lock clamped
+    got = await c.knob_get("switchboard.n")
+    assert got["trial"]["outcome"] == "running" and got["trial"]["new_value"] == 4
+    await c.knob_pin("switchboard.n", "held")
+    got = (await c.knob_list())["switchboard.n"]
+    assert got["pinned"] is True and got["value"] == 3
+    assert got["trial"]["outcome"] == "ended" and got["trial"]["reason"] == "pinned"
     assert fake.trial("switchboard.n", +1) is None
-    assert fake.trial("switchboard.n", -1) is None
+    await c.knob_unpin("switchboard.n")
+    assert (await c.knob_get("switchboard.n"))["pinned"] is False
+    with pytest.raises(crew.CrewRefusal) as unknown:
+        await c.knob_pin("switchboard.nope")
+    assert unknown.value.code == "unknown_knob"
+
+
+async def test_rules_register(fake, c):
+    assert await c.rules_register(
+        "switchboard", "octo/app", "docs/protocol/protocol.yaml"
+    )
+    assert not await c.rules_register(
+        "switchboard", "octo/app", "docs/protocol/protocol.yaml"
+    )
+    assert fake.rules() == {"switchboard": {"repo": "octo/app",
+                                            "manifest": "docs/protocol/protocol.yaml"}}  # fmt: skip
+    with pytest.raises(crew.CrewRefusal) as bad:
+        await c.rules_register("switchboard", "octo/app", "../x.yaml")
+    assert bad.value.code == "bad_rules"
+
+
+async def test_metric_put_batch(fake, c):
+    n = await c.metric_put_batch(
+        {"switchboard.gate_rate": 0.25, "switchboard.tokens_per_merged_pr": 1234567},
+        day="2026-11-03",
+    )
+    assert n == 2
+    assert fake.metrics("2026-11-03") == {"switchboard.gate_rate": 0.25,
+                                          "switchboard.tokens_per_merged_pr": 1234567.0}  # fmt: skip
+    (argv,) = [a for a in fake.commands() if a[:2] == ["metric", "put"]]
+    assert argv == ["metric", "put", "--batch", "--json"]  # one call, stdin lines
+    with pytest.raises(crew.CrewRefusal) as bad:
+        await c.metric_put_batch({"switchboard.ok": 1, "crew.own": 1})
+    assert bad.value.code == "bad_metric"
+    assert fake.metrics("2026-11-03") == {"switchboard.gate_rate": 0.25,
+                                          "switchboard.tokens_per_merged_pr": 1234567.0}  # fmt: skip
 
 
 async def test_metric_put(fake, c):

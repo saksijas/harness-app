@@ -1254,8 +1254,10 @@ The same controls and crew's captain queue are Home's Fleet section; see HOW-IT-
 054 (with `crew.enabled` on) adds Home's Scorecard tile (the day's gate k/n, fix rounds,
 findings, restacks, stops, interrupts, tokens per merged PR, time to merge), sent to crew each
 night at 22:30 UTC, and Settings → Advanced → Knobs, which lists the defaults crew may tune
-within bounds, with a Pin to keep one fixed. crew's rule-proposal PRs are labelled `protocol`
-and get one eval comment. Switchboard never merges them. See HOW-IT-WORKS §5h.
+within bounds, with crew's latest trial and a Pin (crew's own pin) to keep one fixed. At start
+Switchboard registers `docs/protocol/protocol.yaml` with crew, so crew's learner can propose
+edits to those rule files. Its PRs (label `crew:proposal`) are labelled `protocol` and get one
+eval comment. Switchboard never merges them. It needs crew 0.1.2 or later. See HOW-IT-WORKS §5h.
 
 ## Dashboard
 

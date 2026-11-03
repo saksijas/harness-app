@@ -34,13 +34,13 @@ def test_doctor_crew_line(tmp_path):
     )
     fake = fake_crew(tmp_path)
     got = doctor.crew_check(fake.settings)
-    assert got.ok and got.detail == f"crew 0.1.1 at {fake.bin}, wip_scope lane"
+    assert got.ok and got.detail == f"crew 0.1.2 at {fake.bin}, wip_scope lane"
     fake.set(wip_scope="session")  # 052 v1.1: the WIP cap would never fill
     got = doctor.crew_check(fake.settings)
     assert got.ok and "wip_scope is session: set `wip_scope: lane`" in got.detail
-    fake.set(wip_scope="lane", version="crew 0.1.0")
+    fake.set(wip_scope="lane", version="crew 0.1.1")  # 054 needs crew v1.2
     got = doctor.crew_check(fake.settings)
-    assert not got.ok and "too old" in got.detail
+    assert not got.ok and "too old" in got.detail and "0.1.2 or later" in got.detail
     gone = doctor.crew_check(CrewSettings(enabled=True, bin=tmp_path / "nope"))
     assert not gone.ok and "cannot run" in gone.detail
 
