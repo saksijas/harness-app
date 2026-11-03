@@ -312,3 +312,75 @@ def role_metrics(core: Core, day: date) -> dict[str, float]:
         for role, tokens in per_role.items():
             out[metric_name(f"tokens_per_merged_pr.{role}")] = tokens / len(merged)
     return out
+
+
+# --- 056 Task 3: budget mode (spec D12) --------------------------------------
+
+MODES = ("frugal", "normal", "wild")
+MODE_KEY = "spend.budget_mode"  # the Home switch's override
+# The config's mode and frugal model, kept at daemon start (config changes
+# take effect on a restart), so every reader needs only Core.
+CONFIG_KEY = "spend.budget_config"
+FRUGAL_DEFAULT = "claude-haiku-5-5"
+WINDOWS: dict[str, tuple[timedelta, float]] = {
+    "normal": (timedelta(hours=24), 85.0),  # spare_quota.window_open's own
+    "wild": (timedelta(days=7), 100.0),  # the whole weekly window
+}
+
+
+def remember_config(core: Core, settings: Any) -> None:
+    import json
+
+    core.set_kv(
+        CONFIG_KEY,
+        json.dumps({"mode": settings.budget_mode,
+                    "frugal_model": settings.budget.frugal_model}),
+    )  # fmt: skip
+
+
+def _config(core: Core) -> dict[str, Any]:
+    import json
+
+    try:
+        got = json.loads(core.get_kv(CONFIG_KEY) or "{}")
+    except ValueError:
+        got = {}
+    return got if isinstance(got, dict) else {}
+
+
+def mode(core: Core) -> str:
+    """The Home override, else the config's, else normal."""
+    for m in (core.get_kv(MODE_KEY), _config(core).get("mode")):
+        if m in MODES:
+            return str(m)
+    return "normal"
+
+
+def mode_source(core: Core) -> Literal["home", "config"]:
+    return "home" if core.get_kv(MODE_KEY) in MODES else "config"
+
+
+def set_mode(core: Core, value: str | None, *, by: str, via: str) -> None:
+    """Set the Home override; None goes back to the config's mode."""
+    if value is not None and value not in MODES:
+        raise ValueError(f"budget mode must be one of {', '.join(MODES)}")
+    with core.tx():
+        core.set_kv_tx(MODE_KEY, value)
+        core._event("spend", "budget", "spend.mode_changed", mode=value, by=by,
+                    via=via)  # fmt: skip
+
+
+def model_for(core: Core, model: str) -> str:
+    """The model a helper, judge, labeller or Ask uses: frugal's cheaper one
+    in frugal mode, else the configured one."""
+    if mode(core) != "frugal":
+        return model
+    return str(_config(core).get("frugal_model") or FRUGAL_DEFAULT)
+
+
+def window_limits(value: str) -> tuple[timedelta, float] | None:
+    """(lead, max used %) of the spare-quota window; None: closed (frugal)."""
+    return WINDOWS.get(value)
+
+
+# end 056 Task 3

@@ -178,6 +178,9 @@ SENSITIVE = (*SENSITIVE, "account_fallback")
 # 041: plans approved without the operator's tap: flagged, never denied
 SENSITIVE = (*SENSITIVE, "auto_approve_plan")
 # end 041
+# 056 Task 3: the budget mode changes models and the spare-quota window
+SENSITIVE = (*SENSITIVE, "budget_mode")
+# end 056 Task 3
 
 
 class ChangeError(ValueError):

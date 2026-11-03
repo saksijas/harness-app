@@ -48,6 +48,7 @@ from switchboard.config import PrWatchSettings
 from switchboard.core import (
     agent_sessions,  # 048 Task 2
     model_call,  # P5a Task 4
+    spend,  # 056 Task 3
 )
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
 from switchboard.core.model_call import NoAccount  # P5a Task 4
@@ -570,13 +571,12 @@ async def run_next(
     try:
         async with asyncio.timeout(timeout_s):
             # 048 Task 2: a short slot in Agents (plan P2)
+            model = spend.model_for(core, s.judge_model)  # 056 Task 3
             got = await agent_sessions.short_call(
                 core, kind="judge", label=f"PR judge {w.slug}#{w.number}",
                 prompt=prompt,
-                call=lambda: client.judge(
-                    prompt, model=s.judge_model, timeout_s=timeout_s
-                ),
-                task_id=w.task_id, account=alias, model=s.judge_model,
+                call=lambda: client.judge(prompt, model=model, timeout_s=timeout_s),
+                task_id=w.task_id, account=alias, model=model,
                 # 056 Task 1: the judge's cost and tokens (none were kept)
                 text_of=_text,
                 cost_of=lambda r: getattr(r, "usage_usd", 0.0) or None,

@@ -1139,6 +1139,12 @@ class RunManager:
         # P5a final (ruling R16): a Scout session runs on the capped model and
         # effort of `improve` and carries the SDK's hard budget.
         model = snap.model or self.config.settings.default_model(run.runtime)
+        # 056 Task 3: frugal gives a Claude helper the cheaper model
+        if helper and run.runtime == "claude":
+            from switchboard.core import spend
+
+            model = spend.model_for(self.core, model)
+        # end 056 Task 3
         effort, budget = snap.effort, None
         scout_run = snap.persona_id in persona_store.scout_persona_ids(self.core)
         if scout_run:
