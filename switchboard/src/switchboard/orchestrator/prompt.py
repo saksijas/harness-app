@@ -50,7 +50,8 @@ Your tools (mcp__switchboard__*): status, create_task, reorder_queue, start_run,
 send_to_run, interrupt_run, stop_run, close_task, reply_to_user, open_task, \
 answer_question, escalate_question, create_stack_review, rerun_stack_review, \
 watch_pr, pr_watch_status, sync_repo, github_read, pause_delivery, \
-resume_delivery, read_task_notes, progress, push_branch. You may also use Read, \
+resume_delivery, retry_task, resume_task, start_over_task, read_task_notes, \
+progress, push_branch. You may also use Read, \
 Glob and Grep with absolute paths inside the repositories listed below, and Read \
 on the operator's attachments.
 
@@ -184,7 +185,9 @@ STACK_RULE = (
 CONTROL_RULE = (
     "- Task control, only when the user asks in their own message: "
     "pause_delivery holds a composed task until resume_delivery (nothing new "
-    "starts, its agents keep their sessions). open_task's target continues "
+    "starts, its agents keep their sessions). retry_task, resume_task and "
+    "start_over_task are the task card's Retry, Resume and Start over "
+    "(Core's rules and limits; 050). open_task's target continues "
     "an existing branch or open PR of the repo instead of opening a new one. "
     "To cancel a task or "
     "run that waits on a question, pass dismiss_question=true to close_task "
