@@ -77,3 +77,27 @@ def test_explain_kind_and_question(world):
     ).fetchone()["body"]
     assert first == agent_ask.EXPLAIN_QUESTION
     assert client.post("/api/agents/r_nope/explain", headers=H).status_code == 404
+
+
+# 050 Task 6: Retry and Resume routes
+def test_retry_and_resume_refusals(world):
+    client, core = world
+    task = core.create_task("Fine", "app")
+    r = client.post(f"/api/tasks/{task.id}/retry", headers=H)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "nothing failed that a retry can run again"
+    r = client.post(f"/api/tasks/{task.id}/resume", headers=H)
+    assert r.status_code == 409 and r.json()["detail"] == "nothing is stopped or paused"
+    assert client.post("/api/tasks/t_nope/retry", headers=H).status_code == 404
+    got = client.get(f"/api/tasks/{task.id}/situation", headers=H).json()
+    assert [a["name"] for a in got["actions"]] == ["retry", "resume"]
+
+
+def test_writes_are_same_origin(world):
+    client, core = world
+    task = core.create_task("Fine", "app")
+    r = client.post(
+        f"/api/tasks/{task.id}/retry",
+        headers={**H, "Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
+    )
+    assert r.status_code == 403

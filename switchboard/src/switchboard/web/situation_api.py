@@ -3,6 +3,8 @@
 - `GET /tasks/{id}/situation` -> `SituationOut` (core/situation.py): what the
   task is doing, what it has done, why it stopped, and which of Retry,
   Resume and Start over apply now.
+- `POST /tasks/{id}/retry`, `POST /tasks/{id}/resume` -> `RecoveryOut`
+  (core/recovery.py; Task 6): 409 with Core's reason when it does not apply.
 
 Every write route sits behind the API router's same-origin check.
 """
@@ -10,11 +12,12 @@ Every write route sits behind the API router's same-origin check.
 from collections.abc import Callable
 from typing import Any, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from switchboard.core import situation
+from switchboard.core import recovery, situation
 from switchboard.core.runs import RunManager
+from switchboard.core.service import NotFound
 
 
 class WhyStoppedOut(BaseModel):
@@ -51,6 +54,14 @@ class SituationOut(BaseModel):
     actions: list[SituationActionOut]
 
 
+class RecoveryOut(BaseModel):
+    how: str  # answered | respawned | unpaused | continued | resumed_run
+    question_id: str | None = None
+    agent_id: str | None = None  # the respawned agent
+    run_id: str | None = None  # the new run of a resumed stop
+    of: str | None = None  # the agent or run it replaces
+
+
 def add_routes(
     router: APIRouter, manager: RunManager, found: Callable[..., Any]
 ) -> None:
@@ -61,3 +72,23 @@ def add_routes(
         return SituationOut(
             **found(situation.situation, core, task_id, None, manager.config)
         )
+
+    # 050 Task 6: Retry and Resume (spec §6)
+    async def act(fn: Any, task_id: str) -> RecoveryOut:
+        try:
+            got = await fn(manager, task_id, by="operator", via="web")
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {exc}") from exc
+        except recovery.Refused as exc:
+            raise HTTPException(exc.status, exc.detail) from exc
+        return RecoveryOut(**got)
+
+    @router.post("/tasks/{task_id}/retry")
+    async def task_retry(task_id: str) -> RecoveryOut:
+        return await act(recovery.retry, task_id)
+
+    @router.post("/tasks/{task_id}/resume")
+    async def task_resume(task_id: str) -> RecoveryOut:
+        return await act(recovery.resume, task_id)
+
+    # end 050 Task 6
