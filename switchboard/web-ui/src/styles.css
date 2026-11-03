@@ -3616,3 +3616,61 @@ main { overflow-wrap: anywhere; }
 .ws-session-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .ws-session-body[hidden], .ws-phone-worktree[hidden] { display: none; }
 /* end workspace Task 10 review fix */
+
+/* 047 Task 8 (spec 2026-11-03-jam-design §8): Jam, two panes. The stored
+   jams on the side (280px), the new jam or a stored one on the right; the
+   Outputs panel beside the chat from 1280px (JamView's matchMedia, as the
+   Workspace's), below it narrower; on a phone
+   the sidebar is a drawer and Chat | Outputs are tabs. The composer is a
+   `❯` prompt in the CLI look; agent text only through Markdown. */
+.jam-page[data-wide="true"] { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.jam-page[data-wide="true"] > .jam-side { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; border-right: 1px solid var(--border); padding-right: var(--s2); }
+.jam-side { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
+.jam-new { justify-self: start; }
+.jam-search { width: 100%; min-width: 0; }
+.jam-group-head { margin: var(--s2) 0 var(--s1); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.jam-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.jam-row { display: flex; gap: var(--s2); align-items: flex-start; min-width: 0; padding: var(--s1) var(--s2); border-radius: var(--r-md); color: var(--text); text-decoration: none; }
+.jam-row:hover { background: var(--surface-2); }
+.jam-row[aria-current="page"] { background: var(--accent-bubble); }
+.jam-row-text { display: grid; gap: 2px; min-width: 0; }
+.jam-row-title, .jam-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jam-chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.jam-chip { font-family: var(--mono); font-size: var(--fs-xs); padding: 0 var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-2); }
+.jam-chip[data-unformatted] { border-color: var(--attention-edge); color: var(--attention); }
+.jam-archived summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); padding: var(--s1) 0; }
+.jam-main { display: grid; gap: var(--s3); min-width: 0; }
+.jam-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.jam-head h1 { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.jam-head-text { flex: 1 1 12rem; min-width: 0; }
+.jam-head-text p { margin: 0; }
+.jam-head-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.jam-repo { display: grid; gap: 2px; }
+.jam-empty { max-width: var(--measure); }
+.jam-body { display: grid; gap: var(--s4); min-width: 0; }
+.jam-body[data-beside="true"] { grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); align-items: start; }
+.jam-chat { display: grid; gap: var(--s2); min-width: 0; }
+.jam-earlier summary { cursor: pointer; padding: var(--s1) 0; }
+.jam-composer { display: grid; gap: var(--s1); position: sticky; bottom: 0; background: var(--bg); padding: var(--s2) 0 calc(var(--s2) + var(--safe-b)); }
+.jam-prompt { display: flex; align-items: flex-end; gap: var(--s2); border: 1px solid var(--control-border); border-radius: var(--r-md); padding: var(--s2); background: var(--surface-1); }
+.jam-caret { font-family: var(--mono); color: var(--accent); line-height: 1.6; }
+.jam-prompt textarea { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; font-family: var(--mono); font-size: var(--fs-mono); line-height: 1.6; color: var(--text); }
+.jam-prompt textarea:focus { outline: none; }
+.jam-prompt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.jam-revising { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--info); }
+.jam-revising button { min-height: 0; padding: 0 var(--s1); }
+.jam-outputs { display: grid; gap: var(--s3); min-width: 0; }
+.jam-outputs-head { margin: 0; font-size: var(--fs-md); }
+.jam-distil { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.jam-draft { display: grid; gap: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s3); background: var(--surface-1); min-width: 0; }
+.jam-draft-head { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: baseline; }
+.jam-draft-head h3 { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.jam-draft-tools, .jam-draft-actions { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.jam-draft-body { max-height: 60vh; overflow-y: auto; overflow-wrap: anywhere; }
+.jam-diff { margin: 0; max-height: 60vh; overflow: auto; font-family: var(--mono); font-size: var(--fs-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.jam-diff-add { color: var(--success); background: var(--success-surface); }
+.jam-diff-del { color: var(--danger); background: var(--danger-surface); }
+.jam-drawer-open { justify-self: start; margin-bottom: var(--s2); }
+.jam-page[data-wide="false"] { display: grid; gap: var(--s2); padding-inline: 0; }
+.shell-phone .jam-distil button, .shell-phone .jam-draft-actions button { min-height: var(--tap); }
+/* end 047 Task 8 */
