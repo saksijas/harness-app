@@ -4699,6 +4699,20 @@
             ],
             "title": "Child Title"
           },
+          "classes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classes"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
