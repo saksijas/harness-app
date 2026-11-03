@@ -261,7 +261,8 @@ async def answer(
             core, ask_id, "assistant", transcript.text_body(result.text)
         )
         agent_sessions.finish(
-            core, ask_id, status="done", cost_usd=result.usage_usd or None
+            core, ask_id, status="done", cost_usd=result.usage_usd or None,
+            usage=getattr(result, "usage", None),  # 056 Task 1
         )
     except Exception as exc:  # the answer failed: say so in its session
         log.warning("ask %s failed: %s", ask_id, type(exc).__name__)

@@ -225,6 +225,7 @@ async def _label_batch(
             ),
             text_of=lambda r: r.text,
             cost_of=lambda r: r.usage_usd or None,
+            usage_of=lambda r: getattr(r, "usage", None),  # 056 Task 1
             account=alias, model=settings.label_model,
         )  # fmt: skip
     # P5a Task 9: the account was lost between the gate and the call: the

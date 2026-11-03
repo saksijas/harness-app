@@ -87,7 +87,14 @@ class JudgeClient(Protocol):
         (the judgement then waits, queued, with nothing written)."""
         ...
 
-    async def judge(self, prompt: str, *, model: str, timeout_s: float) -> str: ...
+    # 056 Task 1: a ModelResult (text, cost, tokens) or the bare text
+    async def judge(
+        self, prompt: str, *, model: str, timeout_s: float
+    ) -> "str | model_call.ModelResult": ...
+
+
+def _text(r: Any) -> str:
+    return r if isinstance(r, str) else str(getattr(r, "text", ""))
 
 
 # --- rows --------------------------------------------------------------------
@@ -563,14 +570,19 @@ async def run_next(
     try:
         async with asyncio.timeout(timeout_s):
             # 048 Task 2: a short slot in Agents (plan P2)
-            text = await agent_sessions.short_call(
+            got = await agent_sessions.short_call(
                 core, kind="judge", label=f"PR judge {w.slug}#{w.number}",
                 prompt=prompt,
                 call=lambda: client.judge(
                     prompt, model=s.judge_model, timeout_s=timeout_s
                 ),
                 task_id=w.task_id, account=alias, model=s.judge_model,
+                # 056 Task 1: the judge's cost and tokens (none were kept)
+                text_of=_text,
+                cost_of=lambda r: getattr(r, "usage_usd", 0.0) or None,
+                usage_of=lambda r: getattr(r, "usage", None),
             )  # fmt: skip
+            text = _text(got)
     except NoAccount:  # the account went away between account() and the call
         with core.tx():
             core.conn.execute(
@@ -665,12 +677,14 @@ class ClaudeSdkJudge:
     def account(self) -> str | None:
         return model_call.account_alias(self.core, self.config)
 
-    async def judge(self, prompt: str, *, model: str, timeout_s: float) -> str:
-        result = await model_call.call_model(
+    async def judge(
+        self, prompt: str, *, model: str, timeout_s: float
+    ) -> model_call.ModelResult:
+        # 056 Task 1: the whole result, so the judge's usage is recorded
+        return await model_call.call_model(
             self.core, self.config, system=SYSTEM_PROMPT, prompt=prompt,
             model=model, timeout_s=timeout_s,
         )  # fmt: skip
-        return result.text
 
 
 async def ask_model(
