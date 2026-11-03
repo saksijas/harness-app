@@ -115,6 +115,10 @@ UNREAD_KINDS = UNREAD_KINDS | {"compose.plan_auto_approved", "deliver.retired"}
 # (repo, base SHA), a quiet line, never a push
 UNREAD_KINDS = UNREAD_KINDS | {"check.inherited"}
 # end 028 Task 3
+# 056 Task 4: an unusually expensive task, and a spend cap reached (the Home
+# card shows the hold): quiet lines, never a push
+UNREAD_KINDS = UNREAD_KINDS | {"spend.expensive", "spend.cap"}
+# end 056 Task 4
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
 # Orchestrator push_branch: a push question closed because its task closed

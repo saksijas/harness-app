@@ -2058,6 +2058,15 @@ class RunManager:
                 if (refusal := await self.crew.check(crew_role, account)) is not None:
                     raise CrewRefused(refusal.text, hold_all=refusal.hold_all)
             # end 052 Task 3
+            # 056 Task 4: a spend cap Core holds itself (crew off or refusing
+            # the drain) holds starts the way a drain does
+            from switchboard.core import spend_watch
+
+            if (held_text := spend_watch.hold_text(self.core)) is not None:
+                from switchboard.core.crew_link import CrewRefused
+
+                raise CrewRefused(held_text, hold_all=True)
+            # end 056 Task 4
             # fullaccess accounts: another runtime runs with its own defaults
             fell = None
             if choice.runtime != runtime or (account in avoid):
@@ -2508,6 +2517,15 @@ class RunManager:
                     log.info("queue held by crew: %s", held.text)
                     return started
             # end 052 Task 3
+            # 056 Task 4: a spend cap Core holds itself holds the queue too
+            from switchboard.core import spend_watch
+
+            if self.core.list_tasks(("queued",)) and (
+                spend_text := spend_watch.hold_text(self.core)
+            ):
+                log.info("queue held: %s", spend_text)
+                return started
+            # end 056 Task 4
             while (task := self._next_in_turn(waiting, skipped)) is not None:
                 # M4 Task 8: a task its delivery workflow drives starts its
                 # waiting step through the guard (never the default start
@@ -3365,6 +3383,12 @@ class RunManager:
         # 052 Task 3: crew's drain and stop-all hold helpers too (fail closed)
         if self.crew is not None and (refused := await self.crew.refusal()):
             return f"No helper started: {refused}"
+        # 056 Task 4: so does a spend cap Core holds itself
+        from switchboard.core import spend_watch
+
+        if (spend_text := spend_watch.hold_text(self.core)) is not None:
+            return f"No helper started: {spend_text}"
+        # end 056 Task 4
         # P2c Task 7 fix round 1: the configured cap (the tool's schema holds
         # the fixed 4000 too; the smaller of the two wins)
         cap = self.config.settings.helpers.brief_cap_chars
