@@ -802,6 +802,12 @@ def build(
                 # end M5 Task 18
             except Exception:
                 log.exception("switchboard tick failed; will retry")
+            # 052 Task 3: crew stops not sent yet, and stop-all from outside
+            try:
+                await manager.crew_tick()
+            except Exception:
+                log.exception("crew tick failed; will retry")
+            # end 052 Task 3
             # P2c Task 3: helper requests waiting for capacity are retried;
             # one past its wait or timeout (from its created_at) ends.
             try:

@@ -463,10 +463,17 @@ async def open_pr(
                 head_sha=tip, draft=draft, position=row.position, head=head,
                 base=want,
             )  # fmt: skip
-        return {
+        got: dict[str, Any] = {
             "number": number, "url": url, "position": row.position,
             "branch": head, "base": want,
         }  # fmt: skip
+        # 052 Task 3: crew hears the PR is ready (fail open: a note only)
+        from switchboard.core import crew_link
+
+        if (link := crew_link.for_config(core, config)) is not None:
+            got["crew"] = await link.ready(task_id, number, slug, head)
+        # end 052 Task 3
+        return got
 
 
 async def _checked_stack(

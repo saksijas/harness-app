@@ -164,11 +164,19 @@ class CrewLink:
     # --- join and claim -------------------------------------------------
 
     async def join_and_claim(
-        self, task: Any, role: str, account: str, branch: str | None, repo: str | None
+        self,
+        task: Any,
+        role: str,
+        account: str,
+        branch: str | None,
+        repo: str | None,
+        *,
+        gate: bool = True,
     ) -> str:
-        """The gate, then a session for the run about to start, then the
-        claim of the task's issue. CrewRefused with the reason otherwise."""
-        if (got := await self.check(role, account)) is not None:
+        """The gate (unless the caller just ran it), then a session for the
+        run about to start, then the claim of the task's issue. CrewRefused
+        with the reason otherwise."""
+        if gate and (got := await self.check(role, account)) is not None:
             raise CrewRefused(got.text, hold_all=got.hold_all)
         try:
             sid = await self.crew.join(role, account, repo)
