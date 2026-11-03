@@ -81,7 +81,7 @@ def test_latest_version_is_30():
 
 def test_a_fresh_database_reaches_30_with_the_tables(tmp_path):
     conn = db_at_version(tmp_path, 30)
-    assert JAM_TABLES <= tables(conn)
+    assert tables(conn) >= JAM_TABLES
 
 
 def test_a_29_database_upgrades_and_keeps_everything(tmp_path):

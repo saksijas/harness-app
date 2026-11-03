@@ -947,6 +947,11 @@ def api_router(
     # workspace Task 7: the engine, for Take over and Hand back
     router.include_router(workspace_router(manager, engine=engine))
     # end workspace Task 3
+    # 047 Task 3: jams (POST/GET /api/jams, messages, archive)
+    from switchboard.web.jams_api import jams_router
+
+    router.include_router(jams_router(manager, engine=engine, chat=chat))
+    # end 047 Task 3
     # workspace Task 8: the worktree panel (GET /api/worktrees/detail, /diff).
     from switchboard.web.worktree_detail_api import worktree_detail_router
 

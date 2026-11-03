@@ -1,0 +1,51 @@
+[
+  {
+    "base_sha": "sha1",
+    "jam": "j1",
+    "step": "created",
+    "title": "New jam"
+  },
+  {
+    "gh": null,
+    "mcp": false,
+    "run": "r1",
+    "step": "first message",
+    "title": "How does the queue work?",
+    "tools": [
+      "Bash",
+      "BashOutput",
+      "Glob",
+      "Grep",
+      "KillShell",
+      "LS",
+      "Read",
+      "Skill",
+      "TodoWrite"
+    ],
+    "worktree_head": [
+      "sha1",
+      "detached"
+    ]
+  },
+  {
+    "runs": 1,
+    "sent": [
+      "And priorities?"
+    ],
+    "step": "second message"
+  },
+  {
+    "recap": true,
+    "run": "r2",
+    "step": "no account, then a new run"
+  },
+  {
+    "new_run": "r3",
+    "step": "idle stop",
+    "stopped": "r2"
+  },
+  {
+    "status": "cancelled",
+    "step": "archived"
+  }
+]

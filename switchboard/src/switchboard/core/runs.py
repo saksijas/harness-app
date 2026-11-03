@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses  # 047 Task 2
 import json
 import logging
 import os  # M4 final security review (M6)
@@ -830,6 +831,42 @@ class RunManager:
             gh_fallback=gh_fallback,  # agents gh
         )
 
+    # 047 Task 2: jams (switchboard/jams)
+    def _jam_of(self, task_id: str) -> Any:
+        """The jam whose task is `task_id`, or None."""
+        from switchboard.jams import store as jam_store
+
+        return jam_store.for_task(self.core, task_id)
+
+    async def _jam_workspace(
+        self, task: Task, jam: Any, repo: RepoConfig, git_config: str | None
+    ) -> tuple[Path, str]:
+        """The jam's detached, read-only checkout of its `base_sha` where the
+        task's worktree would be (closing the task removes it); made again
+        when it is gone (cleanup, Refresh, the idle stop)."""
+        path = self.config.settings.worktree_root / repo.alias / task.id
+        if not path.exists():
+            path = await asyncio.to_thread(
+                worktrees.helper_checkout, repo, self.config.settings.worktree_root,
+                task.id, jam.base_sha, git_config=git_config,
+            )  # fmt: skip
+        self.core.set_task_worktree(task.id, str(path), "")
+        return path, ""
+
+    def _jam_prompt(self, jam: Any, run_id: str) -> str:
+        """The first prompt of a jam run; the messages it carries are this
+        run's from now on."""
+        from switchboard.jams import prompt as jam_prompt
+        from switchboard.jams import store as jam_store
+
+        pending = jam_store.undelivered(self.core, jam.jam_id)
+        text = jam_prompt.first_prompt(self.core, jam, pending)
+        with self.core.tx():
+            jam_store.deliver_tx(self.core, [m.id for m in pending], run_id)
+        return text
+
+    # end 047 Task 2
+
     async def _agent_workspace(
         self, task: Task, agent: Any, repo: RepoConfig, git_config: str | None
     ) -> tuple[Path, str]:
@@ -945,6 +982,19 @@ class RunManager:
     # end 031 Task 6
 
     def _spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
+        spec = self._spec_of(run, resuming=resuming)
+        # 047 Task 2: a jam run is locked down whatever its persona row says
+        if self._jam_of(run.task_id) is not None:
+            spec = dataclasses.replace(
+                spec, tools=HELPER_TOOLS, helper=True, gh=None, gh_fallback=False,
+                mcp_pins=None, allow_mcp=False, connectors=(),
+                connector_read_tools=(), full_access=False, routine_tool=False,
+                helper_tool=False, plugins=(), skills=(),
+            )  # fmt: skip
+        # end 047 Task 2
+        return spec
+
+    def _spec_of(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
         # 031 Task 6: a composed child's spec comes from its ceiling only
         if (agent := self._compose_agent(task.id)) is not None:
@@ -1689,6 +1739,9 @@ class RunManager:
         task = self.core.get_task(task_id)
         # 031 Task 6: a composed agent (never a step)
         agent = self._compose_agent(task_id) if launch is None else None
+        # 047 Task 2: a jam's task (never a step or a composed agent)
+        jam = self._jam_of(task_id) if launch is None and agent is None else None
+        # end 047 Task 2
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -1842,6 +1895,10 @@ class RunManager:
                     task, agent, repo, git_config
                 )
             # end 031 Task 6
+            # 047 Task 2: a detached checkout at the jam's commit
+            elif jam is not None:
+                path, branch = await self._jam_workspace(task, jam, repo, git_config)
+            # end 047 Task 2
             else:
                 # P1 Task 3: a manual run's new worktree gets the operator's
                 # copy-list (a delivery's build worktree gets it in
@@ -1869,6 +1926,7 @@ class RunManager:
             if (
                 launch is None
                 and agent is None  # 031 Task 6
+                and jam is None  # 047 Task 2: a jam writes no plan file
                 and task.mode == "plan"
                 and task.workflow == "manual"
                 and snap.capability == "read_only"
@@ -1949,6 +2007,10 @@ class RunManager:
 
             text = core_text = prompt_for(self.core, agent)
         # end 031 Task 6
+        # 047 Task 2: Core's jam prompt with what no run got yet (plan D3)
+        if jam is not None and prompt is None:
+            text = core_text = self._jam_prompt(jam, run.id)
+        # end 047 Task 2
         if launch is not None:
             text = launch.prompt
             if launch.resume_session and account == launch.resume_account:
@@ -3049,6 +3111,13 @@ class RunManager:
             await self.pump_queue()
             return
         # end 031 Task 6
+        # 047 Task 3: a jam's idle is the operator's to read in the jam: no
+        # plan notice, no run_idle (the orchestrator never hears of a jam)
+        if self._jam_of(self.core.get_run(run_id).task_id) is not None:
+            self._turn_finished_item(run_id)
+            await self.pump_queue()
+            return
+        # end 047 Task 3
         # P2c Task 3: a helper child's turn is its result (the whole text).
         from switchboard.helpers import start as helper_start
 

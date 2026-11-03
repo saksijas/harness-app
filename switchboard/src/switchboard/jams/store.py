@@ -118,7 +118,9 @@ def get(core: Core, jam_id: str) -> Jam:
 
 
 def for_task(core: Core, task_id: str) -> Jam | None:
-    row = core.conn.execute("SELECT * FROM jams WHERE task_id = ?", (task_id,)).fetchone()
+    row = core.conn.execute(
+        "SELECT * FROM jams WHERE task_id = ?", (task_id,)
+    ).fetchone()
     return Jam.from_row(row) if row is not None else None
 
 
@@ -126,7 +128,9 @@ def list_jams(
     core: Core, *, repo: str | None = None, archived: bool = False
 ) -> list[Jam]:
     """Newest activity first; archived ones only when `archived`."""
-    sql = "SELECT * FROM jams WHERE archived_at IS " + ("NOT NULL" if archived else "NULL")
+    sql = "SELECT * FROM jams WHERE archived_at IS " + (
+        "NOT NULL" if archived else "NULL"
+    )
     args: tuple[Any, ...] = ()
     if repo is not None:
         sql += " AND repo = ?"
@@ -137,7 +141,9 @@ def list_jams(
 
 def set_base_tx(core: Core, jam_id: str, base_sha: str) -> None:
     _in_tx(core, "set_base_tx")
-    core.conn.execute("UPDATE jams SET base_sha = ? WHERE jam_id = ?", (base_sha, jam_id))
+    core.conn.execute(
+        "UPDATE jams SET base_sha = ? WHERE jam_id = ?", (base_sha, jam_id)
+    )
 
 
 def touch_tx(core: Core, jam_id: str) -> None:
@@ -166,7 +172,18 @@ def add_message_tx(core: Core, jam_id: str, kind: MessageKind, text: str) -> Jam
         " VALUES (?, ?, ?, ?, ?)",
         (mid, jam_id, kind, text, _now(core)),
     )
-    row = core.conn.execute("SELECT * FROM jam_messages WHERE id = ?", (mid,)).fetchone()
+    row = core.conn.execute(
+        "SELECT * FROM jam_messages WHERE id = ?", (mid,)
+    ).fetchone()
+    return JamMessage.from_row(row)
+
+
+def get_message(core: Core, message_id: str) -> JamMessage:
+    row = core.conn.execute(
+        "SELECT * FROM jam_messages WHERE id = ?", (message_id,)
+    ).fetchone()
+    if row is None:
+        raise NotFound(message_id)
     return JamMessage.from_row(row)
 
 

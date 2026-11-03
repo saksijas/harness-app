@@ -769,6 +769,14 @@ def build(
             except Exception:
                 log.exception("helper tick failed; will retry")
             # end P2c Task 3
+            # 047 Task 3: a jam quiet for a week has its idle run stopped
+            try:
+                from switchboard.jams import service as jam_service
+
+                await jam_service.tick(manager)
+            except Exception:
+                log.exception("jam tick failed; will retry")
+            # end 047 Task 3
             # M4 Task 13a: its own try, so a failed tick above never keeps a
             # routine question from the operator (and vice versa).
             try:

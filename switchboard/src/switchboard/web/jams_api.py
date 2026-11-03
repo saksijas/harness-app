@@ -1,0 +1,188 @@
+"""047 Task 3: the jam API (spec 2026-11-03-jam-design §7).
+
+- `POST /jams {repo, title?}`: a new jam (no run until its first message);
+- `GET /jams?repo=&archived=`: the list, newest activity first;
+- `GET /jams/{id}`: one jam, its current run and its outputs;
+- `POST /jams/{id}/messages {text}`: the operator's message (202);
+- `POST /jams/{id}/archive`: stop it, release its checkout, hide it.
+
+The transcript, its stream and Stop are the `/runs/{run_id}/...` endpoints.
+404 an unknown jam; 409 archived or its repo gone; 422 an empty or too long
+message, an unknown repo. Mounted inside `api_router`, behind its guards.
+"""
+
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from switchboard.core.runs import RunManager
+from switchboard.core.service import NotFound
+from switchboard.jams import service, store
+from switchboard.web.workspace_api import last_line, state_word
+
+
+class JamOut(BaseModel):
+    jam_id: str
+    task_id: str
+    repo: str
+    title: str
+    base_sha: str
+    created_at: str
+    last_active_at: str
+    archived_at: str | None
+
+
+class JamOutputOut(BaseModel):
+    output_id: str
+    kind: str
+    version: int
+    title: str
+    slug: str
+    markdown: str
+    status: str
+    unformatted: bool
+    pr_url: str | None
+    branch: str | None
+    path: str | None
+    created_at: str
+
+
+class JamChipOut(BaseModel):
+    output_id: str
+    kind: str
+    version: int
+    title: str
+    status: str
+    unformatted: bool
+    pr_url: str | None
+
+
+class JamRowOut(JamOut):
+    run_id: str | None
+    state: str | None  # the run's state word (workspace_api), None: no run yet
+    last_line: str
+    outputs: list[JamChipOut]
+
+
+class JamDetailOut(BaseModel):
+    jam: JamOut
+    run_id: str | None
+    state: str | None
+    distilling: bool
+    outputs: list[JamOutputOut]
+
+
+class JamIn(BaseModel):
+    repo: str = Field(min_length=1, max_length=100)
+    title: str | None = Field(default=None, max_length=200)
+
+
+class JamMessageIn(BaseModel):
+    text: str = Field(max_length=service.TEXT_MAX + 1000)
+
+
+class JamSentOut(BaseModel):
+    status: str
+
+
+def jam_out(j: store.Jam) -> JamOut:
+    return JamOut(**{k: getattr(j, k) for k in JamOut.model_fields})
+
+
+def output_out(o: store.JamOutput) -> JamOutputOut:
+    data = {k: getattr(o, k) for k in JamOutputOut.model_fields}
+    data["unformatted"] = bool(o.unformatted)
+    return JamOutputOut(**data)
+
+
+def _chip(o: store.JamOutput) -> JamChipOut:
+    data = {k: getattr(o, k) for k in JamChipOut.model_fields}
+    data["unformatted"] = bool(o.unformatted)
+    return JamChipOut(**data)
+
+
+def jams_router(
+    manager: RunManager,
+    *,
+    engine: Any = None,
+    chat: Callable[[str, list[str]], Awaitable[None]] | None = None,
+) -> APIRouter:
+    core = manager.core
+    router = APIRouter()
+
+    def found(jam_id: str) -> store.Jam:
+        try:
+            return store.get(core, jam_id)
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {jam_id}") from exc
+
+    def state_of(jam: store.Jam) -> tuple[str | None, str | None]:
+        run = service.current_run(core, jam)
+        if run is None:
+            return None, None
+        pending = core.pending_question_for(run.id) is not None
+        return run.id, state_word(run.status, pending, None, quiet_after=10**9)
+
+    @router.post("/jams", status_code=201)
+    async def create_jam(body: JamIn) -> JamOut:
+        try:
+            jam = await service.create(
+                manager, repo=body.repo, title=body.title, engine=engine
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return jam_out(jam)
+
+    @router.get("/jams")
+    async def list_jams(
+        repo: str | None = Query(default=None), archived: bool = False
+    ) -> list[JamRowOut]:
+        rows = []
+        for jam in store.list_jams(core, repo=repo, archived=archived):
+            run_id, word = state_of(jam)
+            rows.append(
+                JamRowOut(
+                    **jam_out(jam).model_dump(),
+                    run_id=run_id,
+                    state=word,
+                    last_line=last_line(core, run_id) if run_id else "",
+                    outputs=[_chip(o) for o in store.outputs(core, jam.jam_id)],
+                )
+            )
+        return rows
+
+    @router.get("/jams/{jam_id}")
+    async def get_jam(jam_id: str) -> JamDetailOut:
+        jam = found(jam_id)
+        run_id, word = state_of(jam)
+        return JamDetailOut(
+            jam=jam_out(jam),
+            run_id=run_id,
+            state=word,
+            distilling=store.open_distil(core, jam.jam_id) is not None,
+            outputs=[output_out(o) for o in store.outputs(core, jam.jam_id)],
+        )
+
+    @router.post("/jams/{jam_id}/messages", status_code=202)
+    async def send_message(jam_id: str, body: JamMessageIn) -> JamSentOut:
+        jam = found(jam_id)
+        if not body.text.strip():
+            raise HTTPException(422, "the message is empty")
+        if len(body.text.strip()) > service.TEXT_MAX:
+            raise HTTPException(
+                422, f"the message is over {service.TEXT_MAX} characters"
+            )
+        try:
+            await service.send(manager, jam.jam_id, body.text)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return JamSentOut(status="sent")
+
+    @router.post("/jams/{jam_id}/archive")
+    async def archive_jam(jam_id: str) -> JamOut:
+        jam = found(jam_id)
+        return jam_out(await service.archive(manager, jam.jam_id))
+
+    return router
