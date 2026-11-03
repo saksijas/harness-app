@@ -1,0 +1,79 @@
+// 050 Task 3 (spec 2026-11-03-048-050 §5, D7): "what is going on", at the
+// top of every task page and every agent view of a run. Every sentence is
+// Core's; only Explain's answer is a model's, and it says so.
+import { useState } from "react";
+import { Link } from "react-router";
+import { useExplain, useExplainAnswer, useSituation } from "../../api/situation";
+import { kindChip } from "../../lib/situation";
+
+export function SituationCard({ taskId, runId }: { taskId: string; runId?: string | null }) {
+  const situation = useSituation(taskId);
+  const explain = useExplain();
+  const [askId, setAskId] = useState<string | null>(null);
+  const answer = useExplainAnswer(askId);
+  const s = situation.data;
+  if (!s) return null;
+  const why = s.why_stopped;
+  const subject = runId ?? s.subject_run_id;
+  return (
+    <section className="situation-card" aria-label="What is going on" data-kind={why?.kind ?? "live"}>
+      <p className="situation-now">{s.doing_now}</p>
+      {why && (
+        <div className="situation-why">
+          <span className="situation-chip" data-tone={kindChip(why.kind).tone}>
+            {kindChip(why.kind).text}
+          </span>
+          <span>{why.text}</span>
+          {why.command && (
+            <p className="situation-command small">
+              <code>$ {why.command}</code>
+              {why.exit_code !== null && <span className="muted"> exit {why.exit_code}</span>}
+            </p>
+          )}
+        </div>
+      )}
+      {s.done_so_far.length > 0 && (
+        <ul className="situation-done small" aria-label="Done so far">
+          {s.done_so_far.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {s.restarted_as && (
+        <p className="small">
+          Started over as{" "}
+          <Link to={`/tasks/${encodeURIComponent(s.restarted_as.task_id)}`}>{s.restarted_as.title}</Link>
+        </p>
+      )}
+      {s.restarted_from && (
+        <p className="small">
+          A new attempt of{" "}
+          <Link to={`/tasks/${encodeURIComponent(s.restarted_from.task_id)}`}>{s.restarted_from.title}</Link>
+        </p>
+      )}
+      <div className="situation-actions">
+        {subject && (
+          <button
+            type="button"
+            className="ghost"
+            disabled={explain.isPending || answer.data?.state === "running"}
+            onClick={() => explain.mutate(subject, { onSuccess: (got) => setAskId(got.ask_id) })}
+          >
+            Explain
+          </button>
+        )}
+      </div>
+      {explain.isError && <p className="small situation-error">{(explain.error as Error).message}</p>}
+      {askId && (
+        <div className="situation-explain">
+          <p className="small muted">model summary</p>
+          {answer.data?.text ? (
+            <p className="situation-explain-text">{answer.data.text}</p>
+          ) : (
+            <p className="small muted">{answer.data?.state === "failed" ? "No answer." : "Writing a summary…"}</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

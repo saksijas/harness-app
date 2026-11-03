@@ -3784,3 +3784,20 @@ main { overflow-wrap: anywhere; }
 [data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea { border: 0; background: none; }
 [data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea::placeholder { color: var(--text-3); }
 /* end 048 Task 8 */
+
+/* 050 Task 3: the "what is going on" card (spec §5) */
+.situation-card { display: grid; gap: var(--s1); padding: var(--s2); margin-bottom: var(--s2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-1); overflow-wrap: anywhere; }
+.situation-card[data-kind="failed"], .situation-card[data-kind="stalled"] { border-color: var(--danger-edge); }
+.situation-now { margin: 0; font-weight: 600; }
+.situation-why { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: baseline; }
+.situation-chip { font-size: var(--fs-xs, 12px); padding: 0 var(--s1); border-radius: var(--r-sm); color: var(--text-2); border: 1px solid var(--border); }
+.situation-chip[data-tone="bad"] { color: var(--danger); background: var(--danger-surface); border-color: var(--danger-edge); }
+.situation-chip[data-tone="warn"] { color: var(--attention); }
+.situation-command { flex-basis: 100%; margin: 0; }
+.situation-command code { font-family: var(--term-font, ui-monospace, monospace); }
+.situation-done { margin: 0; padding-left: 2ch; color: var(--text-2); }
+.situation-actions { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.situation-explain { border-left: 2px solid var(--border); padding-left: var(--s1); }
+.situation-explain-text { margin: 0; white-space: pre-wrap; }
+.situation-error { color: var(--danger); margin: 0; }
+/* end 050 Task 3 */

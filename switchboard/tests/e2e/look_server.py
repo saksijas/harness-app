@@ -86,6 +86,9 @@ current.
 jamRun, archived, archivedTitle, archivedRun, output}}`: per browser project,
 an idle jam with a few turns (hostile text in one), a published spec at v2 and
 a note, and an archived jam (rows only).
+050 Task 3: `POST /_test/situation_world` -> `{phone|desktop: {task, run,
+title}}`: per browser project, a manual task whose run failed after its
+Bash call `uv run pytest -q` exited 1, its failure question waiting.
 048 Task 6: `POST /_test/agents_world` -> `{phone|desktop: {run, title, ask,
 judge}}`: per browser project, an idle build run with a transcript, an
 answered ask about it and a short PR-judge session (rows only).
@@ -728,6 +731,53 @@ def seed_chat_sessions(core: Core) -> dict[str, dict[str, str]]:
 
 
 # 048 Task 6
+# 050 Task 3
+def seed_situation(core: Core) -> dict[str, dict[str, str]]:
+    """{who: {task, run, title}}: per browser project, a manual task whose
+    run failed (`crash`) after its Bash call `uv run pytest -q` exited 1,
+    with the failure question waiting. Rows only."""
+    from switchboard.core import transcript
+
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        title = f"Fix the login test {who}"
+        task = core.create_task(title, "app", body="Make tests/test_login.py pass.")
+        rid = f"r_look_failed_{who}"
+        now = core.now()
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, session_id, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, ?,"
+                " 'running', ?, ?, ?)",
+                (rid, task.id, f"sb/{task.id}", f"sess-{rid}", now, now),
+            )
+            core.conn.execute(
+                "UPDATE tasks SET status = 'active' WHERE id = ?", (task.id,)
+            )
+        transcript.append(
+            core, rid, "tool_use",
+            transcript.tool_body({"command": "uv run pytest -q"}), tool="Bash",
+            tool_id=f"tu_{who}",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "tool_result",
+            transcript.tool_body("FAILED tests/test_login.py::test_ok\nExit code 1"),
+            tool_id=f"tu_{who}", is_error=True,
+        )  # fmt: skip
+        core.set_run_status(rid, "failed", error_kind="crash")
+        core.raise_question(
+            rid, "failure",
+            {"error_kind": "crash", "detail": "the CLI exited with 1",
+             "actions": ["retry", "requeue", "stop"]},
+        )  # fmt: skip
+        out[who] = {"task": task.id, "run": rid, "title": title}
+    return out
+
+
+# end 050 Task 3
+
+
 def seed_agents(core: Core) -> dict[str, dict[str, str]]:
     """{who: {run, title, ask, judge}}: per browser project, an idle build run
     whose transcript holds a step prompt, a tool call and a closing line; an
@@ -1515,6 +1565,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return agent_rows
 
     # end 048 Task 6
+    # 050 Task 3
+    situation_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/situation_world")
+    async def situation_world() -> dict[str, dict[str, str]]:
+        if not situation_rows:
+            situation_rows.update(seed_situation(core))
+        return situation_rows
+
+    # end 050 Task 3
 
     @control.post("/workspace_say")
     async def workspace_say(body: dict[str, Any]) -> dict[str, int]:
