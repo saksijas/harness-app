@@ -197,7 +197,9 @@ def check(core: Core, settings: Any, asked: Asked) -> None:
         " AND started_at >= ?",
         (*ASK_KINDS, since),
     ).fetchone()[0]
-    cap = settings.agents.ask_per_day
+    from switchboard.core import knobs  # 054 Task 2: crew may tune it
+
+    cap = knobs.value(core, settings, "agents.ask_per_day")
     if used >= cap:
         raise AskRefused(
             429,

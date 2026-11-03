@@ -241,3 +241,54 @@ def test_stop_all_file_follows_crew_home(fake, c, monkeypatch):
     monkeypatch.setenv("HOME", "/h")
     home_default = crew.Crew(CrewSettings(enabled=True, bin=fake.bin))
     assert str(home_default.stop_all_file()) == "/h/.crew/stop-all"
+
+
+# 054 Task 2: knobs and metrics (crew README "Client API", crew#5)
+async def test_knob_register_get_and_lock(fake, c):
+    await c.knob_register(
+        "switchboard.tasks.retry_limit", 3, min=1, max=5,
+        signal="switchboard.stops.error_failed", threshold=3, direction="down",
+    )  # fmt: skip
+    got = await c.knob_get("switchboard.tasks.retry_limit")
+    assert got == {"name": "switchboard.tasks.retry_limit", "value": 3, "min": 1,
+                   "max": 5, "choices": None}  # fmt: skip
+    argv = fake.commands()[0]
+    assert argv[:3] == ["knob", "register", "switchboard.tasks.retry_limit"]
+    assert argv[argv.index("--value") + 1] == "3"
+    assert argv[argv.index("--signal") + 1] == "switchboard.stops.error_failed"
+    assert fake.trial("switchboard.tasks.retry_limit", -1) == 2
+    assert (await c.knob_get("switchboard.tasks.retry_limit"))["value"] == 2
+
+
+async def test_knob_choices_and_refusals(fake, c):
+    await c.knob_register("switchboard.m", "haiku", choices=["haiku", "sonnet"])
+    assert (await c.knob_get("switchboard.m"))["choices"] == ["haiku", "sonnet"]
+    with pytest.raises(crew.CrewRefusal) as bad:
+        await c.knob_register("switchboard.x", 9, min=1, max=5)
+    assert bad.value.code == "bad_knob"
+    with pytest.raises(crew.CrewRefusal) as unknown:
+        await c.knob_get("switchboard.nope")
+    assert unknown.value.code == "unknown_knob"
+
+
+async def test_collapsed_bounds_cannot_step_and_clamp_the_lock(fake, c):
+    await c.knob_register("switchboard.n", 3, min=1, max=5)
+    assert fake.trial("switchboard.n", +1) == 4
+    await c.knob_register("switchboard.n", 3, min=3, max=3)  # pinned
+    assert (await c.knob_get("switchboard.n"))["value"] == 3  # lock clamped
+    assert fake.trial("switchboard.n", +1) is None
+    assert fake.trial("switchboard.n", -1) is None
+
+
+async def test_metric_put(fake, c):
+    await c.metric_put("switchboard.gate_rate", 0.25, day="2026-11-03")
+    await c.metric_put("switchboard.merged", 2)
+    await c.metric_put("switchboard.tokens_per_merged_pr", 1234567)  # not 1.23457e+06
+    assert fake.metrics("2026-11-03") == {"switchboard.gate_rate": 0.25,
+                                          "switchboard.merged": 2.0,
+                                          "switchboard.tokens_per_merged_pr": 1234567.0}  # fmt: skip
+    with pytest.raises(crew.CrewRefusal):
+        await c.metric_put("crew.own", 1)
+
+
+# end 054 Task 2

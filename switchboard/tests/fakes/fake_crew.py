@@ -16,12 +16,19 @@ reason, migration}]), `captain_rules` ({"<number>": [reasons]}: what
 ({command: reason}: exit 2 with code `refused`), `broken` (exit 1 on
 everything but --version), `unavailable` (exit 3, store_unavailable),
 `hang` (sleep), `garbage` (prints text, not JSON), `version`.
+
+054: `knobs` ({name: {value, min, max, choices, signal, threshold,
+direction}}: `knob register` replaces a row, as crew's `insert or replace`),
+`lock` ({name: value}: knobs.lock.yaml, what a trial wrote; `knob get`
+clamps it into the bounds as crew does) and `metrics` ({day: {name:
+value}}: `metric put`). Names are crew's `<client>.<name>`, never `crew.`.
 """
 
 # ruff: noqa: E501 (crew's JSON shapes, kept one object per line)
 
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -31,6 +38,9 @@ STATE = HOME / "fake_crew.json"
 CALLS = HOME / "fake_crew_calls.jsonl"
 FLAG_FILE = HOME / "stop-all"
 NOW = "2026-11-03T20:00:00+00:00"
+
+
+KNOB_NAME = re.compile(r"^([a-z0-9][a-z0-9_-]*)\.([a-z0-9][a-z0-9_.-]*)$")
 
 
 def load() -> dict:
@@ -140,6 +150,113 @@ def queue(s: dict) -> list[dict]:
          "migration": bool(p.get("migration")), "head": p.get("head"), "base": p.get("base")}
         for i, p in enumerate(s.get("captain", []), 1)
     ]  # fmt: skip
+
+
+def parse_value(text: str):
+    for cast in (int, float):
+        try:
+            return cast(text)
+        except (TypeError, ValueError):
+            pass
+    return text
+
+
+def num(x):
+    return int(x) if x is not None and float(x).is_integer() else x
+
+
+def knob_valid(k: dict, v) -> bool:
+    if k.get("choices"):
+        return v in k["choices"]
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        return False
+    return k["min"] <= v <= k["max"]
+
+
+def knob_value(s: dict, name: str):
+    """crew's effective value: the lock's, clamped into the bounds."""
+    k = s["knobs"][name]
+    v = s.get("lock", {}).get(name, k["value"])
+    if knob_valid(k, v):
+        return v
+    if k.get("choices") or isinstance(v, bool) or not isinstance(v, int | float):
+        return k["value"]
+    return k["min"] if v < k["min"] else k["max"]
+
+
+def knob(s: dict, argv: list[str]) -> int:
+    sub = argv[1] if len(argv) > 1 else ""
+    if sub == "list":
+        return emit(
+            {"lines": [f"{n} {knob_value(s, n)}" for n in sorted(s.get("knobs", {}))]}
+        )
+    name = argv[2] if len(argv) > 2 else ""
+    if sub == "get":
+        if name not in s.get("knobs", {}):
+            return refuse("unknown_knob", f"unknown knob {name}")
+        k = s["knobs"][name]
+        return emit({"name": name, "value": knob_value(s, name), "min": num(k["min"]),
+                     "max": num(k["max"]), "choices": k["choices"]})  # fmt: skip
+    if sub != "register":
+        return refuse("usage", f"unknown knob command {sub!r}", 64)
+    m = KNOB_NAME.match(name)
+    if not m or m.group(1) == "crew":
+        return refuse(
+            "bad_knob",
+            f"name must be <client>.<name> with a client other than crew: {name!r}",
+        )
+    raw, choices = opt(argv, "--value"), opt(argv, "--choices")
+    lo, hi = opt(argv, "--min"), opt(argv, "--max")
+    if choices:
+        k = {
+            "value": raw,
+            "min": None,
+            "max": None,
+            "choices": [c.strip() for c in choices.split(",")],
+        }
+    elif lo is not None and hi is not None:
+        lo, hi = num(float(lo)), num(float(hi))
+        if lo > hi:
+            return refuse("bad_knob", "min is above max")
+        k = {"value": parse_value(raw), "min": lo, "max": hi, "choices": None}
+    else:
+        return refuse("bad_knob", "a knob needs min and max or choices")
+    if not knob_valid(k, k["value"]):
+        return refuse(
+            "bad_knob", f"value {k['value']!r} is outside the bounds of {name}"
+        )
+    signal, direction = opt(argv, "--signal"), opt(argv, "--direction")
+    threshold = opt(argv, "--threshold")
+    if signal and (threshold is None or direction not in ("up", "down")):
+        return refuse("bad_knob", "a signal needs --threshold and --direction up|down")
+    k.update(
+        signal=signal,
+        threshold=float(threshold) if threshold else None,
+        direction=direction,
+    )
+    s.setdefault("knobs", {})[name] = k
+    save(s)
+    return emit({"lines": [f"registered {name} = {k['value']!r}"]})
+
+
+def metric(s: dict, argv: list[str]) -> int:
+    if argv[1:2] != ["put"] or len(argv) < 4:
+        return refuse("usage", "metric put <name> <value>", 64)
+    name = argv[2]
+    m = KNOB_NAME.match(name)
+    if not m or m.group(1) == "crew":
+        return refuse(
+            "bad_knob",
+            f"name must be <client>.<name> with a client other than crew: {name!r}",
+        )
+    try:
+        value = float(argv[3])
+    except ValueError:
+        return refuse("usage", f"metric value must be a number: {argv[3]!r}")
+    day = opt(argv, "--day") or NOW[:10]
+    s.setdefault("metrics", {}).setdefault(day, {})[name] = value
+    save(s)
+    return emit({"lines": [f"{name} = {value:g} ({day})"]})
 
 
 def main(argv: list[str]) -> int:
@@ -281,6 +398,10 @@ def main(argv: list[str]) -> int:
                      "reasons": reasons, "queued": queued, "enqueued": enqueued})  # fmt: skip
     if cmd == "captain":
         return emit({"queue": queue(s)})
+    if cmd == "knob":  # 054
+        return knob(s, argv)
+    if cmd == "metric":  # 054
+        return metric(s, argv)
     return refuse("usage", f"unknown command {cmd!r}", 64)
 
 

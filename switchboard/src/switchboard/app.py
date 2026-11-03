@@ -742,8 +742,11 @@ def build(
 
     async def run_pr_judge(job_core: Any, now: Any) -> None:
         if config.settings.pr_watch.judge_enabled:
+            from switchboard.core import knobs  # 054 Task 2: the review model
+
             await prwatch_judge.run_next(
-                job_core, judge, config.settings.pr_watch, now=now
+                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
+                now=now,
             )
 
     job_runner.register(Job("pr_watch_judge", prwatch_judge.EVERY, run_pr_judge))

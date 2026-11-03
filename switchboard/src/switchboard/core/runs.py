@@ -28,6 +28,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     caps,  # M4R Task 12
     cooldowns,
     hook_guard,
+    knobs,  # 054 Task 2
     mcp_pins,  # M4S Task 12
     mockups,  # mockups Task 3
     persona_resolve,
@@ -3102,7 +3103,9 @@ class RunManager:
         from switchboard.workflow import checkpoint
 
         try:
-            limit = self.config.settings.compose.context_handoff_percent
+            limit = knobs.value(  # 054 Task 2: crew may tune it
+                self.core, self.config.settings, "compose.context_handoff_percent"
+            )
             if limit <= 0 or use.window_tokens <= 0 or use.used_tokens <= 0:
                 return
             percent = use.percent
@@ -3569,7 +3572,7 @@ class RunManager:
         ask the same question as a task start."""
         return capacity.has_global_slot(
             self.core,
-            self.config.settings.max_concurrent_runs
+            knobs.value(self.core, self.config.settings, "max_concurrent_runs")
             + self._lent_slots()
             + self._lent_waits(),
         )

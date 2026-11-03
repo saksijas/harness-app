@@ -42,6 +42,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     caps,  # M4R Task 12
     cooldowns,  # M4R Task 9
     hook_guard,
+    knobs,  # 054 Task 2
     persona_store,
     plan_keep,
     stalls,  # M4R Task 9
@@ -2734,7 +2735,8 @@ class DeliveryEngine:
         ]
         # end fullaccess accounts
         if not self.manager.global_slot_free():  # final review I2
-            parts.append(f"every run slot is taken ({settings.max_concurrent_runs})")
+            slots = knobs.value(self.core, settings, "max_concurrent_runs")  # 054
+            parts.append(f"every run slot is taken ({slots})")
         elif sel.alias is not None:
             parts.append(
                 f"{sel.alias} is free now; the step starts on the next queue pass"

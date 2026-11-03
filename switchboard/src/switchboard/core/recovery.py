@@ -131,7 +131,9 @@ def _retry_target(core: Core, task: Task) -> tuple[str, Any] | None:
 def _retry_rule(core: Core, config: Any, task: Task) -> tuple[bool, str | None]:
     if task.status in CLOSED:
         return False, CLOSED_TEXT
-    limit = config.settings.tasks.retry_limit
+    from switchboard.core import knobs  # 054 Task 2: crew may tune it
+
+    limit = knobs.value(core, config.settings, "tasks.retry_limit")
     target = _retry_target(core, task)
     if target is None:
         q = _run_failure(core, task.id)
