@@ -221,6 +221,41 @@ async def unarchive(manager: Any, jam_id: str) -> Jam:
     return store.get(core, jam.jam_id)
 
 
+# 047 Task 7
+BUSY_TURN = "the agent is answering; refresh when it is idle"
+
+
+async def refresh(manager: Any, jam_id: str, *, engine: Any = None) -> Jam:
+    """Move the jam to the default branch's latest commit (plan D7): refused
+    while a turn runs or a draft is being written; else the idle run stops,
+    the checkout goes, and the next message's run (resuming the session) is
+    told where the checkout is now."""
+    from switchboard.jams import distil
+
+    core: Core = manager.core
+    jam = store.get(core, jam_id)
+    check_open(manager, jam)
+    run = current_run(core, jam)
+    if run is not None and run.status in ("starting", "running", "waiting"):
+        raise ValueError(BUSY_TURN)
+    if distil.busy(core, jam):
+        raise ValueError(distil.BUSY)
+    sha = await base_sha(manager, engine, manager.config.repo(jam.repo))
+    if sha == jam.base_sha:
+        return jam
+    if run is not None and run.status == "idle":
+        await manager.stop(run.id)
+    await release_checkout(manager, jam)
+    with core.tx():
+        store.set_base_tx(core, jam.jam_id, sha)
+        store.touch_tx(core, jam.jam_id)
+        core._event("task", jam.task_id, "jam.refreshed", base_sha=sha)
+    return store.get(core, jam.jam_id)
+
+
+# end 047 Task 7
+
+
 async def release_checkout(manager: Any, jam: Jam) -> None:
     """Remove the jam's checkout (the next run makes it again)."""
     task = manager.core.get_task(jam.task_id)

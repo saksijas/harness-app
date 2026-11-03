@@ -875,15 +875,29 @@ class RunManager:
         for m in pending:
             who = "operator" if m.kind == "operator" else "core"
             self._transcribe(run.id, "user", m.text, source=who)
+        self.core.record_event("run", run.id, "jam.base", base_sha=jam.base_sha)
         prev = self._jam_previous(run.task_id, run.id)
         same = prev is not None and prev.account == run.account
         if prev is not None and same and prev.runtime == run.runtime:
             from switchboard.jams.prompt import REOPENED
 
             text = "\n\n".join(m.text for m in pending) or REOPENED
+            # 047 Task 7: the checkout moved (Refresh) since that session
+            if self._jam_base_of(prev.id) not in (None, jam.base_sha):
+                from switchboard.jams.prompt import moved_line
+
+                text = f"{moved_line(jam)}\n\n{text}"
+            # end 047 Task 7
             return text, prev.session_id, pending
         text = self._jam_fresh(jam, run.id, pending, continued=prev is not None)
         return text, None, pending
+
+    def _jam_base_of(self, run_id: str) -> str | None:
+        """The jam commit the run's checkout was at (its `jam.base` event)."""
+        for e in reversed(self.core.events_for("run", run_id)):
+            if e["kind"] == "jam.base":
+                return str(e.get("base_sha"))
+        return None
 
     def _jam_fresh(
         self, jam: Any, run_id: str, pending: list[Any], *, continued: bool

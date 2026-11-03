@@ -94,6 +94,15 @@ class JamDistilIn(BaseModel):  # 047 Task 5
     kind: Literal["spec", "note", "roadmap"]
 
 
+class JamPublishIn(BaseModel):  # 047 Task 7
+    version: int = Field(ge=1)
+    allow_findings: str | None = Field(default=None, max_length=200)
+
+
+class JamSendIn(BaseModel):  # 047 Task 7
+    version: int = Field(ge=1)
+
+
 class JamSentOut(BaseModel):
     status: str
 
@@ -232,6 +241,72 @@ def jams_router(
         )
 
     # end 047 Task 5
+
+    # 047 Task 7: publish, send as task, refresh
+    @router.post("/jams/{jam_id}/outputs/{output_id}/publish")
+    async def publish_output(
+        jam_id: str, output_id: str, body: JamPublishIn
+    ) -> JamOutputOut:
+        """409 detail {code, message} with code `refused` or `findings` (then
+        `findings` and `findings_digest`, sent back as `allow_findings`), as
+        the plan docs PR's; 502 `failed`."""
+        from switchboard.jams import publish
+        from switchboard.workflow import docs_pr
+
+        jam = found(jam_id)
+        versions_of(jam, output_id)
+        if engine is None:
+            raise HTTPException(
+                409, {"code": "refused", "message": "This daemon has no engine."}
+            )
+        try:
+            out = await publish.publish(
+                engine, jam.jam_id, output_id, body.version,
+                allow_findings=body.allow_findings,
+            )  # fmt: skip
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {exc}") from exc
+        except docs_pr.DocsPrNeedsConfirm as exc:
+            raise HTTPException(
+                409,
+                {
+                    "code": "findings",
+                    "message": str(exc),
+                    "findings": exc.findings,
+                    "findings_digest": exc.digest,
+                },
+            ) from exc
+        except docs_pr.DocsPrRefused as exc:
+            raise HTTPException(409, {"code": "refused", "message": str(exc)}) from exc
+        except docs_pr.DocsPrFailed as exc:
+            raise HTTPException(502, {"code": "failed", "message": str(exc)}) from exc
+        return output_out(out)
+
+    @router.post("/jams/{jam_id}/outputs/{output_id}/send")
+    async def send_output(jam_id: str, output_id: str, body: JamSendIn) -> JamOutputOut:
+        from switchboard.jams import publish
+
+        jam = found(jam_id)
+        versions_of(jam, output_id)
+        try:
+            out = await publish.send_as_task(
+                core, chat, jam.jam_id, output_id, body.version
+            )
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {exc}") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return output_out(out)
+
+    @router.post("/jams/{jam_id}/refresh")
+    async def refresh_jam(jam_id: str) -> JamOut:
+        jam = found(jam_id)
+        try:
+            return jam_out(await service.refresh(manager, jam.jam_id, engine=engine))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    # end 047 Task 7
 
     @router.post("/jams/{jam_id}/archive")
     async def archive_jam(jam_id: str) -> JamOut:

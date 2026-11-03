@@ -5409,6 +5409,32 @@
         "title": "JamOutputOut",
         "type": "object"
       },
+      "JamPublishIn": {
+        "properties": {
+          "allow_findings": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Findings"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "JamPublishIn",
+        "type": "object"
+      },
       "JamRowOut": {
         "properties": {
           "archived_at": {
@@ -5499,6 +5525,20 @@
           "outputs"
         ],
         "title": "JamRowOut",
+        "type": "object"
+      },
+      "JamSendIn": {
+        "properties": {
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "JamSendIn",
         "type": "object"
       },
       "JamSentOut": {
@@ -16205,6 +16245,155 @@
         "summary": "Send Message"
       }
     },
+    "/api/jams/{jam_id}/outputs/{output_id}/publish": {
+      "post": {
+        "description": "409 detail {code, message} with code `refused` or `findings` (then\n`findings` and `findings_digest`, sent back as `allow_findings`), as\nthe plan docs PR's; 502 `failed`.",
+        "operationId": "publish_output_api_jams__jam_id__outputs__output_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jam_id",
+            "required": true,
+            "schema": {
+              "title": "Jam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "output_id",
+            "required": true,
+            "schema": {
+              "title": "Output Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JamPublishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JamOutputOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Output"
+      }
+    },
+    "/api/jams/{jam_id}/outputs/{output_id}/send": {
+      "post": {
+        "operationId": "send_output_api_jams__jam_id__outputs__output_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jam_id",
+            "required": true,
+            "schema": {
+              "title": "Jam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "output_id",
+            "required": true,
+            "schema": {
+              "title": "Output Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JamSendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JamOutputOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Output"
+      }
+    },
     "/api/jams/{jam_id}/outputs/{output_id}/versions": {
       "get": {
         "operationId": "output_versions_api_jams__jam_id__outputs__output_id__versions_get",
@@ -16342,6 +16531,61 @@
           }
         },
         "summary": "Download"
+      }
+    },
+    "/api/jams/{jam_id}/refresh": {
+      "post": {
+        "operationId": "refresh_jam_api_jams__jam_id__refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jam_id",
+            "required": true,
+            "schema": {
+              "title": "Jam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Jam"
       }
     },
     "/api/jams/{jam_id}/unarchive": {
