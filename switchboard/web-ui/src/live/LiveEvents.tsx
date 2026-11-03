@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { agentKeys } from "../api/agents"; // 048 Task 5
+import { situationKeys } from "../api/situation"; // 050 Task 3
 import { ghIssueKeys, keys, linearKeys, prWatchKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 
@@ -34,7 +35,17 @@ export function keysFor(event: ApiEvent): QueryKey[] {
   const tree = movesTree(event) ? [...board, keys.workspaceTree] : board;
   // 048 Task 5: the Agents list and views (an agent session started or
   // ended, a run's status)
-  return movesAgents(event) ? [...tree, agentKeys.all] : tree;
+  const agents = movesAgents(event) ? [...tree, agentKeys.all] : tree;
+  // 050 Task 3: the task card (plan Q13)
+  return movesSituation(event) ? [...agents, situationKeys.all] : agents;
+}
+
+// 050 Task 3: what can change a task's card: a run's status, a step, a
+// pause or resume, a question, any task event (the start-over links too)
+function movesSituation(event: ApiEvent): boolean {
+  if (event.subject_type === "run") return event.kind === "run.status";
+  if (event.subject_type === "question" || event.subject_type === "task") return true;
+  return event.kind.startsWith("step.") || event.kind === "workflow.paused" || event.kind === "workflow.resumed";
 }
 
 function movesAgents(event: ApiEvent): boolean {

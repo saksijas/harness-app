@@ -151,7 +151,7 @@ def pages_router(manager: RunManager, *, dashboard: bool = False) -> APIRouter:
     @router.post("/run/{run_id}/stop")
     async def stop(run_id: str) -> RedirectResponse:
         found(core.get_run, run_id)
-        await manager.stop(run_id)
+        await manager.stop(run_id, by="operator")
         return RedirectResponse(f"/run/{run_id}", status_code=303)
 
     @router.get("/task/{task_id}", response_class=HTMLResponse)

@@ -8,6 +8,7 @@ import { useAgent, useAsks } from "../api/agents";
 import { AgentComposer } from "../components/agents/AgentComposer";
 import { AskThreads } from "../components/agents/AskThread";
 import { ErrorNotice } from "../components/Notice";
+import { SituationCard } from "../components/situation/SituationCard"; // 050 Task 3
 import { ListSkeleton } from "../components/Skeleton";
 import { StateDot } from "../components/workspace/StateDot";
 import { Transcript } from "../components/workspace/Transcript";
@@ -50,6 +51,8 @@ export function AgentView() {
           {chat && <Link to="/chat">Steer it in Chat</Link>}
         </p>
       </header>
+      {/* 050 Task 3: a run's task card, about this run */}
+      {a.source === "run" && a.task_id && <SituationCard taskId={a.task_id} runId={a.run_id} />}
       <div className="agent-transcript term-surface">
         <Transcript runId={a.id} task={a.task_id} via="agent" />
       </div>

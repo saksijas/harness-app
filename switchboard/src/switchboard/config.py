@@ -1182,6 +1182,18 @@ class AgentsSettings(BaseModel):
 # end 048 Task 4
 
 
+# 050 Task 4: Retry, Resume, Start over on the task card (spec §6, D8)
+class TasksSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Retries per task (the card's Retry and the retry_task tool); past it
+    # the button is disabled: start over or ask in Chat
+    retry_limit: int = Field(default=3, ge=0)
+
+
+# end 050 Task 4
+
+
 # 031 Task 14: Pair mode (Pair Task 1, dormant) is retired with B (B-R21):
 # its `pair:` block is accepted and ignored for one release, so a
 # switchboard.yaml that has one still loads; doctor WARNs (`pair`).
@@ -1229,6 +1241,7 @@ class Settings(BaseModel):
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
+    tasks: TasksSettings = Field(default_factory=TasksSettings)  # 050 Task 4
     # Pair Task 20: the global yolo default every repo inherits unless its
     # repos.yaml entry sets `yolo` (config.repo_yolo).
     yolo: bool = True

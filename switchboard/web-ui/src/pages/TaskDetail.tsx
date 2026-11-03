@@ -36,6 +36,7 @@ import { PrStackPanel } from "../components/PrStackPanel"; // stacked PRs Task 5
 import { useAckOnOpen, useTaskCard } from "../api/queries";
 import { TaskCard, type CardHandlers } from "../components/TaskCard";
 // end Pair Task 16
+import { SituationCard } from "../components/situation/SituationCard"; // 050 Task 3
 
 /** A task: a header that says where it is and what to do next (one sentence,
  * one action), its pipeline as a stepper and one card per stage (the current
@@ -185,6 +186,7 @@ export function TaskDetail() {
           tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
         />
         {header /* Pair Task 16 */}
+        <SituationCard taskId={t.id} /* 050 Task 3 */ />
         {task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />}
         {/* P2c Task 7: whose helper this task is */}
         {t.helper_of && <HelperOfLine of={t.helper_of} />}

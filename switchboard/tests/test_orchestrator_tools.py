@@ -65,7 +65,9 @@ TOOL_NAMES = [
     "sync_repo", "github_read",
     # Orchestrator control, a deliberate change: pause, notes, timings (031
     # Task 14: amend_delivery went with Deliver).
-    "pause_delivery", "resume_delivery", "read_task_notes", "progress",
+    "pause_delivery", "resume_delivery",
+    "retry_task", "resume_task", "start_over_task",  # 050 Task 9
+    "read_task_notes", "progress",
     # Orchestrator push_branch, a deliberate change: Core pushes a task's
     # committed sb/ branch.
     "push_branch",
@@ -359,7 +361,7 @@ async def test_unexpected_exceptions_become_error_results(env) -> None:
     env.tools.send_to_user = boom
     assert "telegram down" in error_text(await env.tools.reply_to_user({"text": "x"}))
 
-    async def broken_stop(run_id: str):
+    async def broken_stop(run_id: str, **_kw):
         raise KeyError("account 'gone' not in config")
 
     env.manager.stop = broken_stop

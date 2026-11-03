@@ -45,6 +45,7 @@ from switchboard.web import (
     agents_api,  # 048 Task 3
     helpers_api,  # P2c Task 7
     linear_api,  # M4L Task 11
+    situation_api,  # 050 Task 2
     transcript_api,  # workspace Task 2
 )
 from switchboard.web import executor_api as xapi  # M5 Task 9
@@ -293,6 +294,7 @@ def api_router(
 
     transcript_api.add_routes(router, core, run_live, found)  # workspace Task 2
     agents_api.add_routes(router, manager, run_live, found, ask_client)  # 048
+    situation_api.add_routes(router, manager, found)  # 050 Task 2
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:
@@ -535,7 +537,7 @@ def api_router(
         found(core.get_task, task_id)
         # M4 Task 8: refused while a publication operation is attempted.
         try:
-            closed = await manager.close_task(task_id, body.status)
+            closed = await manager.close_task(task_id, body.status, by="operator")
         except PublicationInProgress as exc:
             raise HTTPException(409, str(exc)) from exc
         # end M4 Task 8
@@ -705,7 +707,7 @@ def api_router(
     @router.post("/runs/{run_id}/stop")
     async def stop(run_id: str) -> RunOut:
         found(core.get_run, run_id)
-        return RunOut(**asdict(await manager.stop(run_id)))
+        return RunOut(**asdict(await manager.stop(run_id, by="operator")))
 
     @router.get("/conversation")
     async def conversation(

@@ -205,7 +205,7 @@ async def archive(manager: Any, jam_id: str) -> Jam:
     jam = store.get(core, jam_id)
     run = current_run(core, jam)
     if run is not None and run.status not in ("done", "stopped"):
-        await manager.stop(run.id)
+        await manager.stop(run.id, by="operator")  # 050 Task 1: Archive
     await release_checkout(manager, jam)
     with core.tx():
         store.archive_tx(core, jam.jam_id)
@@ -244,7 +244,7 @@ async def refresh(manager: Any, jam_id: str, *, engine: Any = None) -> Jam:
     if sha == jam.base_sha:
         return jam
     if run is not None and run.status == "idle":
-        await manager.stop(run.id)
+        await manager.stop(run.id, by="operator")  # 050 Task 1: Refresh
     await release_checkout(manager, jam)
     with core.tx():
         store.set_base_tx(core, jam.jam_id, sha)

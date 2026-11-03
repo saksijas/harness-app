@@ -209,6 +209,71 @@ async def spawn(
     return records.agent(core, child)
 
 
+# 050 Task 4 (spec §6 Retry, plan Q6): a failed agent's Retry.
+RESPAWN_NOTE = "[Core] The previous agent ({id}) failed: {why}"
+
+
+def _limited(core: Core, alias: str) -> bool:
+    """The account is disabled, unusable or cooling down now."""
+    try:
+        state = st.get_state(core, alias)
+    except Exception:
+        return True
+    if state.disabled or not state.usable:
+        return True
+    now = st.utc_iso(core.clock())
+    return bool(state.cooldown_until and state.cooldown_until > now)
+
+
+def _branch_ref(repo: Any, agent: Agent) -> str | None:
+    """`sb/<agent id>` when that branch exists in `repo` (blocking git: run
+    it in a thread), else the agent's own start (`checkout_ref`)."""
+    from switchboard.core import worktrees
+
+    if agent.branch and repo is not None:
+        try:
+            if worktrees.branch_head(repo, agent.branch):
+                return agent.branch
+        except Exception:
+            log.info("agent %s: branch %s not read", agent.agent_id, agent.branch)
+    return agent.checkout_ref
+
+
+async def respawn(
+    manager: Any, core: Core, config: Config, agent_id: str, *, why: str
+) -> Agent:
+    """A new agent in place of the ended agent `agent_id`: the same
+    capability, runtime and brief, the brief followed by Core's note of why
+    the previous one failed (RESPAWN_NOTE; the old brief is cut so the whole
+    fits BRIEF_MAX). Its account is the old one unless that one is limited
+    (capacity picks then); its checkout is the old agent's branch when it
+    exists, else its start. ValueError: a live agent, or `spawn`'s own."""
+    import asyncio
+
+    old = records.agent(core, agent_id)  # NotFound
+    if old.state not in records.ENDED_STATES:
+        raise ValueError(f"agent {agent_id} is still {old.state}")
+    note = RESPAWN_NOTE.format(id=agent_id, why=" ".join(why.split()))[:1000]
+    room = BRIEF_MAX - len(note) - 2
+    brief = (core.get_task(agent_id).body or "")[:room].rstrip()
+    brief = f"{brief}\n\n{note}" if brief else note
+    account = old.account if old.account and not _limited(core, old.account) else None
+    ref = None
+    if old.capability != "research":
+        try:
+            repo = config.repo(core.get_task(old.task_id).repo)
+        except KeyError:
+            repo = None
+        ref = await asyncio.to_thread(_branch_ref, repo, old)
+    return await spawn(
+        manager, core, config, old.task_id, brief=brief, runtime=old.runtime,
+        capability=old.capability, account=account, checkout_ref=ref,
+    )  # fmt: skip
+
+
+# end 050 Task 4
+
+
 def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
@@ -278,21 +343,25 @@ async def message(
     )
 
 
-async def stop(manager: Any, core: Core, agent_id: str) -> None:
+async def stop(
+    manager: Any, core: Core, agent_id: str, *, by: str = "core"
+) -> None:
     """Stop the agent's run, or take it off the queue; its child closes
     (its workspace released) and its state is `stopped`, with a Core line.
-    An agent that has ended already is left as it is."""
+    An agent that has ended already is left as it is. 050 Task 1: `by` is
+    recorded on the run's stop."""
     agent = records.agent(core, agent_id)  # NotFound
     if agent.state in records.ENDED_STATES:
         return
-    await _end(manager, core, manager.config, agent, "Stopped")
+    await _end(manager, core, manager.config, agent, "Stopped", by=by)
 
 
 async def _end(
-    manager: Any, core: Core, config: Config, agent: Agent, why: str
-) -> None:
+    manager: Any, core: Core, config: Config, agent: Agent, why: str,
+    *, by: str = "core",
+) -> None:  # fmt: skip
     if core.get_task(agent.agent_id).status not in publish.CLOSED:
-        await manager.close_task(agent.agent_id, "cancelled")
+        await manager.close_task(agent.agent_id, "cancelled", by=by)
     shutil.rmtree(scratch_dir(config, agent.agent_id), ignore_errors=True)
     line = (
         f"Stopped {agent.agent_id}"

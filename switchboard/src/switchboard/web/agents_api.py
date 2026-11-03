@@ -326,10 +326,7 @@ def add_routes(
     answering: set[asyncio.Task[None]] = set()  # 048 Task 4: kept alive
 
     # 048 Task 4: Ask (spec §3.5)
-    @router.post("/agents/{agent_id}/ask", status_code=202)
-    async def agent_ask_route(agent_id: str, body: AskIn) -> AskOut:
-        if not body.question.strip():
-            raise HTTPException(422, "the question is empty")
+    def start_ask(agent_id: str, question: str, kind: str) -> AskOut:
         agent = found(get_agent, manager, agent_id)
         client = ask_client() if ask_client is not None else None
         if client is None:
@@ -337,16 +334,31 @@ def add_routes(
         asked = asked_of(agent)
         settings = manager.config.settings
         try:
-            ask_id = agent_ask.begin(core, settings, client, asked, body.question)
+            ask_id = agent_ask.begin(
+                core, settings, client, asked, question, kind=kind
+            )
         except agent_ask.AskRefused as exc:
             headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
             raise HTTPException(exc.status, exc.detail, headers=headers) from exc
         task = asyncio.create_task(
-            agent_ask.answer(core, settings, client, asked, ask_id, body.question)
+            agent_ask.answer(core, settings, client, asked, ask_id, question)
         )
         answering.add(task)
         task.add_done_callback(answering.discard)
         return AskOut(ask_id=ask_id)
+
+    @router.post("/agents/{agent_id}/ask", status_code=202)
+    async def agent_ask_route(agent_id: str, body: AskIn) -> AskOut:
+        if not body.question.strip():
+            raise HTTPException(422, "the question is empty")
+        return start_ask(agent_id, body.question, "ask")
+
+    # 050 Task 2: Explain (spec §5), an Ask with Core's fixed question
+    @router.post("/agents/{agent_id}/explain", status_code=202)
+    async def agent_explain_route(agent_id: str) -> AskOut:
+        return start_ask(agent_id, agent_ask.EXPLAIN_QUESTION, "explain")
+
+    # end 050 Task 2
 
     @router.get("/agents/{agent_id}/asks")
     async def agent_asks(agent_id: str) -> list[AgentRowOut]:

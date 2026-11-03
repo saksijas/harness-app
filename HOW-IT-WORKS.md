@@ -18,6 +18,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - [5a. Helpers](#5a-helpers)
    - <!-- 047 -->[5c. Jam: thinking out loud about one repo](#5c-jam-thinking-out-loud-about-one-repo)<!-- end 047 -->
    - <!-- 048 -->[5d. Agents: every agent, Ask, and the terminal look](#5d-agents-every-agent-ask-and-the-terminal-look)<!-- end 048 -->
+   - <!-- 050 -->[5e. Every task explains itself: Retry, Resume, Start over](#5e-every-task-explains-itself-retry-resume-start-over)<!-- end 050 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1108,6 +1109,29 @@ Every agent Switchboard starts has a slot under **Agents**, where you can read w
 
 **The terminal look.** Settings > General > **Chat look** offers Auto (terminal on a desktop, hybrid on a phone), Terminal or Hybrid. The choice is kept on this device (`localStorage sb.look`) and applied as `<html data-look>` before first paint (`lib/look.ts`); Auto follows resizes at 1024 px. In the terminal look, the Chat thread and composer, the Workspace transcript, the Agents view and the Jam view (`.term-surface`) change. They use the monospace stack at 13 px (14 px on a phone), line-height 1.5. The agent's lines start with `●`, yours with a dim `❯`, a tool call with `●`, and its input and result under `⎿`. Tables are ruled on every cell, headings are bold at text size, code blocks have a left rule, and composers are a bordered box with a `❯` prompt. Hybrid is look B, unchanged. The look is CSS on two markup hooks: `data-role` on rows and the prompt glyph.
 <!-- end 048 -->
+
+---
+
+## 5e. Every task explains itself: Retry, Resume, Start over
+
+<!-- 050 -->
+Every task page, and the agent view of a run, starts with a card that says what is going on, and offers the three ways to recover. Spec: `docs/superpowers/specs/2026-11-03-048-050-agents-and-task-recovery-design.md` §5–§6. Plan: `docs/superpowers/plans/2026-11-03-050-plan.md`.
+
+**The card is Core's words.** `GET /api/tasks/{id}/situation` (`core/situation.py`) builds it from rows that exist, never from a model. **Doing now** is one line: the agent working (turn, minutes), waiting for your answer, idle, queued, paused, or done. **Done so far** has up to five lines: stages done, a composed task's agents done with their branch, its approved plan, an open PR. **Why it stopped** appears for a failed, stalled, stopped or paused task or run:
+- *failed / stalled*: the error kind in plain words from a fixed table (`rate_limit` "the account hit its limit", `crash` "the agent process crashed", `policy` "a guard refused a command", …) with the failure's detail. A composed task names the agent ("Failed at agent t_… (build)"). The **failing command and its exit code** come from the run's newest tool result marked as an error and its own call: Codex results carry `exit_code`, a Claude Bash result says "Exit code N". Both are cut to 200 characters.
+- *stopped*: who stopped it. `RunManager.stop(..., by=)` writes `by` (`operator`, `orchestrator` or `core`) and the reason into the stop's `run.status` event; the API, the pages, Telegram and the jam buttons pass `operator`, the orchestrator's tools pass `orchestrator`, anything else is Core's. A stop from before 050 says "stopped (who stopped it was not recorded)".
+- *paused*: the pause record's `by`, reason and time.
+
+**Explain** is an Ask (§5d) of kind `explain` with a fixed question ("In five lines: what was this agent doing, what went wrong, and what would fix it?"), `POST /api/agents/{run}/explain`. Its answer shows under the card, marked *model summary*. The card refetches on run status, step, pause/resume, question and task events.
+
+**Retry** (`POST /api/tasks/{id}/retry`, `core/recovery.py`) runs the failed part again on the same branch, told why it failed. A run's pending failure question that offers `retry` (a manual run, a stall too) is answered `retry`: the same session resumes with "The previous attempt failed (…)". A stack review's failed step is answered `retry_step`. A composed task's failed agent is **respawned** (`compose/agents.respawn`): a new agent with the same capability, runtime and brief, the brief followed by Core's note ("[Core] The previous agent (…) failed: …; `cmd` exited N"), on the old agent's branch, on its account unless that one is limited. `tasks.retry_limit` (default 3) Retries per task; past it the button says "3 retries used: start over or ask in Chat". Each Retry is a `task.retried` event, written before anything is awaited, so a double press respawns once.
+
+**Resume** (`POST /api/tasks/{id}/resume`) continues where the task stopped. A paused composed task is unpaused. A stall is continued through its question's Continue. A stopped manual run resumes its session in a **new run** of its task (`RunManager.resume_stopped`, "You were stopped; continue from where you were."). On another account, or when the runtime refuses the resume, the new run starts a fresh session with the task restated and the old transcript's tail fenced as data. A closed task cannot be resumed: "closed: use Start over".
+
+**Start over** (`POST /api/tasks/{id}/start-over {keep_plan}`) makes a new attempt of the same brief from fresh main: a new task "<title> (attempt N)" on its own branch and worktree, with the same repo, body and Linear or GitHub links. A composed task is admitted again as the operator's; **Keep the approved plan** (the default when one is approved) copies the plan's ref, commit and blob and approves it as `operator`, and a notebook line tells the orchestrator to start build agents from that commit. A manual task starts at once. The old task is cancelled (a composed task's agents are stopped first), and its open PRs are closed with "Superseded by <link to the new task>" (`github_pr.close_pr`). A PR that cannot be closed is a warning, never an undo. A push in flight refuses before anything is written: "a push is in flight: try again in a minute". `task.restarted_as` / `task.restarted_from` link the two, and both cards show the link. A stack review, a jam and a composed agent's own child are not started over.
+
+**Who may.** The buttons sit behind a confirm, and every write checks same-origin. The orchestrator has the same three as tools, `retry_task`, `resume_task` and `start_over_task`, only while it handles your own message (D12).
+<!-- end 050 -->
 
 ---
 

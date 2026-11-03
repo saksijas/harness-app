@@ -2,12 +2,28 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { keys, prWatchKeys, stackKeys } from "../api/queries";
+import { situationKeys } from "../api/situation"; // 050 Task 3
 import type { ActivityPage, ApiEvent } from "../api/types";
 import { event } from "../test/fixtures";
 import { FakeEventSource, latestSource } from "../test/utils";
 import { LiveEventsProvider, appendActivity, keysFor, useLiveEvents, useLiveStatus } from "./LiveEvents";
 
 describe("keysFor", () => {
+  // 050 Task 3 (plan Q13): the task card follows a run's status, a step, a
+  // pause or resume, any question and any task event; not a tool call
+  test("refreshes the task card on what can change it", () => {
+    for (const e of [
+      event({ kind: "run.status" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "step.state" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "workflow.paused" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "workflow.resumed" }),
+      event({ subject_type: "question", subject_id: "q_1", kind: "question.raised" }),
+      event({ subject_type: "task", subject_id: "t_1", kind: "task.restarted_as" }),
+    ])
+      expect(keysFor(e)).toContainEqual(situationKeys.all);
+    expect(keysFor(event({ kind: "run.tool" }))).not.toContainEqual(situationKeys.all);
+  });
+
   test("maps each event to the views it changes", () => {
     expect(keysFor(event({ kind: "run.tool" }))).toEqual([
       keys.overview,
@@ -49,12 +65,12 @@ describe("keysFor", () => {
       keysFor(
         event({ subject_type: "question", subject_id: "q_1", kind: "question.raised", data: { run_id: "r_9" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards, situationKeys.all]); // Pair Task 21: feed; Pair Task 17: boards; 050 Task 3: the card
     // An answer does not name its run: every open run view refreshes.
     // chat approvals: and the chat's approval cards (a card collapses).
     expect(
       keysFor(event({ subject_type: "question", subject_id: "q_1", kind: "question.answered", data: {} })),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards, situationKeys.all]); // Pair Task 21: feed; Pair Task 17: boards; 050 Task 3: the card
     // chat approvals: an "Always allow" grant's confirmation line.
     expect(keysFor(event({ subject_type: "grant", subject_id: "gr_1", kind: "approval.always" }))).toEqual([
       keys.approvals,
@@ -82,12 +98,13 @@ describe("keysFor", () => {
       keys.taskList,
       keys.feed, // Pair Task 21
       keys.boards, // Pair Task 17: the board follows Home
+      situationKeys.all, // 050 Task 3: the task card
     ]);
     expect(
       keysFor(
         event({ subject_type: "question", subject_id: "q_2", kind: "question.raised", data: { workflow_id: "wf_1" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList, keys.feed, keys.boards, situationKeys.all]); // Pair Task 21: feed; Pair Task 17: boards; 050 Task 3: the card
     // M3c: a repo add refreshes the repo list, the picker and its status.
     expect(keysFor(event({ subject_type: "repo", subject_id: "app", kind: "repo.added" }))).toEqual([
       keys.repos,

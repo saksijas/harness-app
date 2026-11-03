@@ -1278,6 +1278,19 @@ Nothing puts a raw id in primary text; ids live under **Details**.
   Auto (terminal on a desktop, hybrid on a phone), Terminal or Hybrid for this device. See
   [HOW-IT-WORKS §5d](../HOW-IT-WORKS.md#5d-agents-every-agent-ask-and-the-terminal-look).
 <!-- end 048 -->
+<!-- 050 -->
+- **The task card**: every task page (and the agent view of a run) opens with what is going on,
+  in Core's words: doing now, done so far, and why it stopped (the error in plain words, the
+  failing command and its exit code, who stopped or paused it). **Explain** adds a model summary.
+  **Retry** reruns the failed part on the same branch (a composed task's failed agent is
+  respawned), at most `tasks.retry_limit` (default 3) times per task. **Resume** continues a
+  stopped or paused task. **Start over** makes a new attempt from fresh main, keeping the approved
+  plan by default, cancels the old task and closes its open PRs with a link to the new one. API:
+  `GET /api/tasks/{id}/situation`, `POST /api/tasks/{id}/retry`, `/resume`, `/start-over`,
+  `POST /api/agents/{id}/explain`; orchestrator tools `retry_task`, `resume_task`,
+  `start_over_task` (on your own message only). See
+  [HOW-IT-WORKS §5e](../HOW-IT-WORKS.md#5e-every-task-explains-itself-retry-resume-start-over).
+<!-- end 050 -->
 - **Chat** (`/app/chat`): the orchestrator conversation, Telegram and dashboard messages alike;
   "Load older" pages back.
   - A **crew row** (phones) or **crew panel** (laptop) shows every agent as an avatar with a

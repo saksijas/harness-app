@@ -1627,6 +1627,64 @@ class RunManager:
         self._compose_running(run.id)  # 031 Task 7
         await self._deliver(run, prompt, failure_prefix=failure_prefix, by_move=by_move)
 
+    # 050 Task 5 (spec §6 Resume): a stopped manual run continues in a new
+    # run of its task that resumes its session.
+    RESUME_STOPPED_PROMPT = "You were stopped; continue from where you were."
+    STOPPED_TAIL_MAX = 20 * 1024
+
+    def _stopped_fallback(self, task: Task, capability: str, old: Run) -> str:
+        """The fresh session's prompt: the task restated, the resume line,
+        and the stopped run's transcript tail fenced as data."""
+        from switchboard.core import agent_ask
+        from switchboard.workflow.prompting import fence
+
+        asked = agent_ask.Asked(
+            id=old.id, source="run", role="task", label=task.title,
+            task_id=task.id, repo=task.repo, worktree=old.worktree,
+        )  # fmt: skip
+        lines = agent_ask.tail(self.core, asked)
+        tail = agent_ask._cut("\n\n".join(lines), self.STOPPED_TAIL_MAX)
+        parts = [build_prompt(task, capability), self.RESUME_STOPPED_PROMPT]
+        if tail:
+            parts.append(
+                "The previous session could not be resumed. The newest part of "
+                "its transcript, oldest first:"
+            )
+            parts.append(fence("transcript_tail", tail))
+        return "\n\n".join(parts)
+
+    async def resume_stopped(self, run_id: str) -> Run | None:
+        """A new run of the stopped run's manual task that resumes its
+        session with RESUME_STOPPED_PROMPT (another account, or a session
+        the runtime refuses: a fresh one, `_stopped_fallback`). None: queued
+        for capacity. ValueError (Core's words) when it cannot: a closed
+        task, a run that is not stopped or has no session, a task with a
+        live run, or a task that is not a plain manual one."""
+        old = self.core.get_run(run_id)  # NotFound
+        task = self.core.get_task(old.task_id)
+        if task.status in ("done", "cancelled"):
+            raise ValueError("closed: use Start over")
+        if old.status != "stopped":
+            raise ValueError(f"run {run_id} is {old.status}, not stopped")
+        if not old.session_id:
+            raise ValueError(f"run {run_id} has no session to resume")
+        if task.workflow != "manual" or self._compose_agent(task.id) is not None:
+            raise ValueError("only a manual task's stopped run is resumed here")
+        if self._jam_of(task.id) is not None:
+            raise ValueError("a jam resumes with its next message")
+        live = [
+            r for r in self.core.list_runs(task_id=task.id)
+            if r.status not in ("done", "stopped", "failed")
+        ]  # fmt: skip
+        if live:
+            raise ValueError("the task has a live run")
+        return await self.start_task(
+            task.id, runtime=old.runtime, prompt=self.RESUME_STOPPED_PROMPT,
+            resume_from=old,
+        )  # fmt: skip
+
+    # end 050 Task 5
+
     RESTART_PROMPT = (
         "The daemon restarted and your previous turn was interrupted. "
         "Check the state of the worktree and continue the task."
@@ -1681,9 +1739,12 @@ class RunManager:
         role: str | None = None,
         prompt: str | None = None,
         account: str | None = None,  # P1 Task 7
+        resume_from: Run | None = None,  # 050 Task 5: resume_stopped
     ) -> Run | None:
         """Start a run now, or queue the task and return None (no capacity).
-        `account` (P1 Task 7): run only on that account, never another."""
+        `account` (P1 Task 7): run only on that account, never another.
+        `resume_from` (050 Task 5): a stopped run of this task whose session
+        the new run resumes (see `resume_stopped`)."""
         # M4 Task 8: a task its delivery workflow drives starts only through
         # its steps; refused before any claim, worktree or run.
         guard = self.workflow_guard
@@ -1703,6 +1764,7 @@ class RunManager:
             role=role,
             prompt=prompt,
             account=account,  # P1 Task 7
+            resume_from=resume_from,  # 050 Task 5
         )
         return out if isinstance(out, Run) else None
 
@@ -1793,6 +1855,7 @@ class RunManager:
         prompt: str | None = None,
         launch: StepLaunch | None = None,  # M4 Task 8
         account: str | None = None,  # P1 Task 7: pin the run to this account
+        resume_from: Run | None = None,  # 050 Task 5
     ) -> Run | _Waiting:
         task = self.core.get_task(task_id)
         # 031 Task 6: a composed agent (never a step)
@@ -1866,6 +1929,9 @@ class RunManager:
             if jam is not None and (prev := self._jam_previous(task_id)) is not None:
                 preferred = (prev.account, *preferred)
             # end 047 Task 3
+            # 050 Task 5: a resumed stop goes back to its session's account
+            if resume_from is not None and resume_from.account:
+                preferred = (resume_from.account, *preferred)
             excluded = launch.exclude_accounts if launch is not None else ()
             # P1 Task 7: a pinned start excludes every other account
             if account is not None:
@@ -2078,6 +2144,15 @@ class RunManager:
                 resume = jam_resume
                 self.core.set_session(run.id, jam_resume)
         # end 047 Task 2
+        # 050 Task 5: the stopped run's session, when this run landed on its
+        # account and runtime; else a fresh session told what it had done
+        if resume_from is not None and resume_from.session_id:
+            if resume_from.account == account and resume_from.runtime == runtime:
+                resume = resume_from.session_id
+                self.core.set_session(run.id, resume)
+            else:
+                text = self._stopped_fallback(task, snap.capability, resume_from)
+        # end 050 Task 5
         if launch is not None:
             text = launch.prompt
             if launch.resume_session and account == launch.resume_account:
@@ -2154,6 +2229,20 @@ class RunManager:
                     spec = self._open_spec(self.core.get_run(run.id))
                     await self.runtimes[runtime].start(spec, text)
                 # end 047 Task 3
+            elif resume and resume_from is not None:
+                # 050 Task 5: a session that cannot be resumed continues in a
+                # fresh one, the prompt restated with the old transcript tail
+                try:
+                    await self.runtimes[runtime].resume(spec, text)
+                except RunRefused:
+                    raise
+                except Exception:
+                    log.warning("run %s could not resume; fresh session", run.id)
+                    text = self._stopped_fallback(task, snap.capability, resume_from)
+                    self._jam_clear_session(run.id)
+                    spec = self._open_spec(self.core.get_run(run.id))
+                    await self.runtimes[runtime].start(spec, text)
+                # end 050 Task 5
             elif resume:
                 await self.runtimes[runtime].resume(spec, text)
             else:
@@ -4739,12 +4828,16 @@ class RunManager:
         run_id: str,
         *,
         reason: str | None = None,  # M4 Task 8 (w1b I4b)
+        by: str = "core",  # 050 Task 1: operator | orchestrator | core
     ) -> Run:
         """Stop the run. Notifies `run_stopped` with `{"run_id"}`, plus
         `{"reason": reason}` when given: close_task passes
         STOP_REASON_CLOSE ("close"), and the delivery engine must not treat
         such a stop as the operator stopping the step (the task is closing;
-        `after_close` follows)."""
+        `after_close` follows).
+        050 Task 1 (spec §5, D11): the stop's `run.status` event records `by`
+        (who stopped it) and the `reason` when given; a caller that passes
+        no `by` is Core's own stop."""
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return run
@@ -4755,7 +4848,12 @@ class RunManager:
                 waiter.cancel()
         # Mark stopped before close() yields, so a parallel question queued on
         # the per-run lock sees a closed run instead of raising an orphan.
-        stopped = self.core.set_run_status(run_id, "stopped")
+        # 050 Task 1: who stopped it, and why when given
+        why: dict[str, Any] = {"by": by}
+        if reason is not None:
+            why["reason"] = reason
+        stopped = self.core.set_run_status(run_id, "stopped", **why)
+        # end 050 Task 1
         await self.runtimes[run.runtime].close(run_id)
         # M4 Task 8: the delivery engine fails the step of a stopped step run.
         stopped_data: dict[str, Any] = {"run_id": run_id}
@@ -4775,7 +4873,11 @@ class RunManager:
         return stopped
 
     async def close_task(
-        self, task_id: str, status: Literal["done", "cancelled"]
+        self,
+        task_id: str,
+        status: Literal["done", "cancelled"],
+        *,
+        by: str = "core",  # 050 Task 1: recorded on each run it stops
     ) -> Task:
         """Close the task: stop its open runs, release its worktree, set the
         status, then (a workflow task) `after_close`.
@@ -4798,7 +4900,7 @@ class RunManager:
         # end M4 Task 8
         for run in self.core.list_runs(task_id=task_id):
             if run.status not in ("done", "stopped", "failed"):
-                await self.stop(run.id, reason=STOP_REASON_CLOSE)  # M4 Task 8
+                await self.stop(run.id, reason=STOP_REASON_CLOSE, by=by)  # M4 Task 8
         # 031 Task 6: a research agent's scratch cwd is no worktree
         agent = self._compose_agent(task_id)
         if agent is not None and agent.capability == "research":
