@@ -115,7 +115,8 @@ def current_run(core: Core, jam: Jam) -> Run | None:
     return runs[0] if runs else None
 
 
-def _check_open(manager: Any, jam: Jam) -> None:
+def check_open(manager: Any, jam: Jam) -> None:
+    """ValueError: archived, or its repo is gone from the config."""
     if jam.archived_at is not None:
         raise ValueError(ARCHIVED)
     try:
@@ -135,12 +136,18 @@ async def send(manager: Any, jam_id: str, text: str, *, kind: str = "operator") 
     module docstring). ValueError: archived, repo gone, empty, too long."""
     core: Core = manager.core
     jam = store.get(core, jam_id)  # NotFound
-    _check_open(manager, jam)
+    check_open(manager, jam)
     text = text.strip()
     if not text:
         raise ValueError("the message is empty")
     if len(text) > TEXT_MAX:
         raise ValueError(f"the message is over {TEXT_MAX} characters; shorten it")
+    # 047 Task 4: the turn that ends next is the draft's (distil.py, D11)
+    from switchboard.jams import distil
+
+    if kind == "operator" and distil.busy(core, jam):
+        raise ValueError(distil.BUSY)
+    # end 047 Task 4
     with core.tx():
         message = store.add_message_tx(core, jam.jam_id, kind, text)  # type: ignore[arg-type]
         store.touch_tx(core, jam.jam_id)

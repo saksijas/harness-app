@@ -13,14 +13,15 @@ message, an unknown repo. Mounted inside `api_router`, behind its guards.
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from switchboard.core.runs import RunManager
 from switchboard.core.service import NotFound
-from switchboard.jams import service, store
+from switchboard.jams import distil, service, store
 from switchboard.web.workspace_api import last_line, state_word
 
 
@@ -85,6 +86,12 @@ class JamIn(BaseModel):
 
 class JamMessageIn(BaseModel):
     text: str = Field(max_length=service.TEXT_MAX + 1000)
+    # 047 Task 5: revising this output (its next version is the answer)
+    revising: str | None = Field(default=None, max_length=100)
+
+
+class JamDistilIn(BaseModel):  # 047 Task 5
+    kind: Literal["spec", "note", "roadmap"]
 
 
 class JamSentOut(BaseModel):
@@ -166,7 +173,7 @@ def jams_router(
             run_id=run_id,
             run_ids=[r.id for r in reversed(core.list_runs(task_id=jam.task_id))],
             state=word,
-            distilling=store.open_distil(core, jam.jam_id) is not None,
+            distilling=distil.busy(core, jam),
             outputs=[output_out(o) for o in store.outputs(core, jam.jam_id)],
         )
 
@@ -180,10 +187,51 @@ def jams_router(
                 422, f"the message is over {service.TEXT_MAX} characters"
             )
         try:
-            await service.send(manager, jam.jam_id, body.text)
+            if body.revising is not None:  # 047 Task 5
+                await distil.revise(manager, jam.jam_id, body.revising, body.text)
+            else:
+                await service.send(manager, jam.jam_id, body.text)
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {exc}") from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         return JamSentOut(status="sent")
+
+    # 047 Task 5: distil, versions, download
+    @router.post("/jams/{jam_id}/distil", status_code=202)
+    async def distil_jam(jam_id: str, body: JamDistilIn) -> JamSentOut:
+        jam = found(jam_id)
+        try:
+            await distil.request(manager, jam.jam_id, body.kind)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return JamSentOut(status="asked")
+
+    def versions_of(jam: store.Jam, output_id: str) -> list[store.JamOutput]:
+        rows = store.versions(core, output_id)
+        if not rows or rows[0].jam_id != jam.jam_id:
+            raise HTTPException(404, f"not found: {output_id}")
+        return rows
+
+    @router.get("/jams/{jam_id}/outputs/{output_id}/versions")
+    async def output_versions(jam_id: str, output_id: str) -> list[JamOutputOut]:
+        return [output_out(o) for o in versions_of(found(jam_id), output_id)]
+
+    @router.get("/jams/{jam_id}/outputs/{output_id}/versions/{version}/download")
+    async def download(jam_id: str, output_id: str, version: int) -> Response:
+        rows = versions_of(found(jam_id), output_id)
+        match = [o for o in rows if o.version == version]
+        if not match:
+            raise HTTPException(404, f"not found: v{version}")
+        o = match[0]
+        name = f"{o.slug}-v{o.version}.md"
+        return Response(
+            content=o.markdown.encode("utf-8"),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
+
+    # end 047 Task 5
 
     @router.post("/jams/{jam_id}/archive")
     async def archive_jam(jam_id: str) -> JamOut:

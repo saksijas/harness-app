@@ -3175,6 +3175,11 @@ class RunManager:
         # 047 Task 3: a jam's idle is the operator's to read in the jam: no
         # plan notice, no run_idle (the orchestrator never hears of a jam)
         if self._jam_of(self.core.get_run(run_id).task_id) is not None:
+            # 047 Task 4: a draft asked for is this turn's answer
+            from switchboard.jams import distil as jam_distil
+
+            await jam_distil.on_turn(self, run_id, summary)
+            # end 047 Task 4
             self._turn_finished_item(run_id)
             await self.pump_queue()
             return
