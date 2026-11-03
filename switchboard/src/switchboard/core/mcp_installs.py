@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from switchboard.core.mcp_pins import ServerDef, q
 from switchboard.core.service import NotFound
-from switchboard.core.store import new_id
+from switchboard.core.store import checkpoint_passive, new_id
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -679,6 +679,7 @@ class McpInstaller:
                     prev = get(self.core, row.previous_id)
                     if prev.state == "active":
                         set_state(self.core, prev.id, "removed")
+            checkpoint_passive(self.core.conn)  # 049 Task 11: doctor reads the file
             return got
         d = server_def(self.config, row)
         try:
@@ -701,6 +702,7 @@ class McpInstaller:
                         )  # fmt: skip
         except mcp_pins.PinProblem as exc:
             raise WrongState(f"{q(row.name)}: {CHANGED}") from exc
+        checkpoint_passive(self.core.conn)  # 049 Task 11: doctor reads the file
         return got
 
     def deny(self, install_id: str, by: str) -> Install:
