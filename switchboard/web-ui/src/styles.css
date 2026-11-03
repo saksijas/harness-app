@@ -3896,3 +3896,34 @@ main { overflow-wrap: anywhere; }
 .fleet-reason { display: block; color: var(--text-2); font-size: var(--fs-sm); }
 .fleet-body p { margin: 0; }
 /* end 052 Task 6 */
+
+/* 056 Task 6: Agents → Spend and Home's Spend card */
+.spend-section { display: grid; gap: var(--s2); min-width: 0; }
+.spend-section > h2 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+.spend-totals > p { margin: 0; }
+.spend-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: var(--s1) var(--s4); margin: 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.spend-rows > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s2); min-width: 0; }
+.spend-rows dt { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.spend-rows dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spend-rows dd .small { font-weight: 400; }
+.spend-agents { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.spend-agent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "role label cost" "meta meta meta"; align-items: center; gap: 2px var(--s2); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
+.spend-agent .agent-role { grid-area: role; }
+.spend-agent-label { grid-area: label; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: var(--tap); display: inline-flex; align-items: center; }
+.spend-agent-cost { grid-area: cost; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spend-agent-meta { grid-area: meta; min-width: 0; overflow-wrap: anywhere; }
+.spend-agent-meta a { display: inline-block; min-height: var(--tap); line-height: var(--tap); }
+.spend-trend { list-style: none; margin: 0; padding: var(--s3); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s1); align-items: end; block-size: 10rem; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); }
+.spend-trend li { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; block-size: 100%; min-width: 0; }
+.spend-bar { align-self: end; inline-size: 70%; min-block-size: 2px; border-radius: var(--r-sm) var(--r-sm) 0 0; background: var(--accent); }
+.spend-bar-value, .spend-bar-day { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
+.spend-card-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.spend-card-body p { margin: 0; }
+.spend-hold { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2); border: 1px solid var(--danger); border-radius: var(--r-md); }
+.spend-hold p { flex: 1 1 14rem; min-width: 0; color: var(--danger); font-weight: 600; }
+.spend-hold button, .spend-mode button { min-height: var(--tap); }
+.spend-mode { margin: 0; padding: 0; border: 0; display: grid; gap: var(--s1); min-width: 0; }
+.spend-mode legend { padding: 0; font-weight: 600; }
+.spend-mode-choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+.spend-mode-choices label { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); }
+/* end 056 Task 6 */
