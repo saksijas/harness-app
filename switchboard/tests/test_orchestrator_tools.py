@@ -103,6 +103,10 @@ TOOL_NAMES = [
     # GETs a registered repo's API, and copies a file into an agent checkout
     "fetch_ref", "gh_api", "place_file",
     # end orchestrator first
+    # 049 Task 7, a deliberate change: Core drafts an MCP install or removal
+    # on the operator's message; the operator approves it on the card.
+    "install_mcp", "remove_mcp",
+    # end 049 Task 7
 ]  # fmt: skip
 
 

@@ -1258,6 +1258,14 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         "request_plan_approval": [{"task": task, "plan_ref": f"{task}:docs/plan.md"}],
         "ask_operator": [{"task": task, "question": "probe?", "options": ["yes"]}],
         # end 031 Task 3
+        # 049 Task 7: user-wake tools; a draft would be the first effect
+        "install_mcp": [
+            {"name": "probe", "url": "https://probe.example.com/mcp"},
+            {"name": "probe", "command": "npx", "args": ["-y", "probe-mcp"],
+             "scope": {"kind": "builders", "repo": repo}},
+        ],
+        "remove_mcp": [{"name": "probe"}],
+        # end 049 Task 7
     }
     # 031 Task 10: Core's publishes on the composed tasks (`composed_targets`)
     for key in ("composed_foreign", "composed_own"):

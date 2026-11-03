@@ -231,10 +231,15 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # 041, a deliberate change: add_repo last, a user-wake tool.
     # orchestrator first, a deliberate change: the read and fetch tools last,
     # ungated (every wake that handles a worker's question has them).
+    # 049 Task 7, a deliberate change: install_mcp and remove_mcp last,
+    # user-wake tools.
+    mcp = ("install_mcp", "remove_mcp")
+    assert policy.TOOL_NAMES[-2:] == mcp and set(mcp) <= user
     fetch = ("fetch_ref", "gh_api", "place_file")
-    assert policy.TOOL_NAMES[-3:] == fetch and set(fetch) <= set(ungated)
-    assert policy.TOOL_NAMES[-4:-3] == ("add_repo",) and "add_repo" in user
-    names = policy.TOOL_NAMES[:-4]
+    assert policy.TOOL_NAMES[-5:-2] == fetch and set(fetch) <= set(ungated)
+    assert policy.TOOL_NAMES[-6:-5] == ("add_repo",) and "add_repo" in user
+    names = policy.TOOL_NAMES[:-6]
+    # end 049 Task 7
     # end 041
     assert names[-5:] == (
         "host_command", "trust_git_config", "restart_daemon", "integrations_status",
