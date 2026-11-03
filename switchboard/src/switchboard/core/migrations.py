@@ -1111,6 +1111,36 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 056 Task 1
+    # 055 Task 1: the review conversation on GitHub (spec 2026-11-03-055 D3):
+    # one row per posted verdict (unique per PR and reviewed SHA), one per
+    # finding (numbered per PR), and the PR items already read.
+    (
+        39,
+        (
+            "CREATE TABLE gh_review_rounds(id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL, slug TEXT NOT NULL, number INTEGER NOT NULL,"
+            " round INTEGER NOT NULL, reviewed_sha TEXT NOT NULL,"
+            " verdict TEXT NOT NULL CHECK (verdict IN ('approve', 'changes')),"
+            " review_id INTEGER, reviewer_agent TEXT, state TEXT NOT NULL CHECK"
+            " (state IN ('builder', 'recheck', 'approved', 'capped', 'done')),"
+            " recheck_head TEXT, posted_at TEXT NOT NULL,"
+            " UNIQUE(slug, number, reviewed_sha))",
+            "CREATE INDEX gh_review_rounds_task ON gh_review_rounds(task_id)",
+            "CREATE TABLE gh_review_findings(slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, n INTEGER NOT NULL CHECK (n >= 1),"
+            " task_id TEXT NOT NULL, source TEXT NOT NULL CHECK"
+            " (source IN ('reviewer', 'operator')), severity TEXT NOT NULL,"
+            " path TEXT, line INTEGER, text TEXT NOT NULL, comment_id INTEGER,"
+            " state TEXT NOT NULL DEFAULT 'open' CHECK"
+            " (state IN ('open', 'answered', 'accepted')),"
+            " answer_kind TEXT, answer_sha TEXT, answer_text TEXT,"
+            " round INTEGER NOT NULL, PRIMARY KEY(slug, number, n))",
+            "CREATE TABLE gh_review_seen(slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, item TEXT NOT NULL,"
+            " PRIMARY KEY(slug, number, item))",
+        ),
+    ),
+    # end 055 Task 1
 ]
 
 

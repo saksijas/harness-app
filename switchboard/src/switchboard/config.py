@@ -1232,6 +1232,20 @@ class ComposeSettings(BaseModel):
 # end 031 Task 1
 
 
+# 055 Task 1: the review conversation on GitHub (spec 2026-11-03-055). Off
+# by default: off, no verdict is posted and nothing changes.
+class ReviewSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    github_conversation: bool = False
+    # `changes` verdicts the builder is asked to fix; the next goes to the
+    # operator as one question (D10). Also a 054 knob [1..5].
+    github_rounds: int = Field(default=3, ge=1, le=5)
+
+
+# end 055 Task 1
+
+
 # 052 Task 1: Switchboard runs under crew (spec 2026-11-03-052). Off by
 # default: with it off nothing calls crew and nothing changes.
 class CrewSettings(BaseModel):
@@ -1287,6 +1301,7 @@ class Settings(BaseModel):
     # 031 Task 1
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
     crew: CrewSettings = Field(default_factory=CrewSettings)  # 052 Task 1
+    review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
