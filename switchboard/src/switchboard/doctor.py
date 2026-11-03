@@ -304,6 +304,27 @@ def _dashboard(config: Config) -> Check:
     return Check("dashboard", True, f"built at {dist} (served under /app/)")
 
 
+# 052 Task 1: whether crew is found, and which version (spec 2026-11-03-052)
+def crew_check(crew_settings: Any) -> Check:
+    """`crew --version` at `crew.bin`; `off` when crew is not enabled."""
+    from switchboard.core.crew import Crew, CrewUnavailable
+
+    if not crew_settings.enabled:
+        return Check("crew", True, "off (crew.enabled: false)")
+    try:
+        version = Crew(crew_settings).version_sync()
+    except CrewUnavailable as exc:
+        return Check(
+            "crew", False,
+            f"{exc}; nothing starts while crew.enabled is on: fix crew.bin "
+            "or set crew.enabled: false",
+        )  # fmt: skip
+    return Check("crew", True, f"{version} at {crew_settings.bin}")
+
+
+# end 052 Task 1
+
+
 # mockups Task 5
 def _mockup_renderer(config: Config) -> Check:
     """The headless Chrome or Chromium that turns SVG and HTML mockups into
@@ -3623,6 +3644,7 @@ def run_checks(
         _telegram(config, environ),
         _dashboard(config),
         _mockup_renderer(config),  # mockups Task 5
+        crew_check(config.settings.crew),  # 052 Task 1
         *_repo_setups(config),
         _plugin_dir(config),
         *_codex_untrusted(config),  # M4S Task 19 (was _codex_trust)

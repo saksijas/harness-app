@@ -1,0 +1,39 @@
+"""052 Task 1: the `crew:` block and doctor's crew line.
+
+Ways it can fail: on by default; on without a binary; a relative bin
+(crew run from whatever cwd); doctor silent or crashing when crew is
+missing."""
+
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from switchboard import doctor
+from switchboard.config import CrewSettings
+from tests.crew_fixtures import fake_crew
+
+
+def test_off_by_default():
+    c = CrewSettings()
+    assert c.enabled is False and c.bin is None and c.timeout_s == 5
+
+
+def test_enabled_needs_an_absolute_bin():
+    with pytest.raises(ValidationError, match=r"needs crew\.bin"):
+        CrewSettings(enabled=True)
+    with pytest.raises(ValidationError, match="absolute"):
+        CrewSettings(enabled=True, bin=Path("crew"))
+    with pytest.raises(ValidationError):
+        CrewSettings(enabled=True, bin=Path("/x/crew"), timeout_s=0)
+
+
+def test_doctor_crew_line(tmp_path):
+    assert doctor.crew_check(CrewSettings()) == doctor.Check(
+        "crew", True, "off (crew.enabled: false)"
+    )
+    fake = fake_crew(tmp_path)
+    got = doctor.crew_check(fake.settings)
+    assert got.ok and got.detail == f"crew 0.1.0 at {fake.bin}"
+    gone = doctor.crew_check(CrewSettings(enabled=True, bin=tmp_path / "nope"))
+    assert not gone.ok and "cannot run" in gone.detail

@@ -1225,6 +1225,30 @@ class ComposeSettings(BaseModel):
 # end 031 Task 1
 
 
+# 052 Task 1: Switchboard runs under crew (spec 2026-11-03-052). Off by
+# default: with it off nothing calls crew and nothing changes.
+class CrewSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    bin: Path | None = None  # the `crew` executable, absolute
+    timeout_s: float = Field(default=5.0, ge=0.5, le=60)
+    home: Path | None = None  # CREW_HOME for crew; None: crew's own (~/.crew)
+
+    @model_validator(mode="after")
+    def _bin_when_enabled(self) -> Self:
+        if self.bin is not None and not self.bin.is_absolute():
+            raise ValueError(f"crew.bin must be an absolute path, not {self.bin}")
+        if self.enabled and self.bin is None:
+            raise ValueError("crew.enabled needs crew.bin (the absolute path of crew)")
+        if self.home is not None and not self.home.is_absolute():
+            raise ValueError(f"crew.home must be an absolute path, not {self.home}")
+        return self
+
+
+# end 052 Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1243,6 +1267,7 @@ class Settings(BaseModel):
     pair: Any = None  # 031 Task 14: retired, ignored (PAIR_RETIRED)
     # 031 Task 1
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
+    crew: CrewSettings = Field(default_factory=CrewSettings)  # 052 Task 1
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
