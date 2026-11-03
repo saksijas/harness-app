@@ -161,6 +161,24 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 | actual | |
 | gap and cause | |
 
+### 047 Jam (PRs #139–#142; plan `2026-11-03-jam-plan.md`)
+| | |
+| --- | --- |
+| **estimate** | **no estimate recorded before the build** (a slip). Written afterwards, 2026-11-03 14:37 CET, from the rates: 9 tasks at ~13 min plus a review and fix round of 1.5–2h, so **~3.5–4h**, ending about 17:30–18:00 CET |
+| actual | **~1h10m wall-clock** (plan from ~13:58 CET; first build commit 14:05; last task commit 14:46; four stacked PRs open about 15:06). One fork agent built natively, with no subagents (a fork cannot start them), and reviewed each task before the next. **~0.5M reported tokens.** One stop at the 200-turn limit, which resumed by itself with no stall time |
+| tests | unit tests; three E2E worlds with committed artifacts (`jam_session`, `jam_distil`, `jam_publish`); the plan docs PR E2E; vitest 1353 passed; Look at phone and desktop width, light and dark, with axe. **The touched tier was not completed:** it selected 340 files because `core/runs.py` and the persona seed are imported nearly everywhere, and it was stopped at 6% after about 45 min. Its 5 early failures were fixed; 1 failure (`evals/set.yaml` missing) is the same on main. Not live-checked: a real Claude resume and a real `gh pr create` |
+| gap and cause | about 3x faster than the rate. A spec split into small fenced tasks and one agent holding the whole context cost far less than per-task subagents re-reading context. The cost moved into checks: no full touched tier and no live check |
+| weight | 9 tasks of the 8-item build queue (047, 051, 048, 050, 049, 028, 030, 034; about 53 tasks) ≈ 17% |
+
+### 051 Orchestrator chat sessions (spec PR #138)
+| | |
+| --- | --- |
+| **estimate** (2026-11-03 ~15:15 CET, before the plan) | **~6 tasks** in 2 slices (data and brain; UI), stacked on 047's #142 for the sidebar. One agent with per-task review. **~1.5–2h** wall-clock (plan 15 min, build ~1h at the 047 rate with some margin, review and fixes 30–45 min); **+30 min** if `orchestrator/agent.py`'s session paths need more than the kv mirror |
+| basis | the 047 actual (~8 min a task with one agent, natively) and the M5 rate (~13 min a task) as the upper bound |
+| weight | ~6 of ~53 queue tasks ≈ 11% |
+| actual | |
+| gap and cause | |
+
 ## Rates (update as data comes in)
 
 - **A clean wave** of 3–6 parallel tasks: **~25–50 min** for small tasks (M4L), **~1–1.75h** for M4-sized tasks.
@@ -169,6 +187,7 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 - **Security fix round:** M4S's took **~2h with 5 parallel fix agents** after a NOT READY verdict; budget 2–3h when the review finds a Critical.
 - **Tokens per task agent:** **35–80M** (120–220 calls, each re-reading a 300–450k context) with full-document briefs on Opus; slim briefs on Sonnet ran **140–280k** reported tokens for a docs task (M4R Task 17, M4S final docs).
 - **M5 (slim briefs, Sonnet for 12 of 29 agents, waves merged on a side branch):** ~11M tokens per agent on average; 19 build tasks plus a wave review, two final reviews and a 3-group fix round in **~4h** wall-clock. Use this as the rate for well-planned milestones: about **13 minutes and 11M tokens per task**.
+- **One agent built natively with small fenced tasks (047 Jam, 2026-11-03):** about **8 min a task including per-task review**, and ~0.5M reported tokens for 9 tasks. It is much cheaper than per-task subagents, but the touched tier is not a 5-minute check when shared modules change.
 
 ## Lessons
 
@@ -183,3 +202,5 @@ Size: 16 tasks, 3 review rounds (wave-1 security, final security, final product)
 9. **Merge an earlier milestone's final fixes into a later one before the later one's gate, not after.** M4R's Restore called `git checkout` in a task worktree, which a late M4S fix forbids; the M4R tests caught it only after the merge. Merge as each fix group lands.
 10. **Brief the agents slim, and keep engine fixes with one agent.** Give every agent the shared context, its own task section and the as-built notes. E2E agents report engine bugs and never patch them, and one agent fixes them all. M5 ran at about half the estimate in time and a third of M4S's tokens per agent.
 11. **Merge waves on a side branch while the gate runs on the integration branch,** then fast-forward. No wave waits for a 20–30 minute gate.
+12. **The touched tier is not always light.** A change to `core/runs.py` or the persona seed selects about 340 test files. That ran 45+ min and was stopped at 6% (047). Plan tasks so shared-module changes are small and fenced, and say up front which test files prove them, instead of relying on the touched tier.
+13. **Record the estimate before the build, every time.** 047 started without one and had to be estimated afterwards.
