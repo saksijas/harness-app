@@ -2501,6 +2501,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/start-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task Start Over */
+        post: operations["task_start_over_api_tasks__task_id__start_over_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/take-over": {
         parameters: {
             query?: never;
@@ -6250,6 +6267,24 @@ export interface components {
         StartOut: {
             /** Task Id */
             task_id: string;
+        };
+        /** StartOverIn */
+        StartOverIn: {
+            /** Keep Plan */
+            keep_plan?: boolean | null;
+        };
+        /** StartOverOut */
+        StartOverOut: {
+            /** Closed Prs */
+            closed_prs: string[];
+            /** Plan Kept */
+            plan_kept: boolean;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Warnings */
+            warnings: string[];
         };
         /** StartedOut */
         StartedOut: {
@@ -12441,6 +12476,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    task_start_over_api_tasks__task_id__start_over_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartOverIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartOverOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

@@ -5,6 +5,7 @@
   Resume and Start over apply now.
 - `POST /tasks/{id}/retry`, `POST /tasks/{id}/resume` -> `RecoveryOut`
   (core/recovery.py; Task 6): 409 with Core's reason when it does not apply.
+- `POST /tasks/{id}/start-over {keep_plan}` -> `StartOverOut` (Task 8).
 
 Every write route sits behind the API router's same-origin check.
 """
@@ -54,6 +55,19 @@ class SituationOut(BaseModel):
     actions: list[SituationActionOut]
 
 
+class StartOverIn(BaseModel):
+    # None: keep the approved plan when there is one (D9); False: plan again
+    keep_plan: bool | None = None
+
+
+class StartOverOut(BaseModel):
+    task_id: str  # the new attempt
+    title: str
+    plan_kept: bool
+    closed_prs: list[str]
+    warnings: list[str]  # a PR not closed, a close that failed: shown, never undone
+
+
 class RecoveryOut(BaseModel):
     how: str  # answered | respawned | unpaused | continued | resumed_run
     question_id: str | None = None
@@ -92,3 +106,25 @@ def add_routes(
         return await act(recovery.resume, task_id)
 
     # end 050 Task 6
+
+    # 050 Task 8: Start over (spec §6)
+    def link(task_id: str) -> str:
+        from switchboard.channels.render import task_link
+
+        base = getattr(manager.config.settings, "web_base_url", None)
+        return task_link(base, task_id) if base else f"task {task_id} in Switchboard"
+
+    @router.post("/tasks/{task_id}/start-over")
+    async def task_start_over(task_id: str, body: StartOverIn) -> StartOverOut:
+        try:
+            got = await recovery.start_over(
+                manager, task_id, keep_plan=body.keep_plan, by="operator",
+                via="web", link=link,
+            )  # fmt: skip
+        except NotFound as exc:
+            raise HTTPException(404, f"not found: {exc}") from exc
+        except recovery.Refused as exc:
+            raise HTTPException(exc.status, exc.detail) from exc
+        return StartOverOut(**got)
+
+    # end 050 Task 8

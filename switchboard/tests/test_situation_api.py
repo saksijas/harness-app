@@ -90,7 +90,7 @@ def test_retry_and_resume_refusals(world):
     assert r.status_code == 409 and r.json()["detail"] == "nothing is stopped or paused"
     assert client.post("/api/tasks/t_nope/retry", headers=H).status_code == 404
     got = client.get(f"/api/tasks/{task.id}/situation", headers=H).json()
-    assert [a["name"] for a in got["actions"]] == ["retry", "resume"]
+    assert [a["name"] for a in got["actions"]] == ["retry", "resume", "start_over"]
 
 
 def test_writes_are_same_origin(world):
@@ -101,3 +101,17 @@ def test_writes_are_same_origin(world):
         headers={**H, "Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
     )
     assert r.status_code == 403
+
+
+# 050 Task 8: Start over
+def test_start_over_route(world):
+    client, core = world
+    task = core.create_task("Fix login", "app", body="b")
+    r = client.post(f"/api/tasks/{task.id}/start-over", json={}, headers=H)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["title"] == "Fix login (attempt 2)"
+    assert got["warnings"][0].startswith("the new task did not start")
+    again = client.post(f"/api/tasks/{task.id}/start-over", json={}, headers=H)
+    assert again.status_code == 409
+    assert again.json()["detail"].startswith("started over already as")
