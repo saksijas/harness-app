@@ -476,3 +476,19 @@ def test_sandbox_allow_local_binding(tmp_path: Path) -> None:
     write(tmp_path, "repos.yaml", "repos: []\n")
     with pytest.raises(ValidationError, match="allow_local_binding"):
         load_config(tmp_path)
+        load_config(tmp_path)
+
+
+# 030
+def test_compose_context_handoff_percent() -> None:
+    from switchboard.config import ComposeSettings
+
+    assert ComposeSettings().context_handoff_percent == 60
+    assert ComposeSettings(context_handoff_percent=0).context_handoff_percent == 0
+    assert ComposeSettings(context_handoff_percent=95).context_handoff_percent == 95
+    for bad in (96, -1):
+        with pytest.raises(ValidationError):
+            ComposeSettings(context_handoff_percent=bad)
+
+
+# end 030
