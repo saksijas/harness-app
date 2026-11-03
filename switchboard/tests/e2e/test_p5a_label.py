@@ -114,6 +114,14 @@ def test_labels_applied(tmp_path, monkeypatch):
         )
         assert [s["usd"] for s in w.spend_rows()] == [0.02]
         assert w.spend_rows()[0]["source"] == "miner"
+        # 048 Task 2: the call has a short slot in Agents
+        [ag] = w.call(
+            lambda: w.core.conn.execute("SELECT * FROM agent_sessions").fetchall()
+        )
+        assert (ag["kind"], ag["label"], ag["short"], ag["status"]) == (
+            "labeller", "Labeller: miner", 1, "done",
+        )
+        # end 048 Task 2
         w.record(
             "1 labels applied",
             kinds=[a["kind"], b["kind"], c["kind"]],

@@ -14,7 +14,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from switchboard.core import plan_keep, port_lease, transcript, worktrees
+from switchboard.core import (  # 048 Task 2: agent_sessions
+    agent_sessions,
+    plan_keep,
+    port_lease,
+    transcript,
+    worktrees,
+)
 from switchboard.core.service import Core
 
 log = logging.getLogger(__name__)
@@ -49,6 +55,7 @@ async def sweep_closed_workspaces(
     try:
         keep = lifecycle.config.settings.transcript_keep_days
         transcript.prune(core, now - timedelta(days=keep))
+        agent_sessions.prune(core, now - timedelta(days=keep))  # 048 Task 2
     except Exception:
         log.exception("pruning the run transcripts failed")
     # end workspace Task 1

@@ -20,6 +20,12 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 
 needChromium();
 
+// 048 Task 8: this spec pins look B (the hybrid look); the terminal look has
+// its own spec (look-terminal), and auto would make a desktop terminal.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("sb.look", "hybrid"));
+});
+
 type Crew = Record<"running" | "needs_you" | "idle", string>;
 type CliWorld = {
   marker: string;

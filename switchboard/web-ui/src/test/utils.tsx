@@ -188,6 +188,7 @@ export function renderApp(
     // Pair Task 17
     "GET /api/board": (_body, url) => json(boardFixture(boardCards, url.searchParams.get("idle") === "true")),
     // end Pair Task 17
+    "GET /api/agents": () => json({ agents: [], short: [] }), // 048 Task 5
     ...routes,
   });
   // end repolish Task 15

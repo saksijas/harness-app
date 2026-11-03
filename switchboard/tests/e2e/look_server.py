@@ -86,6 +86,9 @@ current.
 jamRun, archived, archivedTitle, archivedRun, output}}`: per browser project,
 an idle jam with a few turns (hostile text in one), a published spec at v2 and
 a note, and an archived jam (rows only).
+048 Task 6: `POST /_test/agents_world` -> `{phone|desktop: {run, title, ask,
+judge}}`: per browser project, an idle build run with a transcript, an
+answered ask about it and a short PR-judge session (rows only).
 workspace Task 7: `POST /_test/workspace_control_world` -> `{phone|desktop:
 {composed, agent, agentRun, agentTitle}}`: per browser project, a composed
 task (admitted as the dashboard admits one, with the slug read stubbed:
@@ -722,6 +725,69 @@ def seed_chat_sessions(core: Core) -> dict[str, dict[str, str]]:
 
 
 # end 051 Task 4
+
+
+# 048 Task 6
+def seed_agents(core: Core) -> dict[str, dict[str, str]]:
+    """{who: {run, title, ask, judge}}: per browser project, an idle build run
+    whose transcript holds a step prompt, a tool call and a closing line; an
+    answered ask about it; and a short PR-judge session. Rows only."""
+    from switchboard.core import agent_sessions, transcript
+
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        title = f"Tidy the queue module {who}"
+        task = core.create_task(title, "app")
+        rid = f"r_look_agent_{who}"
+        now = core.now()
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, session_id, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, '', 'idle',"
+                " ?, ?, ?)",
+                (rid, task.id, f"sess-{rid}", now, now),
+            )
+        transcript.append(
+            core, rid, "user", transcript.text_body("Tidy core/queue.py."),
+            source="step",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "tool_use",
+            transcript.tool_body({"file_path": "core/queue.py"}), tool="Read",
+            tool_id=f"tu_{who}",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "tool_result", transcript.tool_body("def push(): ..."),
+            tool_id=f"tu_{who}",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "assistant",
+            transcript.text_body("Split `push` in two and added a test."),
+        )  # fmt: skip
+        ask = agent_sessions.start(
+            core, kind="ask", label="Ask: What did you change?", parent_id=rid,
+            task_id=task.id, repo="app", account="claude-a",
+        )  # fmt: skip
+        agent_sessions.append(
+            core, ask, "user", transcript.text_body("What did you change?"),
+            source="operator",
+        )  # fmt: skip
+        agent_sessions.append(
+            core, ask, "assistant",
+            transcript.text_body("It split `push` into `enqueue` and `notify`."),
+        )  # fmt: skip
+        agent_sessions.finish(core, ask, status="done")
+        judge = agent_sessions.start(
+            core, kind="judge", label=f"PR judge octo/app#{7 if who == 'phone' else 8}",
+            short=True,
+        )  # fmt: skip
+        agent_sessions.finish(core, judge, status="done")
+        out[who] = {"run": rid, "title": title, "ask": ask, "judge": judge}
+    return out
+
+
+# end 048 Task 6
 
 
 def seed_jams(core: Core) -> dict[str, dict[str, str]]:
@@ -1438,6 +1504,17 @@ def make_app(port: int, state: Path) -> FastAPI:
         return chat_session_rows
 
     # end 051 Task 4
+
+    # 048 Task 6
+    agent_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/agents_world")
+    async def agents_world() -> dict[str, dict[str, str]]:
+        if not agent_rows:
+            agent_rows.update(seed_agents(core))
+        return agent_rows
+
+    # end 048 Task 6
 
     @control.post("/workspace_say")
     async def workspace_say(body: dict[str, Any]) -> dict[str, int]:

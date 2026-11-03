@@ -104,7 +104,7 @@ export function JamView({ jamId, desktop }: { jamId: string; desktop: boolean })
     </div>
   );
   return (
-    <section className="jam-main" aria-label={j.title}>
+    <section className="jam-main term-surface" aria-label={j.title} /* 048 Task 8 */>
       <header className="jam-head">
         {d.state && <StateDot session={{ state: d.state as TreeSession["state"], quiet_minutes: null }} />}
         <div className="jam-head-text">

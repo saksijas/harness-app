@@ -2,6 +2,7 @@
 // as Markdown (whole, headings at their real levels, file:line links into
 // its worktree); what it was told with who said it (a step's prompt folded,
 // it is long); Core's notes as a quiet line; a tool call as its card.
+// 048 Task 8: `data-role` (agent | you | tool) is the terminal look's hook.
 import type { TranscriptEntry as Entry } from "../../api/types";
 import { Markdown } from "../../lib/markdown";
 import type { Item } from "../../lib/transcript";
@@ -18,7 +19,7 @@ function Text({ entry, task }: { entry: Entry; task: string | null }) {
   const links = task ? { task } : undefined;
   if (entry.kind === "assistant")
     return (
-      <div className="ws-entry ws-assistant" data-kind="assistant">
+      <div className="ws-entry ws-assistant" data-kind="assistant" data-role="agent">
         <Markdown text={entry.body} headings="real" fileLinks={links} />
       </div>
     );
@@ -31,13 +32,13 @@ function Text({ entry, task }: { entry: Entry; task: string | null }) {
   const who = SOURCE[entry.source ?? ""] ?? "Message";
   if (entry.source === "step")
     return (
-      <details className="ws-entry ws-user" data-kind="user">
+      <details className="ws-entry ws-user" data-kind="user" data-role="you">
         <summary>{who}</summary>
         <Markdown text={entry.body} headings="real" fileLinks={links} />
       </details>
     );
   return (
-    <div className="ws-entry ws-user" data-kind="user">
+    <div className="ws-entry ws-user" data-kind="user" data-role="you">
       <p className="ws-who small">{who}</p>
       <Markdown text={entry.body} headings="real" fileLinks={links} />
     </div>

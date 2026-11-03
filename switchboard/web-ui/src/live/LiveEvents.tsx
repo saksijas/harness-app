@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { agentKeys } from "../api/agents"; // 048 Task 5
 import { ghIssueKeys, keys, linearKeys, prWatchKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 
@@ -30,7 +31,14 @@ export function keysFor(event: ApiEvent): QueryKey[] {
   const stale = keysForBoard(event);
   const board = stale.some((k) => k[0] === keys.home[0]) ? [...stale, keys.boards] : stale;
   // workspace Task 5: the tree (run.message has its own throttle, useWorkspaceTree)
-  return movesTree(event) ? [...board, keys.workspaceTree] : board;
+  const tree = movesTree(event) ? [...board, keys.workspaceTree] : board;
+  // 048 Task 5: the Agents list and views (an agent session started or
+  // ended, a run's status)
+  return movesAgents(event) ? [...tree, agentKeys.all] : tree;
+}
+
+function movesAgents(event: ApiEvent): boolean {
+  return event.subject_type === "agent" || (event.subject_type === "run" && event.kind === "run.status");
 }
 
 // workspace Task 5

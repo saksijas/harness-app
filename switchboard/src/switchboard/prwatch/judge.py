@@ -45,7 +45,10 @@ from string import Template
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from switchboard.config import PrWatchSettings
-from switchboard.core import model_call  # P5a Task 4
+from switchboard.core import (
+    agent_sessions,  # 048 Task 2
+    model_call,  # P5a Task 4
+)
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
 from switchboard.core.model_call import NoAccount  # P5a Task 4
 from switchboard.core.service import Core
@@ -559,7 +562,15 @@ async def run_next(
     timeout_s = float(s.judge_timeout_minutes * 60)
     try:
         async with asyncio.timeout(timeout_s):
-            text = await client.judge(prompt, model=s.judge_model, timeout_s=timeout_s)
+            # 048 Task 2: a short slot in Agents (plan P2)
+            text = await agent_sessions.short_call(
+                core, kind="judge", label=f"PR judge {w.slug}#{w.number}",
+                prompt=prompt,
+                call=lambda: client.judge(
+                    prompt, model=s.judge_model, timeout_s=timeout_s
+                ),
+                task_id=w.task_id, account=alias, model=s.judge_model,
+            )  # fmt: skip
     except NoAccount:  # the account went away between account() and the call
         with core.tx():
             core.conn.execute(

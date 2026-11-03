@@ -6,6 +6,8 @@ import { QuestionPage } from "./pages/Questions";
 import { HomeTabs } from "./pages/HomeTabs"; // nav reorganize
 import { AgentsLayout } from "./pages/AgentsLayout"; // nav reorganize
 import { Tasks } from "./pages/Tasks"; // P2e Task 5
+import { Agents } from "./pages/Agents"; // 048 Task 5
+import { AgentView } from "./pages/AgentView"; // 048 Task 6
 import { Issues } from "./pages/Issues"; // Pair Task 22
 import { RunDetail } from "./pages/RunDetail";
 // repolish Task 21
@@ -43,7 +45,8 @@ export function App() {
         <Route path="/feed" element={<Redirect to="/?view=activity" />} />
         {/* nav reorganize: Agents tabs wrap every task, session, worktree and issue page */}
         <Route element={<AgentsLayout />}>
-          <Route path="/agents" element={<Tasks />} />
+          <Route path="/agents" element={<Agents />} /> {/* 048 Task 5 */}
+          <Route path="/agents/:agentId" element={<AgentView />} /> {/* 048 Task 6 */}
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/issues" element={<Issues />} />
           <Route path="/worktrees" element={<Worktrees />} />

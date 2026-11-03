@@ -237,6 +237,9 @@ class ClaudeBrain:
         self.wake: WakeContext = WakeContext()
         # end 031 Task 4
         self.compose = compose  # 031 Task 10
+        # 048 Task 2: set by the Orchestrator around one turn (an
+        # agent_sessions.Recorder); None records nothing.
+        self.recorder: Any = None
 
     # fullaccess
     def _operator_roots(self) -> tuple[Path, ...]:
@@ -473,6 +476,9 @@ class ClaudeBrain:
             raise RuntimeError("orchestrator session is not open")
         await self._client.query(prompt)
         async for msg in self._client.receive_response():
+            # 048 Task 2: the turn into the agent registry; never raises
+            if self.recorder is not None:
+                self.recorder.message(msg)
             if isinstance(msg, ResultMessage):
                 return BrainReply(
                     session_id=msg.session_id,

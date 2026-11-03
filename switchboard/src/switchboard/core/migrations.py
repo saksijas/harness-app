@@ -928,6 +928,32 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 051 Task 1
+    # 048 Task 1: the agent registry (spec 2026-11-03-048-050 §3.2). Every
+    # model session that is not a run: orchestrator turns, the PR judge, the
+    # labeller, asks. 31 is 051's (chat sessions).
+    (
+        32,
+        (
+            "CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,"
+            " kind TEXT NOT NULL, label TEXT NOT NULL, parent_id TEXT,"
+            " task_id TEXT, repo TEXT, account TEXT, model TEXT,"
+            " status TEXT NOT NULL CHECK(status IN ('running', 'done', 'failed')),"
+            " short INTEGER NOT NULL DEFAULT 0, cost_usd REAL, error TEXT,"
+            " started_at TEXT NOT NULL, ended_at TEXT,"
+            " last_line TEXT NOT NULL DEFAULT '')",
+            "CREATE INDEX agent_sessions_started ON agent_sessions(started_at)",
+            "CREATE INDEX agent_sessions_parent ON agent_sessions(parent_id)"
+            " WHERE parent_id IS NOT NULL",
+            "CREATE TABLE agent_transcript("
+            " agent_id TEXT NOT NULL REFERENCES agent_sessions(id),"
+            " seq INTEGER NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL"
+            " CHECK(kind IN ('user','assistant','tool_use','tool_result','system')),"
+            " source TEXT, tool TEXT, tool_id TEXT, is_error INTEGER,"
+            " body TEXT NOT NULL, body_bytes INTEGER NOT NULL,"
+            " PRIMARY KEY(agent_id, seq))",
+        ),
+    ),
+    # end 048 Task 1
 ]
 
 
