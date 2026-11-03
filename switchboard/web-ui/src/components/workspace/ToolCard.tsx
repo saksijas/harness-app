@@ -66,7 +66,7 @@ export function ToolCard({
   );
   const outcome = result === null ? "running" : result.is_error ? "failed" : "done";
   return (
-    <div className="ws-tool" data-outcome={outcome}>
+    <div className="ws-tool" data-outcome={outcome} data-role="tool" /* 048 Task 8 */>
       <button type="button" className="ws-tool-head" aria-expanded={open} onClick={onToggle}>
         <span className="ws-chevron" aria-hidden="true" data-open={open}>
           <NamedIcon name="chevron" size={12} />

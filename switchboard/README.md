@@ -1264,6 +1264,20 @@ Nothing puts a raw id in primary text; ids live under **Details**.
   - **Done** waits out a 5-second **Undo** before it closes the task (leaving the page sends it
     at once); a delivery already closed when its PR opened moves to *Done* at once, with Undo.
   - By touch, swipe a row right to open it and left to snooze it for an hour.
+<!-- 048 -->
+- **Agents > All agents** (`/app/agents`): every agent Switchboard started. That means runs, and
+  the agent sessions that are not runs: orchestrator turns, asks, and (folded under *Short runs*)
+  the PR judge and the labeller. Live agents come first, and role, repo and state filters are kept
+  in the URL. `/app/agents/<id>` shows one agent's transcript, the asks about it and a composer.
+  **Ask** (the default) answers a side question in its own session and never interrupts the
+  agent. **Steer** messages a live run, after a confirm. API: `GET /api/agents`,
+  `GET /api/agents/{id}`, `GET /api/agents/{id}/transcript` (+ `/stream`, `/{seq}/body`),
+  `POST /api/agents/{id}/ask`, `GET /api/agents/{id}/asks`. In `switchboard.yaml`,
+  `agents.ask_model` (default `claude-sonnet-5-5`) is the Ask model and `agents.ask_per_day`
+  (default 40) caps asks across all agents per UTC day. Settings > General > **Chat look** picks
+  Auto (terminal on a desktop, hybrid on a phone), Terminal or Hybrid for this device. See
+  [HOW-IT-WORKS §5d](../HOW-IT-WORKS.md#5d-agents-every-agent-ask-and-the-terminal-look).
+<!-- end 048 -->
 - **Chat** (`/app/chat`): the orchestrator conversation, Telegram and dashboard messages alike;
   "Load older" pages back.
   - A **crew row** (phones) or **crew panel** (laptop) shows every agent as an avatar with a

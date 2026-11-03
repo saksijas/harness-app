@@ -107,7 +107,7 @@ test("an unknown settings page says Not found. inside the layout", async () => {
 });
 
 const CARDS: Record<string, string[]> = {
-  general: ["Account", "Appearance", "Notifications"],
+  general: ["Account", "Appearance", "Chat look", "Notifications"], // 048 Task 7: Chat look
   // Pair Task 24; Connectors Task 8: Subscription connectors; orchestrator first: Agents' questions
   integrations: [
     "GitHub", "Linear", "GitHub issues", "Telegram", "MCP servers", "Subscription connectors",
@@ -142,6 +142,21 @@ test("Appearance sets and saves the theme", async () => {
   fireEvent.click(within(group).getByRole("radio", { name: "System" }));
   expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   expect(localStorage.getItem("sb.theme")).toBeNull();
+});
+
+// 048 Task 7 (spec §4)
+test("Chat look sets and saves the look on this device", async () => {
+  mockMatchMedia(true);
+  renderApp("/settings/general");
+  const group = await screen.findByRole("radiogroup", { name: "Chat look" });
+  expect(within(group).getByRole("radio", { name: /^Auto/ })).toBeChecked();
+  fireEvent.click(within(group).getByRole("radio", { name: "Hybrid" }));
+  expect(document.documentElement.getAttribute("data-look")).toBe("hybrid");
+  expect(localStorage.getItem("sb.look")).toBe("hybrid");
+  fireEvent.click(within(group).getByRole("radio", { name: "Terminal" }));
+  expect(document.documentElement.getAttribute("data-look")).toBe("terminal");
+  fireEvent.click(within(group).getByRole("radio", { name: /^Auto/ }));
+  expect(localStorage.getItem("sb.look")).toBeNull();
 });
 
 test("Advanced is folded under a plain warning", async () => {

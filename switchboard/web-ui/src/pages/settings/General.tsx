@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useMe } from "../../api/queries";
 import { ErrorNotice } from "../../components/Notice";
+import { type LookChoice, readLookChoice, setLookChoice } from "../../lib/look"; // 048 Task 7
 import { readThemeChoice, setThemeChoice, type ThemeChoice } from "../../lib/theme";
 
 const CHOICES: { value: ThemeChoice; label: string }[] = [
@@ -37,6 +38,43 @@ function Appearance() {
   );
 }
 
+// 048 Task 7 (spec §4): how the chats read, on this device
+const LOOKS: { value: LookChoice; label: string }[] = [
+  { value: "auto", label: "Auto (terminal on desktop, hybrid on phones)" },
+  { value: "terminal", label: "Terminal" },
+  { value: "hybrid", label: "Hybrid" },
+];
+
+function ChatLook() {
+  const [choice, setChoice] = useState<LookChoice>(readLookChoice);
+  return (
+    <section aria-labelledby="look-heading">
+      <h2 id="look-heading">Chat look</h2>
+      <div role="radiogroup" aria-labelledby="look-heading" className="theme-choice">
+        {LOOKS.map((c) => (
+          <label key={c.value} className="theme-option">
+            <input
+              type="radio"
+              name="look"
+              checked={choice === c.value}
+              onChange={() => {
+                setLookChoice(c.value);
+                setChoice(c.value);
+              }}
+            />{" "}
+            {c.label}
+          </label>
+        ))}
+      </div>
+      <p className="muted small">
+        Terminal sets the chat, the session transcripts and Agents in a monospace font, like a terminal. Hybrid is the
+        lighter look. The choice is kept on this device.
+      </p>
+    </section>
+  );
+}
+// end 048 Task 7
+
 /** Who is looking, the look of the app, and where alerts go. Access is Tailscale only. */
 export function General() {
   const me = useMe();
@@ -49,6 +87,7 @@ export function General() {
         <p className="muted small">Switchboard {__APP_VERSION__}</p>
       </section>
       <Appearance />
+      <ChatLook /> {/* 048 Task 7 */}
       <section aria-labelledby="notifications-heading">
         <h2 id="notifications-heading">Notifications</h2>
         <p className="muted">

@@ -192,6 +192,10 @@ export function SessionComposer({
       )}
       {error && <ErrorNotice error={error} />}
       <div className="ws-compose-row">
+        {/* 048 Task 8: the terminal look's prompt glyph */}
+        <span className="term-prompt" aria-hidden="true">
+          ❯
+        </span>
         <textarea
           ref={box}
           rows={1}
