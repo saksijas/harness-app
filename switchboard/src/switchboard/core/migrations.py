@@ -898,6 +898,36 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 047 Task 1
+    # 051 Task 1: chat sessions (spec 2026-11-03-051 §3). The existing chat
+    # becomes `cs_legacy` ("Before sessions"), which keeps the brain's stored
+    # session and is current (D4); an empty database gets it too (§9).
+    (
+        31,
+        (
+            "CREATE TABLE chat_sessions("
+            " id TEXT PRIMARY KEY, title TEXT NOT NULL,"
+            " title_set INTEGER NOT NULL DEFAULT 0,"
+            " runtime_session_id TEXT, account TEXT,"
+            " started_at TEXT NOT NULL, last_at TEXT NOT NULL,"
+            " archived_at TEXT)",
+            "ALTER TABLE messages ADD COLUMN chat_session_id TEXT",
+            # SQLite cannot name rowid in an index; every index carries it
+            "CREATE INDEX messages_chat_session ON messages(chat_session_id)",
+            "INSERT INTO chat_sessions (id, title, title_set, runtime_session_id,"
+            " account, started_at, last_at) SELECT 'cs_legacy', 'Before sessions', 1,"
+            " (SELECT value FROM kv WHERE key = 'orchestrator.session_id'),"
+            " (SELECT value FROM kv WHERE key = 'orchestrator.session_account'),"
+            " COALESCE(MIN(created_at), strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')),"
+            " COALESCE(MAX(created_at), strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'))"
+            " FROM messages WHERE direction IN ('user_to_orch', 'orch_to_user')",
+            "UPDATE messages SET chat_session_id = 'cs_legacy'"
+            " WHERE direction IN ('user_to_orch', 'orch_to_user')",
+            "INSERT INTO kv (key, value, updated_at) VALUES ('chat.current_session',"
+            " 'cs_legacy', strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'))"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ),
+    ),
+    # end 051 Task 1
 ]
 
 
