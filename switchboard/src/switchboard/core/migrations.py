@@ -1065,6 +1065,19 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 034 Task 1
+    # 052 Task 2: the crew session each run joined (spec 2026-11-03-052), and
+    # the reason-coded stop Core sent when the run ended (NULL until sent).
+    (
+        36,
+        (
+            "CREATE TABLE crew_sessions(run_id TEXT PRIMARY KEY REFERENCES runs(id),"
+            " session_id TEXT NOT NULL, role TEXT NOT NULL, account TEXT NOT NULL,"
+            " joined_at TEXT NOT NULL, stop_code TEXT, stop_note TEXT,"
+            " stopped_at TEXT)",
+            "CREATE INDEX crew_sessions_live ON crew_sessions(stopped_at)",
+        ),
+    ),
+    # end 052 Task 2
 ]
 
 
