@@ -111,11 +111,14 @@ describe("AppShell (repolish Task 4)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Feed" })).toBeInTheDocument();
     expect(within(tabs).getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
   });
-  it("Agents has the tabs Tasks, Sessions, Worktrees and Issues", async () => {
+  it("Agents has the tabs All agents, Tasks, Sessions, Worktrees and Issues", async () => {
     const { router } = renderApp(<App />, { route: "/agents" });
     const tabs = await screen.findByRole("navigation", { name: "Agents sections" });
-    expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Tasks", "Sessions", "Worktrees", "Issues"]);
+    expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["All agents", "Tasks", "Sessions", "Worktrees", "Issues"]);
     expect(router.location.pathname).toBe("/agents");
+    expect(within(tabs).getByRole("link", { name: "All agents" })).toHaveAttribute("aria-current", "page"); // 048 Task 5
+    fireEvent.click(within(tabs).getByRole("link", { name: "Tasks" }));
+    await waitFor(() => expect(router.location.pathname).toBe("/tasks"));
     expect(within(tabs).getByRole("link", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(within(tabs).getByRole("link", { name: "Sessions" }));
     await waitFor(() => expect(router.location.pathname).toBe("/workspace"));
@@ -139,10 +142,10 @@ describe("AppShell (repolish Task 4)", () => {
     expect(router.location.pathname).toBe("/");
     expect(router.location.search).toBe("?filter=x");
   });
-  it("/agents opens the Tasks tab without redirecting", async () => {
+  it("an old /agents?view= link opens the Tasks tab (048 Task 5)", async () => {
     const { router } = renderApp(<App />, { route: "/agents?view=moving" });
     expect(await screen.findByRole("heading", { level: 1, name: "Tasks" })).toBeInTheDocument();
-    expect(router.location.pathname).toBe("/agents");
+    expect(router.location.pathname).toBe("/tasks");
     expect(router.location.search).toBe("?view=moving");
   });
   it("Chat lives at /chat", async () => {

@@ -3703,3 +3703,20 @@ main { overflow-wrap: anywhere; }
 .session-current .session-dot { margin-top: 0; }
 .session-error { flex-basis: 100%; margin: 0; color: var(--danger); }
 /* end 051 Task 4 */
+
+/* 048 Task 5: All agents (spec 2026-11-03-048-050 §3.6) */
+.agents-page { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.agent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.agent-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "dot role label" ". meta meta" ". line line"; align-items: center; gap: 2px var(--s2); min-height: var(--tap); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; min-width: 0; }
+.agent-row:hover, .agent-row:focus-visible { background: var(--surface-2); }
+.agent-row > .ws-dot { grid-area: dot; }
+.agent-role { grid-area: role; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+.agent-label { grid-area: label; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-meta { grid-area: meta; }
+.agent-line { grid-area: line; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-short > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--text-2); }
+@media (min-width: 1024px) {
+  .agent-row { grid-template-columns: auto 9rem minmax(0, 1fr) minmax(0, 14rem); grid-template-areas: "dot role label meta" ". . line line"; }
+  .agent-meta { text-align: right; }
+}
+/* end 048 Task 5 */
