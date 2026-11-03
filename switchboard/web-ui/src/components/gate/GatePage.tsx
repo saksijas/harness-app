@@ -4,6 +4,7 @@
 // needs an evidence link (Core refuses one without, D3).
 import { type FormEvent, useState } from "react";
 import { type GateCheck, gateStamp, useGate, useRecordGate } from "../../api/gate";
+import { plainError } from "../../lib/plainError";
 import { ErrorNotice } from "../Notice";
 import { ListSkeleton } from "../Skeleton";
 
@@ -84,7 +85,7 @@ function RecordForm({ check }: { check: GateCheck }) {
       </button>
       {record.isError && (
         <p role="alert" className="small">
-          {record.error.message}
+          {plainError(record.error)}
         </p>
       )}
     </form>
