@@ -228,6 +228,10 @@ def api_router(
     # `app.state.linear`), None or returning None: Linear is off.
     linear: Callable[[], Any] | None = None,
     # end M4L Task 11
+    # 048 Task 4: the Ask model boundary per request (the daemon's
+    # `app.state.ask_client`; tests: a fake); None or None returned: a
+    # ModelClient on this daemon's config.
+    ask_client: Callable[[], Any] | None = None,
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
     when the orchestrator is off. The only locks are the Tailscale header and
@@ -288,7 +292,7 @@ def api_router(
         return response
 
     transcript_api.add_routes(router, core, run_live, found)  # workspace Task 2
-    agents_api.add_routes(router, manager, run_live, found)  # 048 Task 3
+    agents_api.add_routes(router, manager, run_live, found, ask_client)  # 048
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:

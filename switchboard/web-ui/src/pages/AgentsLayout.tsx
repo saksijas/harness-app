@@ -1,4 +1,5 @@
-// nav reorganize: Agents is one place with four tabs. Every task, run, stack
+// nav reorganize: Agents is one place with tabs. 048 Task 5 (plan P1): All
+// agents is the first tab (`/agents`, and an agent's view `/agents/:id`). Every task, run, stack
 // review, session, worktree and issue page renders inside this layout, so
 // old links keep working and the tabs stay in reach.
 import { Outlet, useLocation } from "react-router";
@@ -9,12 +10,14 @@ export function AgentsLayout() {
   const workspace = /^\/workspace(\/|$)/.test(pathname);
   const worktrees = /^\/worktrees(\/|$)/.test(pathname);
   const issues = /^\/issues(\/|$)/.test(pathname);
+  const all = /^\/agents(\/|$)/.test(pathname); // 048 Task 5
   return (
     <>
       <SectionTabs
         label="Agents sections"
         tabs={[
-          { to: "/tasks", label: "Tasks", active: !workspace && !worktrees && !issues },
+          { to: "/agents", label: "All agents", active: all }, // 048 Task 5
+          { to: "/tasks", label: "Tasks", active: !all && !workspace && !worktrees && !issues },
           { to: "/workspace", label: "Sessions", active: workspace },
           { to: "/worktrees", label: "Worktrees", active: worktrees },
           { to: "/issues", label: "Issues", active: issues },

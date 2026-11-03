@@ -13,7 +13,7 @@ import { findItems, toItems } from "../../lib/transcript";
 import { ErrorNotice } from "../Notice";
 import { ListSkeleton } from "../Skeleton";
 import { TranscriptEntry } from "./TranscriptEntry";
-import { useTranscript } from "./useTranscript";
+import { type TranscriptVia, useTranscript } from "./useTranscript";
 
 const BOTTOM_PX = 48;
 const TOP_PX = 400;
@@ -22,12 +22,16 @@ export function Transcript({
   runId,
   task,
   active = true, // workspace Task 10: false while a phone shows the Worktree view
+  via = "run", // 048 Task 6: "agent" reads /api/agents/{id} (any agent)
+  label = "Transcript", // 048 Task 6: an ask thread names its own log
 }: {
   runId: string;
   task: string | null;
   active?: boolean;
+  via?: TranscriptVia;
+  label?: string;
 }) {
-  const t = useTranscript(runId);
+  const t = useTranscript(runId, via);
   const items = useMemo(() => toItems(t.log?.entries ?? []), [t.log]);
   const scroller = useRef<HTMLDivElement>(null);
   // workspace Task 10 review fix: hidden rows measure 0; keep their sizes
@@ -200,7 +204,7 @@ export function Transcript({
         ref={scroller}
         className="ws-transcript"
         role="log"
-        aria-label="Transcript"
+        aria-label={label}
         aria-busy={loadingOlder}
         tabIndex={0}
         onScroll={onScroll}

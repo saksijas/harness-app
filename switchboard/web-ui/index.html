@@ -16,6 +16,15 @@
           document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute("content", c); });
         }
       } catch (e) {}
+      /* 048 Task 7: the chat look before first paint (src/lib/look.ts): auto is
+         terminal from 1024 px wide, hybrid below */
+      try {
+        var l = null;
+        try { l = localStorage.getItem("sb.look"); } catch (e) {}
+        if (l !== "terminal" && l !== "hybrid")
+          l = window.matchMedia && window.matchMedia("(min-width: 1024px)").matches ? "terminal" : "hybrid";
+        document.documentElement.setAttribute("data-look", l);
+      } catch (e) {}
     </script>
     <link rel="icon" type="image/png" href="/app/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/app/icons/icon-192.png" />

@@ -15,10 +15,10 @@ needChromium();
 
 type Ids = Record<"running" | "runningTitle" | "unread" | "unreadTitle", string>;
 
-// nav reorganize: five places; Agents opens its Tasks tab
+// nav reorganize: five places; 048 Task 5: Agents opens its All agents tab
 const PLACES = [
   { label: "Home", path: "/app/", h1: "Home" },
-  { label: "Agents", path: "/app/agents", h1: "Tasks" },
+  { label: "Agents", path: "/app/agents", h1: "All agents" }, // 048 Task 5
   { label: "Chat", path: "/app/chat", h1: "Orchestrator" },
   { label: "Jam", path: "/app/jam", h1: "New jam" },
   { label: "Settings", path: "/app/settings", h1: /^(Settings|General)$/ },

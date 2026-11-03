@@ -19,6 +19,7 @@ every agent session (`agent_sessions`, core/agent_sessions.py).
 Reads only, on the event loop (short indexed queries).
 """
 
+import asyncio
 import json
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -26,9 +27,10 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from switchboard.core import agent_sessions
+from switchboard.core import agent_ask, agent_sessions
+from switchboard.core.model_call import ModelClient
 from switchboard.core.models import Run
 from switchboard.core.runs import RunManager
 from switchboard.core.service import Core, NotFound
@@ -259,9 +261,7 @@ def session_page(
     rows = list(reversed(rows))
     full = len(rows) == limit and rows and rows[0]["seq"] > 1
     return TranscriptPage(
-        entries=[
-            transcript_api.entry(agent_id, r, url=session_body_url) for r in rows
-        ],
+        entries=[transcript_api.entry(agent_id, r, url=session_body_url) for r in rows],
         next_before=rows[0]["seq"] if full else None,
         legacy=False,
     )
@@ -277,8 +277,9 @@ def session_feed(core: Core, agent_id: str) -> Feed:
         return [
             (
                 r["seq"],
-                transcript_api.entry(agent_id, r, url=session_body_url)
-                .model_dump_json(),
+                transcript_api.entry(
+                    agent_id, r, url=session_body_url
+                ).model_dump_json(),
             )
             for r in rows
         ]
@@ -299,13 +300,72 @@ def session_feed(core: Core, agent_id: str) -> Feed:
 # --- routes ------------------------------------------------------------------
 
 
+class AskIn(BaseModel):
+    question: str = Field(min_length=1, max_length=agent_ask.QUESTION_MAX)
+
+
+class AskOut(BaseModel):
+    ask_id: str  # the ask session: its transcript carries the answer
+
+
+def asked_of(agent: AgentDetailOut) -> agent_ask.Asked:
+    return agent_ask.Asked(
+        id=agent.id, source=agent.source, role=agent.role, label=agent.label,
+        task_id=agent.task_id, repo=agent.repo, worktree=agent.worktree,
+    )  # fmt: skip
+
+
 def add_routes(
     router: APIRouter,
     manager: RunManager,
     streams: EventStreams,
     found: Callable[..., Any],
+    ask_client: Callable[[], Any] | None = None,  # 048 Task 4
 ) -> None:
     core = manager.core
+    answering: set[asyncio.Task[None]] = set()  # 048 Task 4: kept alive
+
+    # 048 Task 4: Ask (spec §3.5)
+    @router.post("/agents/{agent_id}/ask", status_code=202)
+    async def agent_ask_route(agent_id: str, body: AskIn) -> AskOut:
+        if not body.question.strip():
+            raise HTTPException(422, "the question is empty")
+        agent = found(get_agent, manager, agent_id)
+        client = ask_client() if ask_client is not None else None
+        if client is None:
+            client = ModelClient(core, manager.config)
+        asked = asked_of(agent)
+        settings = manager.config.settings
+        try:
+            ask_id = agent_ask.begin(core, settings, client, asked, body.question)
+        except agent_ask.AskRefused as exc:
+            headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+            raise HTTPException(exc.status, exc.detail, headers=headers) from exc
+        task = asyncio.create_task(
+            agent_ask.answer(core, settings, client, asked, ask_id, body.question)
+        )
+        answering.add(task)
+        task.add_done_callback(answering.discard)
+        return AskOut(ask_id=ask_id)
+
+    @router.get("/agents/{agent_id}/asks")
+    async def agent_asks(agent_id: str) -> list[AgentRowOut]:
+        """The asks about this agent, oldest first (the view lists them
+        above the composer, newest last)."""
+        found(get_agent, manager, agent_id)
+        marks = ", ".join("?" * len(agent_ask.ASK_KINDS))
+        return [
+            AgentRowOut(
+                **session_row(r).model_dump(include=set(AgentRowOut.model_fields))
+            )
+            for r in core.conn.execute(
+                f"SELECT * FROM agent_sessions WHERE parent_id = ?"
+                f" AND kind IN ({marks}) ORDER BY started_at, rowid",
+                (agent_id, *agent_ask.ASK_KINDS),
+            )
+        ]
+
+    # end 048 Task 4
 
     @router.get("/agents")
     async def agents_list(

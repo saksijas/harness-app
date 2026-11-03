@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 const rest = css.slice(css.indexOf("/* end tokens */")).replace(/\/\*[\s\S]*?\*\//g, "");
 
-const FONT_OK = /^(var\(--fs-(xs|sm|md|lg|xl|chat|mono)\)|inherit|1em|max\(16px, 1em\))$/; // CLI Chat Task 1: chat, mono
+const FONT_OK = /^(var\(--fs-(xs|sm|md|lg|xl|chat|mono|term)\)|inherit|1em|max\(16px, 1em\))$/; // CLI Chat Task 1: chat, mono; 048 Task 8: term
 const RADIUS_PART_OK = /^(var\(--r-(sm|md|pill)\)|0|50%|inherit)$/;
 // max queries stop a hair under the min breakpoint, so no width matches both
 const MEDIA_OK = /^\((min-width: (640|1024)px|max-width: (639\.98|1023\.98)px)\)$/;

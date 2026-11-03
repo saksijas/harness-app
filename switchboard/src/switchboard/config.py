@@ -1169,6 +1169,19 @@ class MockupSettings(BaseModel):
 # end mockups Task 4
 
 
+# 048 Task 4: Ask, a side question about an agent (spec 2026-11-03-048-050
+# §3.5): a tool-less call on the account the capacity scheduler picks.
+class AgentsSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ask_model: str = "claude-sonnet-5-5"
+    # asks and explains across all agents per UTC day; past it a 429
+    ask_per_day: int = Field(default=40, ge=0)
+
+
+# end 048 Task 4
+
+
 # 031 Task 14: Pair mode (Pair Task 1, dormant) is retired with B (B-R21):
 # its `pair:` block is accepted and ignored for one release, so a
 # switchboard.yaml that has one still loads; doctor WARNs (`pair`).
@@ -1215,6 +1228,7 @@ class Settings(BaseModel):
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
+    agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
     # Pair Task 20: the global yolo default every repo inherits unless its
     # repos.yaml entry sets `yolo` (config.repo_yolo).
     yolo: bool = True
