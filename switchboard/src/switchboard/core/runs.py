@@ -462,6 +462,11 @@ CONNECTOR_ROLES = ("plan", "build")
 HELPER_WAITING_ON = "helper:"  # + the request id: the run.status event's waiting_on
 HELPER_RESTATED = "helpers.restated."  # + the request id: the kv key, set once
 HELPER_EVENT = "run.runtime.helper_tool"  # runtimes/codex.HELPER_EVENT
+# 049 Task 9
+CODEX_INSTALLED_NOTE = (
+    "[switchboard] installed MCP servers load in Claude runs only; this Codex "
+    "run has none of them"
+)
 HELPER_SHADOWED = (
     "[switchboard] the repo's .mcp.json declares a server named "
     "switchboard_worker (or cannot be read): request_agent is off for this run"
@@ -1050,7 +1055,58 @@ class RunManager:
                 helper_tool=False, plugins=(), skills=(),
             )  # fmt: skip
         # end 047 Task 2
+        # 049 Task 9: the scope's MCP installs (Claude only; the runtime
+        # verifies each against its pin at open)
+        scope = self._installed_scope(run, spec)
+        if scope is not None and spec.runtime == "claude":
+            spec = self._with_installed(spec, scope)
+        # end 049 Task 9
         return spec
+
+    # 049 Task 9 (spec §3): which installs a run loads. A jam run: its
+    # repo's `@jam:` installs; a build-capability run that is no helper and
+    # no composed agent: `@builders:`. Never review, plan, Scout or helpers.
+    def _installed_scope(self, run: Run, spec: RunSpec) -> str | None:
+        from switchboard.core import mcp_installs
+
+        if not spec.repo_alias:
+            return None
+        if self._jam_of(run.task_id) is not None:
+            return mcp_installs.scope_key("jam", spec.repo_alias)
+        if spec.capability == "build" and not spec.helper and spec.compose is None:
+            return mcp_installs.scope_key("builders", spec.repo_alias)
+        return None
+
+    def _with_installed(self, spec: RunSpec, scope: str) -> RunSpec:
+        from switchboard.core import mcp_installs
+
+        rows = mcp_installs.active(self.core, scope)
+        if not rows:
+            return spec
+        loaded = tuple(
+            mcp_installs.Loaded(
+                server=mcp_installs.server_def(self.config, r),
+                read_only=frozenset(
+                    t["name"] for t in r.tools or () if t.get("read_only")
+                ),
+                install_id=r.id,
+            )
+            for r in rows
+        )
+        pins = mcp_pins.pin_set(self.core, self.config, scope, "claude")
+        return dataclasses.replace(spec, installed_mcp=loaded, installed_pins=pins)
+
+    def _installed_note(self, run: Run, spec: RunSpec) -> None:
+        """A Codex run in a scope with installs: one run note (D4)."""
+        from switchboard.core import mcp_installs
+
+        if spec.runtime == "claude":
+            return
+        scope = self._installed_scope(run, spec)
+        if scope is not None and mcp_installs.active(self.core, scope):
+            self.core.record_run_message(run.id, CODEX_INSTALLED_NOTE)
+
+    # end 049 Task 9
 
     def _spec_of(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
@@ -1230,6 +1286,7 @@ class RunManager:
         from switchboard.core import agent_gh
 
         spec = self._spec(run, resuming=resuming)
+        self._installed_note(run, spec)  # 049 Task 9
         if spec.gh is not None:
             self.core.record_event(
                 "run", run.id, agent_gh.ACCESS_EVENT, **spec.gh.event_data()
