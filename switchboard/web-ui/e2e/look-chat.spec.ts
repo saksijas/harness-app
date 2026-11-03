@@ -20,6 +20,12 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 
 needChromium();
 
+// 048 Task 8: this spec pins look B (the hybrid look); the terminal look has
+// its own spec (look-terminal), and auto would make a desktop terminal.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("sb.look", "hybrid"));
+});
+
 type Board = Record<"approval" | "building" | "child" | "merged" | "draft" | "focus", string>;
 
 /** Rows (messages, cards, notices) wholly inside the thread's scroll box,

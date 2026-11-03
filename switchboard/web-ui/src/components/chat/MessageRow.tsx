@@ -129,7 +129,7 @@ export function MessageRow({
   // group's first row, the body beside them; no avatar, no name label.
   const telegram = message.channel === "telegram";
   return (
-    <li className={classes} data-key={message.key}>
+    <li className={classes} data-key={message.key} data-role={message.mine ? "you" : "agent"} /* 048 Task 8: the terminal look's marker */>
       {first ? (
         <time className="msg-gutter" dateTime={message.at} title={fullStamp(message.at)}>
           {clock(message.at)}

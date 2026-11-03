@@ -93,6 +93,9 @@
 @media (min-width: 1024px) { :root { --gutter: var(--s5); } }
 @media (pointer: coarse) { :root { --fs-chat: var(--fs-md); } }
 /* end CLI Chat Task 1 */
+/* 048 Task 8: the terminal look's text size, 14px on a phone, 13px from 1024px */
+:root { --fs-term: 14px; }
+@media (min-width: 1024px) { :root { --fs-term: 13px; } }
 /* end tokens */
 
 /* repolish Task 1 */
@@ -3738,5 +3741,46 @@ main { overflow-wrap: anywhere; }
 .agent-modes button { min-height: var(--tap); }
 .agent-modes button[aria-pressed="true"] { background: var(--surface-3); font-weight: 600; }
 .agent-mode-note { margin: 0; }
-.agent-ask .term-prompt { display: none; }
 /* end 048 Task 6 */
+
+/* 048 Task 8: the terminal look (spec 2026-11-03-048-050 §4). Under
+   <html data-look="terminal"> (lib/look.ts), the Chat thread and composer,
+   the Workspace transcript and composer, the Agents view and any
+   .term-surface (the Jam view) read like a terminal: the monospace stack,
+   13px desktop / 14px phone, line-height 1.5; ● the agent's lines, ❯ (dim)
+   yours, ● before a tool call with its results under ⎿; tables ruled on
+   every cell, headings bold at text size, code blocks with a left rule and
+   no background; a bordered composer with a ❯ prompt. Hybrid is look B,
+   unchanged. */
+:root { --term-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.term-prompt { display: none; }
+[data-look="terminal"] :is(.chat .messages, .chat .composer, .ws-transcript-wrap, .ws-composer, .agent-view, .term-surface) {
+  font-family: var(--term-font); font-size: var(--fs-term); line-height: 1.5; }
+[data-look="terminal"] :is(.chat .messages, .chat .composer, .ws-transcript-wrap, .ws-composer, .agent-view, .term-surface) :is(textarea, input, button, pre, code, .markdown, .markdown *) {
+  font-family: var(--term-font); }
+/* the markers */
+[data-look="terminal"] .ws-entry[data-role] { position: relative; padding-left: 2ch; }
+[data-look="terminal"] .ws-entry[data-role]::before { position: absolute; left: 0; top: 0; }
+[data-look="terminal"] .ws-entry[data-role] :is(.markdown, .markdown > :first-child, p, summary) { margin-top: 0; }
+[data-look="terminal"] .ws-entry[data-role="agent"]::before { content: "●"; color: var(--text); }
+[data-look="terminal"] .ws-entry[data-role="you"]::before { content: "❯"; color: var(--text-3); }
+[data-look="terminal"] .ws-entry[data-role="you"] { background: none; border-left: 0; }
+[data-look="terminal"] .msg.first[data-role="you"] .msg-mark { position: relative; color: transparent; }
+[data-look="terminal"] .msg.first[data-role="you"] .msg-mark::before { content: "❯"; position: absolute; left: 0; color: var(--text-3); }
+[data-look="terminal"] .msg[data-role="you"] .msg-text { color: var(--text-2); }
+[data-look="terminal"] [data-role="tool"] .ws-chevron { display: none; }
+[data-look="terminal"] [data-role="tool"] .ws-tool-head::before { content: "●"; margin-right: 1ch; color: var(--text-2); }
+[data-look="terminal"] [data-role="tool"] { border: 0; background: none; }
+[data-look="terminal"] [data-role="tool"] .ws-tool-part { position: relative; padding-left: 3ch; color: var(--text-2); }
+[data-look="terminal"] [data-role="tool"] .ws-tool-part::before { content: "⎿"; position: absolute; left: 1ch; top: 0; color: var(--text-3); }
+/* Markdown */
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown table { border-collapse: collapse; }
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown :is(th, td) { border: 1px solid var(--border); padding: 0 1ch; }
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown :is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 700; line-height: 1.5; margin: var(--s2) 0 0; }
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown pre { background: none; border: 0; border-left: 2px solid var(--border); border-radius: 0; padding: 0 0 0 1ch; }
+/* the composer: a bordered box with the prompt glyph */
+[data-look="terminal"] :is(.ws-composer, .agent-composer) .ws-compose-row { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0 var(--s1); align-items: flex-start; }
+[data-look="terminal"] .term-prompt { display: inline-flex; flex: none; padding-block: 10px; color: var(--text-3); }
+[data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea { border: 0; background: none; }
+[data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea::placeholder { color: var(--text-3); }
+/* end 048 Task 8 */
