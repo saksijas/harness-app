@@ -111,6 +111,10 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"repo.git_config_warned"}
 # (D3): quiet lines, never a push
 UNREAD_KINDS = UNREAD_KINDS | {"compose.plan_auto_approved", "deliver.retired"}
 # end 031 Task 14
+# 028 Task 3: a repo's checks fail at the base too (inherited); once per
+# (repo, base SHA), a quiet line, never a push
+UNREAD_KINDS = UNREAD_KINDS | {"check.inherited"}
+# end 028 Task 3
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
 # Orchestrator push_branch: a push question closed because its task closed

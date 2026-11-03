@@ -56,6 +56,24 @@ const REASONS: Record<string, string> = {
   draft_closed: "Its draft was closed.",
 };
 
+// 028 Task 4: a test run's failed required checks, by class (in this order)
+const CLASS_WORDS: [string, string][] = [
+  ["regression", "Regressions"],
+  ["inherited", "Inherited"],
+  ["flaky", "Flaky"],
+  ["broken", "Broken command"],
+  ["unclassified", "Unclassified"],
+];
+
+/** "Inherited: 2 · Flaky: 1": the non-zero counts; "" when there are none. */
+export function classesLine(classes: Record<string, number> | null | undefined): string {
+  if (!classes) return "";
+  return CLASS_WORDS.filter(([k]) => (classes[k] ?? 0) > 0)
+    .map(([k, word]) => `${word}: ${classes[k]}`)
+    .join(" · ");
+}
+// end 028 Task 4
+
 export const kindWord = (kind: string): string => KIND_WORDS[kind] ?? "Helper";
 
 /** The reason in words; one this build does not know reads as its own text. */
@@ -114,6 +132,11 @@ function HelperItem({ helper }: { helper: HelperRow }) {
         </span>
       </div>
       {helper.reason && <p className="small helper-reason">{reasonWord(helper.reason)}</p>}
+      {classesLine(helper.classes) && (
+        <p className="small helper-classes" data-testid="helper-classes">
+          {classesLine(helper.classes)}
+        </p>
+      )}
       <p className="muted small helper-facts">
         {helper.seen_sha7 && (
           <>

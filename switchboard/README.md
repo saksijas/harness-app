@@ -267,6 +267,23 @@ servers you pinned with `switchboard repo mcp-pin <alias>` load, after a check o
 definition and command file at every start (see [Security](#security)). MCP tool calls
 are never auto-allowed.
 
+<!-- 049 Task 12 -->
+**Install an MCP server from chat (049).** Ask the orchestrator ("install the Sentry MCP
+for the jam on app"): its `install_mcp` tool drafts the server from a URL, an absolute
+command, a pasted `.mcp.json` snippet (its values are dropped; rotate a secret you pasted)
+or an npm/PyPI package (an `npx`/`uvx` line becomes one: Core installs it with
+`--ignore-scripts` / wheels only under `<state_dir>/mcp-packages/` at an exact version and
+pins the binary). Only your own message starts one, and it must name the server, its host or
+its package. A card in Chat shows what will run, one password field per env or header key and
+the tools Core's probe listed; **Approve** pins it (`mcp_pins`, under `@orchestrator`,
+`@jam:<alias>` or `@builders:<alias>`) and the scope's next Claude session loads it, checked
+against the pin at every open. Read-only tools (`readOnlyHint`) run unasked, every other tool
+asks. Values live in a 0600 file per install, never in chat, the database, events or the API.
+`remove_mcp` drafts a removal on the same card; Settings → Integrations lists what is
+installed and `switchboard doctor` checks it (`mcp installs`). Claude only (a Codex run gets a
+note); OAuth servers are not supported yet. Migration 33.
+<!-- end 049 Task 12 -->
+
 **Plugins** come only from the operator-owned `plugin_dir` (`switchboard.yaml`; Claude
 only, loaded with `--plugin-dir`). A plugin is rejected if it has `hooks/`, `.mcp.json`
 or a root `settings.json`, if its `plugin.json` declares `hooks`, `mcpServers` or
