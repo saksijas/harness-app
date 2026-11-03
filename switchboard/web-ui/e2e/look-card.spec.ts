@@ -30,7 +30,12 @@ test("the task page header: tints, Approve, plain-text preview", async ({ page, 
     const approval = page.getByRole("article", { name: /Add login/ });
     await expect(approval).toHaveAttribute("data-tint", "attention");
     await expect(approval.getByRole("img", { name: "Needs you" })).toBeVisible();
-    await expect(approval.getByRole("button", { name: "Approve" })).toBeVisible();
+    // 053: since 031 Task 14 the page has no in-place plan gate (Deliver is
+    // history), so the card's Approve is its link to the plan it approves
+    await expect(approval.getByRole("link", { name: "Approve" })).toHaveAttribute(
+      "href",
+      new RegExp(`/tasks/${ids.approval}/plan$`),
+    );
     await expect(approval.locator(".button-primary")).toHaveCount(1);
     await expect(approval.getByText("Plan approval")).toBeVisible();
     await checkPage(page, `approval-${scheme}`);
@@ -42,6 +47,7 @@ test("the task page header: tints, Approve, plain-text preview", async ({ page, 
     await expect(building).toBeVisible();
     await expect(building).not.toHaveAttribute("data-tint", /.+/);
     await expect(building.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    await expect(building.getByRole("link", { name: "Approve" })).toHaveCount(0);
     await expect(building.getByText("Build · round 2")).toBeVisible();
     const preview = building.locator("p.card-preview");
     await expect(preview).toHaveText("one\n**two**", { useInnerText: true });

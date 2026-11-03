@@ -69,8 +69,26 @@ export function useTranscript(runId: string, via: TranscriptVia = "run"): Transc
         .finally(() => (refetching = false));
     };
 
+    // 053: a legacy page is the run's old events (its seqs are event ids).
+    // The run's first transcript row (a message sent to it now) ends that:
+    // the page is read again, as the run's own rows.
+    const reread = () => {
+      if (refetching) return;
+      refetching = true;
+      fetchPage(runId, undefined, TRANSCRIPT_PAGE, via)
+        .then((page) => {
+          if (closed) return;
+          const next = fromPage(page);
+          current.current = next;
+          setLog(next);
+        })
+        .catch(() => {}) // the next frame tries again
+        .finally(() => (refetching = false));
+    };
+
     const connect = () => {
-      const after = current.current?.last ?? 0;
+      // a legacy page's last is an event id: the run's own rows start at 1
+      const after = current.current?.legacy ? 0 : (current.current?.last ?? 0);
       source = new EventSource(streamUrl(runId, via, after));
       source.onmessage = (message: MessageEvent<string>) => {
         let entry: TranscriptEntry;
@@ -79,6 +97,7 @@ export function useTranscript(runId: string, via: TranscriptVia = "run"): Transc
         } catch {
           return;
         }
+        if (current.current?.legacy) return reread();
         setLog((prev) => {
           const next = addFrame(prev ?? fromPage({ entries: [], next_before: null, legacy: false }), entry);
           if (next.stale && !prev?.stale) setTimeout(latest, 0);
@@ -102,7 +121,7 @@ export function useTranscript(runId: string, via: TranscriptVia = "run"): Transc
         const first = fromPage(page);
         current.current = first;
         setLog(first);
-        if (!first.legacy) connect(); // a legacy run has no transcript rows to stream
+        connect(); // 053: a legacy run too, for the first row a message gives it
       })
       .catch((e: unknown) => !closed && setError(e));
 

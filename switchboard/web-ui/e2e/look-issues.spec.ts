@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { checkPage, needChromium, seed, shoot } from "./look";
 
 // Pair Task 22: the Issues page, against tests/e2e/look_server.py's
-// /_test/issues_world: GitHub o/app#12 (mine), #13 (a PR), #14 (a hostile
+// /_test/issues_world: GitHub octo/app#12 (mine), #13 (a PR), #14 (a hostile
 // title, assigned to ana), #15 (already has a task) and Linear ENG-1 (mine).
 //
 // Ways it can fail, written first:
@@ -60,7 +60,7 @@ test("issues: tabs, pills, Start work", async ({ page, request }, info) => {
     const free = rows.filter({ hasText: "Fix the login" });
     await expect(free.getByRole("button", { name: /Start work/ })).toBeEnabled();
     await free.getByRole("button", { name: /Start work/ }).click();
-    await expect(page.getByText("Asked the orchestrator to start github:o/app#12")).toBeVisible();
+    await expect(page.getByText("Asked the orchestrator to start github:octo/app#12")).toBeVisible();
     await expect(free.getByRole("button", { name: /Asked/ })).toBeDisabled();
     await shoot(page, "t22-issues-asked", scheme, who);
   }
