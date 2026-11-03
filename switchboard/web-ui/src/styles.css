@@ -3790,7 +3790,7 @@ main { overflow-wrap: anywhere; }
 .situation-card[data-kind="failed"], .situation-card[data-kind="stalled"] { border-color: var(--danger-edge); }
 .situation-now { margin: 0; font-weight: 600; }
 .situation-why { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: baseline; }
-.situation-chip { font-size: var(--fs-xs, 12px); padding: 0 var(--s1); border-radius: var(--r-sm); color: var(--text-2); border: 1px solid var(--border); }
+.situation-chip { font-size: var(--fs-xs); padding: 0 var(--s1); border-radius: var(--r-sm); color: var(--text-2); border: 1px solid var(--border); }
 .situation-chip[data-tone="bad"] { color: var(--danger); background: var(--danger-surface); border-color: var(--danger-edge); }
 .situation-chip[data-tone="warn"] { color: var(--attention); }
 .situation-command { flex-basis: 100%; margin: 0; }
