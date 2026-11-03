@@ -1,0 +1,49 @@
+{
+  "worlds": {
+    "crew_off": [
+      {
+        "agent_running": true,
+        "step": "crew off: nothing calls crew"
+      }
+    ],
+    "crew_on": [
+      {
+        "result": "no agent spawned: drain is on (by saksijas at 2026-11-03T20:00:00+00:00: night): nothing new starts",
+        "step": "1 drain blocks a spawn"
+      },
+      {
+        "roles": [
+          "builder",
+          "reviewer"
+        ],
+        "step": "2 two agents joined crew"
+      },
+      {
+        "interrupted": [
+          "t1",
+          "t2"
+        ],
+        "step": "3 stop-all interrupts"
+      },
+      {
+        "code": "manual",
+        "step": "4 a stop carries its code"
+      },
+      {
+        "result": "agent t3 could not start: WIP cap: 2 PRs waiting (builder on claude-b, cap 2): review or restack one",
+        "step": "5 the WIP cap refusal is text"
+      },
+      {
+        "captain": [
+          {
+            "number": 45,
+            "position": 1,
+            "reason": "migration: m.py",
+            "repo": "octo/app"
+          }
+        ],
+        "step": "6 the captain queue on Home"
+      }
+    ]
+  }
+}

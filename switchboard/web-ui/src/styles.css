@@ -3862,8 +3862,8 @@ main { overflow-wrap: anywhere; }
 .fleet-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
 .fleet-flags { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0; }
 .fleet-flags > div { display: flex; gap: var(--s1); align-items: baseline; min-width: 0; }
-.fleet-flags dt { font-weight: 600; }
-.fleet-flags dd { margin: 0; color: var(--text-2); }
+.fleet-flags dt { flex: none; font-weight: 600; }
+.fleet-flags dd { margin: 0; min-width: 0; color: var(--text-2); }
 .fleet-flags > div[data-on] dd { color: var(--danger); font-weight: 600; }
 .fleet-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); min-width: 0; }
 .fleet-actions button { min-height: var(--tap); }

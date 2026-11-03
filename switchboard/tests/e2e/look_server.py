@@ -93,6 +93,8 @@ Bash call `uv run pytest -q` exited 1, its failure question waiting.
 name}}`: per browser project, an orchestrator install of an https MCP
 server waiting for its `Authorization` header; the daemon's probe is a
 fake that lists `search` (read-only) and `create_issue`.
+052 Task 7: `POST /_test/crew_world` turns crew on with the fake crew
+(drained, a two-PR captain queue); `POST /_test/crew_off` turns it off.
 034 Task 7: `POST /_test/gate_world` -> `{gate: {passed, total}}`: one
 gate for both projects (the checklist is global): G1 and G2 passed, G3
 failed with a note, and interrupts on earlier days (one day over the target).
@@ -1675,6 +1677,35 @@ def make_app(port: int, state: Path) -> FastAPI:
         return mcp_rows
 
     # end 049 Task 12
+    # 052 Task 7: crew on with the fake crew (tests/fakes/fake_crew.py, its
+    # CREW_HOME under the state dir), drained, with a two-PR captain queue;
+    # `/_test/crew_off` turns it off again so later specs see Home as before.
+    @control.post("/crew_world")
+    async def crew_world() -> dict[str, str]:
+        from switchboard.core.crew_link import CrewLink
+        from tests.crew_fixtures import FakeCrew
+
+        fake = FakeCrew(state / "crew")
+        fake.set(
+            drain={"by": "saksijas", "at": "2026-11-03T20:00:00+00:00",
+                   "reason": "night"},
+            stop_all=None,
+            captain=[
+                {"number": 45, "repo": "octo/app",
+                 "reason": "migration: switchboard/src/switchboard/core/migrations.py"},
+                {"number": 47, "repo": "octo/app", "reason": "stacked on crew/12"},
+            ],
+        )  # fmt: skip
+        app.state.manager.crew = CrewLink(core, fake.settings)
+        return {"bin": str(fake.bin)}
+
+    @control.post("/crew_off")
+    async def crew_off() -> dict[str, bool]:
+        app.state.manager.crew = None
+        return {"off": True}
+
+    # end 052 Task 7
+
     # 034 Task 7
     gate_rows: dict[str, dict[str, str]] = {}
 
