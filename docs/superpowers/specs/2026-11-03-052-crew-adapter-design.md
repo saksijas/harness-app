@@ -76,6 +76,16 @@ One check, `CrewLink.refusal(role, account)`, from one `crew status` read: stop-
 - **Orchestrator tools** `crew_drain {reason?}`, `crew_undrain`, `crew_stop_all`: user-wake tools (only on the operator's own message), audited with `operator_ask`. The orchestrator cannot lift stop-all.
 - **API:** `GET /api/crew` → `{enabled, available, error, drain, stop_all, captain: [{position, number, repo, reason}]}`; `POST /api/crew/{drain|undrain|stop-all|stop-all-off}` (as the operator via the web).
 
+## Update for crew v1.1 (2026-11-03, saksijas/crew#6)
+
+The adapter now uses crew v1.1's client API. These replace the text parsing (D2), the WIP summing (D4) and the tick-only stop-all detection:
+- every call passes `--json`; a refusal is `{ok: false, code, reason}` on exit 2, and exit 3 means unavailable;
+- gates are `crew check [--role --account]` (stop-all, drain, the lane's WIP, counted by crew with `wip_scope: lane`); doctor warns on `wip_scope: session` and refuses crew older than 0.1.1;
+- after `crew ready` (a PR without a claim is linked to the lane), `crew captain check <n> --enqueue` fills crew's captain queue;
+- `$CREW_HOME/stop-all` is polled every second (one `stat()`); the tick's status read is the fallback.
+
+The decisions of that change are D11–D15 in the execution record. The interface table above describes crew v1.
+
 ## Decisions (defaults chosen; "don't wait on me")
 
 - D1. Off by default; `bin` must be absolute when on (config error otherwise). `timeout_s` 5.

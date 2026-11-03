@@ -959,6 +959,11 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        # 052 v1.1: crew's stop-all file, one stat() a second, so a stop-all
+        # from the operator's shell interrupts at once, not at the next tick
+        if manager.crew is not None:
+            background.append(asyncio.create_task(manager.crew.watch_forever(manager)))
+        # end 052 v1.1
         # fullaccess: a pending restart goes once idle; a restart says so
         background.append(asyncio.create_task(restarter.watch_forever()))
         if restarted is not None:

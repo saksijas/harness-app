@@ -8,7 +8,7 @@
     ],
     "crew_on": [
       {
-        "result": "no agent spawned: drain is on (by saksijas at 2026-11-03T20:00:00+00:00: night): nothing new starts",
+        "result": "no agent spawned: drain is on: nothing new starts",
         "step": "1 drain blocks a spawn"
       },
       {
@@ -26,23 +26,32 @@
         "step": "3 stop-all interrupts"
       },
       {
+        "interrupts": 2,
+        "step": "3b stop-all from the shell interrupts"
+      },
+      {
         "code": "manual",
         "step": "4 a stop carries its code"
       },
       {
-        "result": "agent t3 could not start: WIP cap: 2 PRs waiting (builder on claude-b, cap 2): review or restack one",
+        "result": "agent t3 could not start: WIP cap: 2 PRs waiting in lane builder@claude-b: review or restack one (`crew status`)",
         "step": "5 the WIP cap refusal is text"
+      },
+      {
+        "number": 1,
+        "reason": "captain glob app/**: app/login.py",
+        "step": "6 the PR is ready in crew and queued for the captain"
       },
       {
         "captain": [
           {
-            "number": 45,
+            "number": 1,
             "position": 1,
-            "reason": "migration: m.py",
+            "reason": "captain glob app/**: app/login.py",
             "repo": "octo/app"
           }
         ],
-        "step": "6 the captain queue on Home"
+        "step": "7 the captain queue on Home"
       }
     ]
   }

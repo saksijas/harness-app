@@ -9,6 +9,12 @@ Failure modes, written before the code (AGENTS.md):
 3. an agent's stop reaches crew without its reason code (or not at all);
 4. crew's WIP cap refusal reaches the orchestrator as a crash, not text;
 5. with crew disabled anything calls crew or anything changes.
+
+052 v1.1 (crew#6, `--json`), also before the code:
+6. a stop-all from the operator's shell (crew's stop-all file) is not
+   noticed, or one episode interrupts twice (the watcher and the tick);
+7. a PR Core opens is not marked ready in crew, or a PR on the captain list
+   does not reach crew's captain queue (and Home).
 """
 
 import json
@@ -16,7 +22,7 @@ import json
 import pytest
 
 from tests.crew_fixtures import fake_crew
-from tests.e2e.compose_harness import ComposeWorld
+from tests.e2e.compose_harness import ComposeWorld, publish_pr
 from tests.e2e.m4_harness import write_world_artifact
 
 ARTIFACT = "crew"
@@ -37,6 +43,10 @@ def w(tmp_path, monkeypatch, fake):
     world.stop()
 
 
+def interrupts(w):
+    return sum(len(getattr(rt, "interrupted", [])) for rt in w.runtimes.values())
+
+
 def stop_codes(w):
     rows = w.rows("SELECT run_id, stop_code FROM crew_sessions ORDER BY joined_at")
     return [r["stop_code"] for r in rows]
@@ -50,7 +60,7 @@ def test_crew_world(w, fake):
     fake.set(drain={"by": "saksijas", "at": TS, "reason": "night"})
     got = w.spawn_raw(t, "build", "claude")
     assert got["is_error"], got
-    assert got["result"].startswith("no agent spawned: drain is on (by saksijas")
+    assert got["result"] == "no agent spawned: drain is on: nothing new starts"
     assert w.rows("SELECT * FROM compose_agents WHERE task_id = ?", t) == []
     w.record("1 drain blocks a spawn", result=got["result"])
 
@@ -69,7 +79,24 @@ def test_crew_world(w, fake):
     got = w.brain_user_wake("stop everything now", [("crew_stop_all", {})])
     assert not got["is_error"], got
     assert w.interrupted_runs() == {a1, a2}
+    n = interrupts(w)
+    w.settle()
+    w.call(w.manager.crew_tick)  # the watcher and the tick see the same episode
+    assert interrupts(w) == n
     w.record("3 stop-all interrupts", interrupted=sorted(w.interrupted_runs()))
+    fake.set(stop_all=None)
+    w.call(w.manager.crew_tick)
+
+    # 3b stop-all from the operator's shell: crew writes its stop-all file,
+    # and the daemon's watcher (or the tick) interrupts the live runs again
+    n = interrupts(w)
+    fake.set(
+        stop_all={"by": "saksijas", "at": "2026-11-03T21:00:00+00:00", "reason": ""}
+    )
+    w.wait(lambda: interrupts(w) == n + 2, "the stop-all file interrupt", 5)
+    w.settle()
+    assert interrupts(w) == n + 2  # once per run for the new episode
+    w.record("3b stop-all from the shell interrupts", interrupts=interrupts(w) - n)
     fake.set(stop_all=None)
     w.call(w.manager.crew_tick)
 
@@ -88,15 +115,28 @@ def test_crew_world(w, fake):
     fake.set(sessions=fake.state["sessions"] + lane)
     got = w.spawn_raw(t, "build", "claude")
     assert got["is_error"], got
-    assert "WIP cap: 2 PRs waiting (builder on " in got["result"]
+    assert "WIP cap: 2 PRs waiting in lane builder@" in got["result"]
     assert "review or restack one" in got["result"]
+    checks = [c["argv"] for c in fake.calls() if c["argv"][0] == "check"]
+    assert checks[-1][1:3] == ["--role", "builder"]  # crew counted the lane
     w.record("5 the WIP cap refusal is text", result=got["result"])
+    fake.set(sessions=[x for x in fake.state["sessions"] if x not in lane])
+
+    # 6 the PR Core opens: ready in crew (linked to the lane, no issue) and,
+    # on crew's captain list, queued for the captain
+    fake.set(captain_rules={"*": ["captain glob app/**: app/login.py"]})
+    pr = publish_pr(w, t)
+    ready = [c for c in fake.calls() if c["argv"][0] == "ready"]
+    assert ready and ready[-1]["argv"][1] == str(pr["number"])
+    queued = [q for q in fake.state["captain"] if q["number"] == pr["number"]]
+    assert queued and queued[0]["reason"] == "captain glob app/**: app/login.py"
+    w.record("6 the PR is ready in crew and queued for the captain",
+             number=pr["number"], reason=queued[0]["reason"])  # fmt: skip
 
     # Home's view of it, through the API
-    fake.set(captain=[{"number": 45, "repo": "octo/app", "reason": "migration: m.py"}])
     view = w.api("GET", "/api/crew").json()
-    assert view["available"] and view["captain"][0]["number"] == 45
-    w.record("6 the captain queue on Home", captain=view["captain"])
+    assert view["available"] and view["captain"][-1]["number"] == pr["number"]
+    w.record("7 the captain queue on Home", captain=view["captain"])
     write_world_artifact(w, ARTIFACT, "crew_on")
 
 

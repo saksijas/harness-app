@@ -2,15 +2,23 @@
 
 Copied into a test's tmp dir with a shebang of the test's Python
 (tests/crew_fixtures.py). It keeps its state in `$CREW_HOME/fake_crew.json`
-and logs every call to `$CREW_HOME/fake_crew_calls.jsonl`. Its output copies
-crew v1's text formats (crew `cli.py`, `cli_work.py` on `v1/s4-learn`).
+and logs every call to `$CREW_HOME/fake_crew_calls.jsonl`. It speaks crew
+v1.1's `--json` API (crew README "Client API v1.1", `v1.1/s1`, crew#6): one
+JSON object on stdout, refusals `{ok: false, code, reason}` with exit 2, and
+the stop-all file `$CREW_HOME/stop-all` while stop-all is on.
 
 State keys (all optional): `drain`, `stop_all` ({by, at, reason} or null),
-`sessions` ([{id, role, account, repo, wip, state, claims}]), `cap` (2),
-`captain` ([{number, repo, reason}]), `stops` ([{session, reason, note}]),
-`refuse` ({command: reason}: exit 2 `crew: <reason>`), `broken` (exit 1 on
-everything but --version), `hang` (sleep), `garbage` (status prints junk).
+`sessions` ([{id, role, account, repo, wip, state, claims}]), `prs`
+([{number, repo, session, item}]: PRs linked by `ready`, counted as their
+lane's WIP), `cap` (2), `wip_scope` ("lane"), `captain` ([{number, repo,
+reason, migration}]), `captain_rules` ({"<number>": [reasons]}: what
+`captain check` answers; "*" for any PR), `stops` ([{session, reason, note}]), `refuse`
+({command: reason}: exit 2 with code `refused`), `broken` (exit 1 on
+everything but --version), `unavailable` (exit 3, store_unavailable),
+`hang` (sleep), `garbage` (prints text, not JSON), `version`.
 """
+
+# ruff: noqa: E501 (crew's JSON shapes, kept one object per line)
 
 import json
 import os
@@ -21,6 +29,7 @@ from pathlib import Path
 HOME = Path(os.environ.get("CREW_HOME") or "/nonexistent-crew-home")
 STATE = HOME / "fake_crew.json"
 CALLS = HOME / "fake_crew_calls.jsonl"
+FLAG_FILE = HOME / "stop-all"
 NOW = "2026-11-03T20:00:00+00:00"
 
 
@@ -30,11 +39,27 @@ def load() -> dict:
 
 def save(s: dict) -> None:
     STATE.write_text(json.dumps(s, indent=1, sort_keys=True))
+    sync_flag_file(s)
 
 
-def refuse(text: str) -> int:
-    print(f"crew: {text}", file=sys.stderr)
-    return 2
+def sync_flag_file(s: dict) -> None:
+    row = s.get("stop_all")
+    if row:
+        FLAG_FILE.write_text(json.dumps({"by": row.get("by"), "at": row.get("at"),
+                                         "reason": row.get("reason") or None}) + "\n")  # fmt: skip
+    elif FLAG_FILE.exists():
+        FLAG_FILE.unlink()
+
+
+def emit(obj: dict) -> int:
+    print(json.dumps({"ok": True, **obj}))
+    return 0
+
+
+def refuse(code: str, reason: str, rc: int = 2) -> int:
+    print(json.dumps({"ok": False, "code": code, "reason": reason}))
+    print(f"crew: {reason}", file=sys.stderr)
+    return rc
 
 
 def opt(argv: list[str], name: str) -> str | None:
@@ -49,41 +74,72 @@ def session_of(s: dict) -> dict | None:
     return next((x for x in s.get("sessions", []) if x["id"] == sid), None)
 
 
-def flag_line(name: str, row: dict | None) -> str:
+def lane(role: str | None, account: str | None) -> str:
+    return f"{role or '-'}@{account or '-'}"
+
+
+def lane_wip(s: dict, role: str | None, account: str | None) -> int:
+    """Live sessions' claims (`wip`) plus PRs linked to any session of the lane."""
+    mine = [
+        x
+        for x in s.get("sessions", [])
+        if x["role"] == role and x.get("account") == account
+    ]
+    ids = {x["id"] for x in mine}
+    n = sum(x.get("wip", 0) for x in mine if x.get("state", "live") == "live")
+    return n + sum(
+        1 for p in s.get("prs", []) if p.get("session") in ids and p.get("item") is None
+    )
+
+
+def flag(row: dict | None) -> dict | None:
     if not row:
-        return f"{name}: off"
-    why = f": {row['reason']}" if row.get("reason") else ""
-    return f"{name}: ON (by {row['by']} at {row['at']}){why}"
+        return None
+    return {"by": row["by"], "at": row["at"], "reason": row.get("reason") or None}
 
 
-def status(s: dict) -> str:
-    if s.get("garbage"):
-        return "this is not crew status output\n"
-    out = [
-        flag_line("drain", s.get("drain")),
-        flag_line("stop-all", s.get("stop_all")),
-        "",
-    ]
-    out.append("sessions:")
-    live = [x for x in s.get("sessions", []) if x.get("state", "live") == "live"]
+def gate(s: dict, role: str | None, account: str | None) -> tuple[str, str] | None:
+    if s.get("stop_all"):
+        f = s["stop_all"]
+        return "stop_all", f"stop-all is on (by {f['by']} at {f['at']})"
+    if s.get("drain"):
+        return "drain", "drain is on"
+    if role:
+        n, cap = lane_wip(s, role, account), s.get("cap", 2)
+        if n >= cap:
+            return "wip_cap", (
+                f"{n} PRs waiting in lane {lane(role, account)}: review or restack one (`crew status`)"
+            )
+    return None
+
+
+def status(s: dict) -> dict:
     cap = s.get("cap", 2)
+    live = [x for x in s.get("sessions", []) if x.get("state", "live") == "live"]
+    lanes: dict[str, dict] = {}
+    sessions = []
     for x in live:
-        claims = ", ".join(f"#{c}" for c in x.get("claims", [])) or "-"
-        out.append(
-            f"  {x['id']:<16} {x['role']:<8} {x.get('account') or '-':<10} "
-            f"{x.get('repo') or '-':<24} WIP {x.get('wip', 0)}/{cap}  claims {claims}"
-            f"  seen {NOW}"
-        )
-    if not live:
-        out.append("  (none live)")
-    out.append("")
-    q = s.get("captain", [])
-    out.append(f"captain queue ({len(q)}):")
-    out += [
-        f"  {i}. #{p['number']} {p['repo']}  {p['reason']}" for i, p in enumerate(q, 1)
-    ]
-    out += ["", "sizing: no tick yet", "", "knob trial: none running", ""]
-    return "\n".join(out) + "\n"
+        name = lane(x["role"], x.get("account"))
+        n = lane_wip(s, x["role"], x.get("account"))
+        lanes.setdefault(name, {"lane": name, "role": x["role"], "account": x.get("account"),
+                                "wip": n, "cap": cap})  # fmt: skip
+        sessions.append({"id": x["id"], "role": x["role"], "account": x.get("account"),
+                         "repo": x.get("repo"), "state": "live", "wip": n, "cap": cap,
+                         "claims": x.get("claims", []), "lane": name, "seen_at": NOW})  # fmt: skip
+    return {
+        "version": 1, "drain": flag(s.get("drain")), "stop_all": flag(s.get("stop_all")),
+        "stop_all_file": str(FLAG_FILE), "wip_scope": s.get("wip_scope", "lane"),
+        "wip_cap": cap, "sessions": sessions, "lanes": list(lanes.values()),
+        "captain": queue(s),
+    }  # fmt: skip
+
+
+def queue(s: dict) -> list[dict]:
+    return [
+        {"position": i, "number": p["number"], "repo": p["repo"], "reason": p["reason"],
+         "migration": bool(p.get("migration")), "head": p.get("head"), "base": p.get("base")}
+        for i, p in enumerate(s.get("captain", []), 1)
+    ]  # fmt: skip
 
 
 def main(argv: list[str]) -> int:
@@ -92,7 +148,7 @@ def main(argv: list[str]) -> int:
         f.write(json.dumps({"argv": argv, "session": os.environ.get("CREW_SESSION"),
                             "env": sorted(os.environ)}) + "\n")  # fmt: skip
     if argv[:1] == ["--version"]:
-        print("crew 0.1.0")
+        print(load().get("version", "crew 0.1.1"))
         return 0
     s = load()
     if s.get("hang"):
@@ -100,60 +156,90 @@ def main(argv: list[str]) -> int:
     if s.get("broken"):
         print("Traceback: the store is gone", file=sys.stderr)
         return 1
+    if s.get("unavailable"):
+        return refuse(
+            "store_unavailable",
+            "store unavailable (disk I/O error): run `crew doctor`",
+            3,
+        )
+    if "--json" not in argv:
+        print("crew: the fake speaks --json only", file=sys.stderr)
+        return 64
+    argv = [a for a in argv if a != "--json"]
     cmd = argv[0] if argv else ""
-    if cmd in s.get("refuse", {}):
-        return refuse(s["refuse"][cmd])
-    if cmd == "status":
-        sys.stdout.write(status(s))
+    if s.get("garbage"):
+        print("this is not crew json output")
         return 0
+    if cmd in s.get("refuse", {}):
+        return refuse("refused", s["refuse"][cmd])
+    if cmd == "status":
+        return emit(status(s))
+    if cmd == "check":
+        me = session_of(s)
+        if os.environ.get("CREW_SESSION") and (me is None or me.get("state") != "live"):
+            return refuse("not_joined", "this session has not joined: run `crew join`")
+        role, account = opt(argv, "--role"), opt(argv, "--account")
+        if me is not None and not role:
+            role, account = me["role"], me.get("account")
+        if (got := gate(s, role, account)) is not None:
+            return refuse(*got)
+        return emit({"allowed": True, "scope": s.get("wip_scope", "lane"),
+                     "lane": lane(role, account) if role else None,
+                     "wip": lane_wip(s, role, account) if role else None,
+                     "cap": s.get("cap", 2)})  # fmt: skip
     if cmd == "join":
         n = s.get("next", 0) + 1
         s["next"] = n
         role = opt(argv, "--role") or "builder"
         sid = f"{role}-{n:06x}"
+        account, repo = opt(argv, "--account"), opt(argv, "--repo")
         s.setdefault("sessions", []).append({
-            "id": sid, "role": role, "account": opt(argv, "--account"),
-            "repo": opt(argv, "--repo"), "wip": 0, "state": "live", "claims": [],
+            "id": sid, "role": role, "account": account, "repo": repo,
+            "wip": 0, "state": "live", "claims": [],
         })  # fmt: skip
         save(s)
         print(f"joined as {sid}", file=sys.stderr)
-        print(f"export CREW_SESSION={sid}")
-        return 0
+        return emit({"session": sid, "role": role, "account": account, "repo": repo,
+                     "lane": lane(role, account)})  # fmt: skip
     if cmd == "claim":
         me = session_of(s)
         if me is None or me.get("state") != "live":
-            return refuse("this session has not joined: run `crew join`")
-        if s.get("drain"):
-            return refuse("drain is on")
-        if me.get("wip", 0) >= s.get("cap", 2):
-            return refuse(
-                f"{me['wip']} PRs waiting: review or restack one (`crew status`)"
-            )
+            return refuse("not_joined", "this session has not joined: run `crew join`")
+        if (got := gate(s, me["role"], me.get("account"))) is not None:
+            return refuse(*got)
+        item = int(argv[1].lstrip("#"))
         me["wip"] = me.get("wip", 0) + 1
-        me.setdefault("claims", []).append(int(argv[1].lstrip("#")))
+        me.setdefault("claims", []).append(item)
         save(s)
-        branch = opt(argv, "--branch") or f"crew/{argv[1]}"
-        print(f"claimed #{argv[1]}: work on branch {branch}")
-        return 0
+        branch = opt(argv, "--branch") or f"crew/{item}"
+        return emit({"repo": opt(argv, "--repo"), "item": item, "branch": branch,
+                     "resumed": False})  # fmt: skip
     if cmd == "ready":
-        if session_of(s) is None:
-            return refuse("this session has not joined: run `crew join`")
-        s.setdefault("ready", []).append(int(argv[1]))
+        me = session_of(s)
+        if me is None or me.get("state") != "live":
+            return refuse("not_joined", "this session has not joined: run `crew join`")
+        number, repo = int(argv[1]), opt(argv, "--repo")
+        item = me["claims"][-1] if me.get("claims") else None
+        s.setdefault("ready", []).append(number)
+        s.setdefault("prs", []).append({"number": number, "repo": repo,
+                                        "session": me["id"], "item": item})  # fmt: skip
         save(s)
-        print(f"#{argv[1]} is ready for review")
-        return 0
+        return emit({"repo": repo, "number": number, "item": item,
+                     "linked": "claim" if item is not None else "lane",
+                     "lane": lane(me["role"], me.get("account"))})  # fmt: skip
     if cmd == "stop":
         me = session_of(s)
         if me is None or me.get("state") != "live":
-            return refuse("this session has not joined: run `crew join`")
+            return refuse("not_joined", "this session has not joined: run `crew join`")
         reason = opt(argv, "--reason") or ""
         me["state"] = "stopped"
         s.setdefault("stops", []).append(
             {"session": me["id"], "reason": reason, "note": opt(argv, "--note")}
         )
         save(s)
-        print(f"stopped {me['id']} ({reason.split(':')[0]}): claims released")
-        return 0
+        code = "error" if reason.startswith("error") else reason
+        return emit({"session": me["id"], "code": code,
+                     "kept": code in ("limit", "rotate:context", "error", "manual")})  # fmt: skip
     if cmd == "drain":
         s["drain"] = {
             "by": "saksijas",
@@ -161,31 +247,41 @@ def main(argv: list[str]) -> int:
             "reason": opt(argv, "--reason") or "",
         }
         save(s)
-        print("drain is on: no new claims")
-        return 0
+        return emit({"lines": ["drain is on: no new claims"]})
     if cmd == "undrain":
         s["drain"] = None
         save(s)
-        print("drain is off")
-        return 0
+        return emit({"lines": ["drain is off"]})
     if cmd == "stop-all":
         if "--off" in argv:
             s["stop_all"] = None
-            print("stop-all is off")
+            line = "stop-all is off"
         else:
             s["stop_all"] = {"by": "saksijas", "at": NOW, "reason": ""}
-            print("stop-all is on: every gated tool call is denied")
+            line = "stop-all is on: every gated tool call is denied"
         save(s)
-        return 0
+        return emit({"lines": [line]})
+    if cmd == "captain" and argv[1:2] == ["check"]:
+        number, repo = int(argv[2]), opt(argv, "--repo")
+        rules = s.get("captain_rules", {})
+        reasons = list(rules.get(str(number), rules.get("*", [])))
+        queued = any(
+            p["number"] == number and p["repo"] == repo for p in s.get("captain", [])
+        )
+        enqueued = False
+        if "--enqueue" in argv and reasons and not queued:
+            s.setdefault("captain", []).append({
+                "number": number, "repo": repo, "reason": "; ".join(reasons),
+                "migration": any(r.startswith("migration") for r in reasons),
+            })  # fmt: skip
+            save(s)
+            enqueued = True
+        return emit({"repo": repo, "number": number, "captain": bool(reasons),
+                     "migration": any(r.startswith("migration") for r in reasons),
+                     "reasons": reasons, "queued": queued, "enqueued": enqueued})  # fmt: skip
     if cmd == "captain":
-        q = s.get("captain", [])
-        for i, p in enumerate(q, 1):
-            print(f"{i}. #{p['number']} {p['repo']}  {p['reason']}")
-        if not q:
-            print("captain queue is empty")
-        return 0
-    print(f"crew: unknown command {cmd!r}", file=sys.stderr)
-    return 2
+        return emit({"queue": queue(s)})
+    return refuse("usage", f"unknown command {cmd!r}", 64)
 
 
 if __name__ == "__main__":

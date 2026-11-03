@@ -38,9 +38,24 @@ class FakeCrew:
         return json.loads(p.read_text()) if p.exists() else {}
 
     def set(self, **kw: Any) -> None:
+        """Change the fake's state; like crew v1.1, a stop-all change also
+        writes or removes `$CREW_HOME/stop-all`."""
         s = self.state
         s.update(kw)
         (self.home / "fake_crew.json").write_text(json.dumps(s))
+        if "stop_all" in kw:
+            row = kw["stop_all"]
+            if row:
+                self.flag_file.write_text(json.dumps({
+                    "by": row.get("by"), "at": row.get("at"),
+                    "reason": row.get("reason") or None,
+                }) + "\n")  # fmt: skip
+            else:
+                self.flag_file.unlink(missing_ok=True)
+
+    @property
+    def flag_file(self) -> Path:
+        return self.home / "stop-all"
 
     def calls(self) -> list[dict[str, Any]]:
         p = self.home / "fake_crew_calls.jsonl"

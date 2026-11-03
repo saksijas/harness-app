@@ -56,13 +56,21 @@ async def test_issue_task_claims_on_the_run_branch(h, fake):
     )
     run = await h.manager.start_task(task.id)
     claim = next(c["argv"] for c in fake.calls() if c["argv"][0] == "claim")
-    assert claim == ["claim", "12", "--repo", "octo/app", "--branch", run.branch]
+    assert claim == [
+        "claim",
+        "12",
+        "--repo",
+        "octo/app",
+        "--branch",
+        run.branch,
+        "--json",
+    ]
 
 
 async def test_refused_start_leaves_nothing(h, fake):
     fake.set(drain={"by": "saksijas", "at": TS, "reason": "night"})
     task = h.core.create_task("T", "app")
-    with pytest.raises(CrewRefused, match=r"drain is on .*: nothing new starts"):
+    with pytest.raises(CrewRefused, match=r"drain is on: nothing new starts"):
         await h.manager.start_task(task.id)
     assert h.core.list_runs(task_id=task.id) == []
     assert h.core.held_reservation(task.id) is None
@@ -76,8 +84,12 @@ async def test_wip_refusal_names_the_lane(h, fake):
         {"id": "builder-a", "role": "builder", "account": "claude-a", "wip": 2},
         {"id": "builder-b", "role": "builder", "account": "claude-b", "wip": 2},
     ])  # fmt: skip
-    with pytest.raises(CrewRefused, match="WIP cap: 2 PRs waiting"):
+    with pytest.raises(
+        CrewRefused, match="WIP cap: 2 PRs waiting in lane builder@claude-"
+    ):
         await h.manager.start_task(task.id)
+    check = [c["argv"] for c in fake.calls() if c["argv"][0] == "check"][-1]
+    assert check[:2] == ["check", "--role"]  # crew counts the lane (v1.1)
 
 
 async def test_aborted_start_stops_session(h, fake, monkeypatch):

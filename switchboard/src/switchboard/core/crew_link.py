@@ -4,26 +4,32 @@ One CrewLink per RunManager, and only while `crew.enabled` is on
 (`for_config` returns None otherwise, and every caller then does what it did
 before 052). It decides; core/crew.py only runs the CLI.
 
-- **The gate** (`check`): one `crew status` read. Stop-all, then drain, then
-  the lane's WIP: claims summed over the live sessions with the same role and
-  account, against the cap crew prints (crew counts WIP per session, and a
-  run's fresh session holds none: spec D4). crew down is a refusal (gated
-  actions fail closed).
+- **The gate** (`check`): one `crew check --role --account` (crew v1.1):
+  stop-all, then drain, then the lane's WIP, counted by crew itself (pack
+  `wip_scope: lane`). crew down is a refusal (gated actions fail closed).
 - **Join and claim** (`join_and_claim`): a run's session, and the claim of
   its task's GitHub issue when it has one.
 - **Stops** (`stopped`, `sweep`): the reason-coded `crew stop` of a run that
   ended, from its latest `run.status` event (`reason_code`). A stop that
   cannot be sent is retried by the sweep (stops fail open).
 - **Controls** (`control`): drain, undrain, stop-all and lifting it; stop-all
-  interrupts every running run, and the sweep does the same once when
-  stop-all was turned on outside Switchboard.
+  interrupts every running run.
+- **Stop-all from outside** (`poll_stop_all`, `watch_forever`): crew v1.1's
+  signal file `$CREW_HOME/stop-all`, polled every second with one stat();
+  a new episode (its `at`) interrupts every running run once. The tick's
+  status read stays as the fallback.
+- **PRs** (`ready`): `crew ready` (linked to the run's claim, or without
+  one to its lane), then `crew captain check --enqueue` so crew's captain
+  queue holds the PRs that need the captain.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from switchboard.config import Config, CrewSettings
@@ -99,11 +105,6 @@ def unavailable_text(exc: Exception) -> str:
     )
 
 
-def _flag_text(name: str, f: Flag) -> str:
-    why = f": {f.reason}" if f.reason else ""
-    return f"{name} is on (by {f.by} at {f.at}{why})"
-
-
 def _issue(ref: str | None) -> tuple[str, int] | None:
     """'owner/repo#12' -> ('owner/repo', 12)."""
     if not ref or "#" not in ref:
@@ -124,35 +125,38 @@ class CrewLink:
         self.stop_all_on = False  # as of the last status read or control
         self._episode: str | None = None  # the stop-all `at` already interrupted
         self._stopping: set[str] = set()
+        self.flag_file: Path = self.crew.stop_all_file()  # crew's status names it
 
     # --- the gate -------------------------------------------------------
 
     async def status(self) -> Status:
         s = await self.crew.status()
         self.stop_all_on = s.stop_all is not None
+        if s.stop_all_file:
+            self.flag_file = Path(s.stop_all_file)
         return s
 
     async def check(
         self, role: str | None = None, account: str | None = None
     ) -> Refusal | None:
+        """crew's gate (`crew check`); None when allowed. Without an account
+        only stop-all and drain are checked."""
         try:
-            s = await self.status()
+            await self.crew.check(role, account)
         except CrewUnavailable as exc:
             return Refusal(unavailable_text(exc), True)
-        if s.stop_all is not None:
-            text = _flag_text("stop-all", s.stop_all)
-            return Refusal(f"{text}: nothing starts until the operator lifts it", True)
-        if s.drain is not None:
-            return Refusal(f"{_flag_text('drain', s.drain)}: nothing new starts", True)
-        if role and account:
-            lane = [x for x in s.sessions if x.role == role and x.account == account]
-            n = sum(x.wip for x in lane)
-            if lane and n >= lane[0].cap:
+        except CrewRefusal as exc:
+            if exc.code == "stop_all":
+                self.stop_all_on = True
                 return Refusal(
-                    f"WIP cap: {n} PRs waiting ({role} on {account}, cap "
-                    f"{lane[0].cap}): review or restack one",
-                    False,
+                    f"{exc}: nothing starts until the operator lifts it", True
                 )
+            if exc.code == "drain":
+                return Refusal(f"{exc}: nothing new starts", True)
+            if exc.code == "wip_cap":
+                return Refusal(f"WIP cap: {exc}", False)
+            return Refusal(f"crew refused: {exc}", False)
+        self.stop_all_on = False
         return None
 
     async def refusal(
@@ -294,9 +298,9 @@ class CrewLink:
 
     async def sweep(self, manager: Any) -> None:
         """The daemon tick: every ended run's stop not sent yet (the live
-        sessions' runs, each checked by `stopped`), then a
-        stop-all turned on outside Switchboard interrupts the running runs
-        (once per episode)."""
+        sessions' runs, each checked by `stopped`), then the stop-all
+        fallback: a stop-all the file watcher missed interrupts the running
+        runs (once per episode)."""
         rows = self.live_rows()  # few: one per live run
         for r in rows:
             await self.stopped(r["run_id"])
@@ -305,11 +309,59 @@ class CrewLink:
         except CrewUnavailable as exc:
             log.warning("crew status in the tick: %s", exc)
             return
-        if s.stop_all is None:
+        await self._episode_seen(s.stop_all.at if s.stop_all else None, manager)
+
+    async def _episode_seen(self, at: str | None, manager: Any) -> bool:
+        """Stop-all is on since `at` (None: off). A new episode interrupts
+        every running run; True when it did."""
+        if at is None:
             self._episode = None
-        elif s.stop_all.at != self._episode:
-            self._episode = s.stop_all.at
-            await self.interrupt_all(manager)
+            self.stop_all_on = False
+            return False
+        self.stop_all_on = True
+        if at == self._episode:
+            return False
+        self._episode = at
+        await self.interrupt_all(manager)
+        return True
+
+    def _read_flag_file(self) -> str | None:
+        """The `at` of crew's stop-all file, None when absent. An unreadable
+        file still means on (its mtime stands in for `at`)."""
+        try:
+            raw = self.flag_file.read_text()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return "unreadable"
+        try:
+            at = json.loads(raw).get("at")
+        except (ValueError, AttributeError):
+            at = None
+        if not at:
+            try:
+                at = f"mtime:{self.flag_file.stat().st_mtime_ns}"
+            except OSError:
+                at = "unreadable"
+        return str(at)
+
+    async def poll_stop_all(self, manager: Any) -> bool:
+        """One look at crew's stop-all file (no subprocess). True when a new
+        episode interrupted the running runs."""
+        at = await asyncio.to_thread(self._read_flag_file)
+        if at is None and self._episode is None:
+            return False
+        return await self._episode_seen(at, manager)
+
+    async def watch_forever(self, manager: Any, interval: float = 1.0) -> None:
+        """The daemon's watcher: stop-all from outside interrupts within
+        `interval`, not at the next tick."""
+        while True:
+            try:
+                await self.poll_stop_all(manager)
+            except Exception:
+                log.exception("crew stop-all watch failed; will retry")
+            await asyncio.sleep(interval)
 
     async def interrupt_all(self, manager: Any) -> list[str]:
         done = []
@@ -352,11 +404,14 @@ class CrewLink:
         interrupted: list[str] = []
         if action == "stop_all":
             self.stop_all_on = True
-            try:
-                s = await self.status()
-                self._episode = s.stop_all.at if s.stop_all else None
-            except CrewUnavailable:
-                pass
+            # the watcher and the tick see this episode as handled
+            self._episode = await asyncio.to_thread(self._read_flag_file)
+            if self._episode is None:
+                try:
+                    s = await self.status()
+                    self._episode = s.stop_all.at if s.stop_all else None
+                except CrewUnavailable:
+                    pass
             if manager is not None:
                 interrupted = await self.interrupt_all(manager)
         elif action == "stop_all_off":
@@ -393,9 +448,14 @@ class CrewLink:
 
     async def ready(self, task_id: str, number: int, slug: str, head: str) -> str:
         """`crew ready` for a PR Core opened, as the session of the task's
-        run on `head` (else its newest one); a note, never raises."""
+        run on `head` (else its newest one), then `crew captain check
+        --enqueue`. crew v1.1 links a PR without a claim to the session's
+        lane, so every composed PR is marked; a run whose session already
+        stopped gets a short-lived session in the same lane. A note, never
+        raises."""
         row = self.core.conn.execute(
-            "SELECT c.session_id FROM crew_sessions c JOIN runs r ON r.id = c.run_id"
+            "SELECT c.session_id, c.role, c.account, c.stopped_at FROM crew_sessions c"
+            " JOIN runs r ON r.id = c.run_id"
             " JOIN tasks t ON t.id = r.task_id WHERE r.task_id = ? OR t.parent_id = ?"
             " ORDER BY (r.branch = ?) DESC, (c.stopped_at IS NULL) DESC,"
             " c.joined_at DESC LIMIT 1",
@@ -404,8 +464,37 @@ class CrewLink:
         if row is None:
             return "crew ready skipped: no crew session for this task"
         try:
-            return await self.crew.ready(row["session_id"], number, slug)
+            if row["stopped_at"] is None:
+                got = await self.crew.ready(row["session_id"], number, slug)
+            else:
+                got = await self._ready_in_lane(
+                    row["role"], row["account"], number, slug
+                )
         except CrewRefusal as exc:
             return f"crew ready refused: {exc}"
         except CrewUnavailable as exc:
             return f"crew unavailable: {exc}"
+        linked = (
+            f"claim #{got.get('item')}" if got.get("linked") == "claim"
+            else f"lane {got.get('lane')}"
+        )  # fmt: skip
+        note = f"#{number} is ready for review ({linked})"
+        try:
+            cc = await self.crew.captain_check(number, slug, enqueue=True)
+        except (CrewRefusal, CrewUnavailable) as exc:
+            return f"{note}; captain check failed: {exc}"
+        if not cc.captain:
+            return f"{note}; not on the captain list"
+        when = (
+            "queued for the captain" if cc.enqueued or cc.queued else "for the captain"
+        )
+        return f"{note}; {when}: {'; '.join(cc.reasons)}"
+
+    async def _ready_in_lane(
+        self, role: str, account: str, number: int, slug: str
+    ) -> dict[str, Any]:
+        sid = await self.crew.join(role, account, slug)
+        try:
+            return await self.crew.ready(sid, number, slug)
+        finally:
+            await self._quiet_stop(sid, "done", f"marked #{number} ready")

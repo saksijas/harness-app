@@ -7,6 +7,11 @@ Ways it can fail, written before the code:
 4. the lane's WIP is read per session (always 0) or counts other lanes;
 5. stop-all from the operator's shell interrupts on every tick, or never;
 6. a control fails silently.
+
+052 v1.1 (crew#6): the gate is `crew check` (crew counts the lane), the
+stop-all file is watched, and `ready` also asks `crew captain check`.
+7. the watcher interrupts twice for one episode, or misses a new one;
+8. a PR on the captain list is not put on crew's queue.
 """
 
 import pytest
@@ -68,14 +73,15 @@ async def test_gate_order_and_texts(fake, link):
     assert await link.refusal() is None
     fake.set(drain={"by": "saksijas", "at": TS, "reason": "night"})
     got = await link.check()
-    assert got.text == f"drain is on (by saksijas at {TS}: night): nothing new starts"
+    assert got.text == "drain is on: nothing new starts"
     assert got.hold_all
     fake.set(stop_all={"by": "saksijas", "at": TS, "reason": ""})
-    assert (await link.refusal()).startswith("stop-all is on (by saksijas at")
+    assert (await link.refusal()).startswith(f"stop-all is on (by saksijas at {TS})")
     assert link.stop_all_on
+    assert fake.commands()[-1] == ["check", "--json"]
 
 
-async def test_lane_wip_sums_live_sessions_of_the_lane(fake, link):
+async def test_lane_wip_is_crews_count(fake, link):
     sess = [
         {"id": "builder-1", "role": "builder", "account": "main", "wip": 1},
         {"id": "builder-2", "role": "builder", "account": "main", "wip": 1},
@@ -87,18 +93,39 @@ async def test_lane_wip_sums_live_sessions_of_the_lane(fake, link):
     fake.set(sessions=sess)
     got = await link.check("builder", "main")
     assert got.text == (
-        "WIP cap: 2 PRs waiting (builder on main, cap 2): review or restack one"
+        "WIP cap: 2 PRs waiting in lane builder@main: review or restack one "
+        "(`crew status`)"
     )
     assert not got.hold_all
+    assert fake.commands()[-1] == [
+        "check",
+        "--role",
+        "builder",
+        "--account",
+        "main",
+        "--json",
+    ]
+    assert not [c for c in fake.commands() if c[0] == "status"]  # no summing of our own
     assert await link.refusal("builder", "alt") is None
     assert await link.refusal("reviewer", "main") is None
+
+
+async def test_lane_counts_prs_linked_without_a_claim(fake, link):
+    pr = {"repo": "o/r", "session": "builder-1", "item": None}
+    fake.set(
+        sessions=[{"id": "builder-1", "role": "builder", "account": "main",
+                   "wip": 0, "state": "stopped"}],
+        prs=[{**pr, "number": 7}, {**pr, "number": 8}],
+    )  # fmt: skip
+    got = await link.check("builder", "main")
+    assert got is not None and got.text.startswith("WIP cap: 2 PRs waiting")
 
 
 async def test_unavailable_fails_closed(fake, link):
     fake.set(broken=True)
     got = await link.check("builder", "main")
     assert got.hold_all
-    assert got.text.startswith("crew unavailable (crew status failed (exit 1)")
+    assert got.text.startswith("crew unavailable (crew check failed (exit 1)")
     assert "nothing starts while crew.enabled is on" in got.text
 
 
@@ -128,7 +155,15 @@ async def test_issue_task_claims_with_the_branch(harness, fake, link):
     task = harness.core.get_task(task.id)
     sid = await link.join_and_claim(task, "builder", "claude-a", "sb/x", "octo/app")
     claim = next(c for c in fake.calls() if c["argv"][0] == "claim")
-    assert claim["argv"] == ["claim", "12", "--repo", "octo/app", "--branch", "sb/x"]
+    assert claim["argv"] == [
+        "claim",
+        "12",
+        "--repo",
+        "octo/app",
+        "--branch",
+        "sb/x",
+        "--json",
+    ]
     assert claim["session"] == sid
     # a refused claim stops the session it joined and says why
     fake.set(refuse={"claim": "#13 is claimed by session builder-9"})
@@ -220,11 +255,105 @@ async def test_ready_uses_the_task_session(harness, fake, link):
     assert "no crew session" in await link.ready(task.id, 7, "o/app", "sb/x")
     sid = await link.join_and_claim(task, "builder", "claude-a", run.branch, None)
     link.record_join(run.id, sid, "builder", "claude-a")
-    assert await link.ready(task.id, 7, "o/app", run.branch) == "#7 is ready for review"
-    assert fake.calls()[-1]["session"] == sid
-    fake.set(refuse={"ready": "claim first: `crew claim <issue>`"})
     got = await link.ready(task.id, 7, "o/app", run.branch)
-    assert got == "crew ready refused: claim first: `crew claim <issue>`"
+    assert (
+        got == "#7 is ready for review (lane builder@claude-a); not on the captain list"
+    )
+    ready = next(c for c in fake.calls() if c["argv"][0] == "ready")
+    assert ready["session"] == sid and ready["argv"] == [
+        "ready",
+        "7",
+        "--repo",
+        "o/app",
+        "--json",
+    ]
+    assert fake.commands()[-1] == [
+        "captain",
+        "check",
+        "7",
+        "--repo",
+        "o/app",
+        "--enqueue",
+        "--json",
+    ]
+    fake.set(refuse={"ready": "branch sb/x is claimed by session builder-9"})
+    got = await link.ready(task.id, 7, "o/app", run.branch)
+    assert got == "crew ready refused: branch sb/x is claimed by session builder-9"
+
+
+async def test_ready_queues_a_captain_pr(harness, fake, link):
+    run = await started(harness)
+    task = harness.core.get_task(run.task_id)
+    sid = await link.join_and_claim(task, "builder", "claude-a", run.branch, None)
+    link.record_join(run.id, sid, "builder", "claude-a")
+    fake.set(captain_rules={"9": ["migration: m.py"]})
+    got = await link.ready(task.id, 9, "o/app", run.branch)
+    assert got.endswith("; queued for the captain: migration: m.py")
+    v = await link.view()
+    assert [(c["number"], c["reason"]) for c in v["captain"]] == [
+        (9, "migration: m.py")
+    ]
+
+
+async def test_ready_after_the_run_stopped_uses_a_lane_session(harness, fake, link):
+    run = await started(harness)
+    task = harness.core.get_task(run.task_id)
+    sid = await link.join_and_claim(task, "builder", "claude-a", run.branch, None)
+    link.record_join(run.id, sid, "builder", "claude-a")
+    await harness.manager.stop(run.id, by="operator")
+    assert await link.stopped(run.id) is True
+    got = await link.ready(task.id, 7, "o/app", run.branch)
+    assert got.startswith("#7 is ready for review (lane builder@claude-a)")
+    ready = next(c for c in fake.calls() if c["argv"][0] == "ready")
+    assert ready["session"] != sid
+    assert fake.stops()[-1] == {"session": ready["session"], "reason": "done",
+                                "note": "marked #7 ready"}  # fmt: skip
+    # the PR stays the lane's WIP after its session stopped
+    assert fake.state["prs"][-1]["session"] == ready["session"]
+
+
+async def test_watcher_interrupts_once_per_episode(harness, fake, link):
+    run = await started(harness)
+    assert await link.poll_stop_all(harness.manager) is False
+    assert link.flag_file == fake.flag_file
+    fake.set(stop_all={"by": "saksijas", "at": TS, "reason": ""})
+    calls = len(fake.calls())
+    assert await link.poll_stop_all(harness.manager) is True
+    assert await link.poll_stop_all(harness.manager) is False
+    assert harness.fake.interrupted == [run.id] and link.stop_all_on
+    assert len(fake.calls()) == calls  # the watcher runs no crew subprocess
+    await link.sweep(harness.manager)  # the tick's fallback sees the same episode
+    assert harness.fake.interrupted == [run.id]
+    fake.set(stop_all=None)
+    await link.poll_stop_all(harness.manager)
+    assert not link.stop_all_on
+    fake.set(stop_all={"by": "saksijas", "at": "2026-11-03T21:00:00+00:00"})
+    assert await link.poll_stop_all(harness.manager) is True
+    assert harness.fake.interrupted == [run.id, run.id]
+
+
+async def test_watcher_after_own_control_does_not_interrupt_again(harness, fake, link):
+    run = await started(harness)
+    await link.control("stop_all", by="operator", via="web", manager=harness.manager)
+    assert harness.fake.interrupted == [run.id]
+    assert await link.poll_stop_all(harness.manager) is False
+    assert harness.fake.interrupted == [run.id]
+
+
+async def test_watch_forever_polls(harness, fake, link):
+    import asyncio
+
+    run = await started(harness)
+    task = asyncio.create_task(link.watch_forever(harness.manager, interval=0.01))
+    try:
+        fake.set(stop_all={"by": "saksijas", "at": TS, "reason": ""})
+        for _ in range(200):
+            if harness.fake.interrupted:
+                break
+            await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+    assert harness.fake.interrupted == [run.id]
 
 
 def test_off_is_none(harness):

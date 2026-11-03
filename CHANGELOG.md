@@ -16,7 +16,9 @@ All notable changes to Switchboard are recorded here. The format follows
   opens is marked `crew ready`. Drain, Undrain and Stop all are on Home (with crew's captain
   queue), Telegram (`/drain`, `/undrain`, `/stopall`) and the orchestrator (`crew_drain`,
   `crew_undrain`, `crew_stop_all`, on your own message only). Stop-all interrupts every running
-  run. Merges stay manual. Migration 36.
+  run. Merges stay manual. Migration 36. It needs crew v1.1 (`crew 0.1.1`, saksijas/crew#6) with
+  `wip_scope: lane`. crew counts each lane's WIP, a PR on crew's captain list goes to its captain
+  queue, and a stop-all from your shell interrupts within a second (crew's stop-all file).
 - **The 034 gate and interrupts per day (034).** Switchboard keeps the gate's eight live checks
   (034's six plus 030's L1 and L3), each with pass or fail, a note, an evidence link, who and
   when. You record them on Home's new Gate tab, with Telegram `/gate`, or by telling the

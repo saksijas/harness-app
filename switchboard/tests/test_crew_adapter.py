@@ -4,11 +4,14 @@ Ways it can fail, written before the code:
 1. a refusal (exit 2) is taken for crew being down, or the reverse;
 2. a hanging crew blocks the daemon past timeout_s;
 3. the daemon's environment (tokens) leaks into crew's;
-4. a status format the parser does not know is read as "all clear";
+4. output the parser does not know is read as "all clear";
 5. join's session id is not found in its output, or the hook gets installed.
+
+052 v1.1: crew speaks `--json` (crew#6); STATUS is crew v1.1's
+`crew status --json` shape (crew README "JSON output").
 """
 
-# ruff: noqa: E501 (STATUS is crew's output, byte for byte)
+# ruff: noqa: E501 (STATUS is crew's JSON, one object per line)
 
 import os
 
@@ -18,21 +21,27 @@ from switchboard.config import CrewSettings
 from switchboard.core import crew
 from tests.crew_fixtures import fake_crew
 
-STATUS = """drain: ON (by saksijas at 2026-11-03T20:00:00+00:00): night: late
-stop-all: off
-
-sessions:
-  builder-00a1b2   builder  main       saksijas/harness-app     WIP 1/2  claims #12  seen 2026-11-03T20:00:00+00:00
-  reviewer-00c3d4  reviewer -          -                        WIP 0/2  claims -  seen 2026-11-03T20:00:00+00:00
-
-captain queue (2):
-  1. #45 saksijas/harness-app  migration: switchboard/src/switchboard/core/migrations.py
-  2. #47 saksijas/harness-app  stacked on crew/12
-
-sizing: no tick yet
-
-knob trial: none running
-"""
+STATUS = {
+    "ok": True, "version": 1,
+    "drain": {"by": "saksijas", "at": "2026-11-03T20:00:00+00:00", "reason": "night: late"},
+    "stop_all": None, "stop_all_file": "/x/.crew/stop-all", "wip_scope": "lane", "wip_cap": 2,
+    "sessions": [
+        {"id": "builder-00a1b2", "role": "builder", "account": "main",
+         "repo": "saksijas/harness-app", "state": "live", "wip": 1, "cap": 2,
+         "claims": [12], "lane": "builder@main", "seen_at": "2026-11-03T20:00:00+00:00"},
+        {"id": "reviewer-00c3d4", "role": "reviewer", "account": None, "repo": None,
+         "state": "live", "wip": 0, "cap": 2, "claims": [], "lane": "reviewer@-",
+         "seen_at": "2026-11-03T20:00:00+00:00"},
+    ],
+    "lanes": [{"lane": "builder@main", "role": "builder", "account": "main", "wip": 1, "cap": 2}],
+    "captain": [
+        {"position": 1, "number": 45, "repo": "saksijas/harness-app",
+         "reason": "migration: switchboard/src/switchboard/core/migrations.py",
+         "migration": True, "head": "crew/45", "base": "main"},
+        {"position": 2, "number": 47, "repo": "saksijas/harness-app",
+         "reason": "stacked on crew/12", "migration": False, "head": "x", "base": "crew/12"},
+    ],
+}  # fmt: skip
 
 
 @pytest.fixture
@@ -49,32 +58,85 @@ def test_parse_status_reads_flags_sessions_and_captain():
     s = crew.parse_status(STATUS)
     assert s.drain == crew.Flag("saksijas", "2026-11-03T20:00:00+00:00", "night: late")
     assert s.stop_all is None
-    assert [(x.id, x.role, x.account, x.wip, x.cap) for x in s.sessions] == [
-        ("builder-00a1b2", "builder", "main", 1, 2),
-        ("reviewer-00c3d4", "reviewer", "-", 0, 2),
+    assert [(x.id, x.role, x.account, x.wip, x.cap, x.lane) for x in s.sessions] == [
+        ("builder-00a1b2", "builder", "main", 1, 2, "builder@main"),
+        ("reviewer-00c3d4", "reviewer", "-", 0, 2, "reviewer@-"),
     ]
+    assert s.lanes == [crew.Lane("builder@main", "builder", "main", 1, 2)]
+    assert s.wip_scope == "lane" and s.stop_all_file == "/x/.crew/stop-all"
     assert s.captain[0] == crew.CaptainItem(
         1, 45, "saksijas/harness-app",
-        "migration: switchboard/src/switchboard/core/migrations.py",
+        "migration: switchboard/src/switchboard/core/migrations.py", True,
     )  # fmt: skip
     assert s.captain[1].reason == "stacked on crew/12"
 
 
 def test_unparseable_status_is_unavailable():
     with pytest.raises(crew.CrewUnavailable, match="could not read"):
-        crew.parse_status("this is not crew status output\n")
-    bad_row = STATUS.replace("WIP 1/2", "WIP one")
+        crew.parse_status({"ok": True, "version": 2})
+    bad = {**STATUS, "sessions": [{**STATUS["sessions"][0], "wip": "one"}]}
     with pytest.raises(crew.CrewUnavailable):
-        crew.parse_status(bad_row)
+        crew.parse_status(bad)
+    with pytest.raises(crew.CrewUnavailable):
+        crew.parse_status({k: v for k, v in STATUS.items() if k != "captain"})
 
 
 async def test_status_through_the_binary(fake, c):
     fake.set(stop_all={"by": "saksijas", "at": "t", "reason": ""})
     s = await c.status()
     assert s.drain is None and s.stop_all == crew.Flag("saksijas", "t", None)
+    assert s.stop_all_file == str(fake.flag_file)
+    assert fake.commands()[-1] == ["status", "--json"]
     fake.set(garbage=True)
-    with pytest.raises(crew.CrewUnavailable):
+    with pytest.raises(crew.CrewUnavailable, match="could not read"):
         await c.status()
+
+
+async def test_check_allowed_and_refused_with_codes(fake, c):
+    got = await c.check("builder", "main")
+    assert got == crew.Check("lane", "builder@main", 0, 2)
+    assert fake.commands()[-1] == [
+        "check",
+        "--role",
+        "builder",
+        "--account",
+        "main",
+        "--json",
+    ]
+    fake.set(sessions=[{"id": "b1", "role": "builder", "account": "main", "wip": 2}])
+    with pytest.raises(crew.CrewRefusal) as e:
+        await c.check("builder", "main")
+    assert e.value.code == "wip_cap" and str(e.value).startswith(
+        "2 PRs waiting in lane builder@main"
+    )
+    assert (await c.check()).lane is None  # no lane: the flags only
+    fake.set(drain={"by": "op", "at": "t", "reason": ""})
+    with pytest.raises(crew.CrewRefusal) as e:
+        await c.check()
+    assert e.value.code == "drain"
+
+
+async def test_captain_check(fake, c):
+    got = await c.captain_check(45, "o/r")
+    assert got == crew.CaptainCheck(45, "o/r", False, False, [], False, False)
+    fake.set(captain_rules={"46": ["migration: m.py"]})
+    got = await c.captain_check(46, "o/r", enqueue=True)
+    assert (
+        got.captain
+        and got.migration
+        and got.enqueued
+        and got.reasons == ["migration: m.py"]
+    )
+    assert fake.commands()[-1] == [
+        "captain",
+        "check",
+        "46",
+        "--repo",
+        "o/r",
+        "--enqueue",
+        "--json",
+    ]
+    assert [q.number for q in await c.captain()] == [46]
 
 
 async def test_join_returns_the_session_without_the_hook(fake, c):
@@ -88,19 +150,31 @@ async def test_join_returns_the_session_without_the_hook(fake, c):
 
 async def test_refusal_is_not_unavailable(fake, c):
     sid = await c.join("builder", "main", "o/r")
-    fake.set(refuse={"claim": "2 PRs waiting: review or restack one (`crew status`)"})
+    fake.set(refuse={"claim": "#12 is claimed by session builder-9"})
     with pytest.raises(crew.CrewRefusal) as got:
         await c.claim(sid, 12, "o/r", "sb/t1")
-    assert str(got.value) == "2 PRs waiting: review or restack one (`crew status`)"
+    assert str(got.value) == "#12 is claimed by session builder-9"
     call = fake.calls()[-1]
     assert call["session"] == sid
-    assert call["argv"] == ["claim", "12", "--repo", "o/r", "--branch", "sb/t1"]
+    assert call["argv"] == [
+        "claim",
+        "12",
+        "--repo",
+        "o/r",
+        "--branch",
+        "sb/t1",
+        "--json",
+    ]
 
 
 async def test_broken_and_missing_are_unavailable(fake, c, tmp_path):
     fake.set(broken=True)
     with pytest.raises(crew.CrewUnavailable, match="exit 1"):
         await c.drain("x")
+    fake.set(broken=False, unavailable=True)  # crew v1.1 exit 3: cannot decide
+    with pytest.raises(crew.CrewUnavailable, match=r"exit 3.*store unavailable"):
+        await c.check("builder", "main")
+    fake.set(unavailable=False)
     gone = crew.Crew(CrewSettings(enabled=True, bin=tmp_path / "nope"))
     with pytest.raises(crew.CrewUnavailable, match="cannot run"):
         await gone.status()
@@ -133,7 +207,7 @@ async def test_env_is_only_the_five_names(fake, c, monkeypatch):
         assert "SWITCHBOARD_TELEGRAM_TOKEN" not in call["env"]
     assert calls[0]["session"] is None
     assert calls[-1]["session"] == sid
-    assert calls[-1]["argv"] == ["stop", "--reason", "done"]
+    assert calls[-1]["argv"] == ["stop", "--reason", "done", "--json"]
     assert "HOME" in os.environ
 
 
@@ -146,9 +220,24 @@ async def test_controls_and_captain(fake, c):
     await c.stop_all(off=True)
     assert fake.state["stop_all"] is None
     assert await c.captain() == []
-    fake.set(captain=[{"number": 45, "repo": "o/r", "reason": "migration: m.py"}])
-    assert await c.captain() == [crew.CaptainItem(1, 45, "o/r", "migration: m.py")]
+    fake.set(captain=[{"number": 45, "repo": "o/r", "reason": "migration: m.py",
+                       "migration": True}])  # fmt: skip
+    assert await c.captain() == [
+        crew.CaptainItem(1, 45, "o/r", "migration: m.py", True)
+    ]
 
 
 def test_version_sync(fake, c):
-    assert c.version_sync() == "crew 0.1.0"
+    assert c.version_sync() == "crew 0.1.1"
+    fake.set(version="crew 0.1.0")
+    with pytest.raises(
+        crew.CrewUnavailable, match=r"too old: Switchboard needs crew v1\.1"
+    ):
+        c.version_sync()
+
+
+def test_stop_all_file_follows_crew_home(fake, c, monkeypatch):
+    assert c.stop_all_file() == fake.home / "stop-all"
+    monkeypatch.setenv("HOME", "/h")
+    home_default = crew.Crew(CrewSettings(enabled=True, bin=fake.bin))
+    assert str(home_default.stop_all_file()) == "/h/.crew/stop-all"
