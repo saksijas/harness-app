@@ -79,6 +79,10 @@ box diagram, file references), a Read, an Edit, a Bash call with 20 KB of
 output (served as a preview) and a closing line; and one whose run said 2000
 messages. `POST /_test/workspace_say {run_id, text}` appends an assistant
 row, as the runtime's message callback writes it.
+047 Task 8: `POST /_test/jam_world` -> `{phone|desktop: {jam, jamTitle,
+jamRun, archived, archivedTitle, archivedRun, output}}`: per browser project,
+an idle jam with a few turns (hostile text in one), a published spec at v2 and
+a note, and an archived jam (rows only).
 workspace Task 7: `POST /_test/workspace_control_world` -> `{phone|desktop:
 {composed, agent, agentRun, agentTitle}}`: per browser project, a composed
 task (admitted as the dashboard admits one, with the slug read stubbed:
@@ -674,6 +678,85 @@ def seed_transcripts(core: Core, state: Path) -> dict[str, dict[str, str]]:
 
 
 # end workspace Task 6
+
+
+# 047 Task 8: the Jam place (web-ui/e2e/look-jam.spec.ts)
+JAM_HOSTILE = "<script>alert(1)</script> [click](javascript:alert(1))"
+
+
+def seed_jams(core: Core) -> dict[str, dict[str, str]]:
+    """{who: {jam, title, run, archived, archivedTitle, output}}: per browser
+    project, an idle jam whose run said a few turns (one with hostile text)
+    and has a spec at v2 (published, with a PR link) and a note at v1; and an
+    archived jam. Rows only: no checkout, no runtime."""
+    from switchboard.core import transcript
+    from switchboard.jams import store as jam_store
+
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        named = (("jam", f"Queue priorities {who}"), ("archived", f"Old idea {who}"))
+        for name, title in named:
+            task = core.create_task(title, "app", mode="plan", origin="jam")
+            with core.tx():
+                jam = jam_store.insert_jam_tx(
+                    core, jam_id=None, task_id=task.id, repo="app", title=title,
+                    base_sha="9f3c2b1a77d04e5f8a6b1c2d3e4f5a6b7c8d9e0f",
+                )  # fmt: skip
+            ids[name] = jam.jam_id
+            ids[f"{name}Title"] = title
+            rid = f"r_look_jam_{name}_{who}"
+            now = core.now()
+            with core.tx():
+                core.conn.execute(
+                    "INSERT INTO runs (id, task_id, runtime, role, account,"
+                    " worktree, branch, status, session_id, last_activity_at,"
+                    " created_at) VALUES (?, ?, 'claude', 'plan', 'claude-a',"
+                    " NULL, '', 'idle', ?, ?, ?)",
+                    (rid, task.id, f"sess-{rid}", now, now),
+                )
+            ids[f"{name}Run"] = rid
+            for kind, body, source in (
+                ("user", "Should the queue have priorities?", "operator"),
+                ("assistant", "Two levels would do. " + JAM_HOSTILE, None),
+                ("user", "Write it up.", "operator"),
+                ("assistant", "| level | use |\n|---|---|\n| high | deploys |", None),
+            ):
+                made = transcript.text_body(body)
+                transcript.append(core, rid, kind, made, source=source)
+            if name == "archived":
+                with core.tx():
+                    jam_store.archive_tx(core, jam.jam_id)
+                continue
+            with core.tx():
+                v1 = jam_store.add_output_tx(
+                    core, jam_id=jam.jam_id, kind="spec", title="Queue priorities",
+                    slug="queue-priorities",
+                    markdown="# Queue priorities\n\n## 1. Intent\n\nTwo levels.\n",
+                )  # fmt: skip
+                jam_store.add_output_tx(
+                    core, jam_id=jam.jam_id, kind="spec", title="Queue priorities",
+                    slug="queue-priorities", output_id=v1.output_id,
+                    markdown=(
+                        "# Queue priorities\n\n## 1. Intent\n\nTwo levels, high "
+                        "and normal.\n\n<img src=x onerror=alert(2)>\n"
+                    ),
+                )  # fmt: skip
+                jam_store.set_published_tx(
+                    core, v1.output_id, 2, pr_url="https://github.com/octo/app/pull/7",
+                    branch=f"sb/jam-{jam.jam_id}-{v1.output_id}",
+                    path="docs/superpowers/specs/2026-11-03-queue-priorities-design.md",
+                )  # fmt: skip
+                jam_store.add_output_tx(
+                    core, jam_id=jam.jam_id, kind="note", title="Why priorities",
+                    slug="why-priorities", markdown="# Why\n\nDeploys first.\n",
+                )  # fmt: skip
+            ids["output"] = v1.output_id
+        out[who] = ids
+    return out
+
+
+# end 047 Task 8
 
 
 # workspace Task 7
@@ -1294,6 +1377,17 @@ def make_app(port: int, state: Path) -> FastAPI:
         if not transcripts:
             transcripts.update(seed_transcripts(core, state))
         return transcripts
+
+    # 047 Task 8
+    jam_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/jam_world")
+    async def jam_world() -> dict[str, dict[str, str]]:
+        if not jam_rows:
+            jam_rows.update(seed_jams(core))
+        return jam_rows
+
+    # end 047 Task 8
 
     @control.post("/workspace_say")
     async def workspace_say(body: dict[str, Any]) -> dict[str, int]:

@@ -24,6 +24,7 @@ import { TaskDetail } from "./pages/TaskDetail";
 import { Worktrees } from "./pages/Worktrees"; // Pair Task 23
 import { Feed } from "./pages/Feed"; // Pair Task 21
 import { Workspace } from "./pages/Workspace"; // workspace Task 5
+import { Jam } from "./pages/Jam"; // 047 Task 8
 
 // repolish Task 4
 function Redirect({ to }: { to: string }) {
@@ -55,6 +56,9 @@ export function App() {
         <Route path="/workspace/s/:runId" element={<Workspace />} />
         <Route path="/workspace/w/:key" element={<Workspace />} />
         {/* end workspace Task 5 */}
+        {/* 047 Task 8: Jam, two panes (a new jam, or a stored one) */}
+        <Route path="/jam" element={<Jam />} />
+        <Route path="/jam/:jamId" element={<Jam />} />
         <Route path="/inbox" element={<Redirect to="/" />} />
         <Route path="/agents" element={<ToTasksMoving />} />
         <Route path="/questions" element={<Redirect to="/" />} />
