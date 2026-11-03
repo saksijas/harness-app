@@ -36,7 +36,7 @@ Shown on **Home** as a **Scorecard** tile next to the Gate tile (only while crew
 
 **Metric names** for crew: `switchboard.gate_passed`, `switchboard.gate_total`, `switchboard.gate_rate` (k/n, 0 when n is 0), `switchboard.merged`, `switchboard.fix_rounds`, `switchboard.findings.<class>`, `switchboard.restacks`, `switchboard.conflicts`, `switchboard.stops.<code>`, `switchboard.interrupts`, `switchboard.tokens_per_merged_pr`, `switchboard.time_to_merge_min`. A row with no value (nothing merged) is not sent. Names are lowercased and every character crew's name pattern refuses becomes `_` (`stops.error:failed` → `stops.error_failed`, `rotate:context` → `rotate_context`).
 
-**Reported nightly:** the job `scorecard_report` (the existing jobs runner, every 15 minutes, registered only with crew on) sends today's metrics once per UTC day from 22:30 UTC, half an hour before crew's learner runs at 23:00. kv `scorecard.reported_day` holds the last day sent. A metric crew refuses or cannot take is logged and the day is not marked, so the next pass tries again; a day that was never sent before midnight is not sent later (crew has already learnt it).
+**Reported nightly:** the job `scorecard_report` (the existing jobs runner, every 15 minutes, registered only with crew on) sends today's metrics once per UTC day from 22:30 UTC, half an hour before crew's learner runs at 23:00. kv `scorecard.reported_day` holds the last day sent. crew down: the day is not marked, so the next pass tries again. A metric crew refuses is logged and the day is still marked (a refusal does not change on a retry; E1). A day that was never sent before midnight is not sent later (crew has already learnt it).
 
 ## 2. The knob registry (`core/knobs.py`)
 
@@ -60,7 +60,8 @@ A knob without a signal is registered (crew lists it, a later signal can be adde
 **One read function.** `knobs.value(core, config, key)` is the only way code reads a knob's value:
 1. crew off, or the key not a knob: the config value;
 2. pinned: the config value;
-3. otherwise the value crew last gave for it (kv `knobs.crew.<key>`, written by the sync), if it is the config value's type and inside the bounds or choices; anything else: the config value.
+3. the config value outside the knob's bounds: the config value (crew refuses to register it, so it is never tuned; the card says `default outside bounds`; E2);
+4. otherwise the value crew last gave for it (kv `knobs.crew.<key>`, written by the sync), if it is the config value's type and inside the bounds or choices; anything else: the config value.
 
 It is synchronous (one kv read), so the read sites do not change shape. A read site that has only `Settings` (no Core) gets a value passed in by its caller.
 
@@ -84,7 +85,7 @@ It is synchronous (one kv read), so the read sites do not change shape. A read s
 
 `core/protocol.py` loads and validates it (relative paths inside the repo, no duplicates, `version` ≥ 1, an eval set name per file) and matches a PR's changed files to rule files. A test keeps the manifest valid and every path real. A rule PR that changes a rule file also bumps `version` (the manifest says so; Switchboard does not enforce it).
 
-**The proposal watcher** is the job `protocol_proposals` (every 30 minutes, crew on only). For each configured repo with a `github:` slug it lists open PRs (`gh pr list --state open --json number,url,headRefName,headRefOid,files`). A PR is crew's rule proposal when its head branch starts `crew/proposal-`. For each new head of such a PR it:
+**The proposal watcher** is the job `protocol_proposals` (every 30 minutes, crew on only). For each configured repo with a `github:` slug, it reads the manifest from the repo's local checkout (`<repo.path>/docs/protocol/protocol.yaml`; none: the comment says so; E3) and lists open PRs (`gh pr list --state open --json number,url,headRefName,headRefOid,files`). A PR is crew's rule proposal when its head branch starts `crew/proposal-`. For each new head of such a PR it:
 1. adds the label `protocol` (creating the label once per repo with `gh label create --force`);
 2. matches its changed files to the manifest;
 3. no rule file changed: posts one comment "touches no protocol file, so no eval ran" (crew v1.1's proposals only add `docs/proposals/…`; see the follow-ups);
