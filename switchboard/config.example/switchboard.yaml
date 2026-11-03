@@ -454,6 +454,17 @@ sandbox:
 #   # tokens) to count Codex cost toward the cap; without it a task's cost is
 #   # marked incomplete. Off by default:
 #   # codex_usd_per_mtok: {input: 1.25, cached_input: 0.125, output: 10.0}
+#   # 056: fleet spend caps per UTC day and week (Monday on), all agents
+#   # together. Crossing one drains crew (crew off: Core holds new starts);
+#   # work in flight goes on; lift it on Home. 0 is off.
+#   daily_usd: 0
+#   weekly_usd: 0
+#   # The model frugal mode gives helpers, the PR judge, the labeller and Ask.
+#   frugal_model: claude-haiku-5-5
+# # 056: frugal | normal | wild. Frugal: the cheaper model above and no
+# # spare-quota jobs; wild: spare-quota jobs may use the whole weekly window.
+# # The Home switch overrides it until you pick "Use config".
+# budget_mode: normal
 # hooks:
 #   # Event hooks run your script when something happens. The command is an
 #   # absolute path to a regular file owned by root or the daemon user, not
