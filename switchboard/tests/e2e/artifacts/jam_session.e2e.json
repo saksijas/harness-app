@@ -35,17 +35,33 @@
     "step": "second message"
   },
   {
-    "recap": true,
+    "opened": "resume",
     "run": "r2",
-    "step": "no account, then a new run"
+    "step": "no account, then the stored session"
   },
   {
-    "new_run": "r3",
+    "opened": "start",
+    "run": "r3",
+    "step": "account moved",
+    "system": [
+      "continued in a new session"
+    ]
+  },
+  {
+    "opened": "start",
+    "run": "r4",
+    "step": "resume failed",
+    "system": [
+      "continued in a new session"
+    ]
+  },
+  {
+    "new_run": "r5",
     "step": "idle stop",
-    "stopped": "r2"
+    "stopped": "r4"
   },
   {
-    "status": "cancelled",
-    "step": "archived"
+    "runs": 6,
+    "step": "archived and back"
   }
 ]

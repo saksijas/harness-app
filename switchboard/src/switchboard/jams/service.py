@@ -34,7 +34,6 @@ TEXT_MAX = 20_000
 TITLE_MAX = 60
 IDLE_STOP_DAYS = 7
 LIVE = ("starting", "running", "waiting", "idle")
-CLOSED_TASK = ("done", "cancelled")
 ARCHIVED = "this jam is archived"
 REPO_GONE = "repo {alias} is not in the config any more; the jam is read-only"
 
@@ -192,13 +191,26 @@ async def deliver(manager: Any, jam_id: str, message_id: str, *, kind: str) -> N
 
 
 async def archive(manager: Any, jam_id: str) -> Jam:
-    """Stop the run, release the checkout (closing the task), hide the jam."""
+    """Stop the run and release the checkout; the jam moves to Archived,
+    read-only until `unarchive` (operator 2026-11-03). The task stays open:
+    nothing stored is lost, and the stored session resumes after unarchive."""
     core: Core = manager.core
     jam = store.get(core, jam_id)
-    if core.get_task(jam.task_id).status not in CLOSED_TASK:
-        await manager.close_task(jam.task_id, "cancelled")
+    run = current_run(core, jam)
+    if run is not None and run.status not in ("done", "stopped"):
+        await manager.stop(run.id)
+    await release_checkout(manager, jam)
     with core.tx():
         store.archive_tx(core, jam.jam_id)
+    return store.get(core, jam.jam_id)
+
+
+async def unarchive(manager: Any, jam_id: str) -> Jam:
+    core: Core = manager.core
+    jam = store.get(core, jam_id)
+    with core.tx():
+        store.unarchive_tx(core, jam.jam_id)
+        store.touch_tx(core, jam.jam_id)
     return store.get(core, jam.jam_id)
 
 

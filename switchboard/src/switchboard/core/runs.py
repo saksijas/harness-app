@@ -853,17 +853,55 @@ class RunManager:
         self.core.set_task_worktree(task.id, str(path), "")
         return path, ""
 
-    def _jam_prompt(self, jam: Any, run_id: str) -> str:
-        """The first prompt of a jam run; the messages it carries are this
-        run's from now on."""
-        from switchboard.jams import prompt as jam_prompt
+    def _jam_previous(self, task_id: str, run_id: str | None = None) -> Any:
+        """The jam's newest earlier run that opened a session, or None."""
+        for r in self.core.list_runs(task_id=task_id):
+            if r.id != run_id and r.session_id:
+                return r
+        return None
+
+    def _jam_open(self, jam: Any, run: Run) -> tuple[str, str | None, list[Any]]:
+        """(the prompt, the session to resume or None, the messages it
+        carries). The messages no run got yet are this run's from now on.
+        Operator 2026-11-03: the jam's stored session is resumed when the run
+        landed on the account that holds it; else (or the first time) a fresh
+        session starts with Core's seed."""
         from switchboard.jams import store as jam_store
 
         pending = jam_store.undelivered(self.core, jam.jam_id)
-        text = jam_prompt.first_prompt(self.core, jam, pending)
         with self.core.tx():
-            jam_store.deliver_tx(self.core, [m.id for m in pending], run_id)
-        return text
+            jam_store.deliver_tx(self.core, [m.id for m in pending], run.id)
+        # the jam's stored conversation shows what this run was given
+        for m in pending:
+            who = "operator" if m.kind == "operator" else "core"
+            self._transcribe(run.id, "user", m.text, source=who)
+        prev = self._jam_previous(run.task_id, run.id)
+        same = prev is not None and prev.account == run.account
+        if prev is not None and same and prev.runtime == run.runtime:
+            from switchboard.jams.prompt import REOPENED
+
+            text = "\n\n".join(m.text for m in pending) or REOPENED
+            return text, prev.session_id, pending
+        text = self._jam_fresh(jam, run.id, pending, continued=prev is not None)
+        return text, None, pending
+
+    def _jam_fresh(
+        self, jam: Any, run_id: str, pending: list[Any], *, continued: bool
+    ) -> str:
+        """Core's seeded first prompt; `continued`: the jam had a session
+        before, and the transcript says it went on in a new one."""
+        from switchboard.jams import prompt as jam_prompt
+
+        if continued:
+            self._transcribe(run_id, "system", jam_prompt.CONTINUED, source="core")
+            self.core.record_event("run", run_id, "jam.continued_fresh")
+        return jam_prompt.first_prompt(self.core, jam, pending, exclude_run=run_id)
+
+    def _jam_clear_session(self, run_id: str) -> None:
+        with self.core.tx():
+            self.core.conn.execute(
+                "UPDATE runs SET session_id = NULL WHERE id = ?", (run_id,)
+            )
 
     # end 047 Task 2
 
@@ -1804,6 +1842,10 @@ class RunManager:
                 if launch is not None
                 else snap.preferred_accounts
             )
+            # 047 Task 3: a jam goes back to the account that holds its session
+            if jam is not None and (prev := self._jam_previous(task_id)) is not None:
+                preferred = (prev.account, *preferred)
+            # end 047 Task 3
             excluded = launch.exclude_accounts if launch is not None else ()
             # P1 Task 7: a pinned start excludes every other account
             if account is not None:
@@ -2008,8 +2050,13 @@ class RunManager:
             text = core_text = prompt_for(self.core, agent)
         # end 031 Task 6
         # 047 Task 2: Core's jam prompt with what no run got yet (plan D3)
+        jam_pending: list[Any] = []
         if jam is not None and prompt is None:
-            text = core_text = self._jam_prompt(jam, run.id)
+            text, jam_resume, jam_pending = self._jam_open(jam, run)
+            core_text = text
+            if jam_resume is not None:  # operator 2026-11-03: the stored session
+                resume = jam_resume
+                self.core.set_session(run.id, jam_resume)
         # end 047 Task 2
         if launch is not None:
             text = launch.prompt
@@ -2073,7 +2120,21 @@ class RunManager:
                     source=skip_permissions_source(self.config, task.repo),
                 )  # fmt: skip
             # end skip permissions
-            if resume:
+            if resume and jam is not None:
+                # 047 Task 3: a session that cannot be resumed continues in a
+                # fresh one, seeded from what is stored (nothing is lost)
+                try:
+                    await self.runtimes[runtime].resume(spec, text)
+                except RunRefused:
+                    raise
+                except Exception:
+                    log.warning("jam run %s could not resume; fresh session", run.id)
+                    text = self._jam_fresh(jam, run.id, jam_pending, continued=True)
+                    self._jam_clear_session(run.id)
+                    spec = self._open_spec(self.core.get_run(run.id))
+                    await self.runtimes[runtime].start(spec, text)
+                # end 047 Task 3
+            elif resume:
                 await self.runtimes[runtime].resume(spec, text)
             else:
                 await self.runtimes[runtime].start(spec, text)

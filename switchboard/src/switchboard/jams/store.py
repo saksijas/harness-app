@@ -161,6 +161,11 @@ def archive_tx(core: Core, jam_id: str) -> None:
     )
 
 
+def unarchive_tx(core: Core, jam_id: str) -> None:
+    _in_tx(core, "unarchive_tx")
+    core.conn.execute("UPDATE jams SET archived_at = NULL WHERE jam_id = ?", (jam_id,))
+
+
 # --- messages ----------------------------------------------------------------------
 
 

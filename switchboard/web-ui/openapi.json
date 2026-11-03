@@ -5164,6 +5164,13 @@
             ],
             "title": "Run Id"
           },
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
           "state": {
             "anyOf": [
               {
@@ -5179,6 +5186,7 @@
         "required": [
           "jam",
           "run_id",
+          "run_ids",
           "state",
           "distilling",
           "outputs"
@@ -16100,6 +16108,61 @@
           }
         },
         "summary": "Send Message"
+      }
+    },
+    "/api/jams/{jam_id}/unarchive": {
+      "post": {
+        "operationId": "unarchive_jam_api_jams__jam_id__unarchive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "jam_id",
+            "required": true,
+            "schema": {
+              "title": "Jam Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unarchive Jam"
       }
     },
     "/api/linear": {

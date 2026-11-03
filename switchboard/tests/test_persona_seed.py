@@ -203,7 +203,8 @@ def test_every_fallback_name_taken_skips_the_preset_with_a_warning(
         )
     with caplog.at_level("WARNING"):
         assert seed_personas(core) == [  # P2c Task 3: *HELPERS
-            "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout", *PAIR, "Jam"  # 047
+            "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout", *PAIR,
+            "Jam",  # 047 Task 2
         ]  # fmt: skip
     assert any("planner" in r.getMessage() for r in caplog.records), caplog.records
     assert not any(p.seed_key == "planner" for p in persona_store.list_personas(core))

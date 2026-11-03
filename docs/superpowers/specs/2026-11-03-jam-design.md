@@ -16,6 +16,7 @@ In the operator's words: *"I wanna have an open chat where I chat with agent or 
 | How output comes out | **Distil on click**: free chat; a button asks the agent to write a spec, note or roadmap item from the whole thread; the draft is revised by chatting and published by Core. |
 | Draft or PR | A draft in the app until the operator clicks **Publish**; Publish opens a PR. |
 | Spec format | The format of `docs/superpowers/specs/` (the Planner's input), so a spec can go straight to a composed delivery. |
+| Jams on the side (operator, 2026-11-03) | *"After jamming I wanna be able to have it on the side, so chat can be always clean (like a new session) and when I click on the jam session again it pulls out the session that we stored."* Jam is two panes: a sidebar of stored jams and, on the right, a clean new-jam screen whenever Jam is opened. Reopening a jam loads its stored transcript and outputs and resumes its stored agent session (§4, §8). |
 
 **Success looks like:** the operator opens a jam on a repo, talks for 10 to 30 minutes, clicks **Spec**, revises it twice in chat, clicks **Publish** and gets a PR with one markdown file. Nothing appeared in the orchestrator chat, and no other agent was started or steered.
 
@@ -72,7 +73,8 @@ A jam's runs are the runs of its task, as for any task, so 048's Agents list and
 - **Tools:** the read-only profile (`runtimes/tool_profiles.py` `READ_ONLY_TOOLS`). No Write or Edit, no web tools, no `Task` subagents, no gh, no credentials, no MCP (049 adds MCP later). Egress: none beyond the model API.
 - **Persona:** a new seed persona `jam` in `personas_seed.yaml`: a thinking partner for one repo. It reads the code to ground its answers, says when it has not checked something, proposes alternatives, and never claims to have changed anything.
 - **Account:** chosen by the capacity scheduler like any run; a limit moves the run to another account (existing behaviour).
-- **Lifecycle:** after each turn the run is `idle`. The operator's next message resumes the same session. **Archive** stops the run and releases the checkout. A jam with no message for 7 days is stopped (not archived) and its checkout released; a new message re-creates the checkout at the same `base_sha` and resumes.
+- **Lifecycle:** after each turn the run is `idle`, and the operator's next message goes to the same session. A run that ended (Stop, Archive, the idle stop, a restart, an account limit) is followed by a new run that **resumes the stored runtime session** (the previous run's session id) on the account that holds it; the scheduler prefers that account. **Archive** stops the run and releases the checkout; the jam is read-only in the Archived group until **Unarchive** (the task stays open, nothing is deleted). A jam with no message for 7 days is stopped (not archived) and its checkout released; a new message re-creates the checkout at the same `base_sha` and resumes.
+- **Resume fallback (operator, 2026-11-03):** when the stored session cannot be resumed (the account that holds it is out, the runtime refuses the session id, its files are gone), Core starts a fresh session of the jam persona, seeded with Core's recap of the stored transcript (the last 40 turns, at most 60 KB, fenced `jam_recap`) and the latest version of the newest 3 drafts (fenced `jam_draft`), then the waiting messages. The transcript of that run starts with one system line, "continued in a new session". Nothing stored is lost.
 - **Prompts:** the operator's messages go in as the operator's (the existing `[operator]` source). Nothing from the orchestrator reaches a jam.
 
 ## 5. Distil and revise
@@ -110,26 +112,28 @@ Core validates the reply (pydantic in `workflow/schemas.py`, same pattern as `pl
 |---|---|
 | `POST /jams` `{repo, title?}` | create the jam, its task and checkout; does not start a run until the first message |
 | `GET /jams?repo=&archived=` | list, newest activity first, with state word and last line |
-| `GET /jams/{id}` | the jam, its current run id, and its outputs (latest version of each) |
+| `GET /jams/{id}` | the jam, its current run id, `run_ids` (every run, oldest first: the stored conversation is their transcripts in order, through `/runs/{id}/transcript`), and its outputs (latest version of each) |
 | `POST /jams/{id}/messages` `{text, revising?: output_id}` | start or resume the run with the operator's turn |
 | `POST /jams/{id}/distil` `{kind}` | the distil turn of §5 |
 | `GET /jams/{id}/outputs/{output_id}/versions` | all versions |
 | `POST /jams/{id}/outputs/{output_id}/publish` `{version}` | §6 publish |
 | `POST /jams/{id}/outputs/{output_id}/send` `{version}` | §6 send as task |
 | `POST /jams/{id}/refresh` | §4 refresh to latest main |
-| `POST /jams/{id}/archive` | stop the run, release the checkout, hide the jam |
+| `POST /jams/{id}/archive` | stop the run, release the checkout, move the jam to Archived (read-only) |
+| `POST /jams/{id}/unarchive` | back to the active list; the next message resumes the stored session |
 
 The transcript, its stream and Stop are the existing `/runs/{run_id}/...` endpoints. All writes check same-origin (`web/auth.py`), like every other write.
 
 ## 8. UI
 
-- **Nav:** a **Jam** entry beside Chat.
-- **Jam list:** grouped by repo; each row has title, state dot, age, last line, and output chips (`spec v3 · PR`). **New jam** opens a repo picker and an optional title.
-- **Jam view:**
-  - left: the Workspace transcript component in the terminal style of 048 (`●` agent lines, tool lines folded, monospace tables), with a `❯` composer. Until 048 ships it uses the current hybrid style.
-  - right: the **Outputs** panel: the three distil buttons, the latest draft rendered as markdown, version picker, diff, **Publish**, **Send as task**, **Download .md**, and the PR link once published.
-  - header: repo, `base_sha` (short) with **Refresh to latest main**, account, state word, **Stop**, **Archive**.
-- **Phone:** the Outputs panel becomes a second tab; the composer stays at the bottom.
+- **Nav:** a **Jam** entry beside Chat. Jam is a two-pane place (operator, 2026-11-03).
+- **Sidebar (left):** the stored jams, newest activity first, grouped by repo, with a search box (title and last line), each row's state dot and output chips (`spec v3 · PR`). **New jam** sits at its top. Archived jams are in a collapsed **Archived** group at the bottom, still clickable, read-only until **Unarchive**. There is no separate list page.
+- **Right pane, new jam:** opening Jam (the nav, or New jam) always shows a clean new-jam screen: a repo picker and an empty `❯` composer. The first message creates the jam (`POST /jams`, then the message) and it appears in the sidebar at once; the URL becomes `/jam/<id>`.
+- **Right pane, a stored jam:** clicking a sidebar row loads that jam's stored transcript (every run of its task, oldest first, each message a run was given included, with the dim "continued in a new session" lines) and its Outputs panel; the URL is `/jam/<id>` (bookmarkable). The next message resumes its stored session (§4).
+  - the transcript in the terminal style of 048 (`●` agent lines, tool lines folded, monospace tables), with a `❯` composer; until 048 ships it uses the current hybrid style.
+  - the **Outputs** panel: the three distil buttons, the latest draft rendered as markdown, version picker, diff, **Publish**, **Send as task**, **Download .md**, and the PR link once published.
+  - header: repo, `base_sha` (short) with **Refresh to latest main**, account, state word, **Stop**, **Archive** / **Unarchive**.
+- **Phone:** the sidebar is a drawer; the Outputs panel is a second tab; the composer stays at the bottom.
 - Every string from the agent is rendered through the existing markdown component (no raw HTML).
 
 ## 9. Errors
@@ -147,6 +151,7 @@ The transcript, its stream and Stop are the existing `/runs/{run_id}/...` endpoi
 ## 10. Tests
 
 - **E2E worlds** (fake runtime, fake gh), with committed artifacts as for the Workspace slices:
+  0. the session: the first message starts a detached read-only run; a message while idle goes to the same session; after a stop the next run **resumes the stored session**; with the holding account out, and with a runtime that refuses the session, a fresh session starts seeded with the recap and the drafts and the transcript says "continued in a new session"; archive is read-only until unarchive, which resumes;
   1. create a jam, two chat turns, distil a spec, revise once, publish: one branch, one file at the spec path, one PR, two versions stored;
   2. a bad reply then a good one (one retry), and two bad replies (raw note draft);
   3. secrets in the draft block publish;

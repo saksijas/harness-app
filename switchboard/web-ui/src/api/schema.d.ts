@@ -965,6 +965,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jams/{jam_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Jam */
+        post: operations["unarchive_jam_api_jams__jam_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/linear": {
         parameters: {
             query?: never;
@@ -3979,6 +3996,8 @@ export interface components {
             outputs: components["schemas"]["JamOutputOut"][];
             /** Run Id */
             run_id: string | null;
+            /** Run Ids */
+            run_ids: string[];
             /** State */
             state: string | null;
         };
@@ -8494,6 +8513,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JamSentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_jam_api_jams__jam_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
                 };
             };
             /** @description Validation Error */

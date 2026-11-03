@@ -4,7 +4,8 @@
 - `GET /jams?repo=&archived=`: the list, newest activity first;
 - `GET /jams/{id}`: one jam, its current run and its outputs;
 - `POST /jams/{id}/messages {text}`: the operator's message (202);
-- `POST /jams/{id}/archive`: stop it, release its checkout, hide it.
+- `POST /jams/{id}/archive`: stop it, release its checkout, move it to
+  Archived (read-only); `POST /jams/{id}/unarchive` brings it back.
 
 The transcript, its stream and Stop are the `/runs/{run_id}/...` endpoints.
 404 an unknown jam; 409 archived or its repo gone; 422 an empty or too long
@@ -69,6 +70,9 @@ class JamRowOut(JamOut):
 class JamDetailOut(BaseModel):
     jam: JamOut
     run_id: str | None
+    # every run of the jam, oldest first: its stored conversation is their
+    # transcripts in this order (GET /runs/{id}/transcript)
+    run_ids: list[str]
     state: str | None
     distilling: bool
     outputs: list[JamOutputOut]
@@ -160,6 +164,7 @@ def jams_router(
         return JamDetailOut(
             jam=jam_out(jam),
             run_id=run_id,
+            run_ids=[r.id for r in reversed(core.list_runs(task_id=jam.task_id))],
             state=word,
             distilling=store.open_distil(core, jam.jam_id) is not None,
             outputs=[output_out(o) for o in store.outputs(core, jam.jam_id)],
@@ -184,5 +189,10 @@ def jams_router(
     async def archive_jam(jam_id: str) -> JamOut:
         jam = found(jam_id)
         return jam_out(await service.archive(manager, jam.jam_id))
+
+    @router.post("/jams/{jam_id}/unarchive")
+    async def unarchive_jam(jam_id: str) -> JamOut:
+        jam = found(jam_id)
+        return jam_out(await service.unarchive(manager, jam.jam_id))
 
     return router

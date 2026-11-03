@@ -67,3 +67,22 @@ class JamWorld(World):
     def started(self, jam_id: str) -> list[tuple[Any, str]]:
         ids = {r.id for r in self.runs(jam_id)}
         return [(s, p) for s, p in self.fake("claude").started if s.run_id in ids]
+
+    def resumed(self, jam_id: str) -> list[tuple[Any, str]]:
+        ids = {r.id for r in self.runs(jam_id)}
+        return [(s, p) for s, p in self.fake("claude").resumed if s.run_id in ids]
+
+    def opened(self, run_id: str) -> tuple[str, Any, str]:
+        """("start" or "resume", spec, prompt) of the run's session."""
+        rt = self.fake("claude")
+        for how, rows in (("start", rt.started), ("resume", rt.resumed)):
+            for spec, text in rows:
+                if spec.run_id == run_id:
+                    return how, spec, text
+        raise AssertionError(f"run {run_id} opened no session")
+
+    def system_lines(self, run_id: str) -> list[str]:
+        from switchboard.core import transcript
+
+        rows = self.call(transcript.entries, self.core, run_id)
+        return [r["body"] for r in rows if r["kind"] == "system"]
