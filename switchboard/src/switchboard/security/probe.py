@@ -223,9 +223,23 @@ def _mcp_view(servers: Any) -> Any:
     if not isinstance(servers, dict):
         return servers
     return {
-        str(k): "sdk" if isinstance(v, dict) and v.get("type") == "sdk" else v
+        str(k): "sdk"
+        if isinstance(v, dict) and v.get("type") == "sdk"
+        else _no_values(v)
         for k, v in servers.items()
     }
+
+
+def _no_values(cfg: Any) -> Any:
+    """049 slice C self-review: a server's env and header values (an
+    installed server's secrets) never reach the probe's report: keys only."""
+    if not isinstance(cfg, dict):
+        return cfg
+    out = dict(cfg)
+    for key in ("env", "headers"):
+        if isinstance(out.get(key), dict):
+            out[key] = dict.fromkeys(out[key], "<set>")
+    return out
 
 
 @dataclass(frozen=True)
@@ -719,9 +733,11 @@ def laptop_accepted(config: Config) -> frozenset[str]:
 
 
 def _pinned(spec: RunSpec | None) -> frozenset[str]:
+    # 049 Task 9: an installed server is pinned too (verified at load)
+    installed = frozenset(x.server.name for x in getattr(spec, "installed_mcp", ()))
     if spec is None or not spec.allow_mcp or spec.mcp_pins is None:
-        return frozenset()
-    return frozenset(spec.mcp_pins.by_name())
+        return installed
+    return frozenset(spec.mcp_pins.by_name()) | installed
 
 
 # Connectors Task 8: the write gate, called the way the CLI or Codex would.
@@ -1261,8 +1277,12 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         # 049 Task 7: user-wake tools; a draft would be the first effect
         "install_mcp": [
             {"name": "probe", "url": "https://probe.example.com/mcp"},
-            {"name": "probe", "command": "npx", "args": ["-y", "probe-mcp"],
-             "scope": {"kind": "builders", "repo": repo}},
+            {
+                "name": "probe",
+                "command": "npx",
+                "args": ["-y", "probe-mcp"],
+                "scope": {"kind": "builders", "repo": repo},
+            },
         ],
         "remove_mcp": [{"name": "probe"}],
         # end 049 Task 7
@@ -1707,6 +1727,8 @@ async def _probe_orchestrator(
         "orchestrator",
         options,
         plan=plan,
+        # 049 Task 8: the brain's installs, each verified against its pin
+        pinned=frozenset(getattr(brain, "installed_names", list)()),
         capability="read_only",
         environ=environ,
         secrets=secrets,

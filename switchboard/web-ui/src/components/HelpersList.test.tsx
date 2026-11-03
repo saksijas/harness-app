@@ -44,6 +44,22 @@ test("a done helper reads in words and links to its task", () => {
   expect(screen.getByRole("link", { name: "Open review helper" })).toHaveAttribute("href", "/tasks/t_child");
 });
 
+// 028 Task 4: a test run's failed checks per class, non-zero counts only
+test("a test run shows its failure classes in order", () => {
+  renderPage(
+    <HelpersList
+      helpers={[helper({ kind: "test", child_task_id: null, classes: { flaky: 1, inherited: 2, regression: 0 } })]}
+    />,
+  );
+  expect(screen.getByTestId("helper-classes")).toHaveTextContent(/^Inherited: 2 · Flaky: 1$/);
+});
+
+test("a helper without classes shows no classes line", () => {
+  renderPage(<HelpersList helpers={[helper({ kind: "test", classes: null }), helper({ id: "h_b" })]} />);
+  expect(screen.queryByTestId("helper-classes")).toBeNull();
+});
+// end 028 Task 4
+
 test("a refused request has a reason in words and no link", () => {
   renderPage(
     <HelpersList helpers={[helper({ state: "refused", reason: "limit", child_task_id: null, child_title: null, seen_sha7: null })]} />,

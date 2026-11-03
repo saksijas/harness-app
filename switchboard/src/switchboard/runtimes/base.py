@@ -106,6 +106,13 @@ class RunSpec:
     # session flags, unless allow_mcp and the server is pinned.
     mcp_pins: Any = None
     # end M4S Task 12
+    # 049 Task 9: the run's scope's active MCP installs (core/mcp_installs.
+    # Loaded: the server with its values, its read-only tool names) and the
+    # scope's live pins; the runtime verifies each at open and loads those
+    # that match (Claude only; RunManager._spec).
+    installed_mcp: tuple[Any, ...] = ()
+    installed_pins: Any = None
+    # end 049 Task 9
     # P5a final (ruling R16): the SDK's hard spend limit for this session
     # (`ClaudeAgentOptions.max_budget_usd`); None = no limit. Only Scout's
     # runs carry one: what is left of its weekly budget.

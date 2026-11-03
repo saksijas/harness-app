@@ -4297,6 +4297,10 @@ export interface components {
             child_task_id: string | null;
             /** Child Title */
             child_title: string | null;
+            /** Classes */
+            classes?: {
+                [key: string]: number;
+            } | null;
             /** Created At */
             created_at: string;
             /** Id */

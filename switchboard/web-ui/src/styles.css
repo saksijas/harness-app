@@ -3803,3 +3803,13 @@ main { overflow-wrap: anywhere; }
 /* end 050 Task 3 */
 /* 050 Task 10 */
 .situation-keep-plan { display: flex; gap: var(--s1); align-items: center; margin-top: var(--s2); }
+
+/* 049 Task 10: the MCP install card's key fields and tool list */
+.mcp-secrets { display: grid; gap: var(--s2); margin: var(--s2) 0; }
+.mcp-secret { display: grid; gap: var(--s1); }
+.mcp-secret input { width: 100%; max-width: 32rem; }
+.mcp-secrets button { justify-self: start; }
+.mcp-tools { margin: var(--s2) 0; padding-left: 1.2em; }
+.mcp-error { color: var(--danger, inherit); }
+.mcp-diff ul { margin: var(--s1) 0; padding-left: 1.2em; }
+/* end 049 Task 10 */

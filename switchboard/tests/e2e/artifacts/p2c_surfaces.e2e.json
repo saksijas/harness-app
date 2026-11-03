@@ -43,6 +43,7 @@
         "keys": [
           "child_task_id",
           "child_title",
+          "classes",
           "created_at",
           "id",
           "kind",

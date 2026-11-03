@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException
 from switchboard.config import HelperSettings
 from switchboard.core.models import agent_title
 from switchboard.core.service import Core, NotFound
-from switchboard.helpers import proposals, store
+from switchboard.helpers import check_records, proposals, store  # 028 Task 4
 from switchboard.web.models import (
     HelperActedOut,
     HelperOfOut,
@@ -54,6 +54,12 @@ def helper_rows(core: Core, task_id: str) -> list[HelperOut]:
                 child_title=title,
                 seen_sha7=row.seen_sha[:7] if row.seen_sha else None,
                 created_at=row.created_at,
+                # 028 Task 4
+                classes=(
+                    check_records.class_counts(core.conn, row.id)
+                    if row.kind == "test"
+                    else None
+                ),
             )
         )
     return out
