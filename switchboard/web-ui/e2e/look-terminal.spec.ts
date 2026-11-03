@@ -26,17 +26,24 @@ async function look(page: Page, choice: "auto" | "terminal" | "hybrid") {
   }, choice);
 }
 
+// 051's Chat remounts the thread once the sessions load (its key goes from
+// "current" to the session id), so the probe retries until both are there.
 async function chatProbe(page: Page) {
-  return page.evaluate(() => {
-    const thread = document.querySelector(".chat .messages")!;
-    const mine = document.querySelector('.msg.first[data-role="you"] .msg-mark')!;
-    return {
-      look: document.documentElement.getAttribute("data-look"),
-      font: getComputedStyle(thread).fontFamily,
-      size: getComputedStyle(thread).fontSize,
-      mark: getComputedStyle(mine, "::before").content,
-    };
-  });
+  const read = () =>
+    page.evaluate(() => {
+      const thread = document.querySelector(".chat .messages");
+      const mine = document.querySelector('.msg.first[data-role="you"] .msg-mark');
+      if (!thread || !mine) return null;
+      return {
+        look: document.documentElement.getAttribute("data-look"),
+        font: getComputedStyle(thread).fontFamily,
+        size: getComputedStyle(thread).fontSize,
+        mark: getComputedStyle(mine, "::before").content,
+      };
+    });
+  let got: Awaited<ReturnType<typeof read>> = null;
+  await expect.poll(async () => (got = await read())).not.toBeNull();
+  return got!;
 }
 
 test("auto: terminal on a desktop, hybrid on a phone", async ({ page, request }, info) => {
