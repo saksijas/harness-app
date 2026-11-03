@@ -111,6 +111,9 @@ def test_test_kind_failing(tmp_path, monkeypatch):
     try:
         answer, _, _, row = _round(w, "Queue fix (test fail)")
         assert "unit: failed (exit 3," in answer
+        # 028 Task 3: the base fails the same way, so it is not the builder's
+        assert "- inherited: fails the same way at base" in answer
+        assert "Regressions: 0. Inherited: 1 (" in answer
         assert "lint: passed (exit 0," in answer  # later commands still run
         assert "line 61" not in answer and "line 60" in answer
         assert "line 21" in answer and "line 20\n" not in answer  # last 40 lines

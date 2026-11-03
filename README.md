@@ -127,7 +127,7 @@ milestone has a spec, a plan and an execution record (see the
 - **The PR watcher (Phase 2a):** Core watches every delivery PR in code, with one notice per
   condition and Send to builder as a fix delivery on the PR's branch.
 - **GitHub issues intake (Phase 2b, off by default),** **helper agents** a worker can ask for
-  (Phase 2c), **evals** on frozen tasks (Phase 3) and the **learning loop** on spare quota
+  (Phase 2c; a `test` helper's failed checks are classified against the base commit, 028), **evals** on frozen tasks (Phase 3) and the **learning loop** on spare quota
   (Phase 5a).
 
 **Next:** the [phased follow-up plan](docs/superpowers/followups/README.md). Phase 0 is
