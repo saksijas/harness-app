@@ -834,6 +834,9 @@ def decide(
     skip_permissions: bool = False,  # skip permissions: RunSpec.skip_permissions
     gh: Any = None,  # agents gh: RunSpec.gh (core/agent_gh.GhAccess)
     pair_role: str | None = None,  # agents gh: RunSpec.pair_role
+    # 049 Task 9: the tool ids of installed MCP servers the probe saw as
+    # read-only (RunSpec.installed_mcp): they run without asking (D11)
+    installed_read: frozenset[str] = frozenset(),
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -960,6 +963,12 @@ def decide(
     if rule is not None:
         return rule
     # end Connectors Task 5
+    # 049 Task 9: an installed server's read-only tool (the operator saw the
+    # list on the approve card); its other tools take the paths below (a
+    # helper's, a jam's, are denied; a builder's are asked).
+    if tool_name in installed_read:
+        return Decision("allow")
+    # end 049 Task 9
     # fullaccess: like the operator's own Claude in yolo mode. No per-call
     # audit (noise): the run's `run.runtime.full_access` event is the record.
     if full_access and capability == "build" and not helper and pair is None:
