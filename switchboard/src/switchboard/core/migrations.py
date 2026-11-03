@@ -978,6 +978,30 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 049 Task 1
+    # 028 Task 2: failures classified against the base commit (spec
+    # 2026-11-03-028 §7). 33 is 049's (open PRs #156-#160).
+    (
+        34,
+        (
+            "CREATE TABLE base_checks(repo TEXT NOT NULL, base_sha TEXT NOT NULL,"
+            " cmd_digest TEXT NOT NULL, name TEXT NOT NULL,"
+            " status TEXT NOT NULL CHECK(status IN ('ran','broken')),"
+            " exit_code INTEGER, timed_out INTEGER NOT NULL DEFAULT 0,"
+            " env_cause TEXT, failing_ids_json TEXT, output_sha256 TEXT,"
+            " duration_ms INTEGER, at TEXT NOT NULL,"
+            " PRIMARY KEY(repo, base_sha, cmd_digest))",
+            "CREATE TABLE check_classes("
+            " helper_id TEXT NOT NULL REFERENCES helper_requests(id),"
+            " seq INTEGER NOT NULL, name TEXT NOT NULL, head_sha TEXT NOT NULL,"
+            " base_sha TEXT, class TEXT NOT NULL CHECK(class IN"
+            " ('regression','inherited','flaky','broken','unclassified')),"
+            " head_exit INTEGER, head_timed_out INTEGER NOT NULL DEFAULT 0,"
+            " base_exit INTEGER, confirm_exit INTEGER,"
+            " new_ids_json TEXT, shared_ids_json TEXT, created_at TEXT NOT NULL,"
+            " PRIMARY KEY(helper_id, seq))",
+        ),
+    ),
+    # end 028 Task 2
 ]
 
 
