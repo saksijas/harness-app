@@ -225,6 +225,11 @@ def main(argv: list[str] | None = None) -> int:
 
     gate_cli.add_parsers(sub)
     # end 034 Task 4
+    # 054 Task 1: scorecard [--day] [--json] (scorecard_cli.py).
+    from switchboard import scorecard_cli
+
+    scorecard_cli.add_parsers(sub)
+    # end 054 Task 1
     # P1 Task 7: backlog add|list|move|rm (jobs/backlog.py).
     from switchboard.jobs import backlog as backlog_module
 
@@ -546,6 +551,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "gate":
         return gate_cli.run(args, config)
     # end 034 Task 4
+    # 054 Task 1
+    if args.command == "scorecard":
+        return scorecard_cli.run(args, config)
+    # end 054 Task 1
     # P2 Task 4
     if args.command == "pr":
         return pr_cli.run(args, config)
