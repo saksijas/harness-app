@@ -8,13 +8,18 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **The 034 gate and interrupts per day (034).** Switchboard keeps the gate's eight live checks
+  (034's six plus 030's L1 and L3), each with pass or fail, a note, an evidence link, who and
+  when. You record them on Home's new Gate tab, with Telegram `/gate`, or by telling the
+  orchestrator (on your own message only). A Gate tile on Home shows "Gate k/n" and today's
+  interrupts against the target of 5, with the last 7 days. `switchboard gate` prints the same.
+  Migration 35.
 - **Context hand-off before auto-compact (030).** A composed build agent whose session
   passes `compose.context_handoff_percent` (60 by default, 0 turns it off) of its context
   window is asked once to commit and end its turn with a `RESUME NOTE`. Core then stops
   that run (`rotate:context`) and continues the same agent in a fresh session with its
   own prompt, the diff and the note. Claude reports context use per model call; Codex
   only when its app-server reports the window. At most 5 hand-offs per agent.
-
 - **Install an MCP server from chat (049).** Ask the orchestrator to install one (a URL, a
   command, a pasted `.mcp.json` snippet or an npm/PyPI package; `npx`/`uvx` lines become
   packages Core installs and pins). A card in Chat takes the keys as password fields, lists the
