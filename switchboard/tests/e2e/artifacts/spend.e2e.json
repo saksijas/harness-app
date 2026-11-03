@@ -1,0 +1,52 @@
+{
+  "worlds": {
+    "spend": [
+      {
+        "step": "1 top spenders",
+        "top": [
+          [
+            "Big build",
+            4.0,
+            "reported"
+          ],
+          [
+            "Orchestrator chat",
+            2.5,
+            "reported"
+          ],
+          [
+            "Peer 0",
+            1.0,
+            "reported"
+          ]
+        ],
+        "total": 11.5,
+        "unpriced": 1
+      },
+      {
+        "step": "2 one note for the 4x task",
+        "text": "Big build has cost $4.00, 4.0x the median $1.00 of its kind (manual/code). Nothing was stopped."
+      },
+      {
+        "drain": [
+          "drain",
+          "--reason",
+          "Daily spend cap $10.00 reached",
+          "--json"
+        ],
+        "lifted": true,
+        "run": "running",
+        "step": "3 daily cap drains crew once"
+      },
+      {
+        "builder_model_unchanged": true,
+        "helper_model": "claude-haiku-5-5",
+        "judge_models": [
+          "claude-sonnet-5-5",
+          "claude-haiku-5-5"
+        ],
+        "step": "4 frugal"
+      }
+    ]
+  }
+}

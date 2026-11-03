@@ -27,14 +27,23 @@ def spare_reason(
     """Why a model step on account `alias` may not run now, or None when it may."""
     if alias is None:
         return "no account"
+    # 056 Task 3: the budget mode sizes the window (frugal: closed)
+    from switchboard.core import spend
+
+    limits = spend.window_limits(spend.mode(core))
+    if limits is None:
+        return "budget mode frugal"
+    lead, max_used = limits
+    # end 056 Task 3
     weekly = next(
         (w for w in account_state.get_state(core, alias).usage if w.kind == "weekly"),
         None,
     )
     age = account_state.window_age(core, alias, "weekly", now)
     if weekly is None or not window_open(
-        now, weekly.resets_at, weekly.used_percent, age
-    ):
+        now, weekly.resets_at, weekly.used_percent, age,
+        lead=lead, max_used=max_used,  # 056 Task 3
+    ):  # fmt: skip
         return "no spare quota"
     if delivery_waiting(core):
         return "delivery waiting"

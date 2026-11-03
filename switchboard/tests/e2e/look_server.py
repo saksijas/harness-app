@@ -95,6 +95,9 @@ server waiting for its `Authorization` header; the daemon's probe is a
 fake that lists `search` (read-only) and `create_issue`.
 052 Task 7: `POST /_test/crew_world` turns crew on with the fake crew
 (drained, a two-PR captain queue); `POST /_test/crew_off` turns it off.
+056 Task 7: `POST /_test/spend_world` seeds today's usage, a daily cap with
+its hold and frugal mode for Agents → Spend and Home's Spend card;
+`POST /_test/spend_off` lifts the hold, the cap and the mode.
 054 Task 7: `POST /_test/protocol_world` turns crew on with the fake crew
 for the Scorecard tile and the Knobs card; `POST /_test/protocol_off` turns
 it off.
@@ -857,6 +860,47 @@ def seed_mcp_installs(installer: Any) -> dict[str, dict[str, str]]:
 
 
 # end 049 Task 12
+
+
+# 056 Task 7: Agents → Spend and Home's Spend card
+def seed_spend(core: Core) -> None:
+    """Today's usage: three priced build runs, an unpriced Codex review and
+    an orchestrator chat turn (rows only; their runs ended)."""
+    import itertools
+
+    from switchboard.core import agent_sessions
+
+    n = itertools.count()
+    for title, cost, runtime, account in (
+        ("Add login with a very long title that wraps on a phone", 4.2, "claude",
+         "claude-a"),
+        ("Tidy the queue", 1.1, "claude", "claude-a"),
+        ("Fix the flaky test", 0.6, "claude", "claude-b"),
+        ("Review the login", None, "codex", "codex-a"),
+    ):  # fmt: skip
+        task = core.create_task(title, "app")
+        run = core.create_run(task.id, runtime, "build", account, "/w", "b")
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO run_usage(id, run_id, task_id, runtime, account,"
+                " segment, seq, input_tokens, output_tokens, cache_read_tokens,"
+                " cache_write_tokens, reasoning_tokens, cost_usd, cost_source,"
+                " raw_json, recorded_at) VALUES (?,?,?,?,?,'s',?,?,?,?,?,0,?,?,"
+                " '{}',?)",
+                (f"u_look_spend_{next(n)}", run.id, task.id, runtime, account,
+                 next(n), 40_000, 9_000, 1_200_000, 3_000, cost,
+                 "none" if cost is None else "reported", core.now()),
+            )  # fmt: skip
+            core.conn.execute("UPDATE runs SET status = 'done' WHERE id = ?", (run.id,))
+    chat = agent_sessions.start(
+        core, kind="orchestrator", label="Orchestrator chat", account="claude-b"
+    )
+    agent_sessions.add_usage(
+        core, chat, agent_sessions.Usage(20_000, 2_000, 400_000, 0), 1.9
+    )
+
+
+# end 056 Task 7
 
 
 def seed_agents(core: Core) -> dict[str, dict[str, str]]:
@@ -1758,6 +1802,38 @@ def make_app(port: int, state: Path) -> FastAPI:
         return {"off": True}
 
     # end 054 Task 7
+    # 056 Task 7: `POST /_test/spend_world` seeds today's usage once, sets a
+    # daily cap of $5 with its hold (Core's own: crew is off here) and the
+    # frugal mode from Home; `POST /_test/spend_off` lifts all three, so the
+    # specs after it see no hold and no cap.
+    spend_seeded: dict[str, bool] = {}
+
+    @control.post("/spend_world")
+    async def spend_world() -> dict[str, bool]:
+        from switchboard.core import spend, spend_watch
+
+        if not spend_seeded:
+            seed_spend(core)
+            spend_seeded["done"] = True
+        app.state.manager.config.settings.budget.daily_usd = 5.0
+        used = spend.period_usd(core, "day", core.clock())
+        core.set_kv(spend_watch.STATE_KEY, json.dumps({
+            "kind": "daily", "period": spend_watch.period_of("daily", core.clock()),
+            "used": round(used, 2), "cap": 5.0, "at": core.now(), "drained": False,
+        }))  # fmt: skip
+        spend.set_mode(core, "frugal", by="operator", via="web")
+        return {"seeded": True}
+
+    @control.post("/spend_off")
+    async def spend_off() -> dict[str, bool]:
+        from switchboard.core import spend, spend_watch
+
+        app.state.manager.config.settings.budget.daily_usd = 0.0
+        core.set_kv(spend_watch.STATE_KEY, None)
+        spend.set_mode(core, None, by="operator", via="web")
+        return {"off": True}
+
+    # end 056 Task 7
 
     # 034 Task 7
     gate_rows: dict[str, dict[str, str]] = {}

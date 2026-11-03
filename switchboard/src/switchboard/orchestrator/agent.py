@@ -1313,8 +1313,14 @@ class Orchestrator:
         try:
             if not rec.said and reply.text:
                 rec.assistant(reply.text)  # plan P5
-            if rec.cost_usd:
-                agent_sessions.add_cost(self.core, rec.agent_id, rec.cost_usd)
+            # 056 Task 1: the turn's share of the connection's running totals
+            # (adding each turn's total counted a long chat many times)
+            usage, cost = agent_sessions.running_delta(
+                self.core, agent_sessions.CHAT_USAGE_KEY, reply.session_id,
+                rec.usage, rec.cost_usd, rec.running,
+            )  # fmt: skip
+            agent_sessions.add_usage(self.core, rec.agent_id, usage, cost)
+            # end 056 Task 1
             if reply.session_id:
                 self.core.set_kv(
                     AGENT_CHAT_KEY,
@@ -1359,6 +1365,7 @@ class Orchestrator:
             agent_sessions.finish(
                 self.core, rec.agent_id, status="failed" if failed else "done",
                 cost_usd=rec.cost_usd, error=error,
+                usage=rec.usage,  # 056 Task 1
             )  # fmt: skip
         except Exception:
             log.exception("the wake's end was not registered")

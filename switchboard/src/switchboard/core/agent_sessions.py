@@ -15,6 +15,7 @@ the list. Bodies go through `core/transcript.py`'s `text_body`/`tool_body`
 into a turn: the Recorder and the orchestrator's use of it log instead.
 """
 
+import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -22,6 +23,7 @@ from datetime import datetime
 from typing import Any
 
 from switchboard.core import transcript
+from switchboard.core.model_call import Usage, result_usage  # 056 Task 1
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import iso
 from switchboard.steps import clean
@@ -118,13 +120,21 @@ def finish(
     status: str,
     cost_usd: float | None = None,
     error: str | None = None,
+    usage: Usage | None = None,  # 056 Task 1
 ) -> None:
     """End a running session (`done` or `failed`); an ended one stays as it
-    was."""
+    was. 056: a reported cost or usage is also its `agent_usage` row."""
     if status not in ("done", "failed"):
         raise ValueError(f"not an end status: {status}")
     line = clean(error)[:ERROR_MAX] if error else None
     with core.tx():
+        if usage is not None or cost_usd is not None:
+            running = core.conn.execute(
+                "SELECT 1 FROM agent_sessions WHERE id = ? AND status = 'running'",
+                (agent_id,),
+            ).fetchone()
+            if running is not None:
+                _usage_row(core, agent_id, usage, cost_usd)
         cur = core.conn.execute(
             "UPDATE agent_sessions SET status = ?, ended_at = ?, error = ?,"
             " cost_usd = COALESCE(?, cost_usd) WHERE id = ? AND status = 'running'",
@@ -132,6 +142,82 @@ def finish(
         )
         if cur.rowcount:
             core._event("agent", agent_id, "agent.ended", status=status)
+
+
+# 056 Task 1: one `agent_usage` row per model call or turn (spec D1, D2)
+CHAT_USAGE_KEY = "agents.chat_usage"
+
+
+def _usage_row(
+    core: Core, agent_id: str, usage: Usage | None, cost_usd: float | None
+) -> None:
+    """Inside a transaction: the row, the session's columns copied in."""
+    s = get(core, agent_id)
+    u = usage.counts() if usage is not None else (None, None, None, None)
+    core.conn.execute(
+        "INSERT INTO agent_usage (agent_id, kind, label, task_id, repo, account,"
+        " model, input_tokens, output_tokens, cache_read_tokens,"
+        " cache_write_tokens, cost_usd, source, at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'reported', ?)",
+        (agent_id, s["kind"], s["label"], s["task_id"], s["repo"], s["account"],
+         s["model"], *u, cost_usd, core.now()),
+    )  # fmt: skip
+
+
+def add_usage(
+    core: Core, agent_id: str, usage: Usage | None, cost_usd: float | None
+) -> None:
+    """One call's or turn's reported usage: its row, and its cost added to
+    the session's total. Nothing when nothing was reported."""
+    if usage is None and cost_usd is None:
+        return
+    with core.tx():
+        _usage_row(core, agent_id, usage, cost_usd)
+        if cost_usd is not None:
+            core.conn.execute(
+                "UPDATE agent_sessions SET cost_usd = COALESCE(cost_usd, 0) + ?"
+                " WHERE id = ?",
+                (cost_usd, agent_id),
+            )
+
+
+def running_delta(
+    core: Core,
+    key: str,
+    sid: str | None,
+    usage: Usage | None,
+    cost_usd: float | None,
+    running: bool,
+) -> tuple[Usage | None, float | None]:
+    """A turn's share of a connection's running totals (the SDK's
+    `model_usage` and `total_cost_usd` grow across a session's turns): the
+    difference to the last totals kept under `key` for session `sid`. A total
+    that went down is a reset and counts in full; per-turn usage (`running`
+    False) is already a delta. Keeps the new totals."""
+    raw = core.get_kv(key)
+    try:
+        base = json.loads(raw) if raw else {}
+    except ValueError:
+        base = {}
+    same = sid is not None and base.get("sid") == sid
+    d_usage = usage
+    if usage is not None and running and same and base.get("usage"):
+        d_usage = usage.minus(Usage(*base["usage"])) or usage
+    d_cost = cost_usd
+    prev = base.get("cost") if same else None
+    if cost_usd is not None and prev is not None and cost_usd >= prev:
+        d_cost = cost_usd - prev
+    kept = {
+        "sid": sid,
+        "usage": list(usage.counts()) if usage is not None and running
+        else (base.get("usage") if same else None),
+        "cost": cost_usd if cost_usd is not None else prev,
+    }  # fmt: skip
+    core.set_kv(key, json.dumps(kept))
+    return d_usage, d_cost
+
+
+# end 056 Task 1
 
 
 def add_cost(core: Core, agent_id: str, usd: float) -> None:
@@ -184,6 +270,10 @@ class Recorder:
         self.agent_id = agent_id
         self.said = False
         self.cost_usd: float | None = None
+        # 056 Task 1: the last result's tokens, and whether they are a
+        # connection's running totals (`model_usage`) or one turn's
+        self.usage: Usage | None = None
+        self.running = False
 
     def _append(self, kind: str, body: transcript.Body, **cols: Any) -> None:
         try:
@@ -233,8 +323,12 @@ class Recorder:
                         "tool_result", transcript.tool_body(result_text(block.content)),
                         tool_id=block.tool_use_id, is_error=block.is_error is True,
                     )  # fmt: skip
-        elif isinstance(msg, ResultMessage) and msg.total_cost_usd is not None:
-            self.cost_usd = float(msg.total_cost_usd)
+        elif isinstance(msg, ResultMessage):
+            if msg.total_cost_usd is not None:
+                self.cost_usd = float(msg.total_cost_usd)
+            # 056 Task 1
+            self.usage = result_usage(msg)
+            self.running = isinstance(msg.model_usage, dict)
 
 
 async def short_call[T](
@@ -246,6 +340,7 @@ async def short_call[T](
     call: Callable[[], Awaitable[T]],
     text_of: Callable[[T], str] = str,
     cost_of: Callable[[T], float | None] = lambda _r: None,
+    usage_of: Callable[[T], Usage | None] = lambda _r: None,  # 056 Task 1
     task_id: str | None = None,
     repo: str | None = None,
     account: str | None = None,
@@ -275,7 +370,10 @@ async def short_call[T](
     if agent_id is not None:
         try:
             Recorder(core, agent_id).assistant(text_of(result))
-            finish(core, agent_id, status="done", cost_usd=cost_of(result))
+            finish(
+                core, agent_id, status="done", cost_usd=cost_of(result),
+                usage=usage_of(result),
+            )  # fmt: skip
         except Exception:
             log.exception("agent %s was not ended", agent_id)
     return result

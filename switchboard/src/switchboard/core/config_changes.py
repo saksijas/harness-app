@@ -183,6 +183,9 @@ SENSITIVE = (*SENSITIVE, "auto_approve_plan")
 # 052: turning crew off (or its timeout) changes which fleet rules hold
 SENSITIVE = (*SENSITIVE, "crew")
 # end 041
+# 056 Task 3: the budget mode changes models and the spare-quota window
+SENSITIVE = (*SENSITIVE, "budget_mode")
+# end 056 Task 3
 
 
 class ChangeError(ValueError):

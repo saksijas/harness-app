@@ -390,6 +390,13 @@ class BudgetSettings(BaseModel):
     max_task_cost_usd: float = Field(default=60.0, ge=0)
     extend_percent: int = Field(default=50, ge=10, le=500)
     codex_usd_per_mtok: CodexPrices | None = None  # None: Codex cost unknown
+    # 056 Task 3: fleet spend caps per UTC day and week (0 is off): crossing
+    # one drains crew (or holds new starts); and budget_mode frugal's model
+    # for helpers, judges and asks (spec 2026-11-03-056 D10, D12)
+    daily_usd: float = Field(default=0.0, ge=0)
+    weekly_usd: float = Field(default=0.0, ge=0)
+    frugal_model: str = Field(default="claude-haiku-5-5", min_length=1)
+    # end 056 Task 3
 
 
 HookPhase = Literal[
@@ -1284,6 +1291,8 @@ class Settings(BaseModel):
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
     tasks: TasksSettings = Field(default_factory=TasksSettings)  # 050 Task 4
+    # 056 Task 3 (043): frugal | normal | wild; Home can override it
+    budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its
     # repos.yaml entry sets `yolo` (config.repo_yolo).
     yolo: bool = True

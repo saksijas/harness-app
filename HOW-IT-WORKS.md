@@ -22,6 +22,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - <!-- 034 -->[5f. The 034 gate and interrupts per day](#5f-the-034-gate-and-interrupts-per-day)<!-- end 034 -->
    - <!-- 052 -->[5g. Fleet rules: Switchboard runs under crew](#5g-fleet-rules-switchboard-runs-under-crew)<!-- end 052 -->
   - <!-- 054 -->[5h. The protocol loop: scorecard, knobs and versioned rules](#5h-the-protocol-loop-scorecard-knobs-and-versioned-rules)<!-- end 054 -->
+  - <!-- 056 -->[5i. Token spend: who burns what, caps and budget mode](#5i-token-spend-who-burns-what-caps-and-budget-mode)<!-- end 056 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1265,6 +1266,28 @@ Some knobs also have a signal metric, which is what makes crew's learner pick th
 The evals run as `switchboard eval run --split dev` on the PR head, in a detached worktree, capped at `crew.protocol_eval_max_usd` (5.00). With no claude account the comment says "eval pending: no account". The same pending comment appears with no set configured in `crew.protocol_eval_sets`, or with `crew.protocol_eval: false`. A pending result is tried again later. Switchboard never merges, approves or closes a rule PR: you merge it. Migration 37 (`protocol_reviews`).
 <!-- end 054 -->
 
+## 5i. Token spend: who burns what, caps and budget mode
+
+<!-- 056 -->
+Spec: `docs/superpowers/specs/2026-11-03-056-token-spend-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-03-056-plan.md`, `2026-11-03-056-execution.md`.
+
+**Where the numbers come from.** Only from what the runtimes report, never an estimate:
+- every run: `run_usage`, one row per usage sample (M4R), with its source: `reported` (Claude), `estimated` (Codex priced at `budget.codex_usd_per_mtok`) or `none` (no price);
+- every agent session that is not a run (orchestrator turns, the PR judge, the labeller, Ask and Explain): `agent_usage` (migration 38), one row per call or turn from the SDK's result. Before 056 these kept a cost only, the judge kept nothing, and the orchestrator chat added the SDK's running total each turn (counted many times); now each chat turn records its share of the connection's totals.
+
+`core/spend.py` is the one read layer. It gives tokens (input, output, cache read, cache write) and dollars per agent, role, task (with its children), account and UTC day or week (from Monday). "Tokens" means input + output + cache write, as the task caps count them; cache reads are shown but not counted. A cost with no price is "no price", never $0, and the totals say how many rows had none.
+
+**Where you see it.** **Agents → Spend** (`/agents/spend`): totals, the top 10 spenders with links to their agent and task, by role, by account and the last 7 days, today or this week. `switchboard spend [--day|--week] [--json]` prints the same. `GET /api/spend?period=day|week`.
+
+**Notes.** The `spend_watch` job (every minute) gives a top-level task one quiet Unread note when its cost passes 3x the median cost of its kind (workflow and mode, tasks of the last 30 days, at least 5 of them priced).
+
+**Caps.** `budget.daily_usd` and `budget.weekly_usd` (0 is off, the default) cap all agents together per UTC day and week. Crossing one drains crew (`crew drain --reason "Daily spend cap $X reached"`) when crew is on; with crew off, or crew refusing, Core holds new starts itself the way a drain does (the queue waits, a start is refused, a helper request is refused). You are told once (an Unread note), and Home's **Spend** card shows the hold with **Lift**. Nothing in flight is stopped. Lift clears the hold, undrains crew if Core drained it, and keeps that cap quiet for the rest of the day or week. The hold does not end at midnight by itself.
+
+**Budget mode** (`budget_mode: frugal|normal|wild`, default `normal`; SENSITIVE in `change_config`). The switch on Home's Spend card overrides it until **Use config**. Frugal gives Claude helpers, the PR judge, the labeller and Ask `budget.frugal_model` (default `claude-haiku-5-5`) and starts no spare-quota job (backlog, Scout, labelling, UX review). Wild lets spare-quota jobs use the whole weekly window (any time before the reset, up to 100 % used); the other spare-quota rules stay. It never touches a task's caps, the spend caps or any security setting. The config's mode and frugal model are read at daemon start, like every config change.
+
+**For crew's learner.** The nightly `crew metric put --batch` (054) also sends `switchboard.spend_usd`, `switchboard.spend_usd.<role>` and `switchboard.tokens_per_merged_pr.<role>`.
+<!-- end 056 -->
+
 ---
 
 ## 6. Safety: the Rule of Two
@@ -1584,7 +1607,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 -->now version 37<!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 -->now version 38<!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |

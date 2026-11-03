@@ -2088,6 +2088,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Spend */
+        get: operations["read_spend_api_spend_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spend/controls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Controls */
+        get: operations["read_controls_api_spend_controls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spend/lift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift */
+        post: operations["lift_api_spend_lift_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spend/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Mode */
+        post: operations["set_mode_api_spend_mode_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stack-reviews": {
         parameters: {
             query?: never;
@@ -6446,12 +6514,187 @@ export interface components {
             /** Until */
             until: string;
         };
+        /** SpendAccountOut */
+        SpendAccountOut: {
+            /** Account */
+            account: string;
+            /** Agents */
+            agents: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Tokens */
+            tokens: number;
+            /** Unpriced */
+            unpriced: number;
+        };
+        /** SpendAgentOut */
+        SpendAgentOut: {
+            /** Account */
+            account: string | null;
+            /** Agent Id */
+            agent_id: string;
+            /** Cache Read Tokens */
+            cache_read_tokens: number;
+            /** Cache Write Tokens */
+            cache_write_tokens: number;
+            /** Cost Source */
+            cost_source: string;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Label */
+            label: string;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Repo */
+            repo: string | null;
+            /** Role */
+            role: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "run" | "session";
+            /** Task Id */
+            task_id: string | null;
+            /** Tokens */
+            tokens: number;
+        };
+        /** SpendControlsOut */
+        SpendControlsOut: {
+            /** Crew */
+            crew: boolean;
+            /** Daily Usd */
+            daily_usd: number;
+            hold: components["schemas"]["SpendHoldOut"] | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "frugal" | "normal" | "wild";
+            /**
+             * Mode Source
+             * @enum {string}
+             */
+            mode_source: "home" | "config";
+            /** Note */
+            note?: string | null;
+            /** Today Usd */
+            today_usd: number;
+            /** Week Usd */
+            week_usd: number;
+            /** Weekly Usd */
+            weekly_usd: number;
+        };
+        /** SpendDayOut */
+        SpendDayOut: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Day */
+            day: string;
+            /** Tokens */
+            tokens: number;
+        };
+        /** SpendHoldOut */
+        SpendHoldOut: {
+            /** At */
+            at: string;
+            /** Cap */
+            cap: number;
+            /** Drained */
+            drained: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "daily" | "weekly";
+            /** Period */
+            period: string;
+            /** Used */
+            used: number;
+        };
+        /** SpendModeIn */
+        SpendModeIn: {
+            /** Mode */
+            mode?: ("frugal" | "normal" | "wild") | null;
+        };
         /** SpendOut */
         SpendOut: {
             /** Cap Usd */
             cap_usd: number;
             /** Week Usd */
             week_usd: number;
+        };
+        /** SpendRoleOut */
+        SpendRoleOut: {
+            /** Agents */
+            agents: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Role */
+            role: string;
+            /** Tokens */
+            tokens: number;
+            /** Unpriced */
+            unpriced: number;
+        };
+        /** SpendTaskOut */
+        SpendTaskOut: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Tokens */
+            tokens: number;
+        };
+        /** SpendTotalsOut */
+        SpendTotalsOut: {
+            /** Agents */
+            agents: number;
+            /** By Source */
+            by_source: {
+                [key: string]: number;
+            };
+            /** Cache Read Tokens */
+            cache_read_tokens: number;
+            /** Cache Write Tokens */
+            cache_write_tokens: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Tokens */
+            tokens: number;
+            /** Unpriced */
+            unpriced: number;
+        };
+        /** SpendViewOut */
+        SpendViewOut: {
+            /** By Account */
+            by_account: components["schemas"]["SpendAccountOut"][];
+            /** By Role */
+            by_role: components["schemas"]["SpendRoleOut"][];
+            /** By Task */
+            by_task: components["schemas"]["SpendTaskOut"][];
+            /** End */
+            end: string;
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "day" | "week";
+            /** Start */
+            start: string;
+            /** Top */
+            top: components["schemas"]["SpendAgentOut"][];
+            totals: components["schemas"]["SpendTotalsOut"];
+            /** Trend */
+            trend: components["schemas"]["SpendDayOut"][];
         };
         /** StackCombinedOut */
         StackCombinedOut: {
@@ -12141,6 +12384,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScorecardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_spend_api_spend_get: {
+        parameters: {
+            query?: {
+                period?: "day" | "week";
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendViewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_controls_api_spend_controls_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendControlsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lift_api_spend_lift_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendControlsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_mode_api_spend_mode_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpendModeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendControlsOut"];
                 };
             };
             /** @description Validation Error */

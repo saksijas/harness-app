@@ -111,10 +111,10 @@ describe("AppShell (repolish Task 4)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Feed" })).toBeInTheDocument();
     expect(within(tabs).getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
   });
-  it("Agents has the tabs All agents, Tasks, Sessions, Worktrees and Issues", async () => {
+  it("Agents has the tabs All agents, Spend, Tasks, Sessions, Worktrees and Issues", async () => {
     const { router } = renderApp(<App />, { route: "/agents" });
     const tabs = await screen.findByRole("navigation", { name: "Agents sections" });
-    expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["All agents", "Tasks", "Sessions", "Worktrees", "Issues"]);
+    expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["All agents", "Spend", "Tasks", "Sessions", "Worktrees", "Issues"]); // 056 Task 6: Spend
     expect(router.location.pathname).toBe("/agents");
     expect(within(tabs).getByRole("link", { name: "All agents" })).toHaveAttribute("aria-current", "page"); // 048 Task 5
     fireEvent.click(within(tabs).getByRole("link", { name: "Tasks" }));

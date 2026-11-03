@@ -1094,6 +1094,23 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 054 Task 4
+    # 056 Task 1: the usage of agent sessions (spec 2026-11-03-056 D1): one
+    # row per model call or turn, from the SDK's own result; the session's
+    # kind, label, task and account copied in so spend outlives a prune.
+    (
+        38,
+        (
+            "CREATE TABLE agent_usage(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " agent_id TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL,"
+            " task_id TEXT, repo TEXT, account TEXT, model TEXT,"
+            " input_tokens INTEGER, output_tokens INTEGER,"
+            " cache_read_tokens INTEGER, cache_write_tokens INTEGER,"
+            " cost_usd REAL, source TEXT NOT NULL, at TEXT NOT NULL)",
+            "CREATE INDEX agent_usage_at ON agent_usage(at)",
+            "CREATE INDEX agent_usage_agent ON agent_usage(agent_id)",
+        ),
+    ),
+    # end 056 Task 1
 ]
 
 

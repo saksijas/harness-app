@@ -634,6 +634,19 @@ def build(
     from switchboard.jobs.runner import Job, JobRunner
 
     job_runner = JobRunner(core)
+    # 056 Task 3: the config's budget mode and frugal model, for every reader
+    from switchboard.core import spend
+
+    spend.remember_config(core, config.settings)
+    # end 056 Task 3
+    # 056 Task 4: the expensive-task notes and the spend caps, every minute
+    from switchboard.core import spend_watch
+
+    async def run_spend_watch(job_core: Any, now: Any) -> None:
+        await spend_watch.check(job_core, config.settings, manager)
+
+    job_runner.register(Job("spend_watch", spend_watch.EVERY, run_spend_watch))
+    # end 056 Task 4
 
     async def run_spare_quota(job_core: Any, now: Any) -> None:
         await spare_quota.run(job_core, now, manager=manager, config=config)

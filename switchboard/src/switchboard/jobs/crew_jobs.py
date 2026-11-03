@@ -48,6 +48,11 @@ async def report_scorecard(
     if (at.hour, at.minute) < REPORT_FROM or core.get_kv(REPORTED) == day:
         return None
     sent = scorecard.metrics(scorecard.compute(core, at.date()))
+    # 056 Task 5: spend per role and tokens per merged PR by role (D13)
+    from switchboard.core import spend
+
+    sent |= spend.role_metrics(core, at.date())
+    # end 056 Task 5
     crew = Crew(settings.crew)
     problems: list[str] = []
     stored = 0

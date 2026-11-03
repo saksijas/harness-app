@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from switchboard.core import agent_sessions, transcript
+from switchboard.core import agent_sessions, spend, transcript  # 056 Task 3: spend
 from switchboard.core.service import Core
 from switchboard.core.store import iso
 from switchboard.workflow.prompting import fence
@@ -228,7 +228,7 @@ def begin(
     ask_id = agent_sessions.start(
         core, kind=kind, label=_label(kind, question), parent_id=asked.id,
         task_id=asked.task_id, repo=asked.repo, account=account,
-        model=settings.agents.ask_model,
+        model=spend.model_for(core, settings.agents.ask_model),  # 056 Task 3
     )  # fmt: skip
     agent_sessions.append(
         core, ask_id, "user", transcript.text_body(question), source="operator"
@@ -254,14 +254,16 @@ async def answer(
         )  # fmt: skip
         async with asyncio.timeout(ASK_TIMEOUT_S):
             result = await client.ask(
-                prompt, system=SYSTEM_PROMPT, model=settings.agents.ask_model,
+                prompt, system=SYSTEM_PROMPT,
+                model=spend.model_for(core, settings.agents.ask_model),  # 056 Task 3
                 max_tokens=MAX_TOKENS,
             )  # fmt: skip
         agent_sessions.append(
             core, ask_id, "assistant", transcript.text_body(result.text)
         )
         agent_sessions.finish(
-            core, ask_id, status="done", cost_usd=result.usage_usd or None
+            core, ask_id, status="done", cost_usd=result.usage_usd or None,
+            usage=getattr(result, "usage", None),  # 056 Task 1
         )
     except Exception as exc:  # the answer failed: say so in its session
         log.warning("ask %s failed: %s", ask_id, type(exc).__name__)

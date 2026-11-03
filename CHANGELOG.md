@@ -6,6 +6,18 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **056 token spend.** Agents → Spend and `switchboard spend [--day|--week]`: tokens and dollars
+  per agent, role, task, account and UTC day or week, each with its source, the top spenders
+  with their task links and a 7-day trend. Orchestrator turns, the PR judge, the labeller and
+  Ask now record their tokens (migration 38, `agent_usage`); the judge recorded nothing before,
+  and the orchestrator chat no longer adds the SDK's running total every turn. A task at 3x
+  the median cost of its kind gets one quiet note. `budget.daily_usd` / `budget.weekly_usd`
+  (off by default) drain crew when crossed (or hold new starts with crew off); lift it on Home.
+  `budget_mode: frugal|normal|wild`, also a switch on Home. crew's nightly metrics gain spend
+  per role and tokens per merged PR by role.
+
 ### Changed
 
 - **054 on crew v1.2 (`crew 0.1.2`, saksijas/crew#7).** A knob's Pin is now crew's own pin, not
