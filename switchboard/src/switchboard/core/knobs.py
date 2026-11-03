@@ -185,11 +185,14 @@ def _crew_on(settings: Any) -> bool:
 
 def value(core: Core, settings: Any, key: str) -> Any:
     """The knob's value now: crew's last value when crew is on, the knob is
-    not pinned and the value is of the config's type and in bounds; else the
+    not pinned, its config value is in bounds (else crew refuses to register
+    it) and crew's value is of the config's type and in bounds; else the
     config value. `settings` is the root `Settings`."""
     base = config_value(settings, key)
     k = KNOBS.get(key)
     if k is None or not _crew_on(settings) or pinned(core, key):
+        return base
+    if not k.valid(base):  # crew refuses to register it, so never tunes it
         return base
     got = _cached(core, key)
     if got is None:
@@ -262,7 +265,9 @@ class KnobRow:
     max: int | None
     choices: list[str] | None
     pinned: bool
-    state: str  # crew off | not synced | pinned | at default | moved by crew
+    # crew off | default outside bounds | pinned | not synced | at default |
+    # moved by crew
+    state: str
 
 
 def rows(core: Core, settings: Any) -> list[KnobRow]:
@@ -274,6 +279,8 @@ def rows(core: Core, settings: Any) -> list[KnobRow]:
         pin = pinned(core, key)
         if not on:
             state = "crew off"
+        elif not k.valid(base):  # crew refuses to register it: never tuned
+            state = "default outside bounds"
         elif pin:
             state = "pinned"
         elif got is None:

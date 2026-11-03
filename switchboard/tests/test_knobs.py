@@ -193,3 +193,7 @@ def test_rows_say_what_switchboard_knows(core, crew_on):
     assert rows["max_concurrent_runs"].default == 2
     assert rows["helpers.max_per_task"].state == "pinned"
     assert rows["helpers.max_per_task"].pinned is True
+    s.max_concurrent_runs = 8  # outside 1..4: crew refuses it, never tuned
+    rows = {r.key: r for r in knobs.rows(core, s)}
+    assert rows["max_concurrent_runs"].state == "default outside bounds"
+    assert rows["max_concurrent_runs"].effective == 8

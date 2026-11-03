@@ -3885,9 +3885,9 @@ main { overflow-wrap: anywhere; }
 .knob-row { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
 .knob-row[data-state="moved by crew"] { border-color: var(--accent); }
 .knob-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
-.knob-facts > div { display: flex; gap: var(--s1); align-items: baseline; min-width: 0; }
+.knob-facts > div { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: baseline; min-width: 0; }
 .knob-facts dt { flex: none; color: var(--text-2); }
-.knob-facts dd { margin: 0; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.knob-facts dd { margin: 0; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .knob-pin { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); width: fit-content; }
 /* end 054 Task 6 */
 .fleet-captain { margin: 0; padding-left: var(--s4); display: grid; gap: var(--s1); font-variant-numeric: tabular-nums; }
