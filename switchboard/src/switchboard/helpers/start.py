@@ -207,9 +207,13 @@ async def recover_tests(manager: Any) -> None:
         assert row is not None
         try:
             repo = manager.config.repo(core.get_task(row.parent_task_id).repo)
-            path = manager.config.settings.worktree_root / repo.alias / f"{row.id}.test"
-            await asyncio.to_thread(worktrees.release_worktree, repo, path)
-            await asyncio.to_thread(shutil.rmtree, path, True)
+            # 028 Task 3: and the base checkout of a classified failure
+            for suffix in ("test", "base"):
+                root = manager.config.settings.worktree_root
+                path = root / repo.alias / f"{row.id}.{suffix}"
+                await asyncio.to_thread(worktrees.release_worktree, repo, path)
+                await asyncio.to_thread(shutil.rmtree, path, True)
+            # end 028 Task 3
         except Exception:
             log.exception("sweeping helper test %s failed", helper_id)
         shutil.rmtree(test_kind.log_dir_of(manager, helper_id), ignore_errors=True)
