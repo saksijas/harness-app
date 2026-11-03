@@ -8,6 +8,24 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **The protocol loop (054).** With crew on, Switchboard reports a daily scorecard to crew at
+  22:30 UTC (`crew metric put switchboard.<name>`). The scorecard covers the gate k/n, fix
+  rounds per delivery, findings by class, restacks and conflicts, stops by reason, interrupts,
+  tokens per merged PR and time to merge. It is shown on Home's Scorecard tile and by
+  `switchboard scorecard`. Eight defaults are registered with crew as knobs with bounds:
+  - the Ask cap;
+  - the retry limit;
+  - the 030 hand-off;
+  - stall minutes;
+  - `max_concurrent_runs`;
+  - the PR judge's model;
+  - two helper caps.
+
+  crew can trial them, and code reads each one through `knobs.value`. Security and Rule-of-Two
+  settings can never be knobs. Settings → Advanced → Knobs lists them, with a Pin.
+  `docs/protocol/protocol.yaml` versions the rule files. crew's rule-proposal PRs are labelled
+  `protocol` and get one comment with the 008 eval result, or "eval pending: no account".
+  Switchboard never merges them. Migration 37.
 - **Switchboard runs under crew (052).** Off by default (`crew: {enabled, bin, timeout_s,
   home}`; doctor reports crew's version). With it on, every run joins crew as a session, starts,
   compose spawns and helper requests ask crew first (drain, stop-all, the lane's WIP cap; a

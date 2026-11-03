@@ -742,8 +742,11 @@ def build(
 
     async def run_pr_judge(job_core: Any, now: Any) -> None:
         if config.settings.pr_watch.judge_enabled:
+            from switchboard.core import knobs  # 054 Task 2: the review model
+
             await prwatch_judge.run_next(
-                job_core, judge, config.settings.pr_watch, now=now
+                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
+                now=now,
             )
 
     job_runner.register(Job("pr_watch_judge", prwatch_judge.EVERY, run_pr_judge))
@@ -774,6 +777,11 @@ def build(
     improve_jobs = ImproveJobs(core, engine, config)
     improve_jobs.register(job_runner)
     # end P5a Task 9
+    # 054 Task 3: the nightly scorecard report and the knob sync (crew on only)
+    from switchboard.jobs import crew_jobs
+
+    crew_jobs.register(job_runner, config, gh_runner=gh_runner or run_cmd)
+    # end 054 Task 3
 
     async def tick_forever() -> None:
         while True:

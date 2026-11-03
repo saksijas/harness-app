@@ -21,6 +21,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - <!-- 050 -->[5e. Every task explains itself: Retry, Resume, Start over](#5e-every-task-explains-itself-retry-resume-start-over)<!-- end 050 -->
    - <!-- 034 -->[5f. The 034 gate and interrupts per day](#5f-the-034-gate-and-interrupts-per-day)<!-- end 034 -->
    - <!-- 052 -->[5g. Fleet rules: Switchboard runs under crew](#5g-fleet-rules-switchboard-runs-under-crew)<!-- end 052 -->
+  - <!-- 054 -->[5h. The protocol loop: scorecard, knobs and versioned rules](#5h-the-protocol-loop-scorecard-knobs-and-versioned-rules)<!-- end 054 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1224,6 +1225,46 @@ When Core opens a composed task's PR, it calls `crew ready <n>` as the session o
 **The captain queue** on Home lists the PRs crew wants the captain to land, in crew's order (migrations by number, stacks bottom up, the rest), each with crew's reason (`GET /api/crew`, every 15 s).
 <!-- end 052 -->
 
+## 5h. The protocol loop: scorecard, knobs and versioned rules
+
+<!-- 054 -->
+Switchboard measures itself, lets crew tune its defaults within bounds, and has crew's rule proposals judged by 008's evals. crew is the engine: it picks the knob to try, keeps or reverts it, and drafts the proposals. Switchboard supplies the numbers, the bounds and the evals. Everything here is off unless `crew.enabled` is on, except the read-only `switchboard scorecard`. Spec: `docs/superpowers/specs/2026-11-03-054-protocol-loop-design.md`. Plan: `docs/superpowers/plans/2026-11-03-054-plan.md`.
+
+**The scorecard** (`core/scorecard.py`) covers one UTC day and is built from Core's rows only. It shows:
+- the gate k/n (each check's newest result before the day ended);
+- PRs merged that day (the PR watcher's merged notice);
+- fix rounds per delivery (PR-watch fix-ups per merged PR);
+- review findings by class (stack-review findings by kind, new PR review items as `pr_<kind>`);
+- restacks and conflicts (a stacked PR retargeted, or a retarget that failed);
+- stops by reason code (coded as 052 sends crew);
+- interrupts (034's count);
+- tokens per merged PR (the merged PR's task family);
+- time to merge (median minutes from the watch to the merge).
+
+It is the **Scorecard** tile on Home, next to the Gate (only while crew is on), `switchboard scorecard [--day D] [--json]` and `GET /api/scorecard`. The job `scorecard_report` sends the day to crew once, from 22:30 UTC, as `crew metric put switchboard.<name>`, before crew's learner runs at 23:00. Examples: `switchboard.gate_rate`, `switchboard.fix_rounds`, `switchboard.stops.error_failed`. A row with no value (nothing merged) is not sent. crew down: tried again on the next pass.
+
+**Knobs** (`core/knobs.py`) are config keys crew may move within bounds:
+
+| Knob | Bounds |
+|---|---|
+| `agents.ask_per_day` | 10..100 |
+| `tasks.retry_limit` | 1..5 |
+| `compose.context_handoff_percent` | 50..80 |
+| `stall_minutes` | 10..40 |
+| `max_concurrent_runs` | 1..4 |
+| `pr_watch.judge_model` | haiku or sonnet |
+| `helpers.max_per_task` | 1..6 |
+| `helpers.max_open_per_task` | 1..3 |
+
+Some knobs also have a signal metric, which is what makes crew's learner pick them. Security, Rule-of-Two, credential, crew and budget settings are never knobs: a deny list refuses them, and a test checks it. Code reads every knob through `knobs.value`. That function returns crew's last value while crew is on, the knob is not pinned, and both the config value and crew's value are inside the bounds. Otherwise it returns the config value. It never calls crew. The job `knobs_sync` (every 10 minutes) registers each knob and reads crew's value back. **Settings → Advanced → Knobs** shows each knob read-only, with **Pin**. crew has no pin, so a pinned knob is registered with collapsed bounds (crew cannot step it) and read as its config value.
+
+**Versioned rules ("protocol N").** `docs/protocol/protocol.yaml` holds `version` and the rule files (persona prompt seeds, the review checklist, the example config with Core's defaults), each with its 008 eval set. The job `protocol_proposals` (every 30 minutes) lists every repo's open PRs on crew's proposal branch (`crew/proposal-…`). It labels each one `protocol` and matches its changed files to the manifest. Then it comments once per PR head:
+- "touches no protocol file" (no eval runs); or
+- the eval result of each matched set.
+
+The evals run as `switchboard eval run --split dev` on the PR head, in a detached worktree, capped at `crew.protocol_eval_max_usd` (5.00). With no claude account the comment says "eval pending: no account". The same pending comment appears with no set configured in `crew.protocol_eval_sets`, or with `crew.protocol_eval: false`. A pending result is tried again later. Switchboard never merges, approves or closes a rule PR: you merge it. Migration 37 (`protocol_reviews`).
+<!-- end 054 -->
+
 ---
 
 ## 6. Safety: the Rule of Two
@@ -1543,7 +1584,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 -->now version 36<!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 -->now version 37<!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |

@@ -3872,6 +3872,24 @@ main { overflow-wrap: anywhere; }
 .fleet-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .fleet-error { margin: 0; color: var(--danger); }
 .fleet-captain-head { margin: var(--s1) 0 0; font-size: var(--fs-md); }
+/* 054 Task 6: Home's Scorecard and Settings → Advanced → Knobs */
+.scorecard-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.scorecard-body p { margin: 0; }
+.scorecard-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--s1) var(--s4); margin: 0; }
+.scorecard-rows > div { display: flex; justify-content: space-between; gap: var(--s2); min-width: 0; }
+.scorecard-rows dt { flex: none; color: var(--text-2); }
+.scorecard-rows dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.knobs-card { display: grid; gap: var(--s2); margin-bottom: var(--s4); min-width: 0; }
+.knobs-card > p { margin: 0; }
+.knobs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.knob-row { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.knob-row[data-state="moved by crew"] { border-color: var(--accent); }
+.knob-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
+.knob-facts > div { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: baseline; min-width: 0; }
+.knob-facts dt { flex: none; color: var(--text-2); }
+.knob-facts dd { margin: 0; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.knob-pin { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); width: fit-content; }
+/* end 054 Task 6 */
 .fleet-captain { margin: 0; padding-left: var(--s4); display: grid; gap: var(--s1); font-variant-numeric: tabular-nums; }
 .fleet-captain li { min-width: 0; }
 .fleet-reason { display: block; color: var(--text-2); font-size: var(--fs-sm); }

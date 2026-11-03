@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from switchboard.config import RepoConfig
-from switchboard.core import worktrees
+from switchboard.core import knobs, worktrees  # 054 Task 2: knobs
 from switchboard.core.models import Task, agent_title
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
@@ -130,7 +130,7 @@ async def _dispatch(manager: Any, helper_id: str) -> None:
     verdict = helper_decide.decide(
         core,
         row,
-        manager.config.settings.helpers,
+        knobs.section(core, manager.config.settings, "helpers"),  # 054 Task 2
         has_commit=has_commit,
         budget=manager.config.settings.budget,  # P2c Task 6
     )

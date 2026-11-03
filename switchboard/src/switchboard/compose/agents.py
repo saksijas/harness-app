@@ -30,7 +30,10 @@ from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
 from switchboard.config import Config
 from switchboard.core import account_state as st
-from switchboard.core import capacity  # 031 Task 6 fix
+from switchboard.core import (
+    capacity,  # 031 Task 6 fix
+    knobs,  # 054 Task 2
+)
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Run  # 031 Task 6 fix
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
@@ -522,7 +525,8 @@ class Held:
 def room_for(core: Core, config: Config, run: Run) -> bool:
     """A turn of `run` may start now: a free run slot (max_concurrent_runs)
     and its account under its max_runs, by capacity's own count."""
-    if not capacity.has_global_slot(core, config.settings.max_concurrent_runs):
+    slots = knobs.value(core, config.settings, "max_concurrent_runs")  # 054 Task 2
+    if not capacity.has_global_slot(core, slots):
         return False
     account = next((a for a in config.accounts if a.alias == run.account), None)
     if account is None:

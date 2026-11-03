@@ -1234,6 +1234,13 @@ class CrewSettings(BaseModel):
     bin: Path | None = None  # the `crew` executable, absolute
     timeout_s: float = Field(default=5.0, ge=0.5, le=60)
     home: Path | None = None  # CREW_HOME for crew; None: crew's own (~/.crew)
+    # 054 Task 4: crew's rule proposals judged by 008's evals (spec 054 §3).
+    # The runner adds a worktree of the PR head and runs `eval run --split
+    # dev` on the set the manifest names, capped at protocol_eval_max_usd.
+    protocol_eval: bool = True
+    protocol_eval_max_usd: float = Field(default=5.0, ge=0.5, le=50)
+    protocol_eval_sets: dict[str, Path] = Field(default_factory=dict)  # name: dir
+    # end 054 Task 4
 
     @model_validator(mode="after")
     def _bin_when_enabled(self) -> Self:
@@ -1243,6 +1250,11 @@ class CrewSettings(BaseModel):
             raise ValueError("crew.enabled needs crew.bin (the absolute path of crew)")
         if self.home is not None and not self.home.is_absolute():
             raise ValueError(f"crew.home must be an absolute path, not {self.home}")
+        for name, path in self.protocol_eval_sets.items():  # 054 Task 4
+            if not path.is_absolute():
+                raise ValueError(
+                    f"crew.protocol_eval_sets.{name} must be an absolute path"
+                )
         return self
 
 

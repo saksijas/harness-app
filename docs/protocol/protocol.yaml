@@ -1,0 +1,17 @@
+# 054: Switchboard's operating rules, versioned as one pack ("protocol N").
+# A change to any file below is a rule change: bump `version` in the same PR.
+# Switchboard's PR watcher labels crew's rule-proposal PRs (`crew/proposal-*`)
+# `protocol` and runs each changed file's 008 eval set on the PR head; the
+# result is a PR comment. Switchboard never merges: the operator does.
+# Spec: docs/superpowers/specs/2026-11-03-054-protocol-loop-design.md
+version: 1
+rules:
+  - path: switchboard/src/switchboard/personas_seed.yaml
+    kind: persona prompt seeds
+    eval_set: delivery
+  - path: docs/review-checklist.md
+    kind: review checklist
+    eval_set: delivery
+  - path: switchboard/config.example/switchboard.yaml
+    kind: Core defaults
+    eval_set: delivery

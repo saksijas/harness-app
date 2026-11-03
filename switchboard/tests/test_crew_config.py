@@ -43,3 +43,25 @@ def test_doctor_crew_line(tmp_path):
     assert not got.ok and "too old" in got.detail
     gone = doctor.crew_check(CrewSettings(enabled=True, bin=tmp_path / "nope"))
     assert not gone.ok and "cannot run" in gone.detail
+
+
+# 054 Task 4: the protocol evals' settings
+def test_protocol_eval_defaults_and_absolute_sets():
+    import pytest
+    from pydantic import ValidationError
+
+    from switchboard.config import CrewSettings
+
+    c = CrewSettings()
+    assert (c.protocol_eval, c.protocol_eval_max_usd, c.protocol_eval_sets) == (
+        True,
+        5.0,
+        {},
+    )
+    assert CrewSettings(
+        protocol_eval_sets={"delivery": "/srv/evals"}
+    ).protocol_eval_sets
+    with pytest.raises(ValidationError, match="absolute"):
+        CrewSettings(protocol_eval_sets={"delivery": "evals"})
+    with pytest.raises(ValidationError):
+        CrewSettings(protocol_eval_max_usd=100)

@@ -319,6 +319,48 @@ class Crew:
     async def stop_all(self, off: bool = False) -> str:
         return self._line(await self.run("stop-all", *(["--off"] if off else [])))
 
+    # 054 Task 2: client knobs and metrics (crew README "Client API")
+    async def knob_register(
+        self,
+        name: str,
+        value: Any,
+        *,
+        min: float | None = None,
+        max: float | None = None,
+        choices: list[str] | None = None,
+        signal: str | None = None,
+        threshold: float | None = None,
+        direction: str | None = None,
+    ) -> None:
+        """`crew knob register`: replaces the knob's row (crew's lock still
+        overlays its value). CrewRefusal `bad_knob` for bounds crew refuses."""
+        args = ["knob", "register", name, "--value", str(value)]
+        if choices:
+            args += ["--choices", ",".join(choices)]
+        else:
+            args += ["--min", f"{min:g}", "--max", f"{max:g}"]
+        if signal:
+            args += ["--signal", signal, "--threshold", f"{threshold:g}",
+                     "--direction", str(direction)]  # fmt: skip
+        await self.run(*args)
+
+    async def knob_get(self, name: str) -> dict[str, Any]:
+        """`crew knob get`: `{name, value, min, max, choices}`, the lock
+        applied. CrewRefusal `unknown_knob`."""
+        d = await self.run("knob", "get", name)
+        if d.get("name") != name or "value" not in d:
+            raise _unreadable("knob get", d)
+        return {k: d.get(k) for k in ("name", "value", "min", "max", "choices")}
+
+    async def metric_put(self, name: str, value: float, day: str | None = None) -> None:
+        v = float(value)
+        args = ["metric", "put", name, str(int(v)) if v.is_integer() else repr(v)]
+        if day:
+            args += ["--day", day]
+        await self.run(*args)
+
+    # end 054 Task 2
+
     def stop_all_file(self) -> Path:
         """crew v1.1's stop-all signal: `$CREW_HOME/stop-all` exists while
         stop-all is on (crew.home, else crew's default `~/.crew`)."""

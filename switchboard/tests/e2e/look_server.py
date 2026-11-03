@@ -95,6 +95,9 @@ server waiting for its `Authorization` header; the daemon's probe is a
 fake that lists `search` (read-only) and `create_issue`.
 052 Task 7: `POST /_test/crew_world` turns crew on with the fake crew
 (drained, a two-PR captain queue); `POST /_test/crew_off` turns it off.
+054 Task 7: `POST /_test/protocol_world` turns crew on with the fake crew
+for the Scorecard tile and the Knobs card; `POST /_test/protocol_off` turns
+it off.
 034 Task 7: `POST /_test/gate_world` -> `{gate: {passed, total}}`: one
 gate for both projects (the checklist is global): G1 and G2 passed, G3
 failed with a note, and interrupts on earlier days (one day over the target).
@@ -1705,6 +1708,40 @@ def make_app(port: int, state: Path) -> FastAPI:
         return {"off": True}
 
     # end 052 Task 7
+    # 054 Task 7: crew on (the fake crew, its own CREW_HOME) for Home's
+    # Scorecard and Settings -> Advanced -> Knobs: one knob moved by crew, one
+    # pinned, the rest at their defaults. `/_test/protocol_off` turns crew off
+    # and puts the crew settings back, so later specs see Home as before.
+    protocol_saved: dict[str, Any] = {}
+
+    @control.post("/protocol_world")
+    async def protocol_world() -> dict[str, str]:
+        from switchboard.core import knobs
+        from switchboard.core.crew_link import CrewLink
+        from tests.crew_fixtures import FakeCrew
+
+        fake = FakeCrew(state / "protocol-crew")
+        manager = app.state.manager
+        protocol_saved.setdefault("crew", manager.config.settings.crew)
+        manager.config.settings.crew = fake.settings
+        manager.crew = CrewLink(core, fake.settings)
+        for key in knobs.KNOBS:
+            v = knobs.config_value(manager.config.settings, key)
+            got = 2 if key == "tasks.retry_limit" else v
+            at = "2026-11-03T22:40:00+00:00"
+            core.set_kv(knobs.CACHE + key, json.dumps({"value": got, "at": at}))
+        core.set_kv(knobs.PIN + "pr_watch.judge_model", "1")
+        return {"bin": str(fake.bin)}
+
+    @control.post("/protocol_off")
+    async def protocol_off() -> dict[str, bool]:
+        manager = app.state.manager
+        manager.crew = None
+        if "crew" in protocol_saved:
+            manager.config.settings.crew = protocol_saved.pop("crew")
+        return {"off": True}
+
+    # end 054 Task 7
 
     # 034 Task 7
     gate_rows: dict[str, dict[str, str]] = {}

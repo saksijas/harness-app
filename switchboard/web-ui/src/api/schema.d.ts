@@ -1349,6 +1349,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Knobs */
+        get: operations["read_knobs_api_knobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knobs/{key}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pin */
+        post: operations["pin_api_knobs__key__pin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/linear": {
         parameters: {
             query?: never;
@@ -2029,6 +2063,23 @@ export interface paths {
         };
         /** Run Transcript Body */
         get: operations["run_transcript_body_api_runs__run_id__transcript__seq__body_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scorecard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Scorecard */
+        get: operations["read_scorecard_api_scorecard_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4904,6 +4955,40 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** KnobOut */
+        KnobOut: {
+            /** Choices */
+            choices: string[] | null;
+            /** Crew At */
+            crew_at: string | null;
+            /** Crew Value */
+            crew_value: number | string | null;
+            /** Default */
+            default: number | string;
+            /** Effective */
+            effective: number | string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Max */
+            max: number | null;
+            /** Min */
+            min: number | null;
+            /** Pinned */
+            pinned: boolean;
+            /** State */
+            state: string;
+        };
+        /** KnobsOut */
+        KnobsOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Knobs */
+            knobs?: components["schemas"]["KnobOut"][];
+            /** Note */
+            note?: string | null;
+        };
         /** LinearDeliverIn */
         LinearDeliverIn: {
             /** Issue */
@@ -5569,6 +5654,11 @@ export interface components {
             /** Skills */
             skills?: string[];
         };
+        /** PinIn */
+        PinIn: {
+            /** Pinned */
+            pinned: boolean;
+        };
         /** PlanItemOut */
         PlanItemOut: {
             /**
@@ -6159,6 +6249,41 @@ export interface components {
             name: string;
             /** Text */
             text: string;
+        };
+        /** ScorecardOut */
+        ScorecardOut: {
+            /** Conflicts */
+            conflicts: number;
+            /** Day */
+            day: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Findings */
+            findings: {
+                [key: string]: number;
+            };
+            /** Fix Rounds */
+            fix_rounds: number | null;
+            /** Gate Passed */
+            gate_passed: number;
+            /** Gate Total */
+            gate_total: number;
+            /** Interrupts */
+            interrupts: number;
+            /** Merged */
+            merged: number;
+            /** Reported Day */
+            reported_day: string | null;
+            /** Restacks */
+            restacks: number;
+            /** Stops */
+            stops: {
+                [key: string]: number;
+            };
+            /** Time To Merge Min */
+            time_to_merge_min: number | null;
+            /** Tokens Per Merged Pr */
+            tokens_per_merged_pr: number | null;
         };
         /** SendBody */
         SendBody: {
@@ -10302,6 +10427,74 @@ export interface operations {
             };
         };
     };
+    read_knobs_api_knobs_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnobsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pin_api_knobs__key__pin_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnobsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     linear_status_api_linear_get: {
         parameters: {
             query?: never;
@@ -11880,6 +12073,37 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_scorecard_api_scorecard_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScorecardOut"];
                 };
             };
             /** @description Validation Error */

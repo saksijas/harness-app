@@ -1078,6 +1078,22 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 052 Task 2
+    # 054 Task 4: crew's rule-proposal PRs Switchboard judged (spec
+    # 2026-11-03-054 §3): one row per PR head; `commented` is the last state
+    # a PR comment was posted for.
+    (
+        37,
+        (
+            "CREATE TABLE protocol_reviews(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " repo TEXT NOT NULL, number INTEGER NOT NULL, head_sha TEXT NOT NULL,"
+            " url TEXT NOT NULL, state TEXT NOT NULL"
+            " CHECK(state IN ('labelled','pending','done','no_rule','error')),"
+            " result_json TEXT NOT NULL DEFAULT '{}', commented TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+            " UNIQUE(repo, number, head_sha))",
+        ),
+    ),
+    # end 054 Task 4
 ]
 
 

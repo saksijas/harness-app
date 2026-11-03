@@ -48,7 +48,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from switchboard.config import Config, HeartbeatSettings, RepoConfig
-from switchboard.core import worktrees  # fix guard flake
+from switchboard.core import (
+    knobs,  # 054 Task 2
+    worktrees,  # fix guard flake
+)
 from switchboard.core.procprobe import NullProbe, ProcessProbe
 from switchboard.core.store import iso
 from switchboard.core.worktrees import WorktreeError
@@ -560,7 +563,7 @@ class HeartbeatMonitor:
         if started:
             await asyncio.wait(started, timeout=self.probe_wait)
             self._harvest()
-        silent = self.config.settings.silent_minutes()
+        silent = knobs.value(self.core, self.config.settings, "stall_minutes")  # 054
         verdicts: list[Verdict] = []
         for run in judged:
             state = self._states.get(run.id)
@@ -695,7 +698,8 @@ class HeartbeatMonitor:
         self, judged: list["Run"], now: datetime
     ) -> list[asyncio.Task[_ProbeResult]]:
         every = timedelta(seconds=self.hb.git_probe_seconds)
-        limit = max(1, self.config.settings.max_concurrent_runs)
+        slots = knobs.value(self.core, self.config.settings, "max_concurrent_runs")
+        limit = max(1, slots)  # 054 Task 2
         started: list[asyncio.Task[_ProbeResult]] = []
 
         def due(t: datetime | None) -> bool:
