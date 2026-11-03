@@ -17,6 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 047, 048, 050, 049, then 028, 030, 034 | M to L | 047 first |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
@@ -49,6 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
+0. **Next up (operator, 2026-11-03): 047 Jam chat comes before everything else**, then 048 (Agents tab and terminal look), then 050 (every task explains itself and can be restarted), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -66,6 +68,105 @@ The earlier order (operator, 2026-10-05) is done: M4b, M4S, M4R and M5 all shipp
 - ACP, until a client the operator needs speaks it
 
 Outside signals for these live in [../research/](../research/README.md) (the research radar). The latest outside review is the [control-center review](../research/reports/2026-10-13-control-center-review.md).
+
+---
+
+## Next up (operator priority, 2026-11-03)
+
+**Why.** The operator wants to think out loud about one repo with an agent and come away with a spec or a note, outside the orchestrator chat. They also want to open any agent Switchboard started, read what it is doing, and ask it things, all in a terminal-style chat. After these come three quality items from phase 4: [028](#028--failures-classified-against-the-base-commit), [030](#030--context-hand-off-before-auto-compact) and [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics).
+
+| ID | Item | Status | Size | Depends on |
+| --- | --- | --- | --- | --- |
+| [047](#047--jam-an-open-chat-about-one-repo-that-ends-in-a-spec-or-a-note) | Jam: an open chat about one repo that ends in a spec or a note | idea (top priority) | M to L | Workspace transcript (shipped) |
+| [048](#048--an-agents-tab-for-every-agent-and-a-terminal-look-for-every-chat) | An Agents tab for every agent, and a terminal look for every chat | idea | M to L | 047 (its Jam agent gets a slot) |
+| [050](#050--every-task-explains-itself-and-can-be-retried-or-started-over) | Every task explains itself and can be retried or started over | idea | M | 048 (the agent view) |
+| [049](#049--install-an-mcp-server-from-chat) | Install an MCP server from chat | idea | M | M4S MCP pins (shipped), 012 later |
+
+### 047 — Jam: an open chat about one repo that ends in a spec or a note
+
+**Status:** idea, top priority. **Added:** 2026-11-03, by the operator. **Effort:** M to L.
+
+**Problem.** In the operator's words: *"I wanna have an open chat where I chat with agent or orchestrator if I wanna jam on something based on one repo and then get results in specs, md file or output from the chat. (this is separate chat from orchestrator)"*. Today the only chat is the orchestrator's, and every message there may start or steer work.
+
+**Idea.**
+- A **Jam** place in the dashboard next to Chat. Each jam is a thread bound to one repo, kept and reopenable.
+- The jam agent reads a read-only checkout of the repo's default branch (the research helper's tool profile): it can read, search and run read-only commands. It cannot start deliveries, push, or steer other agents. No credentials in the session. The operator picks the account.
+- **Outputs**, on the operator's click:
+  - **Spec** to `docs/superpowers/specs/<date>-<slug>.md`;
+  - **Note** (markdown: research, decision record, plan sketch);
+  - **Roadmap item** appended to this file with the next free ID;
+  - **Send as a task**: the jam's summary becomes a brief for the orchestrator. This is the only way a jam reaches the orchestrator.
+- Core, not the agent, publishes a spec or note (a branch and a PR, the same publish path as a delivery).
+
+**Done looks like.** The operator opens a jam on a repo, talks it through, clicks "Spec", and gets a spec draft in the app. One more click opens it as a PR. Nothing in the orchestrator chat changed.
+
+**Defaults until the operator says otherwise.**
+- A spec or note stays a draft in the app until the operator clicks Publish; Publish opens the PR.
+- The agent uses the Planner persona's spec format, so a spec is ready for a composed delivery.
+- One repo per jam; the agent may read a second registered repo when the operator names it.
+
+**Open questions.**
+- Does a jam keep running across days in one session (resume), or start a fresh session with a summary of the thread?
+- Attachments (screenshots, pasted docs): reuse Chat's attachment store (see 039 for retention)?
+
+### 048 — An Agents tab for every agent, and a terminal look for every chat
+
+**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M to L.
+
+**Problem.** In the operator's words: *"I wanna be able to open agents and read properly what they are doing. Each agent that we spin up should have its slot in 'agents' and I can click and see what they are doing so I can ask questions or something. And entire chat system should be like terminal."* The Workspace tree (shipped, `web/workspace_api.py`) is built from worktrees, so only agents with a task worktree appear. Missing today: the orchestrator, review, research and test helpers, the PR-watch judge, the Miner, eval runs, and 047's jam agent.
+
+**Idea.**
+- An **Agents** tab: one flat list of every run Switchboard starts, live first, then recent. Each row shows role, repo and task, account, state dot (the `session_state` word), age and last line. Filters: role, repo, state. A run registers itself when it starts, so a new kind of agent gets a slot with no UI work.
+- Clicking a row opens the existing live transcript (`/runs/{id}/transcript/stream`) with two composer modes:
+  - **Ask**: a read-only side session that gets the agent's transcript and worktree and answers; the running agent is not touched;
+  - **Steer**: today's `/runs/{id}/send`, marked as changing what the agent does.
+- **Terminal look** for the Orchestrator chat, Jam and agent views: monospace, Claude Code style `●` messages, tool lines and bordered tables, a `❯` prompt. This reverses the 2026-10-20 choice of the hybrid style (the [CLI-style spec](../specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md) rejected full terminal as hard to read on a phone). Default until the operator says otherwise: terminal on desktop, hybrid on a phone, with a setting to pick either everywhere.
+
+**Done looks like.** Every agent started during a composed delivery, a helper request, a PR-watch check and a jam shows up in Agents within a second of starting. Asking one "what are you doing and why?" answers without a new turn in its own session.
+
+**Open questions.**
+- Ask costs an extra session per question. Cap it, or charge it to the asked agent's account?
+- Which runs are too small to list (the tool-less Haiku judge)? List them collapsed under "short runs"?
+
+### 050 — Every task explains itself and can be retried or started over
+
+**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M.
+
+**Problem.** In the operator's words: *"We have those tasks but I don't see anything that describes or helps me understand what's going on, and if a task fails or is stopped I can't reset it or start all over again."* Today the Workspace shows a raw transcript, not an explanation. The web UI has no Retry, Restart or Resume button: only Queue, Close, Take over and Hand back (`web/api.py`, `web/workspace_api.py`). The only way back is asking the orchestrator (`retry_step`, `resume_delivery`), and that only covers some cases.
+
+**Idea.**
+- **A "what is going on" card** at the top of every task and agent view, written by Core from its own data (stage, step, run states, last tool lines, the failure's error and exit code), not by a model: *Doing now*, *Done so far*, *Why it stopped* (failed: the error in plain words with the failing command; stopped: who stopped it and when), and *What you can do*. An **Explain** button may add a short model summary of the transcript, marked as such.
+- **Three buttons** on a failed or stopped task, each a Core action with a confirm:
+  - **Retry**: rerun the failed step on the same branch and worktree, with the failure fed into the prompt;
+  - **Resume**: continue a stopped or paused task where it was;
+  - **Start over**: a new attempt of the same brief from fresh main on a new branch; the old attempt stays as history and its PR (if any) is closed with a link to the new one.
+- The same three are orchestrator tools, so "start that over" in chat does the same thing.
+
+**Done looks like.** A failed composed task shows "Failed at build step 3: `pytest` exited 1 (2 failures in test_x.py)" and the three buttons. Start over gives a new run on a new branch within a few seconds, and the task page links both attempts.
+
+**Open questions.**
+- Start over: keep the approved plan, or re-plan from the brief? (Default: ask, with "keep the plan" first.)
+- Retry limit per task before it asks the operator (default 3)?
+
+### 049 — Install an MCP server from chat
+
+**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M.
+
+**Problem.** In the operator's words: *"I wanna be able to install MCPs directly in chat."* Today an MCP server reaches an agent only by hand. A repo opts in (`allow_mcp`), the operator pins each server with `switchboard repo mcp-pin` (`core/mcp_pins.py`), and the orchestrator's `change_config` can only toggle claude.ai connectors (`connectors.claude`).
+
+**Idea.**
+- In the orchestrator chat or a jam, the operator says "install the X MCP" or pastes a URL, a command or a `.mcp.json` snippet. The orchestrator drafts an **install card**: name, transport (stdio or URL), command or URL, env keys (values asked for separately and kept in Core's secret store, never in chat), which agents get it (orchestrator, jam, builders of a repo), and the tools it lists.
+- Core does the install, not the agent. It runs the server once in a sandbox to list its tools, writes the definition, pins it, and shows the card for **one tap to approve**. Nothing loads before the tap.
+- OAuth servers: the card carries the sign-in link; Core holds the token.
+- Remove and re-pin are the same card with a diff.
+
+**Rules it must keep (M4S).** No unpinnable launcher (`npx`, `uvx`, `bunx`, `sh -c` downloads). Chat offers to install the package to a fixed path first and pin that binary. A server never reaches a builder that holds untrusted input and can also send data out unless the Rule of Two check allows it (`security/rule_of_two.py`). Untrusted text (a pasted README) never installs anything by itself; only the operator's own message starts an install.
+
+**Done looks like.** "Install the Sentry MCP for the jam on repo X" ends in an approve card. After the tap, the next jam session lists Sentry's tools, and doctor shows the new pin.
+
+**Open questions.**
+- Scope default: only the asking chat (orchestrator or that jam), or every agent on the repo?
+- Fold into 012 (tool gateway: agents reach tools through Core) now, or ship the direct install first?
 
 ---
 
@@ -386,7 +487,7 @@ Only regressions go into the correction prompt and block the review. Inherited a
 
 ### 031 — The supervisor composes workflows (design B)
 
-**Status:** ready (spec: [orchestrator composes workflows](../specs/2026-10-19-orchestrator-composes-workflows-design.md)); built after 034 and 035. **Added:** 2026-10-19, by the operator, after the CAO review. **Effort:** L.
+**Status:** shipped (031 Tasks 1–14; Task 14 replaced Deliver, PR #120; spec: [orchestrator composes workflows](../specs/2026-10-19-orchestrator-composes-workflows-design.md)). The section stays until its leftovers are sorted. **Added:** 2026-10-19, by the operator, after the CAO review. **Effort:** L.
 
 **Problem.** Core runs fixed workflows (Deliver, Pair) as state machines; the LLM supervisor only picks and steers (design A, Pair Task 19). The operator wants a more AI-native Switchboard.
 
