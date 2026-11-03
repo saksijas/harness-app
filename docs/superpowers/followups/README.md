@@ -17,7 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 047, 048, then 028, 030, 034 | M to L | 047 first |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 047, 048, 049, then 028, 030, 034 | M to L | 047 first |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
-0. **Next up (operator, 2026-11-03): 047 Jam chat comes before everything else**, then 048 (Agents tab and terminal look), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
+0. **Next up (operator, 2026-11-03): 047 Jam chat comes before everything else**, then 048 (Agents tab and terminal look), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -79,6 +79,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | --- | --- | --- | --- | --- |
 | [047](#047--jam-an-open-chat-about-one-repo-that-ends-in-a-spec-or-a-note) | Jam: an open chat about one repo that ends in a spec or a note | idea (top priority) | M to L | Workspace transcript (shipped) |
 | [048](#048--an-agents-tab-for-every-agent-and-a-terminal-look-for-every-chat) | An Agents tab for every agent, and a terminal look for every chat | idea | M to L | 047 (its Jam agent gets a slot) |
+| [049](#049--install-an-mcp-server-from-chat) | Install an MCP server from chat | idea | M | M4S MCP pins (shipped), 012 later |
 
 ### 047 — Jam: an open chat about one repo that ends in a spec or a note
 
@@ -125,6 +126,26 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 **Open questions.**
 - Ask costs an extra session per question. Cap it, or charge it to the asked agent's account?
 - Which runs are too small to list (the tool-less Haiku judge)? List them collapsed under "short runs"?
+
+### 049 — Install an MCP server from chat
+
+**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M.
+
+**Problem.** In the operator's words: *"I wanna be able to install MCPs directly in chat."* Today an MCP server reaches an agent only by hand. A repo opts in (`allow_mcp`), the operator pins each server with `switchboard repo mcp-pin` (`core/mcp_pins.py`), and the orchestrator's `change_config` can only toggle claude.ai connectors (`connectors.claude`).
+
+**Idea.**
+- In the orchestrator chat or a jam, the operator says "install the X MCP" or pastes a URL, a command or a `.mcp.json` snippet. The orchestrator drafts an **install card**: name, transport (stdio or URL), command or URL, env keys (values asked for separately and kept in Core's secret store, never in chat), which agents get it (orchestrator, jam, builders of a repo), and the tools it lists.
+- Core does the install, not the agent. It runs the server once in a sandbox to list its tools, writes the definition, pins it, and shows the card for **one tap to approve**. Nothing loads before the tap.
+- OAuth servers: the card carries the sign-in link; Core holds the token.
+- Remove and re-pin are the same card with a diff.
+
+**Rules it must keep (M4S).** No unpinnable launcher (`npx`, `uvx`, `bunx`, `sh -c` downloads). Chat offers to install the package to a fixed path first and pin that binary. A server never reaches a builder that holds untrusted input and can also send data out unless the Rule of Two check allows it (`security/rule_of_two.py`). Untrusted text (a pasted README) never installs anything by itself; only the operator's own message starts an install.
+
+**Done looks like.** "Install the Sentry MCP for the jam on repo X" ends in an approve card. After the tap, the next jam session lists Sentry's tools, and doctor shows the new pin.
+
+**Open questions.**
+- Scope default: only the asking chat (orchestrator or that jam), or every agent on the repo?
+- Fold into 012 (tool gateway: agents reach tools through Core) now, or ship the direct install first?
 
 ---
 
