@@ -379,7 +379,7 @@ def situation(core: Core, task_id: str, now: datetime | None = None) -> dict[str
     if pending is not None:
         waiting = "a failure" if pending.kind == "failure" else pending.kind
     elif wq is not None:
-        waiting = "plan approval" if wq["kind"] == "plan_gate" else wq["kind"]
+        waiting = str(wq["kind"]).replace("_", " ")
     if why is not None and why["kind"] in ("failed", "stalled") and waiting:
         waiting = f"what to do about it ({why['kind']})"
     return {
