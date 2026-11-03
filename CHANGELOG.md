@@ -8,6 +8,35 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **The protocol loop (054).** With crew on, Switchboard reports a daily scorecard to crew at
+  22:30 UTC (`crew metric put switchboard.<name>`). The scorecard covers the gate k/n, fix
+  rounds per delivery, findings by class, restacks and conflicts, stops by reason, interrupts,
+  tokens per merged PR and time to merge. It is shown on Home's Scorecard tile and by
+  `switchboard scorecard`. Eight defaults are registered with crew as knobs with bounds:
+  - the Ask cap;
+  - the retry limit;
+  - the 030 hand-off;
+  - stall minutes;
+  - `max_concurrent_runs`;
+  - the PR judge's model;
+  - two helper caps.
+
+  crew can trial them, and code reads each one through `knobs.value`. Security and Rule-of-Two
+  settings can never be knobs. Settings → Advanced → Knobs lists them, with a Pin.
+  `docs/protocol/protocol.yaml` versions the rule files. crew's rule-proposal PRs are labelled
+  `protocol` and get one comment with the 008 eval result, or "eval pending: no account".
+  Switchboard never merges them. Migration 37.
+- **Switchboard runs under crew (052).** Off by default (`crew: {enabled, bin, timeout_s,
+  home}`; doctor reports crew's version). With it on, every run joins crew as a session, starts,
+  compose spawns and helper requests ask crew first (drain, stop-all, the lane's WIP cap; a
+  refusal is a plain reason, crew down refuses), every stop and failure sends crew its reason
+  code (`done`, `rotate:context`, `stale`, `limit`, `manual`, `error:<kind>`), and a PR Core
+  opens is marked `crew ready`. Drain, Undrain and Stop all are on Home (with crew's captain
+  queue), Telegram (`/drain`, `/undrain`, `/stopall`) and the orchestrator (`crew_drain`,
+  `crew_undrain`, `crew_stop_all`, on your own message only). Stop-all interrupts every running
+  run. Merges stay manual. Migration 36. It needs crew v1.1 (`crew 0.1.1`, saksijas/crew#6) with
+  `wip_scope: lane`. crew counts each lane's WIP, a PR on crew's captain list goes to its captain
+  queue, and a stop-all from your shell interrupts within a second (crew's stop-all file).
 - **The 034 gate and interrupts per day (034).** Switchboard keeps the gate's eight live checks
   (034's six plus 030's L1 and L3), each with pass or fail, a note, an evidence link, who and
   when. You record them on Home's new Gate tab, with Telegram `/gate`, or by telling the

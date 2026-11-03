@@ -1276,6 +1276,29 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end 034 Task 5
+    # 052 Task 5: crew's controls (user-wake tools)
+    (
+        "crew_drain",
+        "Drain the fleet through crew when the user asks: nothing new starts "
+        "(runs, agents, helpers, the queue), work in flight finishes. reason: "
+        "the user's words, short. Only while you handle a user message.",
+        _schema({"reason": {"type": "string", "maxLength": 300}}, []),
+    ),
+    (
+        "crew_undrain",
+        "End crew's drain when the user asks: starts go on again. Only while "
+        "you handle a user message.",
+        _schema({}, []),
+    ),
+    (
+        "crew_stop_all",
+        "Stop everything through crew when the user asks: every running run "
+        "is interrupted and nothing starts until the user lifts it (Home, "
+        "Telegram /stopall off, or their shell; never you). Only while you "
+        "handle a user message.",
+        _schema({}, []),
+    ),
+    # end 052 Task 5
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -3492,6 +3515,49 @@ class OrchestratorTools(ComposeTools):
         })  # fmt: skip
 
     # end 034 Task 5
+
+    # 052 Task 5: crew's drain and stop-all from the operator's own message
+    # (each tool checks the wake first), audited as `operator_ask.acted`
+    # before crew is called.
+    async def _crew_control(
+        self, tool: str, action: str, reason: str | None = None
+    ) -> ToolResult:
+        from switchboard.core.crew_link import CrewControlError
+
+        link = self.manager.crew
+        if link is None:
+            return _error(f"{tool}: crew is off (crew.enabled: false)")
+        if refused := self._operator_audit(tool, None, {"reason": reason}):
+            return refused
+        try:
+            text = await link.control(
+                action, by="orchestrator", via="chat", reason=reason,
+                manager=self.manager,
+            )  # fmt: skip
+        except CrewControlError as exc:
+            return _error(f"{tool}: {exc}")
+        return _ok({"crew": text})
+
+    @_guarded
+    async def crew_drain(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_drain runs"):
+            return refused
+        reason = _str_arg(args, "reason", "", max_length=300).strip()
+        return await self._crew_control("crew_drain", "drain", reason or None)
+
+    @_guarded
+    async def crew_undrain(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_undrain runs"):
+            return refused
+        return await self._crew_control("crew_undrain", "undrain")
+
+    @_guarded
+    async def crew_stop_all(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_stop_all runs"):
+            return refused
+        return await self._crew_control("crew_stop_all", "stop_all")
+
+    # end 052 Task 5
 
     @_guarded
     async def remove_mcp(self, args: dict[str, Any]) -> ToolResult:

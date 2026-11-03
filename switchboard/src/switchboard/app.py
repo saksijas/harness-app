@@ -742,8 +742,11 @@ def build(
 
     async def run_pr_judge(job_core: Any, now: Any) -> None:
         if config.settings.pr_watch.judge_enabled:
+            from switchboard.core import knobs  # 054 Task 2: the review model
+
             await prwatch_judge.run_next(
-                job_core, judge, config.settings.pr_watch, now=now
+                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
+                now=now,
             )
 
     job_runner.register(Job("pr_watch_judge", prwatch_judge.EVERY, run_pr_judge))
@@ -774,6 +777,11 @@ def build(
     improve_jobs = ImproveJobs(core, engine, config)
     improve_jobs.register(job_runner)
     # end P5a Task 9
+    # 054 Task 3: the nightly scorecard report and the knob sync (crew on only)
+    from switchboard.jobs import crew_jobs
+
+    crew_jobs.register(job_runner, config, gh_runner=gh_runner or run_cmd)
+    # end 054 Task 3
 
     async def tick_forever() -> None:
         while True:
@@ -802,6 +810,12 @@ def build(
                 # end M5 Task 18
             except Exception:
                 log.exception("switchboard tick failed; will retry")
+            # 052 Task 3: crew stops not sent yet, and stop-all from outside
+            try:
+                await manager.crew_tick()
+            except Exception:
+                log.exception("crew tick failed; will retry")
+            # end 052 Task 3
             # P2c Task 3: helper requests waiting for capacity are retried;
             # one past its wait or timeout (from its created_at) ends.
             try:
@@ -953,6 +967,11 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        # 052 v1.1: crew's stop-all file, one stat() a second, so a stop-all
+        # from the operator's shell interrupts at once, not at the next tick
+        if manager.crew is not None:
+            background.append(asyncio.create_task(manager.crew.watch_forever(manager)))
+        # end 052 v1.1
         # fullaccess: a pending restart goes once idle; a restart says so
         background.append(asyncio.create_task(restarter.watch_forever()))
         if restarted is not None:

@@ -84,7 +84,8 @@ DIGEST_WINDOW = timedelta(hours=24)
 HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
     "/stop <run_id>, /grants, /watch <PR>, /watches, /new (a new chat session), "
-    "/gate (the 034 checklist). "
+    "/gate (the 034 checklist), /drain [reason], /undrain, /stopall, "
+    "/stopall off (crew, when it is on). "
     "Answer a question with its buttons or by replying to it."
 )
 NEW_SESSION_TEXT = "New session started. Earlier sessions are in the web chat."  # 051
@@ -1422,9 +1423,43 @@ class TelegramChannel:
         elif name == "/gate":
             reply = self._gate(arg)
         # end 034 Task 4
+        # 052 Task 4: crew's drain and stop-all, as the operator via Telegram
+        elif name in ("/drain", "/undrain", "/stopall"):
+            reply = await self._crew(name, arg)
+        # end 052 Task 4
         else:
             reply = HELP
         self._reply(reply)  # Pair Task 3
+
+    # 052 Task 4
+    async def _crew(self, name: str, arg: str) -> str:
+        """`/drain [reason]`, `/undrain`, `/stopall` (interrupts every running
+        run) and `/stopall off`: crew's line, or why not."""
+        from switchboard.core.crew_link import CrewControlError
+
+        link = self.manager.crew
+        if link is None:
+            return "crew is off (crew.enabled: false)."
+        if name == "/drain":
+            action, reason = "drain", arg or None
+        elif name == "/undrain":
+            action, reason = "undrain", None
+        elif arg.lower() == "off":
+            action, reason = "stop_all_off", None
+        elif arg:
+            return "Use /stopall (interrupts every run) or /stopall off."
+        else:
+            action, reason = "stop_all", None
+        try:
+            text = await link.control(
+                action, by="operator", via="telegram", reason=reason,
+                manager=self.manager,
+            )  # fmt: skip
+        except CrewControlError as exc:
+            return f"Not done: {exc}."
+        return text
+
+    # end 052 Task 4
 
     # 034 Task 4
     def _gate(self, arg: str) -> str:

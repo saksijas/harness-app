@@ -1,0 +1,58 @@
+{
+  "worlds": {
+    "crew_off": [
+      {
+        "agent_running": true,
+        "step": "crew off: nothing calls crew"
+      }
+    ],
+    "crew_on": [
+      {
+        "result": "no agent spawned: drain is on: nothing new starts",
+        "step": "1 drain blocks a spawn"
+      },
+      {
+        "roles": [
+          "builder",
+          "reviewer"
+        ],
+        "step": "2 two agents joined crew"
+      },
+      {
+        "interrupted": [
+          "t1",
+          "t2"
+        ],
+        "step": "3 stop-all interrupts"
+      },
+      {
+        "interrupts": 2,
+        "step": "3b stop-all from the shell interrupts"
+      },
+      {
+        "code": "manual",
+        "step": "4 a stop carries its code"
+      },
+      {
+        "result": "agent t3 could not start: WIP cap: 2 PRs waiting in lane builder@claude-b: review or restack one (`crew status`)",
+        "step": "5 the WIP cap refusal is text"
+      },
+      {
+        "number": 1,
+        "reason": "captain glob app/**: app/login.py",
+        "step": "6 the PR is ready in crew and queued for the captain"
+      },
+      {
+        "captain": [
+          {
+            "number": 1,
+            "position": 1,
+            "reason": "captain glob app/**: app/login.py",
+            "repo": "octo/app"
+          }
+        ],
+        "step": "7 the captain queue on Home"
+      }
+    ]
+  }
+}

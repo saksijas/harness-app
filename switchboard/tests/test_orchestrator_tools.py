@@ -111,6 +111,9 @@ TOOL_NAMES = [
     # message.
     "record_gate_result",
     # end 034 Task 5
+    # 052 Task 5, a deliberate change: crew's controls on the operator's message
+    "crew_drain", "crew_undrain", "crew_stop_all",
+    # end 052 Task 5
 ]  # fmt: skip
 
 

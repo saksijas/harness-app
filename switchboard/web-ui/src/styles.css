@@ -3857,3 +3857,41 @@ main { overflow-wrap: anywhere; }
 .gate-field input { min-height: var(--tap); min-width: 0; width: 100%; }
 .gate-form button { min-height: var(--tap); }
 /* end 034 Task 6 */
+
+/* 052 Task 6: Home's Fleet section (crew) */
+.fleet-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.fleet-flags { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0; }
+.fleet-flags > div { display: flex; gap: var(--s1); align-items: baseline; min-width: 0; }
+.fleet-flags dt { flex: none; font-weight: 600; }
+.fleet-flags dd { margin: 0; min-width: 0; color: var(--text-2); }
+.fleet-flags > div[data-on] dd { color: var(--danger); font-weight: 600; }
+.fleet-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); min-width: 0; }
+.fleet-actions button { min-height: var(--tap); }
+.fleet-field { display: grid; gap: 2px; flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.fleet-field input { min-height: var(--tap); min-width: 0; width: 100%; }
+.fleet-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.fleet-error { margin: 0; color: var(--danger); }
+.fleet-captain-head { margin: var(--s1) 0 0; font-size: var(--fs-md); }
+/* 054 Task 6: Home's Scorecard and Settings → Advanced → Knobs */
+.scorecard-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.scorecard-body p { margin: 0; }
+.scorecard-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--s1) var(--s4); margin: 0; }
+.scorecard-rows > div { display: flex; justify-content: space-between; gap: var(--s2); min-width: 0; }
+.scorecard-rows dt { flex: none; color: var(--text-2); }
+.scorecard-rows dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.knobs-card { display: grid; gap: var(--s2); margin-bottom: var(--s4); min-width: 0; }
+.knobs-card > p { margin: 0; }
+.knobs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.knob-row { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.knob-row[data-state="moved by crew"] { border-color: var(--accent); }
+.knob-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
+.knob-facts > div { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: baseline; min-width: 0; }
+.knob-facts dt { flex: none; color: var(--text-2); }
+.knob-facts dd { margin: 0; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.knob-pin { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); width: fit-content; }
+/* end 054 Task 6 */
+.fleet-captain { margin: 0; padding-left: var(--s4); display: grid; gap: var(--s1); font-variant-numeric: tabular-nums; }
+.fleet-captain li { min-width: 0; }
+.fleet-reason { display: block; color: var(--text-2); font-size: var(--fs-sm); }
+.fleet-body p { margin: 0; }
+/* end 052 Task 6 */

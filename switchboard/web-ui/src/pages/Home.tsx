@@ -11,6 +11,8 @@ import { useIsDesktop } from "../components/AppShell";
 import { Board, useShowIdle } from "../components/Board";
 import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
 import { GateTile } from "../components/gate/GateTile"; // 034 Task 6
+import { FleetSection } from "../components/crew/FleetSection"; // 052 Task 6
+import { ScorecardTile } from "../components/protocol/ScorecardTile"; // 054 Task 6
 import { ClearedList, InboxRow, NeedsYouCard, ProposalCard, useInboxRows } from "../components/InboxList";
 import { GitHubIssues, useGitHubNeedsYou } from "../components/GitHubIssues"; // P2b Task 10
 import { LinearIssues, useLinearNeedsYou } from "../components/LinearIssues";
@@ -80,7 +82,9 @@ export function Home() {
               </>
             }
           />
+          <FleetSection /> {/* 052 Task 6: crew's drain, stop-all, captain queue */}
           <GateTile /> {/* 034 Task 6: Gate k/n and interrupts per day */}
+          <ScorecardTile /> {/* 054 Task 6: the day's scorecard, while crew is on */}
           <section aria-label="Capacity" className="home-section">
             <h2>Capacity</h2>
             {shown.capacity.length === 0 && <p className="muted">No accounts set up.</p>}

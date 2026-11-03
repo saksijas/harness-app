@@ -50,7 +50,9 @@ REPOS = [
 # place_file in the GitHub bullet.
 # 034 Task 5, a deliberate change: record_gate_result in the tool list and the
 # gate rule after the MCP rule.
-CHAT_PROMPT_SHA256 = "27e50a7fcf6e0fe8422605fb24879d38cdca34ddcd55ce972d69aff8b66005cd"
+# 052 Task 5, a deliberate change: the crew tools in the list and the crew
+# rule after the gate rule.
+CHAT_PROMPT_SHA256 = "6317bb8451cd240f149adf64cbfbea093de3a00f880002618406a8c9cc53e0e4"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip

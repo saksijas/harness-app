@@ -1247,6 +1247,16 @@ last 7 days). `/gate <id> pass|fail [link] [note]` records a result as you (a pa
 the link). The same checklist is Home's Gate tab and `switchboard gate`; see
 HOW-IT-WORKS §5f.
 
+052 adds crew's controls, when `crew.enabled` is on: `/drain [reason]` (nothing new starts),
+`/undrain`, `/stopall` (every running run is interrupted; nothing starts) and `/stopall off`.
+The same controls and crew's captain queue are Home's Fleet section; see HOW-IT-WORKS §5g.
+
+054 (with `crew.enabled` on) adds Home's Scorecard tile (the day's gate k/n, fix rounds,
+findings, restacks, stops, interrupts, tokens per merged PR, time to merge), sent to crew each
+night at 22:30 UTC, and Settings → Advanced → Knobs, which lists the defaults crew may tune
+within bounds, with a Pin to keep one fixed. crew's rule-proposal PRs are labelled `protocol`
+and get one eval comment. Switchboard never merges them. See HOW-IT-WORKS §5h.
+
 ## Dashboard
 
 The dashboard (`/app/`; `/` redirects there once it is built) follows the device's light or
@@ -1547,6 +1557,7 @@ switchboard grants list [--json]                    # permission grants in force
 switchboard grants add --repo ALIAS|* [--roles *|LIST] [--kinds *|LIST] [--minutes N] [--reason TEXT]  # run without asking
 switchboard grants revoke GRANT_ID                  # ask again
 switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
+switchboard scorecard [--day YYYY-MM-DD] [--json]   # 054: one UTC day's scorecard and the metrics crew gets (read-only)
 switchboard github login|status|logout [--daemon-user USER] [--yes]  # the daemon's gh login (M3c; logout needs --yes)
 switchboard github issues status                    # GitHub issues intake (Phase 2b; off by default)
 switchboard pr watch PR | list [--all] | stop|rewatch|check WATCH_ID  # the PR watcher (Phase 2a; PR is a URL or owner/repo#12)

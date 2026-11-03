@@ -304,6 +304,40 @@ def _dashboard(config: Config) -> Check:
     return Check("dashboard", True, f"built at {dist} (served under /app/)")
 
 
+# 052 Task 1: whether crew is found, and which version (spec 2026-11-03-052)
+def crew_check(crew_settings: Any) -> Check:
+    """`crew --version` at `crew.bin`; `off` when crew is not enabled."""
+    from switchboard.core.crew import Crew, CrewUnavailable
+
+    if not crew_settings.enabled:
+        return Check("crew", True, "off (crew.enabled: false)")
+    try:
+        version = Crew(crew_settings).version_sync()
+    except CrewUnavailable as exc:
+        return Check(
+            "crew", False,
+            f"{exc}; nothing starts while crew.enabled is on: fix crew.bin "
+            "or set crew.enabled: false",
+        )  # fmt: skip
+    # 052 v1.1: the WIP cap holds per lane only with crew's `wip_scope: lane`
+    # (Switchboard joins one session per run); a session scope is reported.
+    try:
+        scope = Crew(crew_settings).wip_scope_sync()
+    except CrewUnavailable as exc:
+        return Check("crew", False, f"{version} at {crew_settings.bin}, but {exc}")
+    if scope != "lane":
+        return Check(
+            "crew", True,
+            f"{version} at {crew_settings.bin}; wip_scope is {scope}: set "
+            "`wip_scope: lane` in crew.yaml, or the WIP cap never fills for "
+            "Switchboard (one session per run)",
+        )  # fmt: skip
+    return Check("crew", True, f"{version} at {crew_settings.bin}, wip_scope lane")
+
+
+# end 052 Task 1
+
+
 # mockups Task 5
 def _mockup_renderer(config: Config) -> Check:
     """The headless Chrome or Chromium that turns SVG and HTML mockups into
@@ -2370,8 +2404,7 @@ def _validation_network(config: Config) -> Check:
     if online:
         offline = _validation_network_offline(with_validation)
         note = (
-            f"full access (online, unsandboxed, your environment): "
-            f"{', '.join(online)}"
+            f"full access (online, unsandboxed, your environment): {', '.join(online)}"
         )
         detail = f"{offline.detail}; {note}" if with_validation else note
         return Check(name, offline.ok, detail, warn=offline.warn)
@@ -2902,7 +2935,8 @@ def _mcp_installs(config: Config) -> list[Check]:
     if far:
         out.append(
             Check(
-                "mcp installs egress", True,
+                "mcp installs egress",
+                True,
                 "the scope's namespace does not allow the host of "
                 + ", ".join(far)
                 + "; its sessions cannot reach it (add the host to that scope's "
@@ -3166,9 +3200,7 @@ def _rule_of_two(
 
     try:
         extra = {"grants": tuple(stored)} if stored else {}  # yolo mode
-        report = assess(
-            config, codex_config_read=codex_view, environ=environ, **extra
-        )
+        report = assess(config, codex_config_read=codex_view, environ=environ, **extra)
     except Exception as exc:  # the evaluator broke: no role is vouched for
         why = f"{type(exc).__name__}: {str(exc)[:160]}"
         return Check(
@@ -3191,7 +3223,8 @@ def _rule_of_two(
                 "`orchestrator_enabled: false` turns it off"
             )
         return Check(
-            name, False,
+            name,
+            False,
             f"{'; '.join(map(_legs_text, bad))}; {fix}"
             + _uncounted_text(report),  # 031 Task 10
         )
@@ -3212,15 +3245,18 @@ def _rule_of_two(
             name, True,
             f"no role to assess (no account, no orchestrator){yolo_note}",
         )  # fmt: skip
-    roles = ", ".join(
-        dict.fromkeys(
-            f"{v.role}/{v.runtime}"
-            for v in report.verdicts
-            if not getattr(v, "unconfined", False)  # fullaccess: own part
-            and not getattr(v, "unguarded", False)  # skip permissions: own part
-            and not getattr(v, "uncounted", False)  # 031 Task 10: own part
+    roles = (
+        ", ".join(
+            dict.fromkeys(
+                f"{v.role}/{v.runtime}"
+                for v in report.verdicts
+                if not getattr(v, "unconfined", False)  # fullaccess: own part
+                and not getattr(v, "unguarded", False)  # skip permissions: own part
+                and not getattr(v, "uncounted", False)  # 031 Task 10: own part
+            )
         )
-    ) or "none"  # fullaccess: every role may be a full-access one
+        or "none"
+    )  # fullaccess: every role may be a full-access one
     # M4S final fix A (product review): on a laptop the network limits the
     # evaluator reads are best effort (spec §10): the Claude Bash sandbox's
     # domains only; the CLIs, Codex and approved escapes are not confined.
@@ -3623,6 +3659,7 @@ def run_checks(
         _telegram(config, environ),
         _dashboard(config),
         _mockup_renderer(config),  # mockups Task 5
+        crew_check(config.settings.crew),  # 052 Task 1
         *_repo_setups(config),
         _plugin_dir(config),
         *_codex_untrusted(config),  # M4S Task 19 (was _codex_trust)
@@ -5047,10 +5084,7 @@ def _compose_build() -> Check:
 
     name = "compose build"
     _, tools, _ = ceiling.profile("build", "claude")
-    web = sorted(
-        tool_profiles.WEB_TOOLS
-        & {*tool_profiles.COMPOSE_BUILD_TOOLS, *tools}
-    )
+    web = sorted(tool_profiles.WEB_TOOLS & {*tool_profiles.COMPOSE_BUILD_TOOLS, *tools})
     if web:
         fix = COMPOSE_CEILING_FIX.format(what="build")
         return Check(

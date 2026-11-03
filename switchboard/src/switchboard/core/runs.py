@@ -28,6 +28,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     caps,  # M4R Task 12
     cooldowns,
     hook_guard,
+    knobs,  # 054 Task 2
     mcp_pins,  # M4S Task 12
     mockups,  # mockups Task 3
     persona_resolve,
@@ -605,6 +606,12 @@ class RunManager:
         # interrupted turn (spec §7.4: 30 s; tests shorten it).
         self.cap_interrupt_seconds: float = caps.CAP_INTERRUPT_SECONDS
         # end M4R Task 12
+        # 052 Task 3: crew's rules (core/crew_link.py); None while
+        # crew.enabled is off, and then nothing below calls crew.
+        from switchboard.core import crew_link
+
+        self.crew: crew_link.CrewLink | None = crew_link.for_config(core, config)
+        # end 052 Task 3
 
     # --- helpers ---------------------------------------------------------
 
@@ -2033,6 +2040,18 @@ class RunManager:
                     self.core.queue_task(task_id)
                 # A full daemon outranks a missing account: nothing can start.
                 return _Waiting(runtime, "slot" if full else "account")
+            # 052 Task 3: crew's gate (drain, stop-all, the lane's WIP) once
+            # the account is known, before any worktree or run; fail closed.
+            crew_role = None
+            if self.crew is not None:
+                from switchboard.core.crew_link import CrewRefused, role_of
+
+                crew_role = role_of(
+                    agent.capability if agent is not None else snap.capability
+                )
+                if (refusal := await self.crew.check(crew_role, account)) is not None:
+                    raise CrewRefused(refusal.text, hold_all=refusal.hold_all)
+            # end 052 Task 3
             # fullaccess accounts: another runtime runs with its own defaults
             fell = None
             if choice.runtime != runtime or (account in avoid):
@@ -2120,22 +2139,37 @@ class RunManager:
             ):
                 eff = agent_setup.with_plan_docs(eff)
             # end Plan docs PR
-            run = self.core.create_run(
-                task.id,
-                runtime,
-                role,
-                account,
-                str(path),
-                branch,
-                bind_reservation=True,
-                persona_json=snap.to_json(),
-                setup_json=eff.to_json(),
-                step_id=launch.step_id if launch is not None else None,  # M4 Task 8
-                # P3 Task 8: the prompt labels on the run's first event.
-                prompt_digest=evals_digests.prompt_files_digest(),
-                persona_digest=evals_digests.persona_digest(snap.to_json()),
-                # end P3 Task 8
-            )
+            # 052 Task 3: the run's crew session (and its issue's claim)
+            crew_session = None
+            if self.crew is not None and crew_role is not None:
+                crew_session = await self.crew.join_and_claim(
+                    task, crew_role, account, branch or None, repo.github, gate=False
+                )
+            try:
+                run = self.core.create_run(
+                    task.id,
+                    runtime,
+                    role,
+                    account,
+                    str(path),
+                    branch,
+                    bind_reservation=True,
+                    persona_json=snap.to_json(),
+                    setup_json=eff.to_json(),
+                    # M4 Task 8
+                    step_id=launch.step_id if launch is not None else None,
+                    # P3 Task 8: the prompt labels on the run's first event.
+                    prompt_digest=evals_digests.prompt_files_digest(),
+                    persona_digest=evals_digests.persona_digest(snap.to_json()),
+                    # end P3 Task 8
+                )
+            except BaseException:
+                if crew_session is not None and self.crew is not None:
+                    await self.crew.abort_join(crew_session)
+                raise
+            if crew_session is not None and self.crew is not None:
+                self.crew.record_join(run.id, crew_session, str(crew_role), account)
+            # end 052 Task 3
         except BaseException:
             # Unbound claims only: a bound reservation belongs to its run.
             self.core.release_workspace(task_id, run_id=None, reason="start aborted")
@@ -2457,7 +2491,17 @@ class RunManager:
         waiting: set[str] = set()  # runtimes with no pickable account
         skipped: set[str] = set()  # M4 Task 8: guarded, nothing to start now
         async with self._pump_lock:
-            await self._send_held()  # 031 Task 6 fix: idle agents' turns first
+            # 052 Task 3: while stop-all is on, no held message restarts a turn
+            if self.crew is None or not self.crew.stop_all_on:
+                await self._send_held()  # 031 Task 6 fix: idle agents' turns first
+            # 052 Task 3: drain, stop-all or crew down hold the whole queue
+            # (nothing parked, nothing started); read once per pump.
+            if self.crew is not None and self.core.list_tasks(("queued",)):
+                held = await self.crew.check()
+                if held is not None and held.hold_all:
+                    log.info("queue held by crew: %s", held.text)
+                    return started
+            # end 052 Task 3
             while (task := self._next_in_turn(waiting, skipped)) is not None:
                 # M4 Task 8: a task its delivery workflow drives starts its
                 # waiting step through the guard (never the default start
@@ -2502,10 +2546,20 @@ class RunManager:
                 # _start checks the runtime the persona resolves to and
                 # raises RuntimeUnavailable (parked below) when it can never
                 # run (no configured account, locked to another runtime).
+                from switchboard.core.crew_link import CrewRefused
+
                 try:
                     # final-fix 1: a queued backlog task keeps its pin
                     pinned = self._pinned_account(task.id)
                     out = await self._start(task.id, account=pinned)
+                # 052 Task 3: crew refused this start: the task stays queued
+                except CrewRefused as exc:
+                    if exc.hold_all:
+                        break
+                    log.info("queued task %s waits: %s", task.id, exc)
+                    skipped.add(task.id)
+                    continue
+                # end 052 Task 3
                 except (
                     worktrees.WorktreeError,
                     persona_resolve.PersonaMismatch,
@@ -3049,7 +3103,9 @@ class RunManager:
         from switchboard.workflow import checkpoint
 
         try:
-            limit = self.config.settings.compose.context_handoff_percent
+            limit = knobs.value(  # 054 Task 2: crew may tune it
+                self.core, self.config.settings, "compose.context_handoff_percent"
+            )
             if limit <= 0 or use.window_tokens <= 0 or use.used_tokens <= 0:
                 return
             percent = use.percent
@@ -3300,6 +3356,9 @@ class RunManager:
             raise ValueError("request_agent needs a known kind and a brief")
         if not self._helper_allowed(self.core.get_run(run_id)):
             return HELPER_NOT_ALLOWED
+        # 052 Task 3: crew's drain and stop-all hold helpers too (fail closed)
+        if self.crew is not None and (refused := await self.crew.refusal()):
+            return f"No helper started: {refused}"
         # P2c Task 7 fix round 1: the configured cap (the tool's schema holds
         # the fixed 4000 too; the smaller of the two wins)
         cap = self.config.settings.helpers.brief_cap_chars
@@ -3513,7 +3572,7 @@ class RunManager:
         ask the same question as a task start."""
         return capacity.has_global_slot(
             self.core,
-            self.config.settings.max_concurrent_runs
+            knobs.value(self.core, self.config.settings, "max_concurrent_runs")
             + self._lent_slots()
             + self._lent_waits(),
         )
@@ -3552,6 +3611,15 @@ class RunManager:
         task = asyncio.get_running_loop().create_task(coro)
         self._helper_tasks.add(task)
         task.add_done_callback(self._helper_tasks.discard)
+
+    # 052 Task 3
+    async def crew_tick(self) -> None:
+        """The daemon tick: unsent crew stops, and a stop-all turned on
+        outside Switchboard (core/crew_link.CrewLink.sweep)."""
+        if self.crew is not None:
+            await self.crew.sweep(self)
+
+    # end 052 Task 3
 
     async def tick_helpers(self) -> None:
         """The daemon's tick: retry, time out (helpers/start.tick)."""
@@ -3712,6 +3780,8 @@ class RunManager:
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
         self.core.set_run_status(run_id, "failed", error_kind=error_kind)
+        if self.crew is not None:  # 052 Task 3: the failure's crew stop
+            await self.crew.stopped(run_id)
         if (pending := self.core.pending_question_for(run_id)) is not None:
             self.core.cancel_question(pending.id)
             waiter = self._waiters.get(pending.id)
@@ -5084,6 +5154,15 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             raise RunClosed(run_id)
+        # 052 Task 3: under stop-all only the operator's own words reach a run
+        if self.crew is not None and self.crew.stop_all_on and source != "operator":
+            from switchboard.core.crew_link import StopAllOn
+
+            raise StopAllOn(
+                f"{run_id} (stop-all is on: only the operator's own messages "
+                "reach a run until it is lifted)"
+            )
+        # end 052 Task 3
         # 031 Task 6 fix: a composed agent's idle run starts no turn past a
         # run slot or its account's max_runs: what was sent waits (B-R24)
         if run.status == "idle" and self._held_for_room(run, text, mode, source):
@@ -5156,6 +5235,8 @@ class RunManager:
         except Exception:
             log.exception("ending the helpers of run %s failed", run_id)
         # end P2c Task 3
+        if self.crew is not None:  # 052 Task 3: the reason-coded crew stop
+            await self.crew.stopped(run_id)
         return stopped
 
     async def close_task(

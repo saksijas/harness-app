@@ -628,6 +628,15 @@ class ComposeTools:
         ref = args.get("checkout_ref")
         if ref is not None:
             ref = _str_arg(args, "checkout_ref", max_length=200).strip()
+        # 052 Task 3: crew's gate before any record (drain, stop-all, the
+        # lane's WIP when the account is named); a refusal is plain text.
+        crew = getattr(self.manager, "crew", None)
+        if crew is not None:
+            from switchboard.core.crew_link import role_of
+
+            if refused := await crew.refusal(role_of(capability), account or None):
+                return _error(f"no agent spawned: {refused}")
+        # end 052 Task 3
         try:
             agent = await compose_agents.spawn(
                 self.manager, self.core, self.manager.config, task_id,
