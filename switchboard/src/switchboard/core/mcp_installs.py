@@ -102,6 +102,12 @@ def parse_scope(key: str) -> tuple[ScopeKind, str | None]:
     raise InstallError(f"not a scope key: {q(key)}")
 
 
+def parse_scope_dict(key: str) -> dict[str, Any]:
+    """049 Task 7: a scope key as the draft's `scope` input."""
+    kind, repo = parse_scope(key)
+    return {"kind": kind, "repo": repo}
+
+
 def scope_label(key: str) -> str:
     """For a card: "the orchestrator", "jams on app", "builders on app"."""
     kind, repo = parse_scope(key)

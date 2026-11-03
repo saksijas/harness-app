@@ -26,7 +26,7 @@ import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, urlsplit
 
 from switchboard.core import mcp_pins
@@ -39,6 +39,9 @@ from switchboard.core.mcp_installs import (
 )
 from switchboard.core.mcp_pins import CODE_ENV, CODE_ENV_PREFIXES, ServerDef, q
 from switchboard.runtimes.connectors import claude_server
+
+if TYPE_CHECKING:
+    from switchboard.config import Config
 
 FORMS = ("url", "command", "snippet", "package")
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -297,6 +300,27 @@ def _hosts(url: str) -> list[str]:
     return out
 
 
+def pasted_values(args: dict[str, Any]) -> list[str]:
+    """The env and header values a pasted snippet carried: only for cutting
+    them out of the audited copy of the operator's message (never stored)."""
+    raw = args.get("snippet")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (ValueError, RecursionError):
+            return []
+    if not isinstance(raw, dict):
+        return []
+    servers = raw.get("mcpServers", raw)
+    out: list[str] = []
+    for server in servers.values() if isinstance(servers, dict) else ():
+        for field in ("env", "headers"):
+            values = server.get(field) if isinstance(server, dict) else None
+            if isinstance(values, dict):
+                out += [v for v in values.values() if isinstance(v, str)]
+    return out
+
+
 # --- the draft ------------------------------------------------------------------
 
 
@@ -423,6 +447,16 @@ def draft(
         definition=definition,
         package=package,
         dropped_values=dropped,
+    )
+
+
+def draft_for(config: "Config", args: dict[str, Any], *, message_text: str) -> Draft:
+    """`draft` with the daemon's connector names and agent-writable roots."""
+    return draft(
+        args,
+        message_text=message_text,
+        connectors=config.settings.connectors.claude,
+        roots=mcp_pins.forbidden_roots(config),
     )
 
 
