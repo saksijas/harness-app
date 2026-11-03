@@ -13,6 +13,7 @@ import type {
 // chat approvals
 import { ApprovalCard, ApprovalGroup, allowAnswer } from "../components/ApprovalCard";
 import { ConnectorApprovalCards } from "../components/ConnectorApprovalCards"; // Connectors Task 8
+import { McpInstallCards } from "../components/McpInstallCards"; // 049 Task 10
 import { ChatQuestionCard } from "../components/QuestionCard"; // repolish Task 19: the chat variant
 import { DecisionDock, DockedNote } from "../components/DecisionDock"; // P2e Task 6
 import { openDecisions } from "../lib/decisions"; // P2e Task 6; Pair Task 26: dockOf became openDecisions
@@ -563,6 +564,7 @@ export function Chat({
         </p>
       )}
       <ConnectorApprovalCards /> {/* Connectors Task 8 */}
+      <McpInstallCards /> {/* 049 Task 10 */}
       <div className="chat-body">
         <div className="chat-scroll" ref={scroll.ref} onScroll={scroll.onScroll}>
           {cursor != null && (

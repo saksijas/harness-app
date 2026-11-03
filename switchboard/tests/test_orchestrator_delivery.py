@@ -513,6 +513,10 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # 041, a deliberate change: add_repo is refused too.
         "add_repo": {"github_url": "octo/other"},
         # end 041
+        # 049 Task 7, a deliberate change: both are refused too.
+        "install_mcp": {"name": "x", "url": "https://x.example.com/mcp"},
+        "remove_mcp": {"name": "x"},
+        # end 049 Task 7
     }
 
 

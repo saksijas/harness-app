@@ -1032,27 +1032,7 @@ def pin(
                 _supersede(
                     core, old, now, "mcp.pin_superseded", reason="re-pinned", by=by
                 )
-            core.conn.execute(
-                "INSERT INTO mcp_pins (id, repo, runtime, name, definition_sha256,"
-                " definition_json, env_sha256, command_path, command_sha256,"
-                " file_args_json, pinned_by, pinned_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    new.id,
-                    repo,
-                    runtime,
-                    new.name,
-                    new.definition_sha256,
-                    new.definition_json,
-                    new.env_sha256,
-                    new.command_path,
-                    new.command_sha256,
-                    _canon(list(new.file_args)),
-                    by,
-                    now,
-                ),
-            )
-            core._event("repo", repo, "mcp.pinned", **_event_data(new))
+            _insert_pin(core, new)  # 049 Task 1: shared with pin_one
             out.append(new)
         for old in live.values():
             _supersede(
@@ -1062,14 +1042,100 @@ def pin(
     return out
 
 
-def unpin(core: "Core", repo: str, runtime: str, name: str, by: str) -> Pin | None:
-    """Supersede the live pin of `name` (None when there is none)."""
+# 049 Task 1: one server's pin (an install approved from chat, under a scope
+# key in `repo`), written inside the caller's transaction when there is one.
+def _insert_pin(core: "Core", new: Pin) -> None:
+    core.conn.execute(
+        "INSERT INTO mcp_pins (id, repo, runtime, name, definition_sha256,"
+        " definition_json, env_sha256, command_path, command_sha256,"
+        " file_args_json, pinned_by, pinned_at)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            new.id,
+            new.repo,
+            new.runtime,
+            new.name,
+            new.definition_sha256,
+            new.definition_json,
+            new.env_sha256,
+            new.command_path,
+            new.command_sha256,
+            _canon(list(new.file_args)),
+            new.pinned_by,
+            new.pinned_at,
+        ),
+    )
+    core._event("repo", new.repo, "mcp.pinned", **_event_data(new))
+
+
+@contextlib.contextmanager
+def _tx_or_current(core: "Core") -> Iterator[None]:
+    """The caller's open transaction, else a new one."""
+    if core.conn.in_transaction:
+        yield
+        return
     with core.tx():
+        yield
+
+
+def pin_one(
+    core: "Core",
+    repo: str,
+    runtime: str,
+    d: ServerDef,
+    by: str,
+    *,
+    roots: Sequence[Path],
+) -> Pin:
+    """Pin one server of (repo, runtime): supersedes only the live pin of
+    `d.name` (an unchanged one is kept); every other name is left alone.
+    Hashes first, so a PinProblem writes nothing. Joins the caller's
+    transaction when one is open (no WAL checkpoint then)."""
+    if runtime not in RUNTIMES:
+        raise ValueError(f"unknown runtime {runtime!r}")
+    path, digest, files = hash_files(d, roots)
+    now = core.now()
+    new = Pin(
+        id=new_id("mcp"),
+        repo=repo,
+        runtime=runtime,
+        name=d.name,
+        definition_sha256=definition_sha256(d),
+        definition_json=_canon(canonical(d)),
+        env_sha256=env_sha256(d),
+        command_path=path,
+        command_sha256=digest,
+        file_args=tuple(files),
+        pinned_by=by,
+        pinned_at=now,
+    )
+    outer = core.conn.in_transaction
+    with _tx_or_current(core):
+        old = live_pins(core, repo, runtime).get(d.name)
+        if old is not None and _same(old, new):
+            return old
+        if old is not None:
+            _supersede(core, old, now, "mcp.pin_superseded", reason="re-pinned", by=by)
+        _insert_pin(core, new)
+    if not outer:
+        checkpoint_passive(core.conn)  # doctor reads the file, not the WAL
+    return new
+
+
+# end 049 Task 1
+
+
+def unpin(core: "Core", repo: str, runtime: str, name: str, by: str) -> Pin | None:
+    """Supersede the live pin of `name` (None when there is none). 049 Task
+    1: joins the caller's transaction when one is open."""
+    outer = core.conn.in_transaction
+    with _tx_or_current(core):
         old = live_pins(core, repo, runtime).get(name)
         if old is None:
             return None
         _supersede(core, old, core.now(), "mcp.unpinned", by=by)
-    checkpoint_passive(core.conn)  # doctor reads the file, not the WAL
+    if not outer:
+        checkpoint_passive(core.conn)  # doctor reads the file, not the WAL
     return old
 
 

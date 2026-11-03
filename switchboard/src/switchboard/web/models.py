@@ -1195,6 +1195,10 @@ class HelperOut(BaseModel):
     child_title: str | None
     seen_sha7: str | None
     created_at: str
+    # 028 Task 4: a `test` request's failed required checks per class
+    # (regression, inherited, flaky, broken, unclassified); None otherwise
+    classes: dict[str, int] | None = None
+    # end 028 Task 4
 
 
 class HelperOfOut(BaseModel):

@@ -1585,6 +1585,19 @@ class Settings(BaseModel):
 
     # end mockups Task 4
 
+    # 049 Task 1: an installed MCP server's secret values (one 0600 file per
+    # install) and the packages Core installs instead of a launcher. Both in
+    # the state dir, outside every agent-writable root.
+    @property
+    def mcp_secrets_dir(self) -> Path:
+        return self.db_path.parent / "mcp-secrets"
+
+    @property
+    def mcp_packages_dir(self) -> Path:
+        return self.db_path.parent / "mcp-packages"
+
+    # end 049 Task 1
+
     @property
     def base_url(self) -> str:
         return self.web_base_url.rstrip("/")

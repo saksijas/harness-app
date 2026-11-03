@@ -58,6 +58,7 @@ export const keys = {
   feedUnread: ["feed", "unread"] as const,
   // end Pair Task 21
   connectorApprovals: ["connector-approvals"] as const, // Connectors Task 8
+  mcpInstalls: (state: string) => ["mcp-installs", state] as const, // 049 Task 10
   workspaceTree: ["workspace-tree"] as const, // workspace Task 5
   // workspace Task 7: under the task prefix, so run and workflow events refresh it
   control: (id: string) => ["task", id, "control"] as const,
@@ -1137,3 +1138,53 @@ export function useConnectorAnswer() {
   });
 }
 // end Connectors Task 8
+
+// 049 Task 10: MCP servers installed from chat (web/mcp_installs_api.py).
+// Polls every 2 s while a row is being installed or probed, else 5 s.
+export const useMcpInstalls = (state: "open" | "active" | "all" = "open") =>
+  useQuery({
+    queryKey: keys.mcpInstalls(state),
+    queryFn: () => unwrap(api.GET("/api/mcp-installs", { params: { query: { state } } })),
+    refetchInterval: (query) =>
+      query.state.data?.installs.some((i) => i.state === "installing" || i.state === "probing")
+        ? 2_000
+        : 5_000,
+  });
+
+export type McpInstallVerb = "approve" | "deny" | "retry" | "discard";
+
+export function useMcpInstallAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; verb: McpInstallVerb }) => {
+      const params = { params: { path: { install_id: args.id } } };
+      switch (args.verb) {
+        case "approve":
+          return unwrap(api.POST("/api/mcp-installs/{install_id}/approve", params));
+        case "deny":
+          return unwrap(api.POST("/api/mcp-installs/{install_id}/deny", params));
+        case "retry":
+          return unwrap(api.POST("/api/mcp-installs/{install_id}/retry", params));
+        default:
+          return unwrap(api.POST("/api/mcp-installs/{install_id}/discard", params));
+      }
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: ["mcp-installs"] }),
+  });
+}
+
+export function useMcpInstallSecrets() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; values: Record<string, string> }) =>
+      unwrap(
+        api.POST("/api/mcp-installs/{install_id}/secrets", {
+          params: { path: { install_id: args.id } },
+          body: { values: args.values },
+        }),
+      ),
+    onSettled: () => void client.invalidateQueries({ queryKey: ["mcp-installs"] }),
+  });
+}
+// end 049 Task 10
+

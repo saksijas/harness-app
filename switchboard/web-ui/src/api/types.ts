@@ -175,6 +175,7 @@ export type ConnectorRow = Schemas["ConnectorRowOut"];
 export type ConnectorApprovals = Schemas["ConnectorApprovalsOut"];
 export type ConnectorApproval = Schemas["ConnectorApprovalOut"];
 // end Connectors Task 8
+export type McpInstall = Schemas["McpInstallOut"]; // 049 Task 10
 // end Pair Task 24
 // Pair Task 23
 export type WorktreeRow = Schemas["WorktreeRowOut"];

@@ -8,6 +8,20 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Install an MCP server from chat (049).** Ask the orchestrator to install one (a URL, a
+  command, a pasted `.mcp.json` snippet or an npm/PyPI package; `npx`/`uvx` lines become
+  packages Core installs and pins). A card in Chat takes the keys as password fields, lists the
+  tools Core's probe found and installs on one **Approve**; the orchestrator, a repo's jams or its
+  builders load it at their next session, checked against its pin every time. Read-only tools run
+  unasked, the rest ask. Values never reach chat, the database, events or the API. `remove_mcp`,
+  Settings → Integrations and `switchboard doctor` cover the rest. Claude only. Migration 33.
+- **Failures classified against the base commit (028).** A required check that fails in a
+  `test` helper is run once at the base commit (cached per repo, base and command) and, when the
+  base passes, once more at the head. It reads as a regression, inherited ("not yours to fix"),
+  flaky or a broken command; only regressions read as failures to fix. The operator is told once
+  per base about inherited failures (a quiet line) and once about a broken command (a config
+  error). The task page's helper card shows the counts. Migration 34.
+
 - **Every task explains itself (050).** Each task page and agent view opens with Core's card:
   what it is doing, what it has done, and why it stopped (the error in plain words, the failing
   command and its exit code, who stopped it). **Explain** adds a model summary. **Retry** reruns

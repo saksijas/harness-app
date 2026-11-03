@@ -191,6 +191,12 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"add_repo"}
 # handles a worker's question gets them.
 TOOL_NAMES = (*TOOL_NAMES, "fetch_ref", "gh_api", "place_file")
 # end orchestrator first
+# 049 Task 7: Core drafts an MCP server install or removal from the
+# operator's own message (the operator approves it on the card; Core
+# installs, never the orchestrator).
+TOOL_NAMES = (*TOOL_NAMES, "install_mcp", "remove_mcp")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"install_mcp", "remove_mcp"}
+# end 049 Task 7
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

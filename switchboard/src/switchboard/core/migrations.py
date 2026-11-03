@@ -954,6 +954,54 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 048 Task 1
+    # 049 Task 1: MCP servers installed from chat (spec 2026-11-03-049 §4).
+    # The plan said 30; 30 to 32 went to 047, 051 and 048, so 33. Secret
+    # values are never stored here (a 0600 file per install); at most one
+    # open row per (scope, name).
+    (
+        33,
+        (
+            "CREATE TABLE mcp_installs (id TEXT PRIMARY KEY,"
+            " scope TEXT NOT NULL, name TEXT NOT NULL,"
+            " action TEXT NOT NULL CHECK(action IN ('install', 'remove')),"
+            " definition_json TEXT NOT NULL, package_json TEXT,"
+            " state TEXT NOT NULL CHECK(state IN ('needs_secrets', 'installing',"
+            " 'probing', 'ready', 'failed', 'active', 'denied', 'discarded',"
+            " 'superseded', 'removed')),"
+            " tools_json TEXT, probe_error TEXT, hashes_json TEXT, pin_id TEXT,"
+            " previous_id TEXT, message_id TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, answered_at TEXT, answered_by TEXT)",
+            "CREATE UNIQUE INDEX mcp_installs_open ON mcp_installs(scope, name)"
+            " WHERE state IN ('needs_secrets', 'installing', 'probing', 'ready',"
+            " 'failed')",
+            "CREATE INDEX mcp_installs_scope ON mcp_installs(scope, state)",
+        ),
+    ),
+    # end 049 Task 1
+    # 028 Task 2: failures classified against the base commit (spec
+    # 2026-11-03-028 §7). 33 is 049's (open PRs #156-#160).
+    (
+        34,
+        (
+            "CREATE TABLE base_checks(repo TEXT NOT NULL, base_sha TEXT NOT NULL,"
+            " cmd_digest TEXT NOT NULL, name TEXT NOT NULL,"
+            " status TEXT NOT NULL CHECK(status IN ('ran','broken')),"
+            " exit_code INTEGER, timed_out INTEGER NOT NULL DEFAULT 0,"
+            " env_cause TEXT, failing_ids_json TEXT, output_sha256 TEXT,"
+            " duration_ms INTEGER, at TEXT NOT NULL,"
+            " PRIMARY KEY(repo, base_sha, cmd_digest))",
+            "CREATE TABLE check_classes("
+            " helper_id TEXT NOT NULL REFERENCES helper_requests(id),"
+            " seq INTEGER NOT NULL, name TEXT NOT NULL, head_sha TEXT NOT NULL,"
+            " base_sha TEXT, class TEXT NOT NULL CHECK(class IN"
+            " ('regression','inherited','flaky','broken','unclassified')),"
+            " head_exit INTEGER, head_timed_out INTEGER NOT NULL DEFAULT 0,"
+            " base_exit INTEGER, confirm_exit INTEGER,"
+            " new_ids_json TEXT, shared_ids_json TEXT, created_at TEXT NOT NULL,"
+            " PRIMARY KEY(helper_id, seq))",
+        ),
+    ),
+    # end 028 Task 2
 ]
 
 
