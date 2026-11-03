@@ -39,6 +39,7 @@ SHA = re.compile(r"sha [0-9a-f]{7}")
 LIST_KEYS = {
     "id", "kind", "state", "reason", "child_task_id", "child_title",
     "seen_sha7", "created_at",
+    "classes",  # 028 Task 4: a test request's failure classes (else None)
 }  # fmt: skip
 
 

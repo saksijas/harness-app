@@ -603,6 +603,11 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # agent configuration); the orchestrator writes no configuration
         "fetch_ref", "gh_api", "place_file",
         # end orchestrator first
+        # 049 Task 7, a deliberate change: Core writes an install draft (a
+        # row) and, on the operator's approve, an MCP pin; the orchestrator
+        # writes no configuration and no file
+        "install_mcp", "remove_mcp",
+        # end 049 Task 7
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

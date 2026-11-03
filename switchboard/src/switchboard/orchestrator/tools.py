@@ -32,13 +32,13 @@ import functools
 import json
 import logging
 import os  # M4S Task 21
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path  # orchestrator first
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
 
-from switchboard.activity import summarize_args
+from switchboard.activity import one_line, summarize_args
 from switchboard.compose import caps as compose_caps  # 031 Task 8
 from switchboard.compose import records as compose_records  # 031 Task 4
 
@@ -1173,6 +1173,88 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end orchestrator first
+    # 049 Task 7
+    (
+        "install_mcp",
+        "Draft an MCP server install when the user's own message asks for it "
+        "(and names the server, its host or its package). Give name (a-z, "
+        "0-9, _ and -) and exactly one of: url (https; transport http or "
+        "sse), command (absolute) with args, snippet (a .mcp.json mcpServers "
+        "object with one server, as pasted), or package (npm:<pkg>[@ver] or "
+        "pypi:<pkg>[==ver]); an npx or uvx command becomes a package Core "
+        "installs and pins. env_keys / header_keys: the NAMES of the values "
+        "the server needs (never the values: values in a snippet are "
+        "dropped). scope: {kind: orchestrator (default) | jam | builders, "
+        "repo: alias}. Core probes the server and shows the operator a card "
+        "to fill the values and approve; nothing loads before that. Claude "
+        "agents only. Only while you handle a user message.",
+        _schema(
+            {
+                "name": {"type": "string", "maxLength": 40},
+                "scope": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": ["orchestrator", "jam", "builders"],
+                        },
+                        "repo": {"type": "string", "maxLength": REPO_MAX},
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": False,
+                },
+                "url": {"type": "string", "maxLength": 2048},
+                "transport": {"type": "string", "enum": ["http", "sse"]},
+                "command": {"type": "string", "maxLength": 1024},
+                "args": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 1024},
+                    "maxItems": 64,
+                },
+                "snippet": {"type": ["object", "string"]},
+                "package": {"type": "string", "maxLength": 300},
+                "env_keys": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 64},
+                    "maxItems": 32,
+                },
+                "header_keys": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 64},
+                    "maxItems": 32,
+                },
+                "reason": {"type": "string", "maxLength": 500},
+            },
+            ["name"],
+        ),
+    ),
+    (
+        "remove_mcp",
+        "Draft the removal of an installed MCP server when the user asks: "
+        "name, scope as for install_mcp (default orchestrator), reason. The "
+        "operator approves it on the dashboard card. Only while you handle a "
+        "user message.",
+        _schema(
+            {
+                "name": {"type": "string", "maxLength": 40},
+                "scope": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": ["orchestrator", "jam", "builders"],
+                        },
+                        "repo": {"type": "string", "maxLength": REPO_MAX},
+                    },
+                    "required": ["kind"],
+                    "additionalProperties": False,
+                },
+                "reason": {"type": "string", "maxLength": 500},
+            },
+            ["name"],
+        ),
+    ),
+    # end 049 Task 7
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1272,6 +1354,13 @@ class OrchestratorTools(ComposeTools):
         the summariser). `summary` is a ready summary, or the call's arguments,
         which are summarized here inside the guard."""
         try:
+            # 049 Task 7: an install's input may hold a pasted secret: the
+            # event names the server and the form only.
+            if tool_name in ("install_mcp", "remove_mcp") and isinstance(
+                summary, dict
+            ):
+                summary = _mcp_summary(summary)
+            # end 049 Task 7
             if not isinstance(summary, str):
                 summary = summarize_args(summary)
             self.core.record_event(
@@ -2887,15 +2976,22 @@ class OrchestratorTools(ComposeTools):
     # fullaccess ---------------------------------------------------------------
 
     def _operator_audit(
-        self, action: str, task_id: str | None, detail: dict[str, Any]
+        self,
+        action: str,
+        task_id: str | None,
+        detail: dict[str, Any],
+        *,
+        redact: Sequence[str] = (),
     ) -> ToolResult | None:
         """The `operator_ask.acted` row with the operator's exact message,
         before the chore runs; an error result (nothing done) when it cannot
-        be written (no stored message)."""
+        be written (no stored message). 049 Task 7: `redact` values are cut
+        from the audited copy of the message."""
         try:
             operator_ask.record(
-                self.core, self.wake, action=action, task_id=task_id, detail=detail
-            )
+                self.core, self.wake, action=action, task_id=task_id,
+                detail=detail, redact=redact,
+            )  # fmt: skip
         except (NotFound, ValueError):
             return _error(
                 f"{action} needs the operator's own stored message (this wake: "
@@ -3252,6 +3348,139 @@ class OrchestratorTools(ComposeTools):
         return _ok(got)
 
     # end orchestrator first
+
+    # 049 Task 7 (spec §5.1): Core drafts; the operator approves on the card.
+    def _mcp_installer(self) -> Any:
+        return getattr(self.manager, "mcp_installer", None)
+
+    def _mcp_scope(self, args: dict[str, Any]) -> str | ToolResult:
+        from switchboard.core import mcp_installs as mi
+
+        raw = args.get("scope")
+        if raw is None:
+            return mi.SCOPE_ORCHESTRATOR
+        if not isinstance(raw, dict):
+            raise ToolInputError("scope must be {kind, repo}")
+        kind, repo = raw.get("kind"), raw.get("repo")
+        if kind in ("jam", "builders"):
+            aliases = {r.alias for r in self.manager.config.repos}
+            if not isinstance(repo, str) or repo not in aliases:
+                return _error(
+                    f"scope {kind} needs a registered repo alias (one of: "
+                    f"{', '.join(sorted(aliases)) or 'none'})"
+                )
+        try:
+            return mi.scope_key(str(kind or "orchestrator"), repo or None)
+        except mi.InstallError as exc:
+            return _error(str(exc))
+
+    def _mcp_reply(self, row: Any, dropped: bool, verb: str) -> ToolResult:
+        from switchboard.core import mcp_installs as mi
+
+        note = (
+            f"Core drafted {verb} of {row.name} for {mi.scope_label(row.scope)}"
+            f" ({row.state}). The operator fills any values and approves it on "
+            "the dashboard's card in Chat (not on Telegram); nothing loads "
+            "before that. Never ask for or repeat a secret value."
+        )
+        if dropped:
+            note += (
+                " The values in the pasted snippet were dropped: they are "
+                "entered on the card, and a secret pasted in chat should be "
+                "rotated."
+            )
+        return _ok({
+            "install_id": row.id, "name": row.name, "scope": row.scope,
+            "state": row.state, "action": row.action,
+            "dropped_values": dropped, "note": note,
+        })  # fmt: skip
+
+    @_guarded
+    async def install_mcp(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.core import mcp_install_draft as md
+        from switchboard.core import mcp_installs as mi
+
+        if refused := self._needs_user_message("install_mcp runs"):
+            return refused
+        installer = self._mcp_installer()
+        if installer is None:
+            return _error("MCP installs are not available in this daemon")
+        scope = self._mcp_scope(args)
+        if not isinstance(scope, str):
+            return scope
+        message = self.core.get_message(self.wake.message_id or "")
+        try:
+            draft = md.draft_for(
+                self.manager.config,
+                {**args, "scope": mi.parse_scope_dict(scope)},
+                message_text=message.text,
+            )
+        except mi.InstallError as exc:
+            return _error(f"install_mcp: {exc}")
+        detail = {
+            "name": draft.name, "scope": draft.scope,
+            "transport": draft.definition["transport"],
+            "package": (draft.package or {}).get("package"),
+            "reason": _str_arg(args, "reason", "", max_length=500),
+        }  # fmt: skip
+        if refused := self._operator_audit(
+            "mcp_install", None, detail, redact=md.pasted_values(args)
+        ):
+            return refused
+        try:
+            row = installer.start(draft, message.id)
+        except mi.InstallError as exc:
+            return _error(f"install_mcp: {exc}")
+        if row.state in mi.WORK_STATES:
+            installer.kick(row.id)
+        verb = "a re-pin" if row.previous_id else "an install"
+        return self._mcp_reply(row, draft.dropped_values, verb)
+
+    @_guarded
+    async def remove_mcp(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.core import mcp_installs as mi
+
+        if refused := self._needs_user_message("remove_mcp runs"):
+            return refused
+        installer = self._mcp_installer()
+        if installer is None:
+            return _error("MCP installs are not available in this daemon")
+        scope = self._mcp_scope(args)
+        if not isinstance(scope, str):
+            return scope
+        try:
+            name = mi.check_name(args.get("name"))  # type: ignore[arg-type]
+        except mi.InstallError as exc:
+            return _error(f"remove_mcp: {exc}")
+        if mi.active_for(self.core, scope, name) is None:
+            return _error(
+                f"remove_mcp: {name} is not installed for {mi.scope_label(scope)}"
+            )
+        detail = {
+            "name": name, "scope": scope,
+            "reason": _str_arg(args, "reason", "", max_length=500),
+        }  # fmt: skip
+        if refused := self._operator_audit("mcp_remove", None, detail):
+            return refused
+        try:
+            row = installer.draft_remove(scope, name, self.wake.message_id or "")
+        except mi.InstallError as exc:
+            return _error(f"remove_mcp: {exc}")
+        return self._mcp_reply(row, False, "a removal")
+
+    # end 049 Task 7
+
+
+def _mcp_summary(args: dict[str, Any]) -> str:
+    """049 Task 7: an install call in the dashboard's tool log: the name,
+    the scope and which form was given; never a url, command or snippet."""
+    name = args.get("name") if isinstance(args.get("name"), str) else "?"
+    forms = [f for f in ("url", "command", "snippet", "package") if args.get(f)]
+    scope = args.get("scope") if isinstance(args.get("scope"), dict) else {}
+    where = "/".join(str(scope.get(k)) for k in ("kind", "repo") if scope.get(k))
+    return one_line(
+        f"name={name[:40]} scope={where or 'orchestrator'} form={','.join(forms)}"
+    )
 
 
 def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:

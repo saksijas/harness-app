@@ -219,7 +219,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # orchestrator first, a deliberate change: + fetch_ref, gh_api, place_file
     # 031 Task 14, a deliberate change: - the four Deliver tools
     # 050 Task 9, a deliberate change: + retry_task, resume_task, start_over_task
-    assert len(options.allowed_tools) == 48
+    # 049 Task 7, a deliberate change: + install_mcp, remove_mcp
+    assert len(options.allowed_tools) == 50
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
