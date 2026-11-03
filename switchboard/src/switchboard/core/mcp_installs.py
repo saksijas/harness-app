@@ -773,3 +773,72 @@ class McpInstaller:
 
 
 # end 049 Task 5
+
+
+# 049 Task 8: loading an active install (spec §6, §8). Every open re-reads
+# the scope's active installs and their values and checks each against its
+# live pin; a mismatch skips that one server (an event; a run note) and the
+# rest load.
+@dataclass(frozen=True)
+class Loaded:
+    server: ServerDef  # with its values: never logged, never stored
+    read_only: frozenset[str]  # tool names the probe saw readOnlyHint on
+    install_id: str
+
+
+def _check_loads(
+    pins: "Any", items: "list[tuple[ServerDef, Install]]"
+) -> "tuple[list[tuple[ServerDef, Install]], list[tuple[Install, str]]]":
+    """Blocking (hashing): the items that match their pin, and the refused
+    ones with what differs (no value in it)."""
+    from switchboard.core import mcp_pins
+
+    known = pins.by_name()
+    ok, refused = [], []
+    for d, row in items:
+        what = mcp_pins._mismatch(known.get(d.name), d, pins.roots, None)
+        if what is None:
+            ok.append((d, row))
+        else:
+            refused.append((row, what))
+    return ok, refused
+
+
+async def load(
+    core: "Core", config: "Config", scope: str
+) -> tuple[list[Loaded], list[str]]:
+    """The scope's active installs that match their pins, and one line per
+    refused one ("<name> changed since it was pinned (...); re-install it
+    from chat"), each also an `mcp_install.refused` event."""
+    import asyncio
+
+    from switchboard.core import mcp_pins
+
+    rows = active(core, scope)
+    if not rows:
+        return [], []
+    pins = mcp_pins.pin_set(core, config, scope, "claude")
+    items = [(server_def(config, r), r) for r in rows]
+    ok, refused = await asyncio.to_thread(_check_loads, pins, items)
+    notes = []
+    for row, what in refused:
+        line = f"installed MCP server {row.name} {what}; {FIX}"
+        notes.append(line)
+        core.record_event(
+            SUBJECT, row.id, "mcp_install.refused", scope=scope, name=row.name,
+            reason=what,
+        )  # fmt: skip
+    loaded = [
+        Loaded(
+            server=d,
+            read_only=frozenset(
+                t["name"] for t in row.tools or () if t.get("read_only")
+            ),
+            install_id=row.id,
+        )
+        for d, row in ok
+    ]
+    return loaded, notes
+
+
+# end 049 Task 8
