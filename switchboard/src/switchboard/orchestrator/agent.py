@@ -31,11 +31,13 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta  # 051 Task 2
 from pathlib import Path  # attachments Task 3
 from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
 from switchboard.core import (
+    chat_sessions,  # 051 Task 2
     cooldowns,  # limit failover
     persona_store,  # P5a final
     restart,  # fullaccess fixes
@@ -83,6 +85,24 @@ RETRY_NOTE = (
     "The previous attempt at this event may have partly run; check the status "
     "snapshot before acting again.\n\n"
 )
+# 051 Task 2: chat sessions (spec 2026-11-03-051 §5, §6; plan P5, P6, P7)
+NEW_SESSION_NOTE = (
+    "This is a new chat session. The status snapshot below is the current state.\n\n"
+)
+CONTINUE_NOTE = (
+    "This chat session could not be resumed, so it continues in a new session. "
+    "Core's copy of the thread so far, oldest first:\n{seed}\n"
+    "The status snapshot below is the current state.\n\n"
+)
+STALE_NOTE = (
+    "You are back in an earlier chat session last active at {at}; the status "
+    "snapshot below is the current state, and anything older in this "
+    "conversation may be stale.\n\n"
+)
+STALE_AFTER = timedelta(hours=1)
+CONTINUED_LINE = "continued in a new session"
+TELEGRAM_LINE = "Telegram now talks to this session"
+# end 051 Task 2
 
 
 @dataclass(frozen=True)
@@ -316,6 +336,16 @@ class Orchestrator:
         # which keeps every wake exactly as it was.
         self.compose: Any = None
         # end 031 Task 7
+        # 051 Task 2: one turn at a time (`handle`); New session and a switch
+        # wait for it. `_lead` heads the next user prompt (a new session);
+        # `_switched` is the session switched into until its first good turn,
+        # `_switched_last` its last activity before the switch.
+        self._turn = asyncio.Lock()
+        self._lead = ""
+        self._switched: str | None = None
+        self._switched_last: str | None = None
+        self._continued = False  # the "continued" line is recorded
+        # end 051 Task 2
 
     # M4 Task 13a
     @property
@@ -588,7 +618,8 @@ class Orchestrator:
         # fullaccess fixes: a restart waits for the whole wake (the reply
         # sent, the message marked handled below): core/restart.in_flight
         with restart.in_flight(restart.ORCH_TURN):
-            await self._handle_one(event)
+            async with self._turn:  # 051 Task 2
+                await self._handle_one(event)
 
     async def _handle_one(self, event: WakeEvent) -> None:
         # end fullaccess fixes
@@ -795,17 +826,20 @@ class Orchestrator:
             await self._close_brain()
         if not sid or holder == alias:
             return
+        current = chat_sessions.current(self.core).id  # 051 Task 2
         try:
             await accounts.move(sid, holder, alias)
         except (session_move.SessionMoveError, KeyError) as exc:
             log.warning("orchestrator session not copied to %s: %s", alias, exc)
-            self.core.set_kv(SESSION_KEY, None)
+            sid = None
             self._fresh = True
-            self._note = (
-                "Your earlier session could not move to this account; you "
-                "start fresh from the status snapshot below.\n\n"
-            )
-        self.core.set_kv(SESSION_ACCOUNT_KEY, alias)
+            # 051 Task 2: a switched-to thread continues with its seed instead
+            if self._switched is None:
+                self._note = (
+                    "Your earlier session could not move to this account; you "
+                    "start fresh from the status snapshot below.\n\n"
+                )
+        chat_sessions.set_runtime(self.core, current, sid, alias)  # 051 Task 2
 
     async def _outage(self, until: Any) -> None:
         """No Claude account is ready: one message with when the first
@@ -944,8 +978,10 @@ class Orchestrator:
         # end 031 Task 7
         if self._ephemeral(event):  # M4S final fix C
             return await self._attempt_fresh(event, retry=retry, timeout=timeout)
+        resume: str | None = None  # 051 Task 2
         try:
             prompt = self._prompt(event, retry=retry, reset=reset)
+            prompt = self._session_lead(event) + prompt  # 051 Task 2
             if self._note:  # orchestrator failover: a session that did not move
                 prompt = self._note + prompt
             async with asyncio.timeout(timeout or self.wake_timeout):
@@ -972,19 +1008,112 @@ class Orchestrator:
                 # end M4 Task 16
             self._note = ""
             if reply.session_id:
-                self.core.set_kv(SESSION_KEY, reply.session_id)
-                if self.accounts is not None:  # the transcript is in this account
-                    self.core.set_kv(SESSION_ACCOUNT_KEY, self.accounts.current())
+                # 051 Task 2: the current session's runtime ids (and the kv
+                # mirror); the transcript is in this account
+                account = (
+                    self.accounts.current()
+                    if self.accounts is not None
+                    else self.core.get_kv(SESSION_ACCOUNT_KEY)
+                )
+                chat_sessions.set_runtime(
+                    self.core,
+                    chat_sessions.current(self.core).id,
+                    reply.session_id,
+                    account,
+                )
+                # end 051 Task 2
                 self._fresh = False
         except Exception:
             log.exception("orchestrator wake for %s failed", event.kind)
             await self._close_brain()
+            await self._resume_failed(resume)  # 051 Task 2
             return False
         if reply.is_error:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
             self._note_limit(reply)  # limit failover
+            # 051 Task 2: only a switched-to session's refused resume
+            if self._limited is None and resume and self._switched is not None:
+                await self._close_brain()
+                await self._resume_failed(resume)
             return False
+        self._lead = ""  # 051 Task 2: the session is under way
+        self._switched = self._switched_last = None
+        self._continued = False
         return True
+
+    # 051 Task 2
+    def _session_lead(self, event: WakeEvent) -> str:
+        """What heads a user prompt for the session's sake: the new-session
+        note, or for a switched-to thread its seed (a fresh session, with the
+        "continued" line once) or the stale note (resumed, over an hour)."""
+        if self._switched is None:
+            return self._lead
+        if self._fresh:
+            seed = chat_sessions.thread_seed(
+                self.core, self._switched, before_rowid=event.message_rowid
+            )
+            if seed is None:
+                return ""
+            if not self._continued:
+                self._continued = True
+                self._dim(CONTINUED_LINE)
+            return CONTINUE_NOTE.format(seed=seed)
+        last = self._switched_last
+        if last and self.core.clock() - datetime.fromisoformat(last) > STALE_AFTER:
+            return STALE_NOTE.format(at=last)
+        return ""
+
+    async def _resume_failed(self, resume: str | None) -> None:
+        """A switched-to session's stored id was refused (at open, or its
+        first turn ended in error): its thread continues in a fresh session
+        on the retry (plan P5). Any other failure is the usual retry/reset."""
+        if resume is None or self._switched is None:
+            return
+        log.warning("chat session %s could not resume %s", self._switched, resume)
+        self._fresh = True
+        account = self.core.get_kv(SESSION_ACCOUNT_KEY)
+        chat_sessions.set_runtime(self.core, self._switched, None, account)
+
+    def _dim(self, text: str) -> None:
+        """A dim line in the current thread (web only, plan P7)."""
+        try:
+            self.core.record_message("orch_to_user", "web", text, kind="notice")
+        except Exception:
+            log.exception("could not record the chat line %r", text)
+
+    async def new_session(self) -> "chat_sessions.ChatSession":
+        """Spec §5: after the running turn, close the brain and make a new,
+        empty session current; the next user wake opens fresh with the note."""
+        async with self._turn:
+            if self._open:
+                await self._close_brain()
+            session = chat_sessions.new(self.core)
+            self._fresh = True
+            self._note = ""
+            self._lead = NEW_SESSION_NOTE
+            self._switched = self._switched_last = None
+            self._continued = False
+            return session
+
+    async def switch_session(self, session_id: str) -> "chat_sessions.ChatSession":
+        """Spec §4, §6: after the running turn, make `session_id` current;
+        the next user wake resumes its stored id (or continues fresh with its
+        seed). NotFound for an unknown id; a no-op for the current one."""
+        async with self._turn:
+            target = chat_sessions.get(self.core, session_id)
+            if target.current:
+                return target
+            if self._open:
+                await self._close_brain()
+            session = chat_sessions.switch(self.core, session_id)
+            self._fresh = session.runtime_session_id is None
+            self._note = self._lead = ""
+            self._switched, self._switched_last = session.id, target.last_at
+            self._continued = False
+            self._dim(TELEGRAM_LINE)
+            return chat_sessions.get(self.core, session.id)
+
+    # end 051 Task 2
 
     # M4S final fix C
     async def _session_for(self, kind: str) -> OrchestratorBrain:
@@ -1112,7 +1241,13 @@ class Orchestrator:
         await self._close_brain()
         self._fresh = True
         try:
-            self.core.set_kv(SESSION_KEY, None)
+            # 051 Task 2: the current session forgets its runtime id
+            chat_sessions.set_runtime(
+                self.core,
+                chat_sessions.current(self.core).id,
+                None,
+                self.core.get_kv(SESSION_ACCOUNT_KEY),
+            )
         except Exception:
             log.exception("could not clear the orchestrator session id")
         try:
