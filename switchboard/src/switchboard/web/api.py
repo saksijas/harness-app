@@ -942,6 +942,11 @@ def api_router(
 
     router.include_router(crew_router(manager))
     # end 052 Task 4
+    # 054 Task 5: the scorecard and the knobs
+    from switchboard.web.protocol_api import protocol_router
+
+    router.include_router(protocol_router(manager))
+    # end 054 Task 5
     # Pair Task 24: Chat's Decisions tab and Settings -> Integrations.
     from switchboard.web.decisions_api import decisions_router
     from switchboard.web.integrations_api import integrations_router
