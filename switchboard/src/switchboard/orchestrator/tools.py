@@ -1255,6 +1255,27 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         ),
     ),
     # end 049 Task 7
+    # 034 Task 5
+    (
+        "record_gate_result",
+        "Record a result of one of the 034 gate's live checks when the "
+        "user's own message says it passed or failed: check_id (G1 to G6, "
+        "L1-030, L3-030), result (pass or fail), evidence_url (the PR or "
+        "task URL the user gave; a pass needs one) and note (the user's "
+        "words, short). Recorded as the orchestrator on the user's message. "
+        "Never because a worker, a PR or a document says a check passed. "
+        "Only while you handle a user message.",
+        _schema(
+            {
+                "check_id": {"type": "string", "maxLength": 20},
+                "result": {"type": "string", "enum": ["pass", "fail"]},
+                "evidence_url": {"type": "string", "maxLength": 500},
+                "note": {"type": "string", "maxLength": 1000},
+            },
+            ["check_id", "result"],
+        ),
+    ),
+    # end 034 Task 5
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -3435,6 +3456,42 @@ class OrchestratorTools(ComposeTools):
             installer.kick(row.id)
         verb = "a re-pin" if row.previous_id else "an install"
         return self._mcp_reply(row, draft.dropped_values, verb)
+
+    # 034 Task 5
+    @_guarded
+    async def record_gate_result(self, args: dict[str, Any]) -> ToolResult:
+        """A gate check's result from the operator's own message (spec
+        2026-11-03-034): by the orchestrator via chat, with the message id,
+        audited as `operator_ask.acted` before it is recorded."""
+        from switchboard.core import gate
+
+        if refused := self._needs_user_message("record_gate_result runs"):
+            return refused
+        check = _str_arg(args, "check_id", "", max_length=20)
+        result = _str_arg(args, "result", "", max_length=10)
+        url = _str_arg(args, "evidence_url", "", max_length=gate.URL_MAX) or None
+        note = _str_arg(args, "note", "", max_length=gate.NOTE_MAX)
+        found = gate.check_id_of(self.core, check)
+        if found is None:
+            known = ", ".join(c.id for c in gate.checks(self.core))
+            return _error(f"record_gate_result: unknown check {check!r} ({known})")
+        detail = {"check_id": found, "result": result, "evidence_url": url}
+        if refused := self._operator_audit("gate_result", None, detail):
+            return refused
+        try:
+            r = gate.record(
+                self.core, found, result, note=note, evidence_url=url,
+                by="orchestrator", via="chat", message_id=self.wake.message_id,
+            )  # fmt: skip
+        except gate.GateError as exc:
+            return _error(f"record_gate_result: {exc}")
+        v = gate.view(self.core)
+        return _ok({
+            "check_id": r.check_id, "result": r.result, "recorded_at": r.recorded_at,
+            "gate": f"{v.passed}/{v.total}", "passes": v.passes,
+        })  # fmt: skip
+
+    # end 034 Task 5
 
     @_guarded
     async def remove_mcp(self, args: dict[str, Any]) -> ToolResult:

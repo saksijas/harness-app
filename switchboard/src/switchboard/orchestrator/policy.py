@@ -197,6 +197,11 @@ TOOL_NAMES = (*TOOL_NAMES, "fetch_ref", "gh_api", "place_file")
 TOOL_NAMES = (*TOOL_NAMES, "install_mcp", "remove_mcp")
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"install_mcp", "remove_mcp"}
 # end 049 Task 7
+# 034 Task 5: a gate check's result, recorded from the operator's own message
+# (who said it passed is the operator, never a worker or a document).
+TOOL_NAMES = (*TOOL_NAMES, "record_gate_result")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"record_gate_result"}
+# end 034 Task 5
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

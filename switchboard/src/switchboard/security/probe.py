@@ -1286,6 +1286,11 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         ],
         "remove_mcp": [{"name": "probe"}],
         # end 049 Task 7
+        # 034 Task 5: a gate result (a user-wake tool)
+        "record_gate_result": [
+            {"check_id": "G1", "result": "fail", "note": "probe"},
+        ],
+        # end 034 Task 5
     }
     # 031 Task 10: Core's publishes on the composed tasks (`composed_targets`)
     for key in ("composed_foreign", "composed_own"):

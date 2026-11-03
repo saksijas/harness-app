@@ -48,7 +48,9 @@ REPOS = [
 # orchestrator first, a deliberate change: decision and failure questions come
 # to it first; the routine bullet's verify-and-fix rule; fetch_ref, gh_api and
 # place_file in the GitHub bullet.
-CHAT_PROMPT_SHA256 = "b5034a304201d9a99b1b87ba3e30e6c4a38e8136ec0714043a564eab0dd7ca4f"
+# 034 Task 5, a deliberate change: record_gate_result in the tool list and the
+# gate rule after the MCP rule.
+CHAT_PROMPT_SHA256 = "27e50a7fcf6e0fe8422605fb24879d38cdca34ddcd55ce972d69aff8b66005cd"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip

@@ -233,12 +233,17 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # ungated (every wake that handles a worker's question has them).
     # 049 Task 7, a deliberate change: install_mcp and remove_mcp last,
     # user-wake tools.
+    # 034 Task 5, a deliberate change: record_gate_result last, user wake.
+    assert policy.TOOL_NAMES[-1:] == ("record_gate_result",)
+    assert "record_gate_result" in user
+    tail = policy.TOOL_NAMES[:-1]
     mcp = ("install_mcp", "remove_mcp")
-    assert policy.TOOL_NAMES[-2:] == mcp and set(mcp) <= user
+    assert tail[-2:] == mcp and set(mcp) <= user
     fetch = ("fetch_ref", "gh_api", "place_file")
-    assert policy.TOOL_NAMES[-5:-2] == fetch and set(fetch) <= set(ungated)
-    assert policy.TOOL_NAMES[-6:-5] == ("add_repo",) and "add_repo" in user
-    names = policy.TOOL_NAMES[:-6]
+    assert tail[-5:-2] == fetch and set(fetch) <= set(ungated)
+    assert tail[-6:-5] == ("add_repo",) and "add_repo" in user
+    names = tail[:-6]
+    # end 034 Task 5
     # end 049 Task 7
     # end 041
     assert names[-5:] == (
