@@ -17,7 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 050, 049, 028, 030, 053, 034 (the gate), 052 | M to L | 047, 051, 048 and the nav shipped; one item at a time |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 050, 049, 028, 030, 053, 034 (the gate), 052, 054 | M to L | 047, 051, 048 and the nav shipped; one item at a time |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
-0. **Next up (operator, 2026-11-03):** 047 Jam, 051 chat sessions, the nav reorganization and 048 Agents shipped. Then 050 (every task explains itself and can be restarted), 049 (install MCPs from chat), 028 and 030, then 053 (make the failing Look specs pass). After that, **034 is the gate**: its live checks must pass before any more autonomy. Then 052 (fleet rules), and only then does Switchboard build Phase 4 onward itself across the operator's accounts. The rest of the order below still applies after these.
+0. **Next up (operator, 2026-11-03):** 047 Jam, 051 chat sessions, the nav reorganization and 048 Agents shipped. Then 050 (every task explains itself and can be restarted), 049 (install MCPs from chat), 028 and 030, then 053 (make the failing Look specs pass). After that, **034 is the gate**: its live checks must pass before any more autonomy. Then 052 (Switchboard runs under crew) and 054 (the protocol loop), and only then does Switchboard build Phase 4 onward itself across the operator's accounts. The rest of the order below still applies after these.
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -79,7 +79,8 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | --- | --- | --- | --- | --- |
 | [050](#050--every-task-explains-itself-and-can-be-retried-or-started-over) | Every task explains itself and can be retried or started over | idea | M | 048 (the agent view) |
 | [053](#053--make-the-failing-look-specs-pass) | Make the failing Look specs pass (tier 2: CI and stage health) | idea | S to M | none |
-| [052](#052--fleet-rules-for-switchboard-built-work) | Fleet rules for Switchboard-built work | idea | M | 050 (who stopped, why), 034 gate |
+| [052](#052--fleet-rules-for-switchboard-built-work) | Fleet rules for Switchboard-built work: Switchboard runs under crew | idea | S to M | crew v1 (saksijas/crew), 034 gate |
+| [054](#054--protocol-loop-switchboard-measures-tunes-and-versions-its-own-rules) | Protocol loop: Switchboard measures, tunes and versions its own rules | idea | M | 052, 034 gate, 008 evals |
 | [049](#049--install-an-mcp-server-from-chat) | Install an MCP server from chat | idea | M | M4S MCP pins (shipped), 012 later |
 
 ### 050 — Every task explains itself and can be retried or started over
@@ -122,6 +123,14 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 Switchboard can pause one delivery (`pause_delivery`), but it has no global drain and no stop-everything control.
 
+**Decision (operator, 2026-11-03): Switchboard uses crew.** The engine is the standalone private repo `saksijas/crew` ([spec PR crew#1](https://github.com/saksijas/crew/pull/1)): a `crew` CLI, Claude Code PreToolUse hooks, SQLite, `gh`, a `crew tick` supervisor, knob trials and rule proposals. 052 no longer builds these rules inside Switchboard. Switchboard **runs under crew** instead:
+- its builder, reviewer and helper sessions join crew;
+- Core asks crew before it claims, publishes or merges;
+- 050's stop records carry crew's reason codes;
+- `drain` and `stop-all` from crew are honoured by RunManager and the compose engine.
+
+What stays in Switchboard is only the adapter. The rules below are what crew enforces.
+
 **Idea.** Take the protocol's rules, not its format: each rule is a Core check, not a paragraph agents are trusted to follow.
 1. **Drain and stop-everything.** `drain` finishes running turns and starts nothing new. `stop all` interrupts every run at once. Both are on the dashboard, Telegram and orchestrator tools, and only on the operator's own message. Every start, claim and merge checks them first.
 2. **WIP cap per lane.** A builder with two of its own PRs waiting for a verdict or a merge starts nothing new. It reviews or restacks instead.
@@ -142,6 +151,44 @@ Switchboard can pause one delivery (`pause_delivery`), but it has no global drai
 **Open questions.**
 - Auto-merge before 035, behind a local "touched plus named suites" gate, or only after it?
 - Is the main session (an interactive Claude Code session) an allowed captain, or the operator only?
+
+### 054 — Protocol loop: Switchboard measures, tunes and versions its own rules
+
+**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M. **Order:** after 052, before Switchboard builds Phase 4. **Engine:** crew (052).
+
+**Problem.** Phase 5a makes Switchboard *more efficient*: the Miner, the UX reviewer, Scout and the bucket list. Nothing checks whether it gets *closer to done*, and no setting is ever revisited once chosen. On 2026-11-03 the builds chose dozens of defaults that nobody will look at again:
+- 048: the Ask cap of 40 a day and the Sonnet ask model;
+- 050: the retry limit of 3;
+- 030: the 60% hand-off point;
+- the stall minutes;
+- `max_concurrent_runs: 2`;
+- the review model and the helper caps.
+
+The ledger's lessons (the touched tier selecting 340 files, migration collisions, estimates written after the build started) stay prose that nobody acts on.
+
+**Idea** (the Switchboard side; crew provides the engine):
+1. **Scorecard.** Every day, from Core data only:
+   - **the gate as k/n:** 034's live checks plus "tests and Look specs green on main";
+   - fix rounds per delivery;
+   - review findings by class;
+   - restacks and conflicts;
+   - stops by reason code;
+   - interrupts per day (034);
+   - tokens per merged PR;
+   - time to merge.
+
+   The scorecard is shown on Home and reported to crew as metrics.
+2. **Knob registry.** Every tunable default is registered with crew with its bounds, for example `agents.ask_per_day: 40 [10..100]` and `tasks.retry_limit: 3 [1..5]`. Crew runs one 24-hour trial at a time and reverts on its own when the objective gets worse (k/n first, then tokens per merged PR).
+3. **Versioned operating rules ("protocol N").** Persona prompts, review checklists and Core defaults form one versioned pack. Crew's learner turns incidents and ledger lessons into **rule PRs with evidence**. A prompt or instruction change is judged by 008's evals before it becomes the default (the Phase 5b rule), and the operator approves every one. CC3, 009, 003 and CC7 plug into this loop instead of each having their own.
+
+**Done looks like.**
+- The scorecard shows k/n every day.
+- At least three of today's defaults are under crew trials, and one trial has been kept or reverted with its numbers.
+- One rule PR came from a ledger lesson and was judged by evals before you merged it.
+
+**Open questions.**
+- Which defaults are knobs and which stay fixed? (Default: anything an agent picked as "D" or "P" in a plan is a knob candidate. Security and Rule-of-Two settings are never knobs.)
+- Does the scorecard live in Switchboard's UI, in crew's status, or both? (Default: both, with Switchboard as the source.)
 
 ### 049 — Install an MCP server from chat
 
