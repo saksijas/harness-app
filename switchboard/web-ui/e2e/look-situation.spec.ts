@@ -6,7 +6,7 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 // project reads its own rows (tests/e2e/look_server.py, /_test/situation_world).
 //
 // Ways it can fail, written first:
-// 1. the card is missing, or shows the error kind's code instead of words;
+// 1. the card is missing (or its three buttons: 050 Tasks 7 and 10), or shows the error kind's code instead of words;
 // 2. the failing command or its exit code is missing;
 // 3. the agent view of the run has no card;
 // 4. sideways scroll or an axe failure, light or dark, phone or desktop.
@@ -32,6 +32,14 @@ test("a failed task's card", async ({ page, request }, info) => {
     await expect(card.getByRole("button", { name: "Retry" })).toBeEnabled();
     await expect(card.getByRole("button", { name: "Resume" })).toBeDisabled();
     await expect(card).toContainText("Resume: nothing is stopped or paused");
+    // 050 Task 10: Start over, its confirm (opened and kept, never sent)
+    await expect(card.getByRole("button", { name: "Start over" })).toBeEnabled();
+    await card.getByRole("button", { name: "Start over" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("A new task starts from fresh main");
+    await checkPage(page, `situation start over ${scheme} ${who}`);
+    await dialog.getByRole("button", { name: "Keep it" }).click();
+    await expect(dialog).toBeHidden();
     await checkPage(page, `situation task ${scheme} ${who}`);
     await shoot(page, "situation-task", scheme, who);
 
