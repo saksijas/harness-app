@@ -578,6 +578,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Gate */
+        get: operations["read_gate_api_gate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/gate/{check_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Result */
+        post: operations["record_result_api_gate__check_id__results_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/github": {
         parameters: {
             query?: never;
@@ -3948,6 +3982,74 @@ export interface components {
              */
             source: "repo" | "inherited" | "server";
         };
+        /** GateCheckOut */
+        GateCheckOut: {
+            /** History */
+            history: components["schemas"]["GateResultOut"][];
+            /** How */
+            how: string;
+            /** Id */
+            id: string;
+            latest: components["schemas"]["GateResultOut"] | null;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
+        };
+        /** GateOut */
+        GateOut: {
+            /** Checks */
+            checks: components["schemas"]["GateCheckOut"][];
+            interrupts: components["schemas"]["InterruptsOut"];
+            /** Passed */
+            passed: number;
+            /** Passes */
+            passes: boolean;
+            /** Total */
+            total: number;
+        };
+        /** GateRecordIn */
+        GateRecordIn: {
+            /** Evidence Url */
+            evidence_url?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Result */
+            result: string;
+        };
+        /** GateResultOut */
+        GateResultOut: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "operator" | "orchestrator";
+            /** Check Id */
+            check_id: string;
+            /** Evidence Url */
+            evidence_url: string | null;
+            /** Id */
+            id: number;
+            /** Message Id */
+            message_id: string | null;
+            /** Note */
+            note: string;
+            /** Recorded At */
+            recorded_at: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "pass" | "fail";
+            /**
+             * Via
+             * @enum {string}
+             */
+            via: "web" | "telegram" | "chat";
+        };
         /** GhLineOut */
         GhLineOut: {
             /** Detail */
@@ -4525,6 +4627,22 @@ export interface components {
             /** Mcp */
             mcp: components["schemas"]["McpRowOut"][];
             telegram: components["schemas"]["TelegramOut"];
+        };
+        /** InterruptDayOut */
+        InterruptDayOut: {
+            /** Count */
+            count: number;
+            /** Day */
+            day: string;
+        };
+        /** InterruptsOut */
+        InterruptsOut: {
+            /** Days */
+            days: components["schemas"]["InterruptDayOut"][];
+            /** Target */
+            target: number;
+            /** Today */
+            today: number;
         };
         /** IssueRowOut */
         IssueRowOut: {
@@ -8373,6 +8491,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_gate_api_gate_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_result_api_gate__check_id__results_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GateRecordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateResultOut"];
+                };
             };
             /** @description Validation Error */
             422: {

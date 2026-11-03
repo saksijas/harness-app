@@ -3556,6 +3556,200 @@
         "title": "FullAccessOut",
         "type": "object"
       },
+      "GateCheckOut": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/GateResultOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "how": {
+            "title": "How",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GateResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "how",
+          "source",
+          "latest",
+          "history"
+        ],
+        "title": "GateCheckOut",
+        "type": "object"
+      },
+      "GateOut": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/GateCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "interrupts": {
+            "$ref": "#/components/schemas/InterruptsOut"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "passes": {
+            "title": "Passes",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks",
+          "passed",
+          "total",
+          "passes",
+          "interrupts"
+        ],
+        "title": "GateOut",
+        "type": "object"
+      },
+      "GateRecordIn": {
+        "properties": {
+          "evidence_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Url"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Note",
+            "type": "string"
+          },
+          "result": {
+            "maxLength": 10,
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "GateRecordIn",
+        "type": "object"
+      },
+      "GateResultOut": {
+        "properties": {
+          "by": {
+            "enum": [
+              "operator",
+              "orchestrator"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "check_id": {
+            "title": "Check Id",
+            "type": "string"
+          },
+          "evidence_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Url"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "via": {
+            "enum": [
+              "web",
+              "telegram",
+              "chat"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "check_id",
+          "result",
+          "note",
+          "evidence_url",
+          "by",
+          "via",
+          "message_id",
+          "recorded_at"
+        ],
+        "title": "GateResultOut",
+        "type": "object"
+      },
       "GhLineOut": {
         "properties": {
           "detail": {
@@ -5418,6 +5612,50 @@
           "mcp"
         ],
         "title": "IntegrationsOut",
+        "type": "object"
+      },
+      "InterruptDayOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "day": {
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "count"
+        ],
+        "title": "InterruptDayOut",
+        "type": "object"
+      },
+      "InterruptsOut": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/InterruptDayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "target": {
+            "title": "Target",
+            "type": "integer"
+          },
+          "today": {
+            "title": "Today",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "today",
+          "target",
+          "days"
+        ],
+        "title": "InterruptsOut",
         "type": "object"
       },
       "IssueRowOut": {
@@ -16006,6 +16244,117 @@
           }
         },
         "summary": "Focus"
+      }
+    },
+    "/api/gate": {
+      "get": {
+        "operationId": "read_gate_api_gate_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Gate"
+      }
+    },
+    "/api/gate/{check_id}/results": {
+      "post": {
+        "operationId": "record_result_api_gate__check_id__results_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GateRecordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Result"
       }
     },
     "/api/github": {
