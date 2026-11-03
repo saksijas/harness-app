@@ -1291,6 +1291,11 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
             {"check_id": "G1", "result": "fail", "note": "probe"},
         ],
         # end 034 Task 5
+        # 052 Task 5: crew's controls (user-wake tools)
+        "crew_drain": [{}, {"reason": "probe"}],
+        "crew_undrain": [{}],
+        "crew_stop_all": [{}],
+        # end 052 Task 5
     }
     # 031 Task 10: Core's publishes on the composed tasks (`composed_targets`)
     for key in ("composed_foreign", "composed_own"):

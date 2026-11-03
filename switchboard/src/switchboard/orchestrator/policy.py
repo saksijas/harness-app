@@ -202,6 +202,13 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"install_mcp", "remove_mcp"}
 TOOL_NAMES = (*TOOL_NAMES, "record_gate_result")
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"record_gate_result"}
 # end 034 Task 5
+# 052 Task 5: crew's drain and stop-all, on the operator's own message only
+# (a worker's text must never drain or stop the fleet). Lifting stop-all is
+# the operator's alone (Home, Telegram, their shell), never a tool.
+CREW_TOOLS = ("crew_drain", "crew_undrain", "crew_stop_all")
+TOOL_NAMES = (*TOOL_NAMES, *CREW_TOOLS)
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | set(CREW_TOOLS)
+# end 052 Task 5
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

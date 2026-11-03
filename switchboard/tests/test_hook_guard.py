@@ -611,6 +611,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # 034 Task 5, a deliberate change: a gate_results row; no configuration
         "record_gate_result",
         # end 034 Task 5
+        # 052 Task 5, a deliberate change: crew's CLI; no configuration
+        "crew_drain", "crew_undrain", "crew_stop_all",
+        # end 052 Task 5
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

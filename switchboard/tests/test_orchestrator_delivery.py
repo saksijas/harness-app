@@ -520,6 +520,11 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # 034 Task 5, a deliberate change: refused too.
         "record_gate_result": {"check_id": "G1", "result": "fail"},
         # end 034 Task 5
+        # 052 Task 5, a deliberate change: refused too.
+        "crew_drain": {"reason": "x"},
+        "crew_undrain": {},
+        "crew_stop_all": {},
+        # end 052 Task 5
     }
 
 

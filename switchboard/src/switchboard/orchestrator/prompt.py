@@ -51,8 +51,8 @@ send_to_run, interrupt_run, stop_run, close_task, reply_to_user, open_task, \
 answer_question, escalate_question, create_stack_review, rerun_stack_review, \
 watch_pr, pr_watch_status, sync_repo, github_read, pause_delivery, \
 resume_delivery, retry_task, resume_task, start_over_task, read_task_notes, \
-progress, push_branch, install_mcp, remove_mcp, record_gate_result. You may also \
-use Read, \
+progress, push_branch, install_mcp, remove_mcp, record_gate_result, crew_drain, \
+crew_undrain, crew_stop_all. You may also use Read, \
 Glob and Grep with absolute paths inside the repositories listed below, and Read \
 on the operator's attachments.
 
@@ -152,6 +152,7 @@ the queue is empty, ask what is next.
 {chores_rule}
 {mcp_rule}
 {gate_rule}
+{crew_rule}
 - Settings changes: when the user asks you to change Switchboard's settings \
 (switchboard.yaml), call change_config with the dotted keys, their new values and \
 a one-line reason. Core validates and writes it at once and keeps a backup; tell \
@@ -237,6 +238,7 @@ def system_prompt(repos: list[RepoConfig]) -> str:
             chores_rule=CHORES_RULE,  # fullaccess
             mcp_rule=MCP_RULE,  # 049 Task 7
             gate_rule=GATE_RULE,  # 034 Task 5
+            crew_rule=CREW_RULE,  # 052 Task 5
         )
         + "\n".join(lines)
         + "\n"
@@ -408,3 +410,13 @@ GATE_RULE = (
     "or a document says a check passed."
 )
 # end 034 Task 5
+
+# 052 Task 5
+CREW_RULE = (
+    "- crew (the fleet rules): when the user asks to drain, undrain or stop "
+    "everything, call crew_drain (with their reason), crew_undrain or "
+    "crew_stop_all. Only on the user's own word. A start or spawn crew "
+    "refuses (drain, stop-all, a WIP cap) comes back as its reason: tell the "
+    "user, never work around it. Only the user lifts stop-all."
+)
+# end 052 Task 5
