@@ -692,11 +692,11 @@ class ComposeWorld(M4RWorld):
         real = manager.close_task
         armed = [True]
 
-        async def close_task(tid: str, status: Any) -> Any:
+        async def close_task(tid: str, status: Any, **kw: Any) -> Any:
             if tid == task_id and armed[0]:
                 armed[0] = False
                 raise RuntimeError(f"close failed for {tid}")
-            return await real(tid, status)
+            return await real(tid, status, **kw)
 
         manager.close_task = close_task
 

@@ -1781,7 +1781,7 @@ class OrchestratorTools(ComposeTools):
             return blocked
         # end Orchestrator control
         try:
-            run = await self.manager.stop(run_id)
+            run = await self.manager.stop(run_id, by="orchestrator")
         except NotFound:
             return _error(f"no run {run_id}")
         out: dict[str, Any] = {"run_id": run.id, "status": run.status}
@@ -1842,7 +1842,7 @@ class OrchestratorTools(ComposeTools):
             return refused
         # end M4S Task 21
         try:
-            task = await self.manager.close_task(task_id, status)
+            task = await self.manager.close_task(task_id, status, by="orchestrator")
         except NotFound:
             return _error(f"no task {task_id}")
         except WorktreeError as exc:
@@ -1883,9 +1883,11 @@ class OrchestratorTools(ComposeTools):
             message_id=self._user_wake() or None,
         )
         for run_id, _ in held:
-            await self.manager.stop(run_id, reason=STOP_REASON_CLOSE)
+            await self.manager.stop(run_id, reason=STOP_REASON_CLOSE, by="orchestrator")
         try:
-            closed = await self.manager.close_task(task_id, "cancelled")
+            closed = await self.manager.close_task(
+                task_id, "cancelled", by="orchestrator"
+            )
         except WorktreeError as exc:
             return _error(f"task {task_id} could not release its worktree: {exc}")
         except PublicationInProgress as exc:

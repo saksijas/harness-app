@@ -355,7 +355,7 @@ def worktrees_router(
                 )
         else:
             try:
-                await manager.close_task(task.id, "cancelled")
+                await manager.close_task(task.id, "cancelled", by="operator")
             except PublicationInProgress as exc:
                 raise HTTPException(409, str(exc)) from exc
             if await asyncio.to_thread(path.exists):

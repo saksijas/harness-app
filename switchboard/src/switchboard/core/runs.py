@@ -4739,12 +4739,16 @@ class RunManager:
         run_id: str,
         *,
         reason: str | None = None,  # M4 Task 8 (w1b I4b)
+        by: str = "core",  # 050 Task 1: operator | orchestrator | core
     ) -> Run:
         """Stop the run. Notifies `run_stopped` with `{"run_id"}`, plus
         `{"reason": reason}` when given: close_task passes
         STOP_REASON_CLOSE ("close"), and the delivery engine must not treat
         such a stop as the operator stopping the step (the task is closing;
-        `after_close` follows)."""
+        `after_close` follows).
+        050 Task 1 (spec §5, D11): the stop's `run.status` event records `by`
+        (who stopped it) and the `reason` when given; a caller that passes
+        no `by` is Core's own stop."""
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return run
@@ -4755,7 +4759,12 @@ class RunManager:
                 waiter.cancel()
         # Mark stopped before close() yields, so a parallel question queued on
         # the per-run lock sees a closed run instead of raising an orphan.
-        stopped = self.core.set_run_status(run_id, "stopped")
+        # 050 Task 1: who stopped it, and why when given
+        why: dict[str, Any] = {"by": by}
+        if reason is not None:
+            why["reason"] = reason
+        stopped = self.core.set_run_status(run_id, "stopped", **why)
+        # end 050 Task 1
         await self.runtimes[run.runtime].close(run_id)
         # M4 Task 8: the delivery engine fails the step of a stopped step run.
         stopped_data: dict[str, Any] = {"run_id": run_id}
@@ -4775,7 +4784,11 @@ class RunManager:
         return stopped
 
     async def close_task(
-        self, task_id: str, status: Literal["done", "cancelled"]
+        self,
+        task_id: str,
+        status: Literal["done", "cancelled"],
+        *,
+        by: str = "core",  # 050 Task 1: recorded on each run it stops
     ) -> Task:
         """Close the task: stop its open runs, release its worktree, set the
         status, then (a workflow task) `after_close`.
@@ -4798,7 +4811,7 @@ class RunManager:
         # end M4 Task 8
         for run in self.core.list_runs(task_id=task_id):
             if run.status not in ("done", "stopped", "failed"):
-                await self.stop(run.id, reason=STOP_REASON_CLOSE)  # M4 Task 8
+                await self.stop(run.id, reason=STOP_REASON_CLOSE, by=by)  # M4 Task 8
         # 031 Task 6: a research agent's scratch cwd is no worktree
         agent = self._compose_agent(task_id)
         if agent is not None and agent.capability == "research":

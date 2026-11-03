@@ -359,7 +359,7 @@ async def test_unexpected_exceptions_become_error_results(env) -> None:
     env.tools.send_to_user = boom
     assert "telegram down" in error_text(await env.tools.reply_to_user({"text": "x"}))
 
-    async def broken_stop(run_id: str):
+    async def broken_stop(run_id: str, **_kw):
         raise KeyError("account 'gone' not in config")
 
     env.manager.stop = broken_stop

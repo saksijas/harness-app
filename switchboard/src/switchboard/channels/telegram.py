@@ -1571,7 +1571,7 @@ class TelegramChannel:
         if before.status in ("done", "stopped"):
             return f"Run {run_id} is already stopped."
         try:
-            run = await self.manager.stop(run_id)
+            run = await self.manager.stop(run_id, by="operator")
         except NotFound:
             return f"No run {run_id}."
         except Exception:

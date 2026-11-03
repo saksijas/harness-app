@@ -535,7 +535,7 @@ def api_router(
         found(core.get_task, task_id)
         # M4 Task 8: refused while a publication operation is attempted.
         try:
-            closed = await manager.close_task(task_id, body.status)
+            closed = await manager.close_task(task_id, body.status, by="operator")
         except PublicationInProgress as exc:
             raise HTTPException(409, str(exc)) from exc
         # end M4 Task 8
@@ -705,7 +705,7 @@ def api_router(
     @router.post("/runs/{run_id}/stop")
     async def stop(run_id: str) -> RunOut:
         found(core.get_run, run_id)
-        return RunOut(**asdict(await manager.stop(run_id)))
+        return RunOut(**asdict(await manager.stop(run_id, by="operator")))
 
     @router.get("/conversation")
     async def conversation(

@@ -278,21 +278,25 @@ async def message(
     )
 
 
-async def stop(manager: Any, core: Core, agent_id: str) -> None:
+async def stop(
+    manager: Any, core: Core, agent_id: str, *, by: str = "core"
+) -> None:
     """Stop the agent's run, or take it off the queue; its child closes
     (its workspace released) and its state is `stopped`, with a Core line.
-    An agent that has ended already is left as it is."""
+    An agent that has ended already is left as it is. 050 Task 1: `by` is
+    recorded on the run's stop."""
     agent = records.agent(core, agent_id)  # NotFound
     if agent.state in records.ENDED_STATES:
         return
-    await _end(manager, core, manager.config, agent, "Stopped")
+    await _end(manager, core, manager.config, agent, "Stopped", by=by)
 
 
 async def _end(
-    manager: Any, core: Core, config: Config, agent: Agent, why: str
-) -> None:
+    manager: Any, core: Core, config: Config, agent: Agent, why: str,
+    *, by: str = "core",
+) -> None:  # fmt: skip
     if core.get_task(agent.agent_id).status not in publish.CLOSED:
-        await manager.close_task(agent.agent_id, "cancelled")
+        await manager.close_task(agent.agent_id, "cancelled", by=by)
     shutil.rmtree(scratch_dir(config, agent.agent_id), ignore_errors=True)
     line = (
         f"Stopped {agent.agent_id}"
