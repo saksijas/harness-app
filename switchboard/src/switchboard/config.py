@@ -1585,6 +1585,19 @@ class Settings(BaseModel):
 
     # end mockups Task 4
 
+    # 049 Task 1: an installed MCP server's secret values (one 0600 file per
+    # install) and the packages Core installs instead of a launcher. Both in
+    # the state dir, outside every agent-writable root.
+    @property
+    def mcp_secrets_dir(self) -> Path:
+        return self.db_path.parent / "mcp-secrets"
+
+    @property
+    def mcp_packages_dir(self) -> Path:
+        return self.db_path.parent / "mcp-packages"
+
+    # end 049 Task 1
+
     @property
     def base_url(self) -> str:
         return self.web_base_url.rstrip("/")
@@ -1727,6 +1740,7 @@ class Config(BaseModel):
         if self.settings.telegram_token_file is not None:
             paths.append(self.settings.telegram_token_file)
         # end M4S Task 11
+        paths.append(self.settings.mcp_secrets_dir)  # 049 Task 1
         expanded: list[Path] = []
         for p in paths:
             real = p.resolve()
@@ -2030,6 +2044,7 @@ def core_secrets(config: "Config") -> tuple[tuple[str, ...], tuple[Path, ...]]:
     s = config.settings
     paths = [s.gh_config_dir, s.linear_config_dir, s.telegram_token_file]
     paths += [a.config_dir for a in config.accounts]
+    paths.append(s.mcp_secrets_dir)  # 049 Task 1: installed MCP servers' values
     return envs, tuple(dict.fromkeys(p for p in paths if p is not None))
 
 
