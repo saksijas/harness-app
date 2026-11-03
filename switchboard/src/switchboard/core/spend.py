@@ -172,8 +172,9 @@ def period_usd(core: Core, period: Period, now: datetime) -> float:
     return _known(rows(core, *bounds(period, now)))
 
 
-def _rank(r: Row) -> tuple[float, int]:
-    return (r.cost_usd or 0.0, r.tokens)
+def _rank(r: Row) -> tuple[float, int, str, str]:
+    """Dollars, then tokens, high first; ties by label and id (stable)."""
+    return (-(r.cost_usd or 0.0), -r.tokens, r.label, r.agent_id)
 
 
 def _group(rs: list[Row], key: Any) -> list[dict[str, Any]]:
@@ -250,7 +251,7 @@ def summary(
         "start": iso(start),
         "end": iso(end),
         "totals": totals(rs),
-        "top": [r.out() for r in sorted(rs, key=_rank, reverse=True)[:top]],
+        "top": [r.out() for r in sorted(rs, key=_rank)[:top]],
         "by_role": [{"role": g.pop("key"), **g} for g in _group(rs, lambda r: r.role)],
         "by_account": [
             {"account": g.pop("key"), **g}

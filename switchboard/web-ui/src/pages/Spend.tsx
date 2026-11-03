@@ -33,7 +33,9 @@ function Spender({ a }: { a: SpendAgent }) {
   );
 }
 
-function Groups({ label, rows }: { label: string; rows: { name: string; cost_usd: number; tokens: number; agents: number }[] }) {
+type Group = { name: string; cost_usd: number; tokens: number; agents: number; unpriced: number };
+
+function Groups({ label, rows }: { label: string; rows: Group[] }) {
   return (
     <section aria-label={label} className="spend-section">
       <h2>{label}</h2>
@@ -45,7 +47,7 @@ function Groups({ label, rows }: { label: string; rows: { name: string; cost_usd
             <div key={g.name}>
               <dt>{g.name}</dt>
               <dd>
-                {usd(g.cost_usd)} <span className="muted small">{tokens(g.tokens)} tokens · {g.agents} {g.agents === 1 ? "agent" : "agents"}</span>
+                {usd(g.cost_usd === 0 && g.unpriced > 0 ? null : g.cost_usd)} <span className="muted small">{tokens(g.tokens)} tokens · {g.agents} {g.agents === 1 ? "agent" : "agents"}</span>
               </dd>
             </div>
           ))}
