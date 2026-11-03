@@ -55,17 +55,17 @@ test("unit: a page binding for `a` plus `g a` runs the chord only", () => {
   offs.forEach((off) => off());
 });
 
-test("Chat: g then a goes to Tasks (once Agents) and answers nothing", async () => {
+test("Chat: g then a goes to Agents and answers nothing", async () => {
   mockMatchMedia(true);
   const { router, calls } = renderApp(<App />, { route: "/chat", routes: chatRoutes() });
   await screen.findByRole("button", { name: "Allow" });
   await userEvent.keyboard("ga");
-  await waitFor(() => expect(router.location.pathname).toBe("/tasks"));
+  await waitFor(() => expect(router.location.pathname).toBe("/agents"));
   await act(async () => {});
   expect(answers(calls)).toEqual([]);
 });
 
-test("question page: g then a goes to Tasks (once Agents) and answers nothing", async () => {
+test("question page: g then a goes to Agents and answers nothing", async () => {
   mockMatchMedia(true);
   const { router, calls } = renderApp(<App />, {
     route: "/questions/q_1",
@@ -76,7 +76,7 @@ test("question page: g then a goes to Tasks (once Agents) and answers nothing", 
   });
   await screen.findByText("Claude wants to push");
   await userEvent.keyboard("ga");
-  await waitFor(() => expect(router.location.pathname).toBe("/tasks"));
+  await waitFor(() => expect(router.location.pathname).toBe("/agents"));
   await act(async () => {});
   expect(answers(calls)).toEqual([]);
 });
@@ -107,7 +107,7 @@ test("the New task sheet over the chat: a / d / g a do nothing underneath", asyn
   await userEvent.keyboard("ga");
   await act(async () => {});
   expect(answers(calls)).toEqual([]);
-  expect(router.location.pathname).not.toBe("/tasks");
+  expect(router.location.pathname).not.toBe("/agents");
 });
 
 test("the keyboard map open: a does not answer the approval underneath", async () => {

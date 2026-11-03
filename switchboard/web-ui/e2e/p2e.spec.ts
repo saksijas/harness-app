@@ -376,9 +376,10 @@ async function homeWorld(request: APIRequestContext): Promise<Record<string, str
   return control(request, "/_test/home_world", {});
 }
 
-// Pair Task 25: on a phone Tasks and Settings are behind the bar's More button
+// nav reorganize: on a phone Jam and Settings are behind the bar's More button; Tasks is inside Agents
 const mainTab = (page: Page, name: string) => {
-  const behindMore = ["Tasks", "Issues", "Worktrees", "Settings"].includes(name) && (page.viewportSize()?.width ?? 0) < 1024;
+  if (name === "Tasks") name = "Agents";
+  const behindMore = ["Jam", "Settings"].includes(name) && (page.viewportSize()?.width ?? 0) < 1024;
   return page
     .getByRole("navigation", { name: "Main" })
     .getByRole(behindMore ? "button" : "link", { name: new RegExp(`^${behindMore ? "More" : name}`) });
@@ -520,7 +521,8 @@ test("redirects: old links land in the right place", async ({ page, request }) =
   const runId = task.runs[0].id as string;
   const cases: [string, RegExp, string][] = [
     ["/app/inbox", /\/app\/?$/, "Home"],
-    ["/app/agents", /\/app\/tasks\?view=moving$/, "Tasks"],
+    ["/app/agents", /\/app\/agents$/, "Tasks"],
+    ["/app/feed", /\/app\/\?view=activity$/, "Home"],
     ["/app/questions", /\/app\/?$/, "Home"],
     ["/app/chat", /\/app\/chat$/, "Chat"],
     [`/app/runs/${runId}`, new RegExp(`/app/runs/${runId}$`), "Tasks"],

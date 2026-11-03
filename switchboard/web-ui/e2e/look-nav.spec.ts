@@ -1,9 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { checkPage, needChromium, seed, shoot } from "./look";
 
-// Pair Task 25: the navigation. A rail of eight places (workspace Task 5) on a desktop; a bar of
-// Home, Feed, Chat and More on a phone (More holds Tasks, Workspace, Issues, Worktrees
-// and Settings). Each project acts on its own two tasks
+// Pair Task 25: the navigation. A rail of five places (nav reorganize) on a desktop; a bar of
+// Home, Agents, Chat and More on a phone (More holds Jam and Settings). Each project acts on its own two tasks
 // (tests/e2e/look_server.py, /_test/nav_world).
 //
 // Ways it can fail, written first:
@@ -16,18 +15,16 @@ needChromium();
 
 type Ids = Record<"running" | "runningTitle" | "unread" | "unreadTitle", string>;
 
+// nav reorganize: five places; Agents opens its Tasks tab
 const PLACES = [
   { label: "Home", path: "/app/", h1: "Home" },
-  { label: "Feed", path: "/app/feed", h1: "Feed" },
-  { label: "Tasks", path: "/app/tasks", h1: "Tasks" },
-  { label: "Workspace", path: "/app/workspace", h1: "Workspace" }, // workspace Task 5
-  { label: "Issues", path: "/app/issues", h1: "Issues" },
-  { label: "Worktrees", path: "/app/worktrees", h1: "Worktrees" },
+  { label: "Agents", path: "/app/agents", h1: "Tasks" },
   { label: "Chat", path: "/app/chat", h1: "Orchestrator" },
+  { label: "Jam", path: "/app/jam", h1: "New jam" },
   { label: "Settings", path: "/app/settings", h1: /^(Settings|General)$/ },
 ] as const;
-const PHONE_BAR = ["Home", "Feed", "Chat", "More"];
-const BEHIND_MORE = ["Tasks", "Workspace", "Issues", "Worktrees", "Settings"]; // workspace Task 5: Workspace
+const PHONE_BAR = ["Home", "Agents", "Chat", "More"];
+const BEHIND_MORE = ["Jam", "Settings"];
 
 const main = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
@@ -58,7 +55,7 @@ test("every place opens its page, is current alone, and the bar never covers con
     } else {
       await expect(items).toHaveText(PLACES.map((p) => new RegExp(`^${p.label}`)));
     }
-    // the badges: Feed's unread count is up, Tasks (or More) pulses while a run is live
+    // the badges: Home carries the unread count, Agents pulses while a run is live
     await expect(main(page).getByLabel(/\d+ unread/)).toBeVisible();
     await expect(main(page).getByLabel("Tasks moving")).toBeVisible();
     await checkPage(page, `nav-${scheme}`);
@@ -72,7 +69,7 @@ test("every place opens its page, is current alone, and the bar never covers con
       await main(page).getByRole("button", { name: /^More/ }).click();
       const sheet = page.getByRole("dialog", { name: "More" });
       await expect(sheet).toBeVisible();
-      if (place.label === "Tasks") {
+      if (place.label === "Jam") {
         await checkPage(page, "more-sheet");
         await shoot(page, "t25-more", "light", "phone");
         for (const h of await sheet.getByRole("link").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height)))
@@ -98,7 +95,7 @@ test("every place opens its page, is current alone, and the bar never covers con
 
   // 4. at the bottom of a page the bar leaves the last block clear
   if (phone) {
-    await page.goto("/app/feed");
+    await page.goto("/app/?view=activity");
     await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const gap = await page.evaluate(() => {
@@ -109,7 +106,7 @@ test("every place opens its page, is current alone, and the bar never covers con
   }
 
   // 3. opening an unread thread takes it off the badge
-  await page.goto("/app/feed");
+  await page.goto("/app/?view=activity");
   const badge = main(page).getByLabel(/\d+ unread/);
   await expect(badge).toBeVisible();
   const before = Number(((await badge.getAttribute("aria-label")) ?? "").split(" ")[0]);
