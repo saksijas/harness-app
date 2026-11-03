@@ -156,6 +156,8 @@ def actions_for(core: Core, config: Any, task_id: str) -> list[dict[str, Any]]:
     out = []
     ok, why = _retry_rule(core, config, task)
     out.append({"name": "retry", "enabled": ok, "why_not": why})
+    target, why = _resume_target(core, task)
+    out.append({"name": "resume", "enabled": target is not None, "why_not": why})
     return out
 
 
@@ -212,3 +214,108 @@ async def retry(manager: Any, task_id: str, *, by: str, via: str) -> dict[str, A
         core.record_task_event(counted, RETRY_FAILED, error=str(exc)[:300])
         log.warning("retry of %s failed: %s", task_id, exc)
         raise Refused(409, f"the retry did not start: {str(exc)[:300]}") from exc
+
+
+# --- Resume (050 Task 5) ---------------------------------------------------
+
+NOTHING_STOPPED = "nothing is stopped or paused"
+RESUMED = "task.resumed"
+
+
+def _stall_question(core: Core, task_id: str) -> tuple[Question, str] | None:
+    """A pending failure question that carries a stall (a run's or a
+    workflow step's) and its Continue action (plan Q8)."""
+    from switchboard.workflow import records
+
+    candidates: list[Question] = []
+    if (q := _run_failure(core, task_id)) is not None:
+        candidates.append(q)
+    wf = records.workflow_for_task(core, task_id)
+    if wf is not None:
+        row = core.conn.execute(
+            "SELECT * FROM workflow_questions WHERE workflow_id = ?"
+            " AND status = 'pending' AND kind = 'failure'"
+            " ORDER BY created_at, rowid LIMIT 1",
+            (wf.id,),
+        ).fetchone()
+        if row is not None:
+            candidates.append(Question.from_workflow_row(row))
+    for q in candidates:
+        if not isinstance(q.body.get("stall"), dict):
+            continue
+        offered = q.body.get("actions") or []
+        first = q.body.get("recommended")
+        for action in (first, "retry", "retry_step"):
+            if action in offered and action in ("retry", "retry_step"):
+                return q, action
+    return None
+
+
+def _stopped_run(core: Core, task: Task) -> Any:
+    """The manual task's newest run when it is stopped with a session and
+    no other run of the task is live."""
+    runs = core.list_runs(task_id=task.id)  # newest first
+    if not runs or task.workflow != "manual":
+        return None
+    if any(r.status not in ("done", "stopped", "failed") for r in runs):
+        return None
+    newest = runs[0]
+    if newest.status != "stopped" or not newest.session_id:
+        return None
+    composed = core.conn.execute(
+        "SELECT 1 FROM compose_agents WHERE agent_id = ?", (task.id,)
+    ).fetchone()
+    jam = core.conn.execute(
+        "SELECT 1 FROM jams WHERE task_id = ?", (task.id,)
+    ).fetchone()
+    return None if composed or jam else newest
+
+
+def _resume_target(core: Core, task: Task) -> tuple[tuple[str, Any] | None, str | None]:
+    from switchboard.workflow import control, records
+
+    if task.status in CLOSED:
+        return None, CLOSED_TEXT
+    wf = records.workflow_for_task(core, task.id)
+    if wf is not None and wf.kind == "composed" and control.is_paused(core, wf.id):
+        return ("unpause", wf), None
+    if (got := _stall_question(core, task.id)) is not None:
+        return ("continue", got), None
+    if (run := _stopped_run(core, task)) is not None:
+        return ("resume_run", run), None
+    return None, NOTHING_STOPPED
+
+
+async def resume(manager: Any, task_id: str, *, by: str, via: str) -> dict[str, Any]:
+    """Continue a stopped or paused task where it was (spec §6 Resume):
+    a paused composed task is unpaused (`control.resume`), a stall is
+    continued (its question's Continue), a stopped manual run resumes its
+    session in a new run (`RunManager.resume_stopped`). Refused 409 with
+    why when none applies."""
+    from switchboard.workflow import control
+
+    core = manager.core
+    task = core.get_task(task_id)  # NotFound
+    target, why = _resume_target(core, task)
+    if target is None:
+        raise Refused(409, why or NOTHING_STOPPED)
+    how, what = target
+    try:
+        if how == "unpause":
+            engine = manager.workflow_guard
+            if engine is None:
+                raise Refused(409, "composed tasks are not running in this daemon")
+            await control.resume(engine, task_id, by=by, via=via, message_id=None)
+            out: dict[str, Any] = {"how": "unpaused"}
+        elif how == "continue":
+            q, action = what
+            await manager.answer(q.id, {"action": action}, via=via)
+            out = {"how": "continued", "question_id": q.id}
+        else:
+            run = await manager.resume_stopped(what.id)
+            out = {"how": "resumed_run", "run_id": run.id if run else None,
+                   "of": what.id}  # fmt: skip
+    except (control.ControlRefused, ValueError) as exc:
+        raise Refused(409, str(exc)) from exc
+    core.record_task_event(task_id, RESUMED, by=by, via=via, **out)
+    return out
