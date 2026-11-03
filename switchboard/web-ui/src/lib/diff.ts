@@ -134,9 +134,12 @@ export function lineDiff(before: string, after: string): Diff {
   return count(lines, capped);
 }
 
-const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
-/** A unified diff (Codex's file changes): its hunks, numbered. */
+/** A unified diff (Codex's file changes, a worktree's git diff): its hunks,
+ * numbered. 053: only a hunk's own lines are lines of the file, counted off
+ * its header; git's file headers around them (`diff --git`, `index`, `new
+ * file mode`, `---`/`+++`) are not, before the first hunk or between files. */
 export function parseUnified(diff: string): Diff {
   let src = linesOf(diff);
   const capped = src.length > DIFF_MAX_LINES;
@@ -144,17 +147,29 @@ export function parseUnified(diff: string): Diff {
   const lines: DiffLine[] = [];
   let old = 0;
   let neu = 0;
+  let oldLeft = 0; // lines of the hunk still to come, by side
+  let newLeft = 0;
   for (const text of src) {
     const hunk = HUNK.exec(text);
     if (hunk) {
       old = Number(hunk[1]);
-      neu = Number(hunk[2]);
+      neu = Number(hunk[3]);
+      oldLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      newLeft = hunk[4] === undefined ? 1 : Number(hunk[4]);
       lines.push({ op: "@", text, old: null, new: null });
-    } else if (text.startsWith("--- ") || text.startsWith("+++ ")) continue;
-    else if (text.startsWith("+")) lines.push({ op: "+", text: text.slice(1), old: null, new: neu++ });
-    else if (text.startsWith("-")) lines.push({ op: "-", text: text.slice(1), old: old++, new: null });
-    else if (text.startsWith("\\")) continue; // "\ No newline at end of file"
-    else lines.push({ op: " ", text: text.slice(1), old: old++, new: neu++ });
+    } else if (text.startsWith("\\")) continue; // "\ No newline at end of file"
+    else if (oldLeft <= 0 && newLeft <= 0) continue; // a file header, not a line
+    else if (text.startsWith("+")) {
+      lines.push({ op: "+", text: text.slice(1), old: null, new: neu++ });
+      newLeft -= 1;
+    } else if (text.startsWith("-")) {
+      lines.push({ op: "-", text: text.slice(1), old: old++, new: null });
+      oldLeft -= 1;
+    } else {
+      lines.push({ op: " ", text: text.slice(1), old: old++, new: neu++ });
+      oldLeft -= 1;
+      newLeft -= 1;
+    }
   }
   return count(lines, capped);
 }

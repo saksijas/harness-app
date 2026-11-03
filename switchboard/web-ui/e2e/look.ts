@@ -52,7 +52,16 @@ export async function seed<T = Record<string, Record<string, string>>>(
   return seeded;
 }
 
-/** e2e/screens/look-<name>-<scheme>-<who>.png (committed, never compared). */
-export async function shoot(page: Page, name: string, scheme: "dark" | "light", who: string): Promise<void> {
-  await page.screenshot({ path: `e2e/screens/look-${name}-${scheme}-${who}.png`, fullPage: true });
+/** e2e/screens/look-<name>-<scheme>-<who>.png (committed, never compared).
+ * 053: `fullPage: false` for an open modal: a full-page capture resizes the
+ * viewport for a moment, the desktop layout flips to the phone one and back,
+ * and the page under the dialog (and the dialog with it) mounts again. */
+export async function shoot(
+  page: Page,
+  name: string,
+  scheme: "dark" | "light",
+  who: string,
+  { fullPage = true }: { fullPage?: boolean } = {},
+): Promise<void> {
+  await page.screenshot({ path: `e2e/screens/look-${name}-${scheme}-${who}.png`, fullPage });
 }

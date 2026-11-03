@@ -388,6 +388,17 @@ pre.input {
   overflow: hidden;
 }
 
+/* 053: the connector and MCP install cards above the thread scroll in their
+   own box: two MCP cards with their secret forms took the whole column on a
+   phone, the thread shrank to nothing and the composer went off screen.
+   Short (a card's head and its first lines), so the thread keeps its rows. */
+.chat > .connector-approvals {
+  flex: none;
+  max-height: min(25dvh, 9rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .chat-body {
   position: relative;
   flex: 1;
@@ -2867,6 +2878,12 @@ label.preset-choice { display: block; padding-block: 11px; }
   .details-panel:not(.in-sheet) {
     position: sticky; top: var(--s4); max-height: calc(100dvh - var(--s6)); overflow-y: auto;
     padding-left: var(--s4); border-left: 1px solid var(--border);
+  }
+  /* 053: under the Agents section tabs (nav reorganize) the panel rests lower
+     by the strip's height (a tap-tall link, its border and margin), so at the
+     top of the page it would run past the screen's bottom edge */
+  main:has(> .section-tabs) .details-panel:not(.in-sheet) {
+    max-height: calc(100dvh - var(--s6) - var(--tap) - 1px - var(--s2));
   }
 }
 .details-panel { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; overflow-wrap: anywhere; }

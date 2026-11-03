@@ -195,6 +195,11 @@ async function talks(request: Parameters<typeof seed>[0], who: string): Promise<
   return (await seed<Record<string, Talk>>(request, "/_test/workspace_transcript_world"))[who]!;
 }
 const transcript = (page: Page) => page.getByRole("log", { name: "Transcript" });
+/** A tool card by its head button's name. (053: `has` is queried inside the
+ * card, so it takes the button's own locator, not one that starts at the
+ * transcript: that looked for a transcript inside the card, and never matched.) */
+const toolCard = (page: Page, name: RegExp) =>
+  transcript(page).locator(".ws-tool").filter({ has: page.getByRole("button", { name }) });
 const rowsInDom = (page: Page) => transcript(page).locator("[data-index]").count();
 async function say(request: Parameters<typeof seed>[0], runId: string, text: string) {
   const r = await request.post("/_test/workspace_say", { data: { run_id: runId, text } });
@@ -237,17 +242,17 @@ test("tool cards expand: the Edit's diff, a result, a preview loaded whole", asy
   if (who === "phone") expect((await edit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await edit.click();
   await expect(edit).toHaveAttribute("aria-expanded", "true");
-  const card = transcript(page).locator(".ws-tool").filter({ has: edit });
+  const card = toolCard(page, /^Edit src\/app\.py/);
   await expect(card.locator(".ws-diff [data-op='-']")).toHaveText(/x = 1/);
   await expect(card.locator(".ws-diff [data-op='+']")).toHaveText(/x = 2/);
   await expect(card).toContainText("The file was updated.");
   const read = transcript(page).getByRole("button", { name: /^Read src\/app\.py/ });
   await read.click();
-  await expect(transcript(page).locator(".ws-tool").filter({ has: read })).toContainText("1: import os");
+  await expect(toolCard(page, /^Read src\/app\.py/)).toContainText("1: import os");
   const bash = transcript(page).getByRole("button", { name: /^Run pytest -q/ });
   await bash.scrollIntoViewIfNeeded();
   await bash.click();
-  const run = transcript(page).locator(".ws-tool").filter({ has: bash });
+  const run = toolCard(page, /^Run pytest -q/);
   await expect(run).toContainText(/Showing the first 16 KB of \d+ KB\./);
   await expect(run).not.toContainText("END OF OUTPUT");
   await run.getByRole("button", { name: "Load the full output" }).click();
@@ -392,7 +397,7 @@ test("Stop and Take over ask first; a manual task has no Take over", async ({ pa
   await page.getByRole("button", { name: "Take over" }).click();
   const ask = page.getByRole("alertdialog");
   await expect(ask).toBeVisible();
-  await shoot(page, "workspace-take-over", "light", who);
+  await shoot(page, "workspace-take-over", "light", who, { fullPage: false }); // the dialog stays open
   await ask.getByRole("button", { name: "Keep it" }).click();
   expect((await controlOf(request, c.agent)).paused).toBe(false);
   await page.getByRole("button", { name: "Take over" }).click();
@@ -509,8 +514,13 @@ test("on a phone: Back keeps the list's place, one tap to the worktree", async (
   await expect(tree(page)).toBeVisible();
   // scroll the list, open a session, come Back: the same place
   await page.evaluate(() => window.scrollTo(0, 300));
+  // 053: the row on screen first (the click would scroll to it, so the place
+  // Back returns to depended on where the other worlds' rows put it)
+  const row = sessionRow(page, s.idleRun);
+  await row.scrollIntoViewIfNeeded();
   const y = await page.evaluate(() => window.scrollY);
-  await sessionRow(page, s.idleRun).click();
+  expect(y, "the list is scrolled").toBeGreaterThan(0);
+  await row.click();
   await expect(page).toHaveURL(/\/app\/workspace\/s\//);
   await page.getByRole("link", { name: "Back to Workspace" }).click();
   await expect(tree(page)).toBeVisible();

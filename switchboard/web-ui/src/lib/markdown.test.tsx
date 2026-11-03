@@ -147,6 +147,12 @@ test("a GFM table with alignment, and pipes that are no table", () => {
   const align = [...table!.querySelectorAll("thead th")].map((th) => (th as HTMLElement).style.textAlign);
   expect(align).toEqual(["left", "right", "center"]);
   expect(container.querySelectorAll("table")).toHaveLength(1);
+  // 053: the table's scroller is a named region a keyboard can focus
+  const scroller = table!.parentElement!;
+  expect(scroller.className).toBe("md-table");
+  expect(scroller.tabIndex).toBe(0);
+  expect(scroller.getAttribute("role")).toBe("region");
+  expect(scroller.getAttribute("aria-label")).toBe("Table");
   expect(container.querySelector("p")?.textContent).toBe("a | b on one line");
 });
 
@@ -208,6 +214,10 @@ test("box diagrams keep their whitespace in a pre", () => {
   const { container } = render(<Markdown text={[...unicode, "", ...ascii, "", "plain  two  spaces"].join("\n")} />);
   const pres = [...container.querySelectorAll("pre.md-diagram")];
   expect(pres.map((p) => p.textContent)).toEqual([unicode.join("\n"), ascii.join("\n")]);
+  expect(pres.map((p) => [(p as HTMLElement).tabIndex, p.getAttribute("aria-label")])).toEqual([
+    [0, "Diagram"],
+    [0, "Diagram"],
+  ]);
   expect(container.querySelector("table")).toBeNull();
   expect(container.querySelector("p")?.textContent).toBe("plain  two  spaces");
 });
@@ -232,12 +242,15 @@ test("file references link into the worktree only when there is one", () => {
   expect(on.querySelector('a[href^="/app/workspace"]')).not.toHaveAttribute("target"); // workspace Task 6: /app
 });
 
-test("transcript headings keep their real levels from h2", () => {
-  const { container } = render(<Markdown text={"# Top\n## Recap\n### Detail"} headings="real" />);
-  expect([...container.querySelectorAll("h2, h3, h4")].map((h) => [h.tagName, h.textContent])).toEqual([
+test("transcript headings keep their outline, one level down from h2", () => {
+  // 053: `#` and `##` were both h2 (Math.max), so a recap's sections read as
+  // its title's siblings
+  const { container } = render(<Markdown text={"# Top\n## Recap\n### Detail\n###### Deep"} headings="real" />);
+  expect([...container.querySelectorAll("h2, h3, h4, h5, h6")].map((h) => [h.tagName, h.textContent])).toEqual([
     ["H2", "Top"],
-    ["H2", "Recap"],
-    ["H3", "Detail"],
+    ["H3", "Recap"],
+    ["H4", "Detail"],
+    ["H6", "Deep"],
   ]);
   expect(container.querySelector("h1")).toBeNull();
 });

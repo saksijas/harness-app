@@ -39,7 +39,7 @@
             "permission",
             "Bash",
             {
-              "command": "pnpm run build"
+              "command": "sh -c \"pnpm run build\""
             }
           ],
           "plan": [

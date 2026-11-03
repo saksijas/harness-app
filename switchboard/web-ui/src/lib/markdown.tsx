@@ -18,7 +18,8 @@ import { fileHref, findFileRefs } from "./fileLinks";
  * from `path:line` references to the worktree's file view (lib/fileLinks).
  *
  * `headings`: "page" (default) renders `#` as h3 and down, under the page's
- * own headings; "real" (the transcript) keeps the levels from h2 down. */
+ * own headings; "real" (the transcript) keeps the outline one level down
+ * (`#` is h2, `##` h3). */
 export function Markdown({
   text,
   headings = "page",
@@ -241,7 +242,9 @@ function render(blocks: Block[], ctx: Ctx): ReactNode[] {
   return blocks.map((b, n) => {
     switch (b.kind) {
       case "heading": {
-        const level = ctx.headings === "real" ? Math.max(2, b.level) : Math.min(6, b.level + 2);
+        // 053: "real" moves every level down one (under the page's h1), so
+        // `#` and `##` stay two levels, not both h2
+        const level = Math.min(6, b.level + (ctx.headings === "real" ? 1 : 2));
         const Tag = `h${level}` as "h2" | "h3" | "h4" | "h5" | "h6";
         return <Tag key={n}>{inline(b.text, ctx)}</Tag>;
       }
@@ -255,7 +258,9 @@ function render(blocks: Block[], ctx: Ctx): ReactNode[] {
         );
       case "diagram":
         return (
-          <pre key={n} className="md-diagram">
+          // 053: a block that scrolls sideways takes focus, so a keyboard can
+          // scroll it (axe scrollable-region-focusable)
+          <pre key={n} className="md-diagram" tabIndex={0} role="region" aria-label="Diagram">
             {b.lines.join("\n")}
           </pre>
         );
@@ -265,7 +270,7 @@ function render(blocks: Block[], ctx: Ctx): ReactNode[] {
         return <blockquote key={n}>{render(b.blocks, ctx)}</blockquote>;
       case "table":
         return (
-          <div key={n} className="md-table">
+          <div key={n} className="md-table" tabIndex={0} role="region" aria-label="Table">
             <table>
               <thead>
                 <tr>

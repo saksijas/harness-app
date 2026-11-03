@@ -34,7 +34,7 @@ not be listed) and Settings -> Integrations (the app repo reads `github:
 octo/app` through a fake gh that finds it unprotected; two MCP servers, one
 with a hostile name, pinned or committed; the default branch defines `db`).
 Pair Task 22: `POST /_test/issues_world` -> `{linked: task id}`: the Issues
-page's sources (see `seed_issues`): GitHub o/app#12 (mine), #13 (a PR), #14
+page's sources (see `seed_issues`): GitHub octo/app#12 (mine), #13 (a PR), #14
 (a hostile title), #15 (already a task) and Linear ENG-1 (mine).
 Pair Task 23: `POST /_test/worktrees_world` -> `{phone|desktop: {live, idle,
 leftover, clean}}`: per browser project, four tasks with real git worktrees
@@ -402,7 +402,10 @@ def seed_settings(app: FastAPI, state: Path) -> dict[str, str]:
 
 
 # Pair Task 22
-ISSUES_SLUG = "o/app"
+# 053: the repo's one slug, shared with seed_settings (which set it to
+# octo/app after this world set o/app: the Issues page lost its GitHub rows
+# once its cache refreshed, whenever settings_world was seeded in between)
+ISSUES_SLUG = "octo/app"
 ISSUES_KEY = "lin_api_" + "L" * 40
 HOSTILE_ISSUE = "<img src=x onerror=alert(1)> Use **bold** and `code`"
 
@@ -436,7 +439,7 @@ def seed_issues(app: FastAPI) -> dict[str, str]:
     team; GitHub is the fake gh (the real `IssuesApi` and `run_cmd` against
     tests/fakes/fake_gh.py and a state file), Linear is the fake Linear behind
     the real `LinearClient`. `app.state.issues_sources` (the API's test seam)
-    hands them out. o/app#12 and ENG-1 are mine and free to start; #13 is a
+    hands them out. octo/app#12 and ENG-1 are mine and free to start; #13 is a
     PR; #14's title is hostile; #15 already has a task."""
     core: Core = app.state.core
     config = app.state.engine.config
@@ -1049,6 +1052,8 @@ def seed_panel(app: FastAPI, state: Path) -> dict[str, dict[str, str]]:
                 " ?, ?, ?)",
                 (rid, tid, branch, f"sess-{rid}", now, now),
             )
+            # 053: PRs 90 and 91 (80 and 81 took seed_cli_ready's octo/app#81
+            # when cli_chat_world was seeded first: a UNIQUE error, a 500)
             core.conn.execute(
                 "INSERT INTO pr_watches (id, url, slug, number, task_id, origin,"
                 " state, pr_state, checks, checks_json, next_poll_at, deadline_at,"
@@ -1056,8 +1061,8 @@ def seed_panel(app: FastAPI, state: Path) -> dict[str, dict[str, str]]:
                 " 'watching', 'OPEN', 'failing', ?, ?, ?, ?, ?)",
                 (
                     f"pw_look_panel_{who}",
-                    f"https://example.com/octo/app/pull/{80 + len(out)}",
-                    80 + len(out), tid,
+                    f"https://example.com/octo/app/pull/{90 + len(out)}",
+                    90 + len(out), tid,
                     '[["test", "pass"], ["lint", "fail"]]', now, now, now, now,
                 ),
             )  # fmt: skip
@@ -1337,9 +1342,12 @@ def seed_cli_chat(core: Core, fake: Any = None) -> dict[str, Any]:
         _cli_run(core, "r_cli_text", text, now)
     out["decisions"] = {
         "plan": "q_cli_plan",
+        # 053: a "command" request, so it never joins seed_chat's manual "run"
+        # request in one group (that hid "Run the long script" from Chat
+        # whenever this world was seeded before look-chat ran)
         "permission": core.raise_question(
             "r_cli_permission", "permission",
-            {"tool": "Bash", "input": {"command": "pnpm run build"}},
+            {"tool": "Bash", "input": {"command": 'sh -c "pnpm run build"'}},
         ).id,
         "text": core.raise_question(
             "r_cli_text", "routine", {"question": "Which branch should the docs go to?"}
@@ -1444,6 +1452,15 @@ def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
     control = APIRouter(prefix="/_test")
+    # 053: the seeds leave many runs running, past max_concurrent_runs and
+    # each account's max_runs, so a composed agent's idle run had no room and
+    # the operator's message to it was held (look-workspace's composer).
+    # Room for every turn, from start-up, whatever was seeded first; nothing
+    # else starts (every account is cooling down, p2e_tasks.cool_all).
+    room = app.state.manager.config
+    room.settings.max_concurrent_runs = 1000
+    for account in room.accounts:
+        account.max_runs = 1000
 
     # Pair Task 17
     board_ids: dict[str, dict[str, str]] = {}

@@ -70,6 +70,37 @@ describe("parseUnified (5)", () => {
     ]);
     expect(d).toMatchObject({ added: 1, removed: 1 });
   });
+
+  test("053: git's file headers are not lines, before a hunk or between files", () => {
+    const d = parseUnified(
+      [
+        "diff --git a/src/app.py b/src/app.py",
+        "new file mode 100644",
+        "index 0000000..1b2c3d4",
+        "--- /dev/null",
+        "+++ b/src/app.py",
+        "@@ -0,0 +1,2 @@",
+        "+x = 3",
+        "+--- not a header",
+        "diff --git a/y.py b/y.py",
+        "index 1111111..2222222 100644",
+        "--- a/y.py",
+        "+++ b/y.py",
+        "@@ -1 +1 @@",
+        "-a",
+        "+b",
+        "\\ No newline at end of file",
+      ].join("\n"),
+    );
+    expect(ops(d)).toEqual(["@@ -0,0 +1,2 @@", "+x = 3", "+--- not a header", "@@ -1 +1 @@", "-a", "+b"]);
+    expect(d.lines.filter((l) => l.op !== "@").map((l) => [l.old, l.new])).toEqual([
+      [null, 1],
+      [null, 2],
+      [1, null],
+      [null, 1],
+    ]);
+    expect(d).toMatchObject({ added: 3, removed: 1 });
+  });
 });
 
 describe("editsOf (4)", () => {
