@@ -83,9 +83,10 @@ DIGEST_WINDOW = timedelta(hours=24)
 # yolo mode: both name /grants (channels/grants_telegram.py).
 HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
-    "/stop <run_id>, /grants, /watch <PR>, /watches. Answer a question with its "
-    "buttons or by replying to it."
+    "/stop <run_id>, /grants, /watch <PR>, /watches, /new (a new chat session). "
+    "Answer a question with its buttons or by replying to it."
 )
+NEW_SESSION_TEXT = "New session started. Earlier sessions are in the web chat."  # 051
 ORCHESTRATOR_OFF = (
     "The orchestrator is off. Use /status, /inbox, /stop <run_id>, /grants or the "
     "web page."
@@ -224,6 +225,9 @@ class TelegramChannel:
         self.chat_id = chat_id
         self.base_url = base_url.rstrip("/")
         self.on_user_text = on_user_text
+        # 051 Task 3: /new (app.py: Orchestrator.new_session); None: the
+        # data only (the orchestrator is off)
+        self.on_new_session: Callable[[], Awaitable[Any]] | None = None
         self.min_interval = min_interval
         self._sleep = sleep
         self._monotonic = monotonic
@@ -1403,6 +1407,16 @@ class TelegramChannel:
         elif name == "/digest":
             reply = self._digest_text(self._now() - DIGEST_WINDOW)
         # end P1 Task 10
+        # 051 Task 3: a new chat session (spec §5)
+        elif name == "/new":
+            if self.on_new_session is not None:
+                await self.on_new_session()
+            else:
+                from switchboard.core import chat_sessions
+
+                chat_sessions.new(self.core)
+            reply = NEW_SESSION_TEXT
+        # end 051 Task 3
         else:
             reply = HELP
         self._reply(reply)  # Pair Task 3

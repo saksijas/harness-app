@@ -1,0 +1,124 @@
+[
+  {
+    "opens": [
+      null
+    ],
+    "sessions": [
+      [
+        "Before sessions",
+        1,
+        true
+      ]
+    ],
+    "step": "1 legacy"
+  },
+  {
+    "opens": [
+      null,
+      null
+    ],
+    "sessions": [
+      [
+        "plan the release",
+        1,
+        true
+      ],
+      [
+        "Before sessions",
+        1,
+        false
+      ],
+      [
+        "",
+        0,
+        false
+      ]
+    ],
+    "step": "2 new session"
+  },
+  {
+    "opens": [
+      null,
+      null,
+      "orch-1"
+    ],
+    "step": "3 continue a past session",
+    "thread": [
+      "hello before sessions",
+      "Telegram now talks to this session",
+      "back to the old one"
+    ]
+  },
+  {
+    "opens": [
+      null,
+      null,
+      "orch-1",
+      "orch-2",
+      null
+    ],
+    "step": "4 resume refused",
+    "thread": [
+      "plan the release",
+      "Telegram now talks to this session",
+      "and the release again",
+      "continued in a new session"
+    ]
+  },
+  {
+    "sessions": [
+      [
+        "Before sessions",
+        5,
+        false
+      ],
+      [
+        "plan the release",
+        4,
+        false
+      ],
+      [
+        "",
+        0,
+        true
+      ],
+      [
+        "",
+        0,
+        false
+      ]
+    ],
+    "step": "5 telegram"
+  },
+  {
+    "step": "6 a wake's line",
+    "where": 1
+  },
+  {
+    "archived": [
+      [
+        "",
+        0,
+        false
+      ]
+    ],
+    "sessions": [
+      [
+        "",
+        1,
+        true
+      ],
+      [
+        "Before sessions",
+        5,
+        false
+      ],
+      [
+        "Rel",
+        4,
+        false
+      ]
+    ],
+    "step": "7 archive and errors"
+  }
+]

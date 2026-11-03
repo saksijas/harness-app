@@ -146,6 +146,9 @@ class ChatBody(BaseModel):
     # attachments Task 2: staged uploads this message sends (the text may
     # then be empty).
     attachment_ids: list[str] = Field(default=[], max_length=MAX_PER_MESSAGE)
+    # 051 Task 3: the session on screen (default: the current one); a
+    # different one is made current first (spec §4).
+    session: str | None = Field(default=None, max_length=64)
 
 
 class ReorderBody(BaseModel):
@@ -201,7 +204,8 @@ def api_router(
     manager: RunManager,
     *,
     # attachments Task 2: (text, attachment ids); ValueError: refused ids.
-    chat: Callable[[str, list[str]], Awaitable[None]] | None = None,
+    # 051 Task 3: chat(text, attachment_ids, session=None)
+    chat: Callable[..., Awaitable[None]] | None = None,
     streams: EventStreams | None = None,
     # workspace Task 2: the per-run transcript streams' own pool (16 slots
     # when None)
@@ -701,9 +705,19 @@ def api_router(
     async def conversation(
         before: str | None = None,
         limit: int = Query(default=50, ge=1, le=PAGE_MAX),
+        session: str | None = None,  # 051 Task 3: default the current one
     ) -> ConversationPage:
+        # 051 Task 3
+        from switchboard.core import chat_sessions
+
         try:
-            messages = core.conversation(before=before, limit=limit)
+            sid = (
+                chat_sessions.get(core, session).id
+                if session is not None
+                else chat_sessions.current(core).id
+            )
+            messages = core.conversation(before=before, limit=limit, session=sid)
+            # end 051 Task 3
         except NotFound as exc:
             raise HTTPException(404, f"not found: {exc}") from exc
         # attachments Task 2: every message's files in one query.
@@ -728,7 +742,10 @@ def api_router(
         if not text and not body.attachment_ids:  # attachments Task 2
             raise HTTPException(422, "text is empty")
         try:
-            await chat(text, list(body.attachment_ids))
+            # 051 Task 3: the session on screen
+            await chat(text, list(body.attachment_ids), session=body.session)
+        except NotFound as exc:  # 051 Task 3: an unknown session
+            raise HTTPException(404, f"not found: {exc}") from exc
         except ValueError as exc:  # attachments Task 2: an id refused
             raise HTTPException(422, str(exc)) from exc
         return SentOut(status="queued")

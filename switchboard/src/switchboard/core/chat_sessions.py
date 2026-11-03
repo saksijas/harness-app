@@ -114,7 +114,8 @@ def list_sessions(core: Core, *, archived: bool | None = False) -> list[ChatSess
     rows = core.conn.execute(
         "SELECT s.*, (SELECT COUNT(*) FROM messages m"
         f" WHERE m.chat_session_id = s.id) AS n FROM chat_sessions s{where}"
-        " ORDER BY s.last_at DESC, s.rowid DESC"
+        " ORDER BY s.last_at DESC, COALESCE((SELECT MAX(m.rowid) FROM messages m"
+        " WHERE m.chat_session_id = s.id), 0) DESC, s.rowid DESC"
     ).fetchall()
     cur = _current_id(core)
     return [_out(r, cur) for r in rows]
