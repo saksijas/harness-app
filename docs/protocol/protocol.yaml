@@ -1,8 +1,10 @@
 # 054: Switchboard's operating rules, versioned as one pack ("protocol N").
 # A change to any file below is a rule change: bump `version` in the same PR.
-# Switchboard's PR watcher labels crew's rule-proposal PRs (`crew/proposal-*`)
-# `protocol` and runs each changed file's 008 eval set on the PR head; the
-# result is a PR comment. Switchboard never merges: the operator does.
+# Switchboard registers this file with crew (`crew rules register`), so
+# crew's learner may propose edits to the files below as PRs labelled
+# `crew:proposal`. Switchboard's PR watcher labels those PRs `protocol` and
+# runs each changed file's 008 eval set on the PR head; the result is a PR
+# comment. Switchboard never merges: the operator does.
 # Spec: docs/superpowers/specs/2026-11-03-054-protocol-loop-design.md
 version: 1
 rules:

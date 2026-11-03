@@ -25,6 +25,21 @@ const knob = (over: Record<string, unknown>) => ({
   choices: null,
   pinned: false,
   state: "at default",
+  trial: null,
+  ...over,
+});
+
+// crew v1.2's latest trial of a knob (GET /api/knobs `trial`)
+export const trial = (over: Record<string, unknown> = {}) => ({
+  outcome: "running",
+  old_value: 3,
+  new_value: 2,
+  signal: "switchboard.stops.error_failed",
+  started_at: "2026-11-03T23:00:00+00:00",
+  trial_until: "2026-11-04T23:00:00+00:00",
+  ended_at: null,
+  numbers: null,
+  reason: null,
   ...over,
 });
 
@@ -32,8 +47,32 @@ export const knobsView = (over: Record<string, unknown> = {}) => ({
   enabled: true,
   note: null,
   knobs: [
-    knob({ key: "tasks.retry_limit", label: "Retries per task", default: 3, effective: 2, crew_value: 2, min: 1, max: 5, state: "moved by crew" }),
-    knob({ key: "max_concurrent_runs", label: "Runs at once", default: 2, effective: 2, crew_value: 2, min: 1, max: 4 }),
+    knob({
+      key: "tasks.retry_limit",
+      label: "Retries per task",
+      default: 3,
+      effective: 2,
+      crew_value: 2,
+      min: 1,
+      max: 5,
+      state: "moved by crew",
+      trial: trial({
+        outcome: "kept",
+        ended_at: "2026-11-04T23:00:00+00:00",
+        numbers: { day: "2026-11-04", trial: { tokens_per_merged_pr: 700 }, baseline: { tokens_per_merged_pr: 1000 } },
+      }),
+    }),
+    knob({
+      key: "max_concurrent_runs",
+      label: "Runs at once",
+      default: 2,
+      effective: 1,
+      crew_value: 1,
+      min: 1,
+      max: 4,
+      state: "on trial",
+      trial: trial({ old_value: 2, new_value: 1 }),
+    }),
     knob({
       key: "pr_watch.judge_model",
       label: "Review model (PR judge)",

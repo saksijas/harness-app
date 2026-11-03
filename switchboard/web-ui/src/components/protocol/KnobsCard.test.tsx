@@ -4,11 +4,14 @@
 // 1. a knob's value in use, default, crew's value, bounds or state is missing;
 // 2. Pin posts the wrong knob or the wrong value, or the card does not show
 //    the answer;
-// 3. the card shows while crew is off.
+// 3. the card shows while crew is off;
+// 4. (054 v1.2) a running trial reads like a kept one, or a verdict loses
+//    its numbers or its reason.
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { KnobsCard } from "./KnobsCard";
-import { knobsView } from "../../test/protocolFixtures";
+import { trialText } from "../../api/protocol";
+import { knobsView, trial } from "../../test/protocolFixtures";
 import { json, renderApp } from "../../test/utils";
 
 describe("KnobsCard", () => {
@@ -22,6 +25,9 @@ describe("KnobsCard", () => {
     expect(rows[0]).toHaveTextContent("Default3");
     expect(rows[0]).toHaveTextContent("Bounds1–5");
     expect(rows[0]).toHaveTextContent("Statemoved by crew");
+    expect(rows[0]).toHaveTextContent("Last trial kept on 2026-11-04: 3 → 2; tokens per merged PR 1000 → 700");
+    expect(rows[1]).toHaveTextContent("Stateon trial");
+    expect(rows[1]).toHaveTextContent("On trial: 2 → 1 until 2026-11-04 23:00 UTC");
     expect(rows[2]).toHaveTextContent("claude-haiku-5-5, claude-sonnet-5-5");
     expect(within(rows[2]!).getByRole("checkbox", { name: /Pin/ })).toBeChecked();
     expect(screen.queryByRole("spinbutton")).toBeNull(); // read-only
@@ -42,6 +48,17 @@ describe("KnobsCard", () => {
     fireEvent.click(within(within(list).getAllByRole("listitem")[0]!).getByRole("checkbox", { name: /Pin/ }));
     await waitFor(() => expect(posted).toEqual([{ pinned: true }]));
     expect(await screen.findByRole("status")).toHaveTextContent("next sync");
+  });
+
+  it("says each trial outcome in one line", () => {
+    expect(trialText(null)).toBe("");
+    expect(trialText(trial())).toBe("On trial: 3 → 2 until 2026-11-04 23:00 UTC");
+    expect(
+      trialText(trial({ outcome: "reverted", ended_at: "2026-11-04T23:00:00+00:00", reason: "no evidence" })),
+    ).toBe("Last trial reverted on 2026-11-04: 3 → 2 (no evidence)");
+    expect(trialText(trial({ outcome: "ended", ended_at: "2026-11-04T23:00:00+00:00", reason: "pinned" }))).toBe(
+      "Last trial ended on 2026-11-04 (pinned): 3 → 2 not kept",
+    );
   });
 
   it("is not shown while crew is off", async () => {

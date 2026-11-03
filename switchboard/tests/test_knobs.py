@@ -142,23 +142,61 @@ async def test_sync_registers_then_reads(core, crew_on, fake):
     assert knobs.value(core, crew_on.settings, "tasks.retry_limit") == 2
 
 
-async def test_pinned_knob_registers_collapsed(core, crew_on, fake):
+async def test_pin_is_crews_real_pin(core, crew_on, fake):
+    """054 v1.2: crew's own pin (crew 0.1.2), not collapsed bounds. Pinning
+    mid-trial ends crew's trial and reverts its value."""
     await knobs.sync(core, crew_on.settings)
     fake.trial("switchboard.tasks.retry_limit", +1)
     knobs.set_pin(core, "tasks.retry_limit", True)
     knobs.set_pin(core, "pr_watch.judge_model", True)
     await knobs.sync(core, crew_on.settings)
     r = fake.knobs()["switchboard.tasks.retry_limit"]
-    assert (r["min"], r["max"], r["signal"]) == (3, 3, None)
+    assert (r["min"], r["max"], r["signal"]) == (1, 5, "switchboard.stops.error_failed")
     assert fake.knobs()["switchboard.pr_watch.judge_model"]["choices"] == [
-        "claude-haiku-5-5"]  # fmt: skip
+        "claude-haiku-5-5", "claude-sonnet-5-5"]  # fmt: skip
+    assert set(fake.pins()) == {"switchboard.tasks.retry_limit",
+                                "switchboard.pr_watch.judge_model"}  # fmt: skip
+    assert fake.state["lock"]["switchboard.tasks.retry_limit"] == 3  # reverted
     assert fake.trial("switchboard.tasks.retry_limit", +1) is None
     assert fake.trial("switchboard.pr_watch.judge_model", +1) is None
     assert knobs.value(core, crew_on.settings, "tasks.retry_limit") == 3
+    row = next(
+        r for r in knobs.rows(core, crew_on.settings) if r.key == "tasks.retry_limit"
+    )
+    assert row.state == "pinned" and row.trial["outcome"] == "ended"
+    assert row.trial["reason"] == "pinned"
+    pins = [c for c in fake.commands() if c[:2] == ["knob", "pin"]]
+    assert len(pins) == 2
+    await knobs.sync(core, crew_on.settings)  # in step: no pin sent again
+    assert len([c for c in fake.commands() if c[:2] == ["knob", "pin"]]) == 2
     knobs.set_pin(core, "tasks.retry_limit", False)
     await knobs.sync(core, crew_on.settings, keys=["tasks.retry_limit"])
-    r = fake.knobs()["switchboard.tasks.retry_limit"]
-    assert (r["min"], r["max"]) == (1, 5)
+    assert "switchboard.tasks.retry_limit" not in fake.pins()
+    assert fake.trial("switchboard.tasks.retry_limit", +1) == 4
+
+
+async def test_trial_state_is_cached_and_shown(core, crew_on, fake):
+    await knobs.sync(core, crew_on.settings)
+    fake.trial("switchboard.tasks.retry_limit", -1)
+    await knobs.sync(core, crew_on.settings)
+    row = next(
+        r for r in knobs.rows(core, crew_on.settings) if r.key == "tasks.retry_limit"
+    )
+    assert row.state == "on trial" and row.effective == 2
+    assert row.trial["outcome"] == "running" and row.trial["old_value"] == 3
+    assert row.trial["new_value"] == 2
+    assert row.trial["trial_until"] == "2026-11-04T23:00:00+00:00"
+    numbers = {"day": "2026-11-04", "trial": {"tokens_per_merged_pr": 700},
+               "baseline": {"tokens_per_merged_pr": 1000}}  # fmt: skip
+    fake.end_trial("switchboard.tasks.retry_limit", "kept", numbers)
+    await knobs.sync(core, crew_on.settings)
+    row = next(
+        r for r in knobs.rows(core, crew_on.settings) if r.key == "tasks.retry_limit"
+    )
+    assert row.state == "moved by crew" and row.trial["outcome"] == "kept"
+    assert row.trial["numbers"]["trial"]["tokens_per_merged_pr"] == 700
+    # one `knob list` reads everything back, not a `knob get` per knob
+    assert not [c for c in fake.commands() if c[:2] == ["knob", "get"]]
 
 
 async def test_crew_down_keeps_the_last_values(core, crew_on, fake):

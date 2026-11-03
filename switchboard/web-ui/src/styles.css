@@ -3883,7 +3883,8 @@ main { overflow-wrap: anywhere; }
 .knobs-card > p { margin: 0; }
 .knobs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
 .knob-row { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
-.knob-row[data-state="moved by crew"] { border-color: var(--accent); }
+.knob-row[data-state="moved by crew"], .knob-row[data-state="on trial"] { border-color: var(--accent); }
+.knob-trial { margin: 0; color: var(--text-2); }
 .knob-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
 .knob-facts > div { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: baseline; min-width: 0; }
 .knob-facts dt { flex: none; color: var(--text-2); }

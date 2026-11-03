@@ -64,13 +64,28 @@ def test_knobs_and_pin(world, fake):
     assert r.status_code == 200, r.text
     retry = next(k for k in r.json()["knobs"] if k["key"] == "tasks.retry_limit")
     assert retry["pinned"] is True and retry["state"] == "pinned"
+    assert retry["trial"] is None
     reg = fake.knobs()["switchboard.tasks.retry_limit"]
-    assert (reg["min"], reg["max"]) == (3, 3)
+    assert (reg["min"], reg["max"]) == (1, 5)  # crew v1.2's pin: real bounds
+    assert set(fake.pins()) == {"switchboard.tasks.retry_limit"}
     assert set(fake.knobs()) == {"switchboard.tasks.retry_limit"}  # only that knob
     assert client.post("/api/knobs/worker_user/pin", json={"pinned": True},
                        headers=H).status_code == 404  # fmt: skip
     choices = next(k for k in got["knobs"] if k["key"] == "pr_watch.judge_model")
     assert choices["choices"] == ["claude-haiku-5-5", "claude-sonnet-5-5"]
+
+
+def test_knobs_show_crews_trial(world, fake):
+    client, _ = world
+    client.post("/api/knobs/tasks.retry_limit/pin", json={"pinned": False}, headers=H)
+    fake.trial("switchboard.tasks.retry_limit", -1)
+    client.post("/api/knobs/tasks.retry_limit/pin", json={"pinned": False}, headers=H)
+    retry = next(k for k in client.get("/api/knobs", headers=H).json()["knobs"]
+                 if k["key"] == "tasks.retry_limit")  # fmt: skip
+    assert retry["state"] == "on trial" and retry["effective"] == 2
+    t = retry["trial"]
+    assert (t["outcome"], t["old_value"], t["new_value"]) == ("running", 3, 2)
+    assert t["trial_until"] == "2026-11-04T23:00:00+00:00" and t["numbers"] is None
 
 
 def test_pin_with_crew_down_is_saved_with_a_note(world, fake):

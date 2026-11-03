@@ -4,8 +4,8 @@ import { checkPage, needChromium, shoot } from "./look";
 // 054 Task 7 (spec 2026-11-03-054 §1, §2): Home's Scorecard tile and
 // Settings → Advanced → Knobs, at phone and desktop width, dark and light.
 // crew is turned on with the fake crew (tests/e2e/look_server.py,
-// /_test/protocol_world: retries moved by crew to 2, the review model
-// pinned) and off again at the end, so the specs after this one see Home and
+// /_test/protocol_world: retries moved by crew to 2 by a kept trial, helpers
+// per task on trial (054 v1.2), the review model pinned) and off again at the end, so the specs after this one see Home and
 // Settings as before. Nothing is pinned here: the toggles are only looked at.
 //
 // Ways it can fail, written first:
@@ -42,6 +42,9 @@ test("Scorecard and Knobs", async ({ page, request }, info) => {
       const retry = list.getByRole("listitem").filter({ hasText: "Retries per task" });
       await expect(retry).toContainText("1–5");
       await expect(retry).toContainText("moved by crew");
+      await expect(retry).toContainText("Last trial kept on 2026-11-04: 3 → 2");
+      const helpers = list.getByRole("listitem").filter({ hasText: "helpers.max_per_task" });
+      await expect(helpers).toContainText(/On trial: \d → \d until 2026-11-04 23:00 UTC/);
       const judge = list.getByRole("listitem").filter({ hasText: "Review model (PR judge)" });
       await expect(judge.getByRole("checkbox", { name: /Pin/ })).toBeChecked();
       await checkPage(page, `knobs ${scheme} ${who}`);

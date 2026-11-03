@@ -4979,6 +4979,30 @@ export interface components {
             pinned: boolean;
             /** State */
             state: string;
+            trial?: components["schemas"]["KnobTrialOut"] | null;
+        };
+        /**
+         * KnobTrialOut
+         * @description crew's latest trial of the knob (crew v1.2 `knob get --json`).
+         */
+        KnobTrialOut: {
+            /** Ended At */
+            ended_at?: string | null;
+            /** New Value */
+            new_value?: number | string | null;
+            numbers?: components["schemas"]["TrialNumbersOut"] | null;
+            /** Old Value */
+            old_value?: number | string | null;
+            /** Outcome */
+            outcome: string;
+            /** Reason */
+            reason?: string | null;
+            /** Signal */
+            signal?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Trial Until */
+            trial_until?: string | null;
         };
         /** KnobsOut */
         KnobsOut: {
@@ -7189,6 +7213,19 @@ export interface components {
             task_id: string | null;
             /** Task Title */
             task_title: string | null;
+        };
+        /** TrialNumbersOut */
+        TrialNumbersOut: {
+            /** Baseline */
+            baseline?: {
+                [key: string]: number;
+            };
+            /** Day */
+            day?: string | null;
+            /** Trial */
+            trial?: {
+                [key: string]: number;
+            };
         };
         /** UsageOut */
         UsageOut: {

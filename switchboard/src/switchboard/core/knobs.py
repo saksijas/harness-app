@@ -13,12 +13,18 @@ bounds for 24 hours and reverts it when its objective gets worse.
   value; otherwise crew's last value (kv `knobs.crew.<key>`, written by
   `sync`). One kv read, never a crew call. `section` gives a config section
   with its knobs' values, for callers that take a section.
-- **Pins** are Switchboard's (crew has none): kv `knobs.pinned.<key>`. A
-  pinned knob reads as its config value and is registered with collapsed
-  bounds (`--min V --max V`, `--choices V`), so crew cannot step it and its
-  lock clamps back.
-- **`sync`** (the `knobs_sync` job): register every knob, then read each
-  back. crew down: nothing is written (the last values stay).
+- **Pins** (054 v1.2: crew's real pin, crew 0.1.2): the operator's pin is
+  kv `knobs.pinned.<key>`; `sync` tells crew (`crew knob pin|unpin`), so
+  crew's learner never tries the knob and a trial running on it ends. A
+  pinned knob reads as its config value. It is registered with its real
+  bounds (no longer collapsed).
+- **`sync`** (the `knobs_sync` job): register every knob, then one `crew
+  knob list` reads every value, pin and trial back; a pin crew does not
+  have yet (or still has) is sent. crew down: nothing is written (the last
+  values stay).
+- **Trial state** (crew v1.2): the cache keeps crew's latest trial of each
+  knob (outcome running/kept/reverted/ended, old and new value, until,
+  the numbers it was judged on), shown on the Knobs card.
 """
 
 from __future__ import annotations
@@ -215,9 +221,7 @@ def section(core: Core, settings: Any, name: str) -> Any:
     return sec.model_copy(update=update)
 
 
-def _register_args(k: Knob, v: Any, is_pinned: bool) -> dict[str, Any]:
-    if is_pinned:  # collapsed: crew cannot step it, its lock clamps back
-        return {"choices": [v]} if k.choices else {"min": v, "max": v}
+def _register_args(k: Knob) -> dict[str, Any]:
     args: dict[str, Any] = (
         {"choices": list(k.choices)} if k.choices else {"min": k.min, "max": k.max}
     )
@@ -234,22 +238,44 @@ async def sync(core: Core, settings: Any, keys: list[str] | None = None) -> list
 
     crew = Crew(settings.crew)
     problems: list[str] = []
-    for key in keys or list(KNOBS):
-        k = KNOBS[key]
-        v = config_value(settings, key)
-        try:
-            args = _register_args(k, v, pinned(core, key))
-            await crew.knob_register(k.crew_name, v, **args)
-            got = await crew.knob_get(k.crew_name)
-        except CrewUnavailable as exc:
-            problems.append(f"crew unavailable: {exc}")
-            log.warning("knob sync stopped: crew unavailable: %s", exc)
-            break
-        except CrewRefusal as exc:
-            problems.append(f"{key}: crew refused it ({exc.code}: {exc})")
-            log.warning("knob %s not synced: %s", key, exc)
-            continue
-        core.set_kv(CACHE + key, json.dumps({"value": got["value"], "at": core.now()}))
+    registered: list[str] = []
+    try:
+        for key in keys or list(KNOBS):
+            k = KNOBS[key]
+            try:
+                await crew.knob_register(
+                    k.crew_name, config_value(settings, key), **_register_args(k)
+                )
+            except CrewRefusal as exc:
+                problems.append(f"{key}: crew refused it ({exc.code}: {exc})")
+                log.warning("knob %s not synced: %s", key, exc)
+                continue
+            registered.append(key)
+        got = await crew.knob_list()
+        for key in registered:
+            k = KNOBS[key]
+            row = got.get(k.crew_name)
+            if row is None:
+                problems.append(f"{key}: crew did not list it")
+                continue
+            want = pinned(core, key)
+            if row["pinned"] != want:
+                try:
+                    if want:
+                        await crew.knob_pin(k.crew_name, "pinned in Switchboard")
+                    else:
+                        await crew.knob_unpin(k.crew_name)
+                except CrewRefusal as exc:
+                    problems.append(f"{key}: crew refused the pin ({exc.code}: {exc})")
+                    continue
+                row = await crew.knob_get(k.crew_name)  # a pin may end a trial
+            core.set_kv(CACHE + key, json.dumps({
+                "value": row["value"], "at": core.now(), "pinned": row["pinned"],
+                "trial": row["trial"],
+            }))  # fmt: skip
+    except CrewUnavailable as exc:
+        problems.append(f"crew unavailable: {exc}")
+        log.warning("knob sync stopped: crew unavailable: %s", exc)
     return problems
 
 
@@ -265,9 +291,13 @@ class KnobRow:
     max: int | None
     choices: list[str] | None
     pinned: bool
-    # crew off | default outside bounds | pinned | not synced | at default |
-    # moved by crew
+    # crew off | default outside bounds | pinned | not synced | on trial |
+    # at default | moved by crew
     state: str
+    # crew's latest trial of this knob (crew v1.2), None before the first:
+    # {outcome, old_value, new_value, signal, started_at, trial_until,
+    # ended_at, numbers: {day, trial, baseline} | None, reason}
+    trial: dict[str, Any] | None = None
 
 
 def rows(core: Core, settings: Any) -> list[KnobRow]:
@@ -285,6 +315,8 @@ def rows(core: Core, settings: Any) -> list[KnobRow]:
             state = "pinned"
         elif got is None:
             state = "not synced"
+        elif (got.get("trial") or {}).get("outcome") == "running":
+            state = "on trial"
         elif got["value"] == base:
             state = "at default"
         else:
@@ -302,6 +334,7 @@ def rows(core: Core, settings: Any) -> list[KnobRow]:
                 choices=list(k.choices) if k.choices else None,
                 pinned=pin,
                 state=state,
+                trial=got.get("trial") if got and on else None,
             )
         )
     return out

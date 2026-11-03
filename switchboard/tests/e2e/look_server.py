@@ -1709,8 +1709,9 @@ def make_app(port: int, state: Path) -> FastAPI:
 
     # end 052 Task 7
     # 054 Task 7: crew on (the fake crew, its own CREW_HOME) for Home's
-    # Scorecard and Settings -> Advanced -> Knobs: one knob moved by crew, one
-    # pinned, the rest at their defaults. `/_test/protocol_off` turns crew off
+    # Scorecard and Settings -> Advanced -> Knobs: one knob moved by crew (a
+    # kept trial, 054 v1.2), one on trial, one pinned, the rest at their
+    # defaults. `/_test/protocol_off` turns crew off
     # and puts the crew settings back, so later specs see Home as before.
     protocol_saved: dict[str, Any] = {}
 
@@ -1725,11 +1726,26 @@ def make_app(port: int, state: Path) -> FastAPI:
         protocol_saved.setdefault("crew", manager.config.settings.crew)
         manager.config.settings.crew = fake.settings
         manager.crew = CrewLink(core, fake.settings)
+        def trial(old: Any, new: Any, **over: Any) -> dict[str, Any]:
+            return {"outcome": "running", "old_value": old, "new_value": new,
+                    "signal": None, "started_at": "2026-11-03T23:00:00+00:00",
+                    "trial_until": "2026-11-04T23:00:00+00:00", "ended_at": None,
+                    "numbers": None, "reason": None, **over}  # fmt: skip
+
+        kept = {"day": "2026-11-04", "trial": {"tokens_per_merged_pr": 700},
+                "baseline": {"tokens_per_merged_pr": 1000}}  # fmt: skip
+        trials = {
+            "tasks.retry_limit": trial(3, 2, outcome="kept", numbers=kept,
+                                       ended_at="2026-11-04T23:00:00+00:00"),
+        }  # fmt: skip
         for key in knobs.KNOBS:
             v = knobs.config_value(manager.config.settings, key)
             got = 2 if key == "tasks.retry_limit" else v
+            if key == "helpers.max_per_task" and isinstance(v, int) and v > 1:
+                got, trials[key] = v - 1, trial(v, v - 1)
             at = "2026-11-03T22:40:00+00:00"
-            core.set_kv(knobs.CACHE + key, json.dumps({"value": got, "at": at}))
+            core.set_kv(knobs.CACHE + key, json.dumps(
+                {"value": got, "at": at, "trial": trials.get(key)}))  # fmt: skip
         core.set_kv(knobs.PIN + "pr_watch.judge_model", "1")
         return {"bin": str(fake.bin)}
 

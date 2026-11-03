@@ -28,7 +28,8 @@ from typing import Any
 from switchboard.config import CrewSettings
 
 OUTPUT_MAX = 64_000  # bytes kept of crew's stdout or stderr
-MIN_VERSION = (0, 1, 1)  # crew v1.1: --json, check, captain check, lanes
+MIN_VERSION = (0, 1, 2)  # crew v1.2 (crew#7): v1.1's --json API, plus 054's
+# pins, trial state, `rules register`, the `crew:proposal` label, `--batch`
 
 
 class CrewUnavailable(Exception):
@@ -163,6 +164,33 @@ def parse_status(d: dict[str, Any]) -> Status:
         raise _unreadable("status", d) from exc
 
 
+def _metric_number(value: float) -> int | float:
+    v = float(value)
+    return int(v) if v.is_integer() else v
+
+
+def _metric_text(value: float) -> str:
+    v = _metric_number(value)
+    return str(v) if isinstance(v, int) else repr(v)
+
+
+TRIAL_KEYS = ("outcome", "old_value", "new_value", "signal", "started_at",
+              "trial_until", "ended_at", "numbers", "reason")  # fmt: skip
+
+
+def parse_knob(d: dict[str, Any]) -> dict[str, Any]:
+    """One knob of `knob get`/`knob list` (crew v1.2): the v1.1 keys, the pin
+    and the latest trial (None, or the TRIAL_KEYS crew sent)."""
+    trial = d.get("trial")
+    if trial is not None and not (isinstance(trial, dict) and "outcome" in trial):
+        raise _unreadable("knob trial", trial)
+    return {
+        **{k: d.get(k) for k in ("name", "value", "min", "max", "choices")},
+        "pinned": bool(d.get("pinned")),
+        "trial": {k: trial.get(k) for k in TRIAL_KEYS} if trial else None,
+    }
+
+
 def parse_version(text: str) -> tuple[int, ...] | None:
     m = re.match(r"^crew (\d+)\.(\d+)\.(\d+)", text.strip())
     return tuple(int(x) for x in m.groups()) if m else None
@@ -188,14 +216,18 @@ class Crew:
             env["CREW_SESSION"] = session
         return env
 
-    async def run(self, *args: str, session: str | None = None) -> dict[str, Any]:
+    async def run(
+        self, *args: str, session: str | None = None, stdin: bytes | None = None
+    ) -> dict[str, Any]:
         """crew's JSON object (`--json` is added). CrewRefusal on exit 2,
-        CrewUnavailable otherwise."""
+        CrewUnavailable otherwise. `stdin` (054 v1.2, `metric put --batch`)
+        is written to crew's stdin; without it stdin is closed."""
         what = " ".join(args[:1]) or "crew"
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.bin, *args, "--json",
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, cwd="/", env=self._env(session),
             )  # fmt: skip
         except OSError as exc:
@@ -204,7 +236,7 @@ class Crew:
             ) from exc
         try:
             out, err = await asyncio.wait_for(
-                proc.communicate(), timeout=self.settings.timeout_s
+                proc.communicate(stdin), timeout=self.settings.timeout_s
             )
         except TimeoutError:
             proc.kill()
@@ -345,19 +377,74 @@ class Crew:
         await self.run(*args)
 
     async def knob_get(self, name: str) -> dict[str, Any]:
-        """`crew knob get`: `{name, value, min, max, choices}`, the lock
-        applied. CrewRefusal `unknown_knob`."""
+        """`crew knob get`: `{name, value, min, max, choices, pinned, trial}`,
+        the lock applied (crew v1.2: `pinned` and `trial`, the knob's latest
+        trial or None). CrewRefusal `unknown_knob`."""
         d = await self.run("knob", "get", name)
         if d.get("name") != name or "value" not in d:
             raise _unreadable("knob get", d)
-        return {k: d.get(k) for k in ("name", "value", "min", "max", "choices")}
+        return parse_knob(d)
+
+    async def knob_list(self) -> dict[str, dict[str, Any]]:
+        """054 v1.2: `crew knob list --json`, every knob (crew's and every
+        client's) by name, each as `knob_get`."""
+        d = await self.run("knob", "list")
+        rows = d.get("knobs")
+        if not isinstance(rows, list):
+            raise _unreadable("knob list", d)
+        out = {}
+        for r in rows:
+            if (
+                not isinstance(r, dict)
+                or not isinstance(r.get("name"), str)
+                or "value" not in r
+            ):
+                raise _unreadable("knob list", r)
+            out[r["name"]] = parse_knob(r)
+        return out
+
+    async def knob_pin(self, name: str, reason: str | None = None) -> None:
+        """054 v1.2: crew's learner never tries a pinned knob (a trial running
+        on it ends and reverts). CrewRefusal `unknown_knob`."""
+        await self.run("knob", "pin", name, *(["--reason", reason] if reason else []))
+
+    async def knob_unpin(self, name: str) -> None:
+        await self.run("knob", "unpin", name)
 
     async def metric_put(self, name: str, value: float, day: str | None = None) -> None:
-        v = float(value)
-        args = ["metric", "put", name, str(int(v)) if v.is_integer() else repr(v)]
+        args = ["metric", "put", name, _metric_text(value)]
         if day:
             args += ["--day", day]
         await self.run(*args)
+
+    async def metric_put_batch(
+        self, values: dict[str, float], day: str | None = None
+    ) -> int:
+        """054 v1.2: every metric in one `crew metric put --batch` (JSON lines
+        on stdin). crew checks every line first: one bad line refuses the
+        whole batch (CrewRefusal `bad_metric`) and nothing is stored."""
+        lines = []
+        for name, value in values.items():
+            row: dict[str, Any] = {"name": name, "value": _metric_number(value)}
+            if day:
+                row["day"] = day
+            lines.append(json.dumps(row))
+        d = await self.run(
+            "metric", "put", "--batch", stdin=("\n".join(lines) + "\n").encode()
+        )
+        try:
+            return int(d["put"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise _unreadable("metric put --batch", d) from exc
+
+    async def rules_register(self, client: str, repo: str, manifest: str) -> bool:
+        """054 v1.2: `crew rules register`, so crew's learner may propose
+        edits to the rule files the manifest lists, as PRs in `repo` (labelled
+        `crew:proposal`; it never merges). False when nothing changed."""
+        d = await self.run(
+            "rules", "register", client, "--repo", repo, "--manifest", manifest
+        )
+        return bool(d.get("changed"))
 
     # end 054 Task 2
 
@@ -388,7 +475,7 @@ class Crew:
         if got is None or got < MIN_VERSION:
             raise CrewUnavailable(
                 f"{proc.stdout.strip()} at {self.bin} is too old: Switchboard needs "
-                "crew v1.1 (0.1.1 or later) for --json"
+                "crew v1.2 (0.1.2 or later) for --json, knob pins and rule proposals"
             )
         return proc.stdout.strip()
 

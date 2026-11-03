@@ -13,6 +13,13 @@ Failure modes, written before the code (AGENTS.md):
 5. a security setting can be registered with crew;
 6. a rule-proposal PR is not labelled, gets no eval comment, or anything
    merges it; no account fails the job instead of "eval pending: no account".
+054 v1.2 (crew 0.1.2):
+7. the manifest is not registered with crew at start, so crew's learner
+   never proposes an edit of a protocol file;
+8. crew's proposal that edits a protocol file (labelled `crew:proposal`)
+   gets no eval comment, or a PR without the label is judged;
+9. the Knobs card cannot tell a running trial from a kept one, or a pin is
+   still crew's collapsed-bounds trick (crew's real pin ends the trial).
 """
 
 import json
@@ -55,7 +62,7 @@ def w(request, config, fake):
         protocol.EvalOutcome("passed", "passed: 4/4 counted attempts passed (run r_1)")
     )
     h.jobs = JobRunner(h.core)
-    crew_jobs.register(h.jobs, config, gh_runner=h.gh, evals=h.evals)
+    h.start = crew_jobs.register(h.jobs, config, gh_runner=h.gh, evals=h.evals)
     h.config = config
     return h
 
@@ -113,6 +120,12 @@ def failing_task(w):
 
 
 async def test_protocol_world(w, fake):
+    # 7 at start the manifest is registered with crew (crew on)
+    assert await w.start() is None
+    assert fake.rules() == {
+        "switchboard": {"repo": SLUG, "manifest": protocol.MANIFEST}
+    }
+
     # 1 seeded rows give the expected scorecard
     seed(w.core)
     card = scorecard.compute(w.core)
@@ -130,6 +143,7 @@ async def test_protocol_world(w, fake):
     assert m["switchboard.fix_rounds"] == 0.5 and m["switchboard.stops.stale"] == 1
     assert m["switchboard.tokens_per_merged_pr"] == 1600
     puts = len([c for c in fake.commands() if c[:2] == ["metric", "put"]])
+    assert puts == 1  # one `metric put --batch` (054 v1.2)
     await tick(w, NIGHT + timedelta(minutes=20))
     assert len([c for c in fake.commands() if c[:2] == ["metric", "put"]]) == puts
 
@@ -138,6 +152,10 @@ async def test_protocol_world(w, fake):
     assert fake.trial("switchboard.tasks.retry_limit", -1) == 2
     await tick(w, NIGHT + timedelta(minutes=30))  # knobs_sync is due again
     assert knobs.value(w.core, w.config.settings, "tasks.retry_limit") == 2
+    # 9 the card can tell crew's running trial (and then its verdict)
+    row = {r.key: r for r in knobs.rows(w.core, w.config.settings)}["tasks.retry_limit"]
+    assert row.state == "on trial" and row.trial["outcome"] == "running"
+    assert (row.trial["old_value"], row.trial["new_value"]) == (3, 2)
     tid, rid = await failing_task(w)
     for _ in range(2):
         await recovery.retry(w.manager, tid, by="operator", via="web")
@@ -146,11 +164,15 @@ async def test_protocol_world(w, fake):
         await recovery.retry(w.manager, tid, by="operator", via="web")
     assert "2 retries used" in err.value.detail
 
-    # 4 a pinned knob is never tuned
+    # 4 a pinned knob is never tuned: crew's real pin (v1.2) ends the trial
     knobs.set_pin(w.core, "tasks.retry_limit", True)
     await knobs.sync(w.core, w.config.settings, keys=["tasks.retry_limit"])
     reg = fake.knobs()["switchboard.tasks.retry_limit"]
-    assert (reg["min"], reg["max"], reg["signal"]) == (3, 3, None)
+    assert (reg["min"], reg["max"]) == (1, 5)  # real bounds, not collapsed
+    assert "switchboard.tasks.retry_limit" in fake.pins()
+    row = {r.key: r for r in knobs.rows(w.core, w.config.settings)}["tasks.retry_limit"]
+    assert row.state == "pinned" and row.trial["reason"] == "pinned"
+    assert fake.state["lock"]["switchboard.tasks.retry_limit"] == 3  # reverted
     assert fake.trial("switchboard.tasks.retry_limit", -1) is None
     assert fake.trial("switchboard.tasks.retry_limit", +1) is None
     fake.set(lock={"switchboard.tasks.retry_limit": 5})  # crew's lock, by hand
@@ -164,14 +186,20 @@ async def test_protocol_world(w, fake):
     assert registered == {k.crew_name for k in knobs.KNOBS.values()}
     assert not [n for n in registered if knobs.denied(n.split(".", 1)[1])]
 
-    # 6 a rule-proposal PR is labelled and gets the eval comment; nothing merges
+    # 6, 8 crew's learner proposes an edit of a protocol file (the PR crew
+    # v1.2 opens in the registered repo); it is labelled, gets the eval
+    # comment, and nothing merges it. An unlabelled PR is not judged.
+    manifest = (w.config.repos[0].path / protocol.MANIFEST).read_text()
     w.gh.prs = [
-        pr(7, files=["switchboard/src/switchboard/personas_seed.yaml"]),
-        pr(8, head="sb/t_9", files=["switchboard/src/switchboard/personas_seed.yaml"]),
-    ]
+        fake.proposal(7, "switchboard", manifest,
+                      edit="switchboard/src/switchboard/personas_seed.yaml"),
+        pr(8, head="crew/proposal-2026-11-03-weekly", labels=(),
+           files=["switchboard/src/switchboard/personas_seed.yaml"]),
+    ]  # fmt: skip
     await tick(w, NIGHT + timedelta(hours=1))
     (body,) = w.gh.bodies(7)
     assert "protocol v1" in body and "passed: 4/4" in body and "never merges" in body
+    assert "`switchboard/src/switchboard/personas_seed.yaml`" in body
     assert any(
         c[1:3] == ["pr", "edit"] and "--add-label=protocol" in c for c in w.gh.calls
     )
