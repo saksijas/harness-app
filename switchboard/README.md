@@ -1136,6 +1136,7 @@ them first.
 compose:
   enabled: null    # null: on for a laptop, off for a server; true is refused when worker_user is set
   intake: true     # with enabled: Linear, GitHub issues and Improve start composed tasks
+  context_handoff_percent: 60  # 030: a build agent past this share of its window hands off; 0 off, at most 95
 ```
 <!-- end 031 Task 1 -->
 <!-- 031 Task 10 -->
