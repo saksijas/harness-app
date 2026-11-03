@@ -41,13 +41,14 @@ from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.inbox import needs_you_count  # repolish Task 14
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
 from switchboard.steps import mark_failed_tools, step_dict  # repolish Task 8
-from switchboard.web import executor_api as xapi  # M5 Task 9
-from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import (
+    agents_api,  # 048 Task 3
     helpers_api,  # P2c Task 7
     linear_api,  # M4L Task 11
     transcript_api,  # workspace Task 2
 )
+from switchboard.web import executor_api as xapi  # M5 Task 9
+from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
 from switchboard.web.attachments_api import attachment_out  # attachments Task 2
@@ -287,6 +288,7 @@ def api_router(
         return response
 
     transcript_api.add_routes(router, core, run_live, found)  # workspace Task 2
+    agents_api.add_routes(router, manager, run_live, found)  # 048 Task 3
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:

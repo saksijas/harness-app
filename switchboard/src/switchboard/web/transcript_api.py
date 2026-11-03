@@ -54,7 +54,10 @@ def _preview(text: str) -> str:
     return data[:cut].decode("utf-8")
 
 
-def entry(run_id: str, row: Any) -> TranscriptEntryOut:
+def entry(
+    run_id: str, row: Any, *, url: Callable[[str, int], str] = body_url
+) -> TranscriptEntryOut:
+    """048 Task 3: `url` makes the body link (an agent session's differs)."""
     body = row["body"]
     big = row["kind"] not in TEXT_KINDS and len(body.encode("utf-8")) > PREVIEW_BYTES
     return TranscriptEntryOut(
@@ -68,7 +71,7 @@ def entry(run_id: str, row: Any) -> TranscriptEntryOut:
         body=_preview(body) if big else body,
         body_bytes=row["body_bytes"],
         preview=big,
-        body_url=body_url(run_id, row["seq"]) if big else None,
+        body_url=url(run_id, row["seq"]) if big else None,
     )
 
 
