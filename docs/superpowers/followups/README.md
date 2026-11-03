@@ -17,7 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 047, 048, 050, 049, then 028, 030, 034 | M to L | 047 first |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 047, 051, 048, 050, 049, then 028, 030, 034 | M to L | 047 first |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
-0. **Next up (operator, 2026-11-03): 047 Jam chat comes before everything else**, then 048 (Agents tab and terminal look), then 050 (every task explains itself and can be restarted), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
+0. **Next up (operator, 2026-11-03): 047 Jam chat comes before everything else**, then 051 (orchestrator chat sessions, reusing the Jam sidebar), then 048 (Agents tab and terminal look), then 050 (every task explains itself and can be restarted), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these. Built **one item at a time** (operator, 2026-11-03: "we will build one by one so we dont burn the tokens").
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -78,6 +78,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
 | [047](#047--jam-an-open-chat-about-one-repo-that-ends-in-a-spec-or-a-note) | Jam: an open chat about one repo that ends in a spec or a note | idea (top priority) | M to L | Workspace transcript (shipped) |
+| [051](#051--orchestrator-chat-sessions-a-clean-chat-and-past-sessions-on-the-side) | Orchestrator chat sessions: a clean chat, past sessions on the side | idea | M | 047 (the sidebar) |
 | [048](#048--an-agents-tab-for-every-agent-and-a-terminal-look-for-every-chat) | An Agents tab for every agent, and a terminal look for every chat | idea | M to L | 047 (its Jam agent gets a slot) |
 | [050](#050--every-task-explains-itself-and-can-be-retried-or-started-over) | Every task explains itself and can be retried or started over | idea | M | 048 (the agent view) |
 | [049](#049--install-an-mcp-server-from-chat) | Install an MCP server from chat | idea | M | M4S MCP pins (shipped), 012 later |
@@ -108,6 +109,26 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 **Open questions.**
 - Does a jam keep running across days in one session (resume), or start a fresh session with a summary of the thread?
 - Attachments (screenshots, pasted docs): reuse Chat's attachment store (see 039 for retention)?
+
+### 051 — Orchestrator chat sessions: a clean chat, past sessions on the side
+
+**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M. **Order:** right after 047; it reuses the Jam sidebar.
+
+**Problem.** The operator wants each jam stored on the side, so the chat is always clean (like a new session), and clicking a jam again brings back its stored session (built in 047). Asked whether the orchestrator chat should work the same way, they said: *"yes pls orchestrator has same treatment"*. Today the orchestrator chat is one endless thread. The `messages` table has no thread id (`Core.conversation`, `core/service.py`), and the brain keeps one session in kv `orchestrator.session_id` (`orchestrator/agent.py`), with a reset that restarts from a status snapshot.
+
+**Idea.**
+- A **New session** button in Chat. It closes the current orchestrator session and opens a clean chat; the next message starts a fresh session seeded with the status snapshot (the reset path that already exists).
+- **Past sessions on the side**: the same sidebar component as 047. Each session has a title (from its first message, editable), a date range and a message count. Clicking one shows its stored messages, and the URL becomes `/chat/<session>`.
+- **Continue an old session**: sending in a past session resumes its stored runtime session id. If it can no longer be resumed, a fresh session starts, seeded with Core's summary of that thread (as in 047).
+- Telegram and other channels always talk to the **current** session.
+- Data: a `chat_sessions` table (id, title, runtime session id, account, started_at, ended_at) and a `session_id` column on `messages`. A migration puts every old message into one "Before sessions" session.
+- Non-user wakes (compose events, PR watch) keep running in their own fresh sessions as today. Their notes land in the current session.
+
+**Done looks like.** The operator clicks New session and sees an empty chat. Yesterday's thread is in the sidebar, and clicking it shows every message. Sending there continues that conversation, and the orchestrator still knows the live state of tasks.
+
+**Open questions.**
+- Start a new session on its own after a long quiet gap (default: no, only on click)?
+- Should pending decision cards follow the current session or stay in Decisions only? (Default: Decisions only, linked from any session.)
 
 ### 048 — An Agents tab for every agent, and a terminal look for every chat
 
