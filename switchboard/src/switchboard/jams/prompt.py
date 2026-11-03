@@ -76,6 +76,14 @@ def recap(core: Core, jam: Jam, exclude_run: str | None = None) -> str | None:
     return fence(RECAP_LABEL, "\n\n".join(reversed(kept)))
 
 
+def moved_line(jam: Jam) -> str:
+    """Core's line to a resumed session whose checkout moved (Refresh)."""
+    return (
+        f"(Switchboard: the checkout of {jam.repo} is now at {jam.base_sha}, the "
+        "latest default branch. Files may have changed since you last read them.)"
+    )
+
+
 def drafts(core: Core, jam: Jam) -> list[str]:
     """The latest version of the jam's newest DRAFTS_MAX outputs, fenced."""
     from switchboard.jams import store

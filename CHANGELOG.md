@@ -8,6 +8,13 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Jam (047).** A chat about one repo with a read-only agent, apart from the orchestrator
+  chat. Spec / Note / Roadmap item buttons turn the conversation into versioned drafts;
+  Publish opens a draft PR through Core (the plan docs PR's path), Send as task posts the
+  draft to the orchestrator, Download .md saves it. Stored jams sit on the side, grouped by
+  repo; reopening one resumes its session, or continues in a fresh one seeded with the
+  recap and drafts. Archive is read-only until Unarchive. Migration 30.
+
 - **Workers' questions go to the orchestrator first.** A manual run's decision and failure
   questions, like routine ones, wait for the orchestrator while it is up (body
   `orchestrator_first`) and reach you only when it escalates them, with a one-line `why`
