@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from switchboard.config import ImproveSettings
+from switchboard.core import agent_sessions  # 048 Task 2
 from switchboard.core.model_call import ModelResult, NoAccount
 from switchboard.core.service import Core
 from switchboard.improve import store
@@ -216,9 +217,16 @@ async def _label_batch(
         core.set_kv(LAST_KEY, f"skipped: {skip}")
         return 0
     try:
-        result = await client.ask(
-            text, system=system, model=settings.label_model, max_tokens=MAX_TOKENS
-        )
+        # 048 Task 2: a short slot in Agents (plan P2)
+        result = await agent_sessions.short_call(
+            core, kind="labeller", label=f"Labeller: {source}", prompt=text,
+            call=lambda: client.ask(
+                text, system=system, model=settings.label_model, max_tokens=MAX_TOKENS
+            ),
+            text_of=lambda r: r.text,
+            cost_of=lambda r: r.usage_usd or None,
+            account=alias, model=settings.label_model,
+        )  # fmt: skip
     # P5a Task 9: the account was lost between the gate and the call: the
     # call never started, so nothing is billed or written.
     except NoAccount:

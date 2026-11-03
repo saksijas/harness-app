@@ -134,6 +134,16 @@ def finish(
             core._event("agent", agent_id, "agent.ended", status=status)
 
 
+def add_cost(core: Core, agent_id: str, usd: float) -> None:
+    """Add one turn's cost to a long-lived session (the orchestrator chat)."""
+    with core.tx():
+        core.conn.execute(
+            "UPDATE agent_sessions SET cost_usd = COALESCE(cost_usd, 0) + ?"
+            " WHERE id = ?",
+            (usd, agent_id),
+        )
+
+
 def recover(core: Core) -> int:
     """At daemon start: every session still running ends `failed`, error
     "daemon restarted"; the number ended."""

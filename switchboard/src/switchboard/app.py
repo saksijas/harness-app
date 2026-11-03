@@ -886,6 +886,14 @@ def build(
         except Exception:
             log.exception("resetting starting improvement findings failed")
         # end P5a Task 9
+        # 048 Task 2: agent sessions a crash left running end `failed`
+        try:
+            from switchboard.core import agent_sessions
+
+            agent_sessions.recover(core)
+        except Exception:
+            log.exception("ending the agent sessions left running failed")
+        # end 048 Task 2
         # P1 Task 2: closed tasks' leftover worktrees and port blocks.
         try:
             await workspace_sweep.sweep_closed_workspaces(
