@@ -3624,21 +3624,21 @@ main { overflow-wrap: anywhere; }
    the sidebar is a drawer and Chat | Outputs are tabs. The composer is a
    `❯` prompt in the CLI look; agent text only through Markdown. */
 .jam-page[data-wide="true"] { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s4); align-items: start; }
-.jam-page[data-wide="true"] > .jam-side { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; border-right: 1px solid var(--border); padding-right: var(--s2); }
-.jam-side { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
-.jam-new { justify-self: start; }
-.jam-search { width: 100%; min-width: 0; }
-.jam-group-head { margin: var(--s2) 0 var(--s1); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
-.jam-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.jam-row { display: flex; gap: var(--s2); align-items: flex-start; min-width: 0; padding: var(--s1) var(--s2); border-radius: var(--r-md); color: var(--text); text-decoration: none; }
-.jam-row:hover { background: var(--surface-2); }
-.jam-row[aria-current="page"] { background: var(--accent-bubble); }
-.jam-row-text { display: grid; gap: 2px; min-width: 0; }
-.jam-row-title, .jam-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jam-page[data-wide="true"] > .ss-side { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; border-right: 1px solid var(--border); padding-right: var(--s2); }
+.ss-side { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
+.ss-new { justify-self: start; }
+.ss-search { width: 100%; min-width: 0; }
+.ss-group-head { margin: var(--s2) 0 var(--s1); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.ss-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ss-row { display: flex; gap: var(--s2); align-items: flex-start; min-width: 0; padding: var(--s1) var(--s2); border-radius: var(--r-md); color: var(--text); text-decoration: none; }
+.ss-row:hover { background: var(--surface-2); }
+.ss-row[aria-current="page"] { background: var(--accent-bubble); }
+.ss-row-text { display: grid; gap: 2px; min-width: 0; }
+.ss-row-title, .ss-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jam-chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .jam-chip { font-family: var(--mono); font-size: var(--fs-xs); padding: 0 var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-2); }
 .jam-chip[data-unformatted] { border-color: var(--attention-edge); color: var(--attention); }
-.jam-archived summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); padding: var(--s1) 0; }
+.ss-archived summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); padding: var(--s1) 0; }
 .jam-main { display: grid; gap: var(--s3); min-width: 0; }
 .jam-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
 .jam-head h1 { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
@@ -3679,3 +3679,27 @@ main { overflow-wrap: anywhere; }
 .section-tabs { flex: none; display: flex; gap: var(--s1); margin-bottom: var(--s2); border-bottom: 1px solid var(--border); overflow-x: auto; }
 .section-tabs a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s4); border-bottom: 2px solid transparent; color: var(--text-2); font-size: var(--fs-md); text-decoration: none; white-space: nowrap; }
 .section-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+/* 051 Task 4 (spec 2026-11-03-051 §8): Chat with its sessions on the side
+   (desktop: two panes; a phone: the Sessions drawer). The sidebar is the
+   generic .ss-side (047's, made generic); the dot marks the current session,
+   the one Telegram talks to. */
+/* main is one screen tall (the CLI Chat block): the panes fill it, the
+   sidebar and the thread scroll inside, the document never does */
+.chat-sessions { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
+.chat-sessions > .chat-shell { min-height: 0; }
+.chat-sessions > .ss-side { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); padding: var(--s2) var(--s2) var(--s2) var(--s2); }
+.ss-dot-gap { flex: none; width: 8px; }
+.session-dot { flex: none; display: inline-block; width: 8px; height: 8px; margin-top: .45em; border-radius: 50%; background: var(--accent); }
+.session-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); padding-bottom: var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
+.session-title { margin: 0; font-size: var(--fs-md); min-width: 0; }
+.session-title-button { background: transparent; border: 0; padding: 0; min-height: 0; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: text; overflow-wrap: anywhere; }
+.session-title-button:hover { text-decoration: underline dotted; }
+.session-rename { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; min-width: 0; }
+.session-rename input { min-width: 0; flex: 1 1 12rem; }
+.session-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.session-meta button.ghost { min-height: 0; padding: 0 var(--s1); }
+.shell-phone .session-meta button.ghost { min-height: var(--tap); }
+.session-current { display: inline-flex; align-items: center; gap: var(--s1); }
+.session-current .session-dot { margin-top: 0; }
+.session-error { flex-basis: 100%; margin: 0; color: var(--danger); }
+/* end 051 Task 4 */

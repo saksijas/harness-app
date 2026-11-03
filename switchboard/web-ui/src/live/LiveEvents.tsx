@@ -116,7 +116,10 @@ function baseKeysFor(event: ApiEvent): QueryKey[] {
     case "queue":
       return [keys.overview];
     case "message":
-      return [keys.conversation];
+      return [keys.conversation, keys.chatSessions]; // 051 Task 4: counts, titles
+    // 051 Task 4: a session started, switched, renamed or archived
+    case "chat_session":
+      return [keys.conversation, keys.chatSessions];
     case "account":
       return [keys.accounts, keys.overview];
     case "repo": // M3c: a repo add (dashboard or CLI) progressed

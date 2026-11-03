@@ -48,7 +48,7 @@ test("a clean new jam, the stored jams on the side, a stored jam", async ({ page
     const side = await openSide(page, phone);
     await expect(side.getByRole("link", { name: new RegExp(s.jamTitle) })).toBeVisible();
     await expect(side.getByRole("link", { name: new RegExp(s.jamTitle) })).toContainText("spec v2 · PR");
-    const archived = side.locator("details.jam-archived");
+    const archived = side.locator("details.ss-archived") // 051 Task 4: generic class;
     await expect(archived).not.toHaveAttribute("open", "");
     await expect(archived.getByRole("link", { name: new RegExp(s.archivedTitle) })).toBeHidden();
     await side.getByRole("searchbox", { name: "Search jams" }).fill("priorities " + who);
