@@ -17,7 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 047, 048, 049, then 028, 030, 034 | M to L | 047 first |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 047, 048, 050, 049, then 028, 030, 034 | M to L | 047 first |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
-0. **Next up (operator, 2026-11-03): 047 Jam chat comes before everything else**, then 048 (Agents tab and terminal look), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
+0. **Next up (operator, 2026-11-03): 047 Jam chat comes before everything else**, then 048 (Agents tab and terminal look), then 050 (every task explains itself and can be restarted), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -79,6 +79,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | --- | --- | --- | --- | --- |
 | [047](#047--jam-an-open-chat-about-one-repo-that-ends-in-a-spec-or-a-note) | Jam: an open chat about one repo that ends in a spec or a note | idea (top priority) | M to L | Workspace transcript (shipped) |
 | [048](#048--an-agents-tab-for-every-agent-and-a-terminal-look-for-every-chat) | An Agents tab for every agent, and a terminal look for every chat | idea | M to L | 047 (its Jam agent gets a slot) |
+| [050](#050--every-task-explains-itself-and-can-be-retried-or-started-over) | Every task explains itself and can be retried or started over | idea | M | 048 (the agent view) |
 | [049](#049--install-an-mcp-server-from-chat) | Install an MCP server from chat | idea | M | M4S MCP pins (shipped), 012 later |
 
 ### 047 — Jam: an open chat about one repo that ends in a spec or a note
@@ -126,6 +127,26 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 **Open questions.**
 - Ask costs an extra session per question. Cap it, or charge it to the asked agent's account?
 - Which runs are too small to list (the tool-less Haiku judge)? List them collapsed under "short runs"?
+
+### 050 — Every task explains itself and can be retried or started over
+
+**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M.
+
+**Problem.** In the operator's words: *"We have those tasks but I don't see anything that describes or helps me understand what's going on, and if a task fails or is stopped I can't reset it or start all over again."* Today the Workspace shows a raw transcript, not an explanation. The web UI has no Retry, Restart or Resume button: only Queue, Close, Take over and Hand back (`web/api.py`, `web/workspace_api.py`). The only way back is asking the orchestrator (`retry_step`, `resume_delivery`), and that only covers some cases.
+
+**Idea.**
+- **A "what is going on" card** at the top of every task and agent view, written by Core from its own data (stage, step, run states, last tool lines, the failure's error and exit code), not by a model: *Doing now*, *Done so far*, *Why it stopped* (failed: the error in plain words with the failing command; stopped: who stopped it and when), and *What you can do*. An **Explain** button may add a short model summary of the transcript, marked as such.
+- **Three buttons** on a failed or stopped task, each a Core action with a confirm:
+  - **Retry**: rerun the failed step on the same branch and worktree, with the failure fed into the prompt;
+  - **Resume**: continue a stopped or paused task where it was;
+  - **Start over**: a new attempt of the same brief from fresh main on a new branch; the old attempt stays as history and its PR (if any) is closed with a link to the new one.
+- The same three are orchestrator tools, so "start that over" in chat does the same thing.
+
+**Done looks like.** A failed composed task shows "Failed at build step 3: `pytest` exited 1 (2 failures in test_x.py)" and the three buttons. Start over gives a new run on a new branch within a few seconds, and the task page links both attempts.
+
+**Open questions.**
+- Start over: keep the approved plan, or re-plan from the brief? (Default: ask, with "keep the plan" first.)
+- Retry limit per task before it asks the operator (default 3)?
 
 ### 049 — Install an MCP server from chat
 
