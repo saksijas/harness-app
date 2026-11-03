@@ -131,7 +131,8 @@ def test_every_tool_in_exactly_one_class():
     # 041, a deliberate change: add_repo after those
     # orchestrator first, a deliberate change: the fetch tools after add_repo
     # 049 Task 7, a deliberate change: install_mcp and remove_mcp last
-    assert TOOL_NAMES[-20:-11] == (
+    # 034 Task 5, a deliberate change: record_gate_result after them
+    assert TOOL_NAMES[-21:-12] == (
         "ask_operator", "open_task", "linear_read", "open_pr", "finish",
         "spawn_agent", "message_agent", "stop_agent", "wait_for",
     )  # fmt: skip

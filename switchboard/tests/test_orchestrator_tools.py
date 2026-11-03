@@ -107,6 +107,10 @@ TOOL_NAMES = [
     # on the operator's message; the operator approves it on the card.
     "install_mcp", "remove_mcp",
     # end 049 Task 7
+    # 034 Task 5, a deliberate change: a gate check's result on the operator's
+    # message.
+    "record_gate_result",
+    # end 034 Task 5
 ]  # fmt: skip
 
 

@@ -15,6 +15,43 @@ from collections.abc import Sequence
 Migration = tuple[int, tuple[str, ...]]
 
 # (version, single statements).
+# 034 Task 1: the gate's checks (followups README, 034 "Gate (operator,
+# 2026-11-03)", and 030's live items L1 and L3), seeded by migration 35.
+_GATE_CHECKS = (
+    ("G1", "Jam round trip on a real repo",
+     "Chat, distil a spec, revise, Publish: a real PR opens. Reopening the "
+     "jam resumes its stored session.", "034"),
+    ("G2", "Chat sessions",
+     "New session, then switch back to yesterday's session: the brain "
+     "resumes that session. Telegram /new works.", "034"),
+    ("G3", "Agents",
+     "Every agent of a real composed delivery shows up within a second. Ask "
+     "on a live builder answers and leaves the builder's transcript "
+     "untouched.", "034"),
+    ("G4", "Recovery",
+     "A real failed task shows its card with the failing command. Retry, "
+     "Resume and Start over each work once.", "034"),
+    ("G5", "Accounts",
+     "All three subscriptions are healthy in Capacity, with readings less "
+     "than 1 hour old.", "034"),
+    ("G6", "Eval baseline",
+     "The L-P3 eval baseline and an A/A run are recorded.", "034"),
+    ("L1-030", "Mid-turn message reaches a real model",
+     "Queue a message while a real build turn runs: the model sees it before "
+     "the turn ends.", "030"),
+    ("L3-030", "Long build without auto-compact",
+     "A real long build finishes with no auto-compact (030's hand-off "
+     "happens instead).", "030"),
+)  # fmt: skip
+
+
+def _sql(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+# end 034 Task 1
+
+
 MIGRATIONS: list[Migration] = [
     (
         1,
@@ -1002,6 +1039,32 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 028 Task 2
+    # 034 Task 1: the gate checklist (spec 2026-11-03-034 Data): the eight
+    # live checks, seeded, and their append-only results. 054 adds rows
+    # with a later migration.
+    (
+        35,
+        (
+            "CREATE TABLE gate_checks(id TEXT PRIMARY KEY,"
+            " position INTEGER NOT NULL UNIQUE, title TEXT NOT NULL,"
+            " how TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL)",
+            "CREATE TABLE gate_results(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " check_id TEXT NOT NULL REFERENCES gate_checks(id),"
+            " result TEXT NOT NULL CHECK(result IN ('pass','fail')),"
+            " note TEXT NOT NULL DEFAULT '', evidence_url TEXT,"
+            " by TEXT NOT NULL CHECK(by IN ('operator','orchestrator')),"
+            " via TEXT NOT NULL CHECK(via IN ('web','telegram','chat')),"
+            " message_id TEXT, recorded_at TEXT NOT NULL)",
+            "CREATE INDEX gate_results_check ON gate_results(check_id, id)",
+            *(
+                "INSERT INTO gate_checks(id, position, title, how, source,"
+                f" created_at) VALUES ({_sql(i)}, {n}, {_sql(t)}, {_sql(h)},"
+                f" {_sql(src)}, '2026-11-03T00:00:00+00:00')"
+                for n, (i, t, h, src) in enumerate(_GATE_CHECKS, 1)
+            ),
+        ),
+    ),
+    # end 034 Task 1
 ]
 
 

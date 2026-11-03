@@ -220,6 +220,11 @@ def main(argv: list[str] | None = None) -> int:
 
     grants_cli.add_parsers(sub)
     # end yolo mode
+    # 034 Task 4: gate [--json] (gate_cli.py).
+    from switchboard import gate_cli
+
+    gate_cli.add_parsers(sub)
+    # end 034 Task 4
     # P1 Task 7: backlog add|list|move|rm (jobs/backlog.py).
     from switchboard.jobs import backlog as backlog_module
 
@@ -537,6 +542,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "grants":
         return grants_cli.run(args, config)
     # end yolo mode
+    # 034 Task 4
+    if args.command == "gate":
+        return gate_cli.run(args, config)
+    # end 034 Task 4
     # P2 Task 4
     if args.command == "pr":
         return pr_cli.run(args, config)

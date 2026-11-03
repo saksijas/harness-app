@@ -517,6 +517,9 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "install_mcp": {"name": "x", "url": "https://x.example.com/mcp"},
         "remove_mcp": {"name": "x"},
         # end 049 Task 7
+        # 034 Task 5, a deliberate change: refused too.
+        "record_gate_result": {"check_id": "G1", "result": "fail"},
+        # end 034 Task 5
     }
 
 

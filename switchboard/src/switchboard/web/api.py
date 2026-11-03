@@ -932,6 +932,11 @@ def api_router(
 
     router.include_router(home_router(core))
     # end P2e Task 5
+    # 034 Task 3: the gate checklist and the interrupt counter
+    from switchboard.web.gate_api import gate_router
+
+    router.include_router(gate_router(core))
+    # end 034 Task 3
     # Pair Task 24: Chat's Decisions tab and Settings -> Integrations.
     from switchboard.web.decisions_api import decisions_router
     from switchboard.web.integrations_api import integrations_router

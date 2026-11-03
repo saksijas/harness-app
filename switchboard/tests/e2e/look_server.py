@@ -93,6 +93,9 @@ Bash call `uv run pytest -q` exited 1, its failure question waiting.
 name}}`: per browser project, an orchestrator install of an https MCP
 server waiting for its `Authorization` header; the daemon's probe is a
 fake that lists `search` (read-only) and `create_issue`.
+034 Task 7: `POST /_test/gate_world` -> `{gate: {passed, total}}`: one
+gate for both projects (the checklist is global): G1 and G2 passed, G3
+failed with a note, and interrupts on earlier days (one day over the target).
 048 Task 6: `POST /_test/agents_world` -> `{phone|desktop: {run, title, ask,
 judge}}`: per browser project, an idle build run with a transcript, an
 answered ask about it and a short PR-judge session (rows only).
@@ -735,6 +738,41 @@ def seed_chat_sessions(core: Core) -> dict[str, dict[str, str]]:
 
 
 # end 051 Task 4
+
+
+# 034 Task 7
+def seed_gate(core: Core) -> dict[str, dict[str, str]]:
+    """The gate's rows for the Look: three results and a week of interrupts
+    (raw attention rows on earlier days; no task, so no open-interrupt
+    clash with the other worlds)."""
+    from datetime import timedelta
+
+    from switchboard.core import gate
+
+    pr = "https://github.com/octo/app/pull/34"
+    gate.record(core, "G1", "pass", note="PR opened, jam resumed",
+                evidence_url=pr, by="operator", via="web")  # fmt: skip
+    gate.record(core, "G2", "pass", evidence_url=pr, by="orchestrator",
+                via="chat", message_id="m_look")  # fmt: skip
+    gate.record(core, "G3", "fail", note="Ask on a live builder never answered",
+                by="operator", via="telegram")  # fmt: skip
+    now = core.clock()
+    with core.tx():
+        for back, count in ((1, 4), (2, 7), (4, 1)):
+            for n in range(count):
+                at = (now - timedelta(days=back)).isoformat(timespec="seconds")
+                core.conn.execute(
+                    "INSERT INTO attention_items(id, task_id, event_kind, key,"
+                    " decision, blocking, seeded, silent, closed_at, created_at)"
+                    " VALUES (?, NULL, 'core.notice', ?, 'interrupt', 0, 0, 0,"
+                    " ?, ?)",
+                    (f"at_look_{back}_{n}", f"look:gate:{back}:{n}", at, at),
+                )
+    v = gate.view(core)
+    return {"gate": {"passed": str(v.passed), "total": str(v.total)}}
+
+
+# end 034 Task 7
 
 
 # 048 Task 6
@@ -1637,6 +1675,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return mcp_rows
 
     # end 049 Task 12
+    # 034 Task 7
+    gate_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/gate_world")
+    async def gate_world() -> dict[str, dict[str, str]]:
+        if not gate_rows:
+            gate_rows.update(seed_gate(core))
+        return gate_rows
+
+    # end 034 Task 7
 
     @control.post("/workspace_say")
     async def workspace_say(body: dict[str, Any]) -> dict[str, int]:

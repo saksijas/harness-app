@@ -1242,6 +1242,11 @@ only the Linear notices that need you (see [Linear intake](#linear-intake-m4l), 
 reaches Telegram"). M4b adds one message when a stack review finishes ("ready" or
 "stale") and the stack questions that block it (see [Stack review](#stack-review-m4b)).
 
+034 adds `/gate`: the gate checklist (k/n, each check's newest result, the interrupts of the
+last 7 days). `/gate <id> pass|fail [link] [note]` records a result as you (a pass needs
+the link). The same checklist is Home's Gate tab and `switchboard gate`; see
+HOW-IT-WORKS §5f.
+
 ## Dashboard
 
 The dashboard (`/app/`; `/` redirects there once it is built) follows the device's light or
@@ -1541,6 +1546,7 @@ switchboard workflow executor WF_ID python          # move a LangGraph workflow 
 switchboard grants list [--json]                    # permission grants in force and waiting proposals (yolo mode; as the daemon user)
 switchboard grants add --repo ALIAS|* [--roles *|LIST] [--kinds *|LIST] [--minutes N] [--reason TEXT]  # run without asking
 switchboard grants revoke GRANT_ID                  # ask again
+switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
 switchboard github login|status|logout [--daemon-user USER] [--yes]  # the daemon's gh login (M3c; logout needs --yes)
 switchboard github issues status                    # GitHub issues intake (Phase 2b; off by default)
 switchboard pr watch PR | list [--all] | stop|rewatch|check WATCH_ID  # the PR watcher (Phase 2a; PR is a URL or owner/repo#12)

@@ -608,6 +608,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # writes no configuration and no file
         "install_mcp", "remove_mcp",
         # end 049 Task 7
+        # 034 Task 5, a deliberate change: a gate_results row; no configuration
+        "record_gate_result",
+        # end 034 Task 5
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

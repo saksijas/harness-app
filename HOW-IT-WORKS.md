@@ -19,6 +19,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - <!-- 047 -->[5c. Jam: thinking out loud about one repo](#5c-jam-thinking-out-loud-about-one-repo)<!-- end 047 -->
    - <!-- 048 -->[5d. Agents: every agent, Ask, and the terminal look](#5d-agents-every-agent-ask-and-the-terminal-look)<!-- end 048 -->
    - <!-- 050 -->[5e. Every task explains itself: Retry, Resume, Start over](#5e-every-task-explains-itself-retry-resume-start-over)<!-- end 050 -->
+   - <!-- 034 -->[5f. The 034 gate and interrupts per day](#5f-the-034-gate-and-interrupts-per-day)<!-- end 034 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1173,6 +1174,29 @@ Every task page, and the agent view of a run, starts with a card that says what 
 **Who may.** The buttons sit behind a confirm, and every write checks same-origin. The orchestrator has the same three as tools, `retry_task`, `resume_task` and `start_over_task`, only while it handles your own message (D12).
 <!-- end 050 -->
 
+## 5f. The 034 gate and interrupts per day
+
+<!-- 034 -->
+034 "Prove it live" is the gate before more autonomy: it passes when each of its live checks has passed once against the live daemon, on real accounts. Switchboard keeps that checklist and counts how often it interrupts you. Spec: `docs/superpowers/specs/2026-11-03-034-gate-design.md`. Plan: `docs/superpowers/plans/2026-11-03-034-plan.md`.
+
+**The checklist** (`core/gate.py`, migration 35) has eight rows. G1 to G6 are 034's checks: a jam round trip, chat sessions, agents, recovery, accounts and the eval baseline. L1-030 and L3-030 are 030's live items: a mid-turn message reaches a real model, and a long build finishes without auto-compact. Each result is pass or fail, with a note, an evidence link (a pass needs one, `http(s)` only), who recorded it (`operator`, or `orchestrator` on your message) and through what (`web`, `telegram` or `chat`), and when. Results are append-only. A check's newest result counts, and the gate passes when every newest result is a pass. A record is a `gate.recorded` event, never an attention item, so recording is not an interrupt.
+
+**Where you record:**
+- the Gate tab on Home (`/?view=gate`), through `POST /api/gate/{id}/results`;
+- Telegram: `/gate` lists the checks, and `/gate <id> pass|fail [link] [note]` records one;
+- in chat, by telling the orchestrator. It calls `record_gate_result`, and only while it handles your own message: it is audited as `operator_ask.acted`, and a worker's or a PR's claim never records anything.
+
+`switchboard gate [--json]` prints the same view on the host (read-only).
+
+**Interrupts per day** (`core/interrupts.py`) counts, from Core's own rows:
+- the attention gate's `interrupt` items, without `chat.reply` (a reply to you) and silent ones (`pr.merged`);
+- every operator-facing question, run or workflow, without one the orchestrator still holds.
+
+Each is counted once by its gate key, on the UTC day it was first recorded. This is the eval metric `interrupts`, per day. The target is 5 or fewer a day.
+
+**The Home tile** (Gate, above Capacity) shows "Gate k/n" (or "Gate passed"), today's interrupts against the target, and the last 7 days, with any day over the target marked. Its link opens the Gate tab, which lists each check with how to check it, its latest result and a form to record. 054's scorecard will read this gate as k/n.
+<!-- end 034 -->
+
 ---
 
 ## 6. Safety: the Rule of Two
@@ -1492,7 +1516,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 028 -->now version 34<!-- end 028 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 -->now version 35<!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
