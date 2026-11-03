@@ -719,9 +719,11 @@ def laptop_accepted(config: Config) -> frozenset[str]:
 
 
 def _pinned(spec: RunSpec | None) -> frozenset[str]:
+    # 049 Task 9: an installed server is pinned too (verified at load)
+    installed = frozenset(x.server.name for x in getattr(spec, "installed_mcp", ()))
     if spec is None or not spec.allow_mcp or spec.mcp_pins is None:
-        return frozenset()
-    return frozenset(spec.mcp_pins.by_name())
+        return installed
+    return frozenset(spec.mcp_pins.by_name()) | installed
 
 
 # Connectors Task 8: the write gate, called the way the CLI or Codex would.
@@ -1707,6 +1709,8 @@ async def _probe_orchestrator(
         "orchestrator",
         options,
         plan=plan,
+        # 049 Task 8: the brain's installs, each verified against its pin
+        pinned=frozenset(getattr(brain, "installed_names", list)()),
         capability="read_only",
         environ=environ,
         secrets=secrets,

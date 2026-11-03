@@ -120,9 +120,33 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             # end fullaccess
             compose=s.compose.enabled,  # 031 Task 10
             skip_permissions=s.skip_permissions,  # skip permissions
+            installed=_installed_loader(tools),  # 049 Task 8
         )
 
     return factory
+
+
+# 049 Task 8
+def _installed_loader(tools: OrchestratorTools) -> Any:
+    """The brain's `installed`: the `@orchestrator` installs, verified at
+    each open (None when the daemon has no installer)."""
+    from switchboard.core import mcp_installs
+
+    manager = getattr(tools, "manager", None)
+    installer = getattr(manager, "mcp_installer", None)
+    if installer is None:
+        return None
+
+    async def load() -> list[mcp_installs.Loaded]:
+        loaded, _notes = await mcp_installs.load(
+            installer.core, installer.config, mcp_installs.SCOPE_ORCHESTRATOR
+        )
+        return loaded
+
+    return load
+
+
+# end 049 Task 8
 
 
 async def _stop(task: asyncio.Task[None]) -> None:
