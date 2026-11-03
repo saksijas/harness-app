@@ -79,6 +79,9 @@ box diagram, file references), a Read, an Edit, a Bash call with 20 KB of
 output (served as a preview) and a closing line; and one whose run said 2000
 messages. `POST /_test/workspace_say {run_id, text}` appends an assistant
 row, as the runtime's message callback writes it.
+051 Task 4: `POST /_test/chat_sessions_world` -> `{phone|desktop: {past,
+pastTitle, older, olderTitle}}`: two past chat sessions each; cs_legacy stays
+current.
 047 Task 8: `POST /_test/jam_world` -> `{phone|desktop: {jam, jamTitle,
 jamRun, archived, archivedTitle, archivedRun, output}}`: per browser project,
 an idle jam with a few turns (hostile text in one), a published spec at v2 and
@@ -682,6 +685,43 @@ def seed_transcripts(core: Core, state: Path) -> dict[str, dict[str, str]]:
 
 # 047 Task 8: the Jam place (web-ui/e2e/look-jam.spec.ts)
 JAM_HOSTILE = "<script>alert(1)</script> [click](javascript:alert(1))"
+
+
+# 051 Task 4
+def seed_chat_sessions(core: Core) -> dict[str, dict[str, str]]:
+    """{who: {past, pastTitle, older, olderTitle}}: per browser project, two
+    past chat sessions (one from yesterday with a hostile reply, one from
+    three days ago), then the current session is cs_legacy again, so every
+    other Look spec still reads the chat it seeded. Rows only."""
+    from datetime import timedelta
+
+    from switchboard.core import chat_sessions as cs
+
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        for name, title, days in (
+            ("past", f"Release plan {who}", 1),
+            ("older", f"Queue cleanup {who}", 3),
+        ):
+            s = cs.new(core)
+            core.record_message("user_to_orch", "web", title)
+            core.record_message(
+                "orch_to_user", "web", "Two tasks are open. <script>alert(1)</script>"
+            )
+            at = core.clock() - timedelta(days=days)
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE chat_sessions SET started_at = ?, last_at = ? WHERE id = ?",
+                    (at.isoformat(timespec="seconds"),) * 2 + (s.id,),
+                )
+            ids[name], ids[f"{name}Title"] = s.id, title
+        out[who] = ids
+    cs.switch(core, cs.LEGACY_ID)
+    return out
+
+
+# end 051 Task 4
 
 
 def seed_jams(core: Core) -> dict[str, dict[str, str]]:
@@ -1388,6 +1428,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return jam_rows
 
     # end 047 Task 8
+    # 051 Task 4
+    chat_session_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/chat_sessions_world")
+    async def chat_sessions_world() -> dict[str, dict[str, str]]:
+        if not chat_session_rows:
+            chat_session_rows.update(seed_chat_sessions(core))
+        return chat_session_rows
+
+    # end 051 Task 4
 
     @control.post("/workspace_say")
     async def workspace_say(body: dict[str, Any]) -> dict[str, int]:

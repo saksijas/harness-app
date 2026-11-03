@@ -22,6 +22,7 @@ export const keys = {
   /** Prefix of every task view: run events refresh them all. */
   tasks: ["task"] as const,
   conversation: ["conversation"] as const,
+  chatSessions: ["chat-sessions"] as const, // 051 Task 4
   accounts: ["accounts"] as const,
   repos: ["repos"] as const,
   // M3c Task 12
@@ -125,10 +126,11 @@ export const useTask = (taskId: string) =>
     enabled: taskId !== "",
   });
 
-export const useConversation = () =>
+// 051 Task 4: one chat session's thread (`session` undefined: the current one)
+export const useConversation = (session?: string) =>
   useQuery({
-    queryKey: keys.conversation,
-    queryFn: () => unwrap(api.GET("/api/conversation", { params: { query: { limit: 50 } } })),
+    queryKey: [...keys.conversation, session ?? "current"],
+    queryFn: () => unwrap(api.GET("/api/conversation", { params: { query: { limit: 50, session } } })),
   });
 
 /** How a check still running on the server is polled: every `baseMs` at

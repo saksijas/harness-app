@@ -59,9 +59,15 @@ describe("keysFor", () => {
     expect(keysFor(event({ subject_type: "grant", subject_id: "gr_1", kind: "approval.always" }))).toEqual([
       keys.approvals,
     ]);
+    // 051 Task 4: a message also moves its session's count and title
     expect(keysFor(event({ subject_type: "message", subject_id: "m_1" }))).toEqual([
       keys.conversation,
+      keys.chatSessions,
     ]);
+    expect(
+      keysFor(event({ subject_type: "chat_session", subject_id: "cs_1", kind: "chat.session_switched" })),
+    ).toEqual([keys.conversation, keys.chatSessions]);
+    // end 051 Task 4
     expect(keysFor(event({ subject_type: "auth", subject_id: "me@example.com" }))).toEqual([]);
     // M4 Task 19: a workflow event refreshes task views (the timeline), the
     // inbox and that workflow's own queries; a workflow question also

@@ -67,13 +67,19 @@ import { ListSkeleton } from "../components/Skeleton";
 // CLI Chat Task 3: the search toggle lives in ChatPage's top bar; onCrew opens
 // the crew drawer. The defaults keep a bare <Chat /> working.
 export function Chat({
+  session, // 051 Task 4: the session on screen (undefined: the current one)
   searching = false,
   onSearching = () => undefined,
   onCrew = () => undefined,
-}: { searching?: boolean; onSearching?: (open: boolean) => void; onCrew?: () => void } = {}) {
+}: {
+  session?: string;
+  searching?: boolean;
+  onSearching?: (open: boolean) => void;
+  onCrew?: () => void;
+} = {}) {
   // end CLI Chat Task 3
   const client = useQueryClient();
-  const conversation = useConversation();
+  const conversation = useConversation(session); // 051 Task 4
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Attached[]>([]); // attachments Task 5: the composer's
   // repolish Task 19: delivery cards open a task and fill the composer.
@@ -172,7 +178,7 @@ export function Chat({
 
   const loadOlder = useMutation({
     mutationFn: (before: string) =>
-      unwrap(api.GET("/api/conversation", { params: { query: { before, limit: 50 } } })),
+      unwrap(api.GET("/api/conversation", { params: { query: { before, limit: 50, session } } })), // 051 Task 4
     onSuccess: (page) => {
       scroll.keepPlace(); // before the older messages are merged in
       setThread((current) => merge(current, page.messages, "older"));
@@ -227,7 +233,8 @@ export function Chat({
     try {
       // attachments Task 5: with the files it sends
       const ids = send.attachments.map((f) => f.id);
-      await unwrap(api.POST("/api/chat", { body: { text: send.text, attachment_ids: ids } }));
+      // 051 Task 4: sent in the session on screen (made current first, spec §4)
+      await unwrap(api.POST("/api/chat", { body: { text: send.text, attachment_ids: ids, session } }));
       setSends((cur) => cur.map((s) => (s.id === send.id ? sendPosted(s, Date.now()) : s)));
     } catch (error) {
       const reason = plainError(error);

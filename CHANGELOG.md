@@ -8,6 +8,13 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Orchestrator chat sessions (051).** New session (in Chat, or `/new` on Telegram) starts a
+  clean thread; earlier threads sit on the side, grouped by day, with search, rename and archive.
+  Sending in a past thread makes it current and resumes its own Claude session, or continues in a
+  fresh one seeded with the thread's last 40 messages. Telegram always talks to the current
+  session. Tasks, decisions and notices stay global. The old chat is "Before sessions".
+  Migration 31.
+
 - **Jam (047).** A chat about one repo with a read-only agent, apart from the orchestrator
   chat. Spec / Note / Roadmap item buttons turn the conversation into versioned drafts;
   Publish opens a draft PR through Core (the plan docs PR's path), Send as task posts the

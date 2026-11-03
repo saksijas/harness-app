@@ -39,6 +39,7 @@ export function App() {
         {/* P2e Task 5: Home · Tasks · Chat · Settings; the old places redirect */}
         <Route path="/" element={<HomeTabs />} /> {/* nav reorganize: Needs you · Activity */}
         <Route path="/chat" element={<ChatPage />} />
+        <Route path="/chat/:sessionId" element={<ChatPage />} /> {/* 051 Task 4 */}
         <Route path="/feed" element={<Redirect to="/?view=activity" />} />
         {/* nav reorganize: Agents tabs wrap every task, session, worktree and issue page */}
         <Route element={<AgentsLayout />}>
