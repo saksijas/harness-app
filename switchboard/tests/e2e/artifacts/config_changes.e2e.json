@@ -186,6 +186,9 @@
         "path_fields": [
           "db_path",
           "worktree_root",
+          "crew.bin",
+          "crew.home",
+          "crew.protocol_eval_sets",
           "mockups.browser",
           "bind_socket",
           "telegram_token_file",

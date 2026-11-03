@@ -73,6 +73,7 @@ rel=${real#"$ROOT"/}
 if [[ $mode == hook ]]; then
   [[ $real == "$ROOT"/* && $rel =~ ^[A-Za-z0-9._-]+/t_[0-9a-f]{12}$ ]] \
     || refuse "hook worktree must be <worktrees>/<repo>/<task>"
+  # shellcheck disable=SC2015  # refuse exits, so C never runs after a true A && B
   [[ $timeout =~ ^[1-9][0-9]{0,3}$ ]] && (( timeout <= 3600 )) \
     || refuse "hook timeout must be 1..3600"
 else
@@ -83,6 +84,7 @@ fi
 [[ -d $real ]] || refuse "checkout must be a directory"
 # The group by name (plan review I2): -O/-G passed for any group sbworker is in.
 [[ $(stat -c %G -- "$real") == "$WORK_GROUP" ]] || refuse "checkout group is not $WORK_GROUP"
+# shellcheck disable=SC2015  # refuse exits, so C never runs after a true A && B
 [[ $timeout =~ ^[0-9]{1,4}$ ]] && (( timeout >= 1 && timeout <= 7200 )) || refuse "timeout must be 1..7200"
 [[ $network == 0 || $network == 1 ]] || refuse "network must be 0 or 1"
 [[ $cwd == . || ( $cwd != /* && $cwd != *..* ) ]] || refuse "cwd must be relative, without '..'"
@@ -94,6 +96,7 @@ command -v bwrap >/dev/null || refuse "bubblewrap (bwrap) is not installed"
 # sandbox (read-only /, only the checkout writable), never here as sbworker:
 # a committed `.switchboard` symlink is then followed with the sandbox's
 # rights. The same line as SCRATCH_SH in workflow/validation.py.
+# shellcheck disable=SC2016  # expanded later by the inner shell, on purpose
 SCRATCH='mkdir -p -- "$HOME" "$TMPDIR" && exec "$@"'
 args=(--die-with-parent --new-session --unshare-pid --ro-bind / / --dev /dev --proc /proc
       --tmpfs /tmp)

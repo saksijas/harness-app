@@ -97,6 +97,7 @@ DENIED: dict[str, str] = {
     "gh_cli": "an executable or CLI path",
     "delivery.check_worker_cli": "an executable or CLI path",
     "mockups.browser": "an executable or CLI path",  # the daemon runs it
+    "crew.bin": "an executable or CLI path",  # 052: the crew CLI Core runs
     # credentials, tokens and config dirs (account homes live in accounts.yaml)
     "gh_config_dir": "a credential, token or config dir",
     "linear_config_dir": "a credential, token or config dir",
@@ -122,6 +123,8 @@ DENIED: dict[str, str] = {
     "delivery.graph_saves": "the state, worktree or repo roots",
     "egress.staging_dir": "the state, worktree or repo roots",
     "dashboard_dir": "the state, worktree or repo roots",
+    "crew.home": "the state, worktree or repo roots",  # 052: crew's store
+    "crew.protocol_eval_sets": "the state, worktree or repo roots",  # 054
     # the web login and binding (and who the operator is on Telegram, GitHub)
     "tailscale_login": "the web login or binding",
     "bind_host": "the web login or binding",
@@ -177,6 +180,8 @@ SENSITIVE = (*SENSITIVE, "account_fallback")
 # end fullaccess accounts
 # 041: plans approved without the operator's tap: flagged, never denied
 SENSITIVE = (*SENSITIVE, "auto_approve_plan")
+# 052: turning crew off (or its timeout) changes which fleet rules hold
+SENSITIVE = (*SENSITIVE, "crew")
 # end 041
 
 
