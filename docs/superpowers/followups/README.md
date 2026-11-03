@@ -17,7 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 034 (the gate: live checks), 052, 054 | M to L | queue code shipped 2026-11-03; 034 live checks are the operator's |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 056 token spend, 055 review conversation on GitHub, then 035 and the rest of phase 4; 034 live checks in parallel | M to L | the queue before phase 4 shipped 2026-11-03 (incl. 052, 054) |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 029 idea; 028 and 030 shipped |
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
-0. **Next up (operator, 2026-11-03):** the whole build queue shipped on 2026-11-03: 047, 051, the nav reorganization, 048, 050, 049, 028, 030, 053, and 034's code (#165). Now **034 is the gate**: its live checks must pass before any more autonomy. Then 052 (Switchboard runs under crew) and 054 (the protocol loop), and only then does Switchboard build Phase 4 onward itself across the operator's accounts. The rest of the order below still applies after these.
+0. **Next up (operator, 2026-11-03, late):** the queue before phase 4 shipped, including 052 (Switchboard runs under crew, #167) and 054 (protocol loop, #168). The operator said: "don't wait on me, just build". Next: **056 token spend**, then **055 review conversation on GitHub**, then **035** and the rest of phase 4, built here one at a time until the 034 gate passes; after that, by Switchboard itself. The 034 live checks are the operator's and run in parallel.
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -77,8 +77,43 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
+| [056](#056--token-spend-who-burns-what-with-caps-and-a-budget-mode) | Token spend: who burns what, with caps and a budget mode (folds in 037, 045, 043) | idea | M | 048 registry, 054 scorecard |
+| [055](#055--review-conversation-on-github-between-the-crew-members-of-a-task) | Review conversation on GitHub between the crew members of a task | idea | M | 052 crew, CC9 |
 | [052](#052--fleet-rules-for-switchboard-built-work) | Fleet rules for Switchboard-built work: Switchboard runs under crew | idea | S to M | crew v1 (saksijas/crew), 034 gate |
 | [054](#054--protocol-loop-switchboard-measures-tunes-and-versions-its-own-rules) | Protocol loop: Switchboard measures, tunes and versions its own rules | idea | M | 052, 034 gate, 008 evals |
+
+### 056 — Token spend: who burns what, with caps and a budget mode
+
+**Status:** idea. **Added:** 2026-11-03, by the operator: *"i wanna keep track of token consumption. crew members consume a lot"*. **Effort:** M. **Folds in:** 037 (cost visibility for Pair), 045 (per-job cost detail) and 043 (budget mode). Their sections stay as references.
+
+**Problem.** Capacity shows each account's usage windows, a task report shows a finished task's cost, and 054's scorecard shows tokens per merged PR. Nothing shows **who** burns tokens: which agent, role, task, account or day. Nothing warns when one task gets unusually expensive, and nothing slows the fleet when spend runs high. On 2026-11-03 this session's build agents alone used about 5M reported tokens (cache reads not counted).
+
+**Idea.**
+1. **Spend view** (Agents → Spend, plus `switchboard spend`). Tokens (input, output, cache read, cache write) and dollars per agent, role, task, account and day or week. It covers runs and every 048 agent session: orchestrator turns, judges, labellers, asks. The data comes from the runtime's own usage reports, never estimates, and each row says where it came from.
+2. **Notes and caps.**
+   - A quiet note on Home when a task passes 3× the median cost of its kind (037).
+   - A daily and a weekly spend cap. Crossing one **drains crew** (052) and tells the operator once; it never kills work in flight.
+3. **Budget mode** (043): frugal, normal or wild. Frugal gives helpers, judges and asks the cheaper model and starts no spare-quota jobs. It is one switch on Home and in config.
+4. **For the learner:** tokens per merged PR and spend per role go to crew (054), so knob trials can move toward cheaper: the review model, helper caps, the Ask cap.
+
+**Done looks like.** The operator opens Spend and sees today's top five spenders with their task links. A seeded task at 4× the median gets one note, and crossing a seeded daily cap drains crew once.
+
+### 055 — Review conversation on GitHub between the crew members of a task
+
+**Status:** idea. **Added:** 2026-11-03, by the operator: *"i wanna be go back n forth on reviews on gh between crew member on the task"*. **Effort:** M. **Order:** after 056.
+
+**Problem.** The reviewer's verdict reaches Core as JSON and is never posted. The builder fixes it in a new round inside Core. The PR on GitHub shows none of this back-and-forth. The pieces exist but are not joined: the builder may reply in threads and resolve them (`gh_guard`), the PR watcher reads comments, CC9 delta re-review exists (off), and crew's `finding #n` and `delta #n at <sha>` grammar gates `crew merge`.
+
+**Idea.**
+1. The reviewer's verdict is posted as a **GitHub review with one inline comment per finding** (`finding #n · severity · path:line`), with the plain-words summary in the body.
+2. Core wakes the builder with the open findings. The builder fixes each one and **replies in its thread**: `delta #n at <sha>: what changed`, or why it disagrees.
+3. The **same reviewer session** rechecks only the deltas (CC9 on for this). It resolves the threads it accepts and replies where it doesn't.
+4. The loop runs until approve or a round cap (default 3, a crew knob). Then the open threads go to the operator.
+5. The operator can join any thread; their comment counts as a finding. crew refuses the merge, and the captain queue, while any finding lacks an accepted delta.
+
+**Identity (operator, 2026-11-03): comments now, a GitHub App later.** GitHub blocks Approve and Request changes on the author's own PRs, and every PR is opened by the operator's `gh` login. So the reviewer posts as that login, with inline comments and a final `verdict: approve at <sha>` line, which Core and crew treat as the approval. Later, 036's GitHub App gives the reviewer its own identity, so it can really Approve or Request changes and count for branch protection.
+
+**Done looks like.** On a real PR: two findings posted inline, two delta replies from the builder, one thread resolved and one follow-up, then approve at the new head. All of it is readable on GitHub, and `crew merge` is refused until both are answered.
 
 ### 052 — Fleet rules for Switchboard-built work
 
