@@ -8,9 +8,10 @@ Core writes one `mcp_pins` row under the scope key (`mcp_pins.pin_one`) and
 every load re-verifies the server against that pin.
 
 Secret values live only in `<state_dir>/mcp-secrets/<install_id>.json` (0600,
-directory 0700, in `config.core_secrets` so every run's sandbox denies
-reading them). They never reach the database, an event, a log, an API
-response, a tool result or an exception's text.
+directory 0700, inside the state dir that home confinement denies to every
+sandboxed command and a server's worker user cannot read; plan E5). They
+never reach the database, an event, a log, an API response, a tool result or
+an exception's text.
 """
 
 # 049 Task 1

@@ -1740,7 +1740,6 @@ class Config(BaseModel):
         if self.settings.telegram_token_file is not None:
             paths.append(self.settings.telegram_token_file)
         # end M4S Task 11
-        paths.append(self.settings.mcp_secrets_dir)  # 049 Task 1
         expanded: list[Path] = []
         for p in paths:
             real = p.resolve()
@@ -2044,7 +2043,6 @@ def core_secrets(config: "Config") -> tuple[tuple[str, ...], tuple[Path, ...]]:
     s = config.settings
     paths = [s.gh_config_dir, s.linear_config_dir, s.telegram_token_file]
     paths += [a.config_dir for a in config.accounts]
-    paths.append(s.mcp_secrets_dir)  # 049 Task 1: installed MCP servers' values
     return envs, tuple(dict.fromkeys(p for p in paths if p is not None))
 
 

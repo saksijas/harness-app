@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pytest
 
-from switchboard.config import core_secrets
 from switchboard.core import mcp_installs as mi
 from switchboard.core import mcp_pins
 from switchboard.core.mcp_pins import ServerDef
@@ -128,11 +127,18 @@ def test_secrets_never_in_db(core, config):
             assert "sk-live-123" not in repr(tuple(r)), table
 
 
-def test_core_secrets_lists_dir(config):
-    _, paths = core_secrets(config)
-    assert config.settings.mcp_secrets_dir in paths
-    assert config.settings.mcp_secrets_dir in config.sandbox_deny_read()
-    assert config.settings.mcp_secrets_dir.parent == config.settings.db_path.parent
+def test_secrets_dir_is_in_the_denied_state_dir(config):
+    # Plan E5: the secrets live in the state dir, which home confinement
+    # denies to every sandboxed command (laptop) and the worker user cannot
+    # read (a server: 0700, daemon-owned); not a separate deny entry, which
+    # would refuse a repo whose path holds the state dir.
+    from switchboard.runtimes.home_confine import home_confinement
+
+    state = config.settings.db_path.parent
+    assert config.settings.mcp_secrets_dir.parent == state
+    assert config.settings.mcp_packages_dir.parent == state
+    home = home_confinement(config)
+    assert home is None or state in home.deny or state.resolve() in home.deny
 
 
 def _def(name: str, url: str) -> ServerDef:
