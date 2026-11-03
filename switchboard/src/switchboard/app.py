@@ -484,7 +484,7 @@ def build(
     # end M3c Task 3
 
     orchestrator: Orchestrator | None = None
-    chat: Callable[[str, list[str]], Awaitable[None]] | None = None
+    chat: Callable[..., Awaitable[None]] | None = None  # 051 Task 3: session=
     if settings.orchestrator_on:
         factory = brain_factory or claude_brain_factory(config)
         # M4 Task 16: one wake context, set by the Orchestrator around each
@@ -532,13 +532,21 @@ def build(
         # event-loop step, so the wake queue is in rowid order.
         if telegram is not None:
             telegram.on_user_text = orch.user_message
+            telegram.on_new_session = orch.new_session  # 051 Task 3: /new
 
         # attachments Task 2: the staged files the message sends are claimed
         # with its row (ValueError: an id refused, nothing recorded). Empty by
         # default: the Issues page's "Start work" message carries no files.
         async def chat_to_orchestrator(
-            text: str, attachment_ids: Sequence[str] = ()
+            text: str,
+            attachment_ids: Sequence[str] = (),
+            session: str | None = None,  # 051 Task 3
         ) -> None:
+            # 051 Task 3: the session on screen becomes current first (§4)
+            # (NotFound for an unknown one; waits for a running turn)
+            if session is not None:
+                await orch.switch_session(session)
+            # end 051 Task 3
             row = core.record_message(
                 "user_to_orch", "api", text, attachment_ids=attachment_ids
             )
@@ -1033,6 +1041,15 @@ def build(
         dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
     )
     # end Orchestrator push_branch
+    # 051 Task 3: the chat's sessions, behind the same guards
+    from switchboard.web.chat_sessions_api import chat_sessions_router
+
+    app.include_router(
+        chat_sessions_router(core, orchestrator),
+        prefix="/api",
+        dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
+    )
+    # end 051 Task 3
     dist = settings.dashboard_path
     built = dashboard_built(dist)
     if built:

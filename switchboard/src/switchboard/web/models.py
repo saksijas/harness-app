@@ -191,6 +191,7 @@ class MessageOut(BaseModel):
     created_at: str
     kind: str | None = None  # repolish Task 18: "notice" or null (chat)
     attachments: list["AttachmentOut"] = []  # attachments Task 1
+    chat_session_id: str | None = None  # 051 Task 3
 
 
 # attachments Task 1

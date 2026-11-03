@@ -246,10 +246,14 @@ async def test_failed_session_bookkeeping_still_resets_and_warns(
 async def test_session_id_write_failure_is_an_error_not_a_silent_drop(
     core, monkeypatch
 ) -> None:
-    def set_kv(key, value):
+    def set_runtime(*args):
         raise RuntimeError("database is locked")
 
-    monkeypatch.setattr(core, "set_kv", set_kv)
+    # 051 Task 2: the session id is written by chat_sessions.set_runtime
+    from switchboard.core import chat_sessions
+
+    monkeypatch.setattr(chat_sessions, "set_runtime", set_runtime)
+    # end 051 Task 2
     orch, warnings = make(core, FakeBrain())
     # M4S final fix C, a deliberate change: a user message (was run_idle):
     # only the user's session id is ever written.
