@@ -937,6 +937,11 @@ def api_router(
 
     router.include_router(gate_router(core))
     # end 034 Task 3
+    # 052 Task 4: Home's Fleet section (crew's drain, stop-all, captain queue)
+    from switchboard.web.crew_api import crew_router
+
+    router.include_router(crew_router(manager))
+    # end 052 Task 4
     # Pair Task 24: Chat's Decisions tab and Settings -> Integrations.
     from switchboard.web.decisions_api import decisions_router
     from switchboard.web.integrations_api import integrations_router
