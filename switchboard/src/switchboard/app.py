@@ -777,6 +777,11 @@ def build(
     improve_jobs = ImproveJobs(core, engine, config)
     improve_jobs.register(job_runner)
     # end P5a Task 9
+    # 054 Task 3: the nightly scorecard report and the knob sync (crew on only)
+    from switchboard.jobs import crew_jobs
+
+    crew_jobs.register(job_runner, config)
+    # end 054 Task 3
 
     async def tick_forever() -> None:
         while True:
