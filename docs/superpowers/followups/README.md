@@ -17,7 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 047, 048, 050, 049, then 028, 030, 034 | M to L | 047 first |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 048, 050, 049, then 028, 030, 034 (051 in its spec PR) | M to L | 047 shipped; one item at a time |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
-0. **Next up (operator, 2026-11-03): 047 Jam chat comes before everything else**, then 048 (Agents tab and terminal look), then 050 (every task explains itself and can be restarted), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
+0. **Next up (operator, 2026-11-03):** 047 Jam shipped (PRs #139–#142); then 048 (Agents tab and terminal look), then 050 (every task explains itself and can be restarted), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -77,37 +77,9 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [047](#047--jam-an-open-chat-about-one-repo-that-ends-in-a-spec-or-a-note) | Jam: an open chat about one repo that ends in a spec or a note | idea (top priority) | M to L | Workspace transcript (shipped) |
 | [048](#048--an-agents-tab-for-every-agent-and-a-terminal-look-for-every-chat) | An Agents tab for every agent, and a terminal look for every chat | idea | M to L | 047 (its Jam agent gets a slot) |
 | [050](#050--every-task-explains-itself-and-can-be-retried-or-started-over) | Every task explains itself and can be retried or started over | idea | M | 048 (the agent view) |
 | [049](#049--install-an-mcp-server-from-chat) | Install an MCP server from chat | idea | M | M4S MCP pins (shipped), 012 later |
-
-### 047 — Jam: an open chat about one repo that ends in a spec or a note
-
-**Status:** idea, top priority. **Added:** 2026-11-03, by the operator. **Effort:** M to L.
-
-**Problem.** In the operator's words: *"I wanna have an open chat where I chat with agent or orchestrator if I wanna jam on something based on one repo and then get results in specs, md file or output from the chat. (this is separate chat from orchestrator)"*. Today the only chat is the orchestrator's, and every message there may start or steer work.
-
-**Idea.**
-- A **Jam** place in the dashboard next to Chat. Each jam is a thread bound to one repo, kept and reopenable.
-- The jam agent reads a read-only checkout of the repo's default branch (the research helper's tool profile): it can read, search and run read-only commands. It cannot start deliveries, push, or steer other agents. No credentials in the session. The operator picks the account.
-- **Outputs**, on the operator's click:
-  - **Spec** to `docs/superpowers/specs/<date>-<slug>.md`;
-  - **Note** (markdown: research, decision record, plan sketch);
-  - **Roadmap item** appended to this file with the next free ID;
-  - **Send as a task**: the jam's summary becomes a brief for the orchestrator. This is the only way a jam reaches the orchestrator.
-- Core, not the agent, publishes a spec or note (a branch and a PR, the same publish path as a delivery).
-
-**Done looks like.** The operator opens a jam on a repo, talks it through, clicks "Spec", and gets a spec draft in the app. One more click opens it as a PR. Nothing in the orchestrator chat changed.
-
-**Defaults until the operator says otherwise.**
-- A spec or note stays a draft in the app until the operator clicks Publish; Publish opens the PR.
-- The agent uses the Planner persona's spec format, so a spec is ready for a composed delivery.
-- One repo per jam; the agent may read a second registered repo when the operator names it.
-
-**Open questions.**
-- Does a jam keep running across days in one session (resume), or start a fresh session with a summary of the thread?
-- Attachments (screenshots, pasted docs): reuse Chat's attachment store (see 039 for retention)?
 
 ### 048 — An Agents tab for every agent, and a terminal look for every chat
 
@@ -1502,3 +1474,5 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **Phase 5a, the learning loop (stage A):** built (PR #65). The operator's bucket list, Scout and pasted ideas, the transcript Miner (the mining part of CC3), cheap labelling, the UX reviewer (axe only for now), double-confirmed prompt proposals, the spare-quota schedule with a weekly dollar cap, and the Improve page at Settings → Improve. It is the early slice of 003 and 009. [Plan](../plans/2026-10-14-switchboard-p5a-learning-loop.md). CC6 and the 004 catalogue are still to come; leftovers are 024.
 
 - **041 Any repo, no blockers:** shipped (the 041 PR). On the operator's own message the orchestrator's `add_repo` clones and registers a GitHub repo the daemon's login can push to (push rights checked first, `validation: {commands: []}`, `linear_team` on a new entry only, audited with the message); `deliver_linear_issue(repo=)` delivers an issue of an unmapped team in the repo the issue or the message names; `auto_approve_plan` (off by default, per repo, inherited from switchboard.yaml) approves the plan gate without a question; and with `require_own_label: false` the Linear poller also takes assigned issues with no label. The sandbox switch shipped as full-access mode (#104). [HOW-IT-WORKS](../../../HOW-IT-WORKS.md).
+
+- **047 Jam:** shipped (PRs #139–#142). Jam is an open chat with a fresh, read-only agent about one repo. Stored jams sit in a sidebar, and the chat always opens on a clean new-jam screen. Clicking a stored jam resumes its stored session, or starts a fresh one seeded with a summary. Spec, Note and Roadmap item drafts are revised by chatting. Core publishes a draft as a PR after a secrets scan, or sends it to the orchestrator as a task. [Spec](../specs/2026-11-03-jam-design.md), [plan](../plans/2026-11-03-jam-plan.md), [execution record](../plans/2026-11-03-jam-execution.md).
