@@ -32,7 +32,11 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from switchboard.runtimes.base import RuntimeCallbacks, UsageSample
+from switchboard.runtimes.base import (  # 030: ContextUse
+    ContextUse,
+    RuntimeCallbacks,
+    UsageSample,
+)
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +62,9 @@ TOOL_RESULT = "run.runtime.tool_result"
 MAX_UNPARSED_KEYS = 20
 MAX_KEY_CHARS = 40
 MAX_SEGMENT_CHARS = 200
+# 030: the model's window, on `tokenUsage` (null from the fake app-server)
+WINDOW_KEY = "modelContextWindow"
+TOTAL_TOKENS_KEY = "totalTokens"
 
 
 def tool_name(item: dict[str, Any]) -> str | None:
@@ -164,6 +171,27 @@ def sample(usage: dict[str, Any], segment: str, seq: int) -> UsageSample:
     )
 
 
+# 030: context use (030 spec §3.2). `last` is one model request, which is
+# what Codex's own percentage reads too (live item L2-030).
+def context_use(usage: dict[str, Any]) -> ContextUse | None:
+    """The window's use from a well-formed `tokenUsage`, or None without a
+    positive window or any tokens in `last`."""
+    window, last = usage.get(WINDOW_KEY), usage.get(LAST_KEY)
+    if not isinstance(window, int) or isinstance(window, bool) or window <= 0:
+        return None
+    if not isinstance(last, dict):
+        return None
+    total = last.get(TOTAL_TOKENS_KEY)
+    if isinstance(total, int) and not isinstance(total, bool) and total >= 0:
+        used = total
+    else:
+        used = _count(last, INPUT_KEY) + _count(last, OUTPUT_KEY)
+    return ContextUse(used, window) if used > 0 else None
+
+
+# end 030
+
+
 async def _tell(cb: RuntimeCallbacks, method: str, run_id: str, *args: Any) -> None:
     fn = getattr(cb, method, None)
     if fn is None:  # callbacks from before M4R: nobody to tell
@@ -260,3 +288,7 @@ class SessionSignals:
         seq = self.seqs.get(segment, 0) + 1
         self.seqs[segment] = seq
         await _tell(cb, "usage", run_id, sample(usage, segment, seq))
+        # 030
+        if (use := context_use(usage)) is not None:
+            await _tell(cb, "context_use", run_id, use)
+        # end 030

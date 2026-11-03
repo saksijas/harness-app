@@ -67,8 +67,12 @@ from typing import Any
 
 import pytest
 
-from switchboard.runtimes.base import UsageSample
+from switchboard.runtimes.base import ContextUse, UsageSample  # 030: ContextUse
 from switchboard.runtimes.codex_rpc import CodexConnection
+from switchboard.runtimes.codex_signals import (  # 030
+    TOKEN_USAGE,
+    SessionSignals,
+)
 from tests.fakes.fake_codex import FakeCodex
 from tests.test_codex_runtime import Callbacks, item, make, settle
 
@@ -791,3 +795,54 @@ async def test_file_change_and_mcp_results_carry_their_content(
 
 
 # end workspace Task 1
+
+
+# 030: context use from tokenUsage (030 spec §3.2)
+
+
+class ContextCalls:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, ContextUse]] = []
+
+    async def context_use(self, run_id, use):
+        self.calls.append((run_id, use))
+
+
+def _token_usage(last: dict[str, Any], window: Any) -> dict[str, Any]:
+    return {
+        "threadId": "th_1",
+        "tokenUsage": {
+            "total": breakdown(5000, 0, 100, 0),
+            "last": last,
+            "modelContextWindow": window,
+        },
+    }
+
+
+async def test_codex_context_use_reported_with_window() -> None:
+    sig, cb = SessionSignals(), ContextCalls()
+    last = {"inputTokens": 900, "outputTokens": 50, "totalTokens": 1000}
+    await sig.observe(cb, "r1", TOKEN_USAGE, _token_usage(last, 258400), "th_1")
+    assert cb.calls == [("r1", ContextUse(1000, 258400))]
+
+    cb.calls.clear()
+    await sig.observe(cb, "r1", TOKEN_USAGE, _token_usage(last, None), "th_1")
+    assert cb.calls == []
+
+    no_total = {"inputTokens": 900, "outputTokens": 50}
+    await sig.observe(cb, "r1", TOKEN_USAGE, _token_usage(no_total, 258400), "th_1")
+    assert cb.calls == [("r1", ContextUse(950, 258400))]
+
+
+async def test_codex_context_use_bad_window_or_no_callback() -> None:
+    sig, cb = SessionSignals(), ContextCalls()
+    last = {"totalTokens": 1000}
+    for bad in (0, -1, True, 1.5, "258400"):
+        await sig.observe(cb, "r1", TOKEN_USAGE, _token_usage(last, bad), "th_1")
+    await sig.observe(cb, "r1", TOKEN_USAGE, _token_usage({}, 258400), "th_1")
+    assert cb.calls == []
+    # a callbacks object without context_use (nor usage) is not told
+    await sig.observe(object(), "r1", TOKEN_USAGE, _token_usage(last, 258400), "th_1")
+
+
+# end 030
