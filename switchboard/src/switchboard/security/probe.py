@@ -223,9 +223,23 @@ def _mcp_view(servers: Any) -> Any:
     if not isinstance(servers, dict):
         return servers
     return {
-        str(k): "sdk" if isinstance(v, dict) and v.get("type") == "sdk" else v
+        str(k): "sdk"
+        if isinstance(v, dict) and v.get("type") == "sdk"
+        else _no_values(v)
         for k, v in servers.items()
     }
+
+
+def _no_values(cfg: Any) -> Any:
+    """049 slice C self-review: a server's env and header values (an
+    installed server's secrets) never reach the probe's report: keys only."""
+    if not isinstance(cfg, dict):
+        return cfg
+    out = dict(cfg)
+    for key in ("env", "headers"):
+        if isinstance(out.get(key), dict):
+            out[key] = dict.fromkeys(out[key], "<set>")
+    return out
 
 
 @dataclass(frozen=True)
@@ -1263,8 +1277,12 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         # 049 Task 7: user-wake tools; a draft would be the first effect
         "install_mcp": [
             {"name": "probe", "url": "https://probe.example.com/mcp"},
-            {"name": "probe", "command": "npx", "args": ["-y", "probe-mcp"],
-             "scope": {"kind": "builders", "repo": repo}},
+            {
+                "name": "probe",
+                "command": "npx",
+                "args": ["-y", "probe-mcp"],
+                "scope": {"kind": "builders", "repo": repo},
+            },
         ],
         "remove_mcp": [{"name": "probe"}],
         # end 049 Task 7

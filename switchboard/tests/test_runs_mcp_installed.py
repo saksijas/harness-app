@@ -200,3 +200,14 @@ def test_rule_of_two_builder_installed_not_c(world):
     r = core.create_run(task.id, "claude", "build", "claude-a", "/w", "b")
     spec = manager._spec(r)
     assert "buildsrv" in _pinned(spec)
+
+
+def test_probe_report_shows_no_values():
+    from switchboard.security.probe import _mcp_view
+
+    view = _mcp_view(
+        {"s": {"type": "stdio", "command": "/bin/x", "env": {"TOKEN": "sk-1"}}}
+    )
+    assert view == {
+        "s": {"type": "stdio", "command": "/bin/x", "env": {"TOKEN": "<set>"}}
+    }
