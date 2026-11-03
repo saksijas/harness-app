@@ -1215,6 +1215,11 @@ class ComposeSettings(BaseModel):
     # task. 031 Task 14: on by default; off, those sources admit nothing.
     intake: bool = True
     # end 031 Task 13
+    # 030: a composed build agent past this share of its context window is
+    # asked to commit, write a resume note and hand off to a fresh session
+    # of itself. 0 turns the hand-off off; at most 95 (below auto-compact).
+    context_handoff_percent: int = Field(default=60, ge=0, le=95)
+    # end 030
 
 
 # end 031 Task 1

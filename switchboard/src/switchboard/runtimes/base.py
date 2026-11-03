@@ -44,6 +44,21 @@ class UsageSample:
 # end M4R Task 1
 
 
+# 030: how full the agent's context window is at its last model call (030
+# spec §3). Not a running total: each report stands alone.
+@dataclass(frozen=True)
+class ContextUse:
+    used_tokens: int  # tokens in the window at the last model call
+    window_tokens: int  # the model's context window
+
+    @property
+    def percent(self) -> float:
+        return 100 * self.used_tokens / self.window_tokens
+
+
+# end 030
+
+
 @dataclass(frozen=True)
 class RunSpec:
     run_id: str
@@ -289,6 +304,12 @@ class RuntimeCallbacks(Protocol):
     ) -> None: ...
 
     # end workspace Task 1
+
+    # 030: the context window's use after a main-loop model call (spec §3).
+    # Never raises; a callbacks object without it is not told.
+    async def context_use(self, run_id: str, use: ContextUse) -> None: ...
+
+    # end 030
 
     # Pair Task 1: the pair server's tools and the push scan (Tasks 6-8 fill
     # them in; a callbacks object that does not override them refuses).

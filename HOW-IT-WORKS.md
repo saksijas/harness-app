@@ -632,6 +632,33 @@ and no per-role persona picker on New task. Retired with Deliver: Pair, review e
 kept as history).
 <!-- end 031 Task 14 -->
 
+<!-- 030 -->
+**Context hand-off.** A long build turn would otherwise reach the model's auto-compact,
+which replaces the middle of the work with the model's own summary. So Core watches each
+composed **build** agent's context use per model call: Claude reports it from every
+main-loop `AssistantMessage`'s usage (input, cache reads and writes, output) against the
+window from the latest result's `contextWindow`, else one `get_context_usage()` per
+connection, else 200k (1M for a `[1m]` model); Codex reports it only when its
+`thread/tokenUsage/updated` carries `modelContextWindow` (from `last`, one request).
+Sub-agents have their own windows and are not counted. Past
+`compose.context_handoff_percent` (60 by default; 0 is off, at most 95), Core sends one
+queued message asking the agent to commit (never push) and end its turn with a final
+message whose first line is exactly `RESUME NOTE` (done, unfinished, how to resume). The
+ask is the run event `run.context_handoff_asked`, so a repeat report or a restart never
+asks twice. When that turn ends with the marker on its own line, the turn is not idle:
+Core records `run.context_handoff` and the task event `context.handoff` on the agent,
+writes "Agent <id> handed off to a fresh session at <p>% context" in the notebook, stops
+the run with 050's stop (`by: core`, reason `rotate:context`) and starts the agent's next
+run in a fresh session. Same agent, branch, worktree and task caps; its first prompt is
+the agent's own prompt (role, rules, brief, notes), then Core's account, the plan line
+(the approved `plan_ref` when it names this agent), the diff and the note fenced as
+`resume_note_untrusted` (cut at 4,000 characters). A next run queued for capacity keeps
+the agent through the compose reconcile and still gets the note; one that cannot start
+ends the agent with a Core line. A turn without the marker goes idle as usual, read,
+review and research agents are never asked, and an agent hands off at most 5 times
+(`MAX_HANDOFFS`); after that its session compacts as it would without this.
+<!-- end 030 -->
+
 ---
 
 ## 4. Stack review

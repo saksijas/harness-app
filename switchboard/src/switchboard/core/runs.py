@@ -68,6 +68,7 @@ from switchboard.evals import digests as evals_digests  # P3 Task 8
 # M4R Task 1: ToolState, UsageSample; M4S Task 11: RunRefused
 from switchboard.runtimes.base import (
     REQUEST_WITHDRAWN,
+    ContextUse,  # 030
     RunRefused,
     RunSpec,
     ToolState,
@@ -530,6 +531,7 @@ class RunManager:
         self._held: dict[str, list[tuple[str, Literal["queue", "interrupt"]]]] = {}
         self._opening: dict[str, int] = {}
         self._refused_kind: dict[str, str] = {}
+        self._handing_off: set[str] = set()  # 030: runs whose hand-off runs
         # end M3c Task 7 fixes
         # fullaccess: the daemon's host commands and restarter (app.build;
         # None in a bare RunManager)
@@ -2191,6 +2193,10 @@ class RunManager:
             from switchboard.compose.agents import prompt_for
 
             text = core_text = prompt_for(self.core, agent)
+            # 030: the first run after a context hand-off gets its text
+            if (handoff := self._pending_handoff(task.id, run.id)) is not None:
+                text = f"{text}\n\n{handoff}"
+            # end 030
         # end 031 Task 6
         # 047 Task 2: Core's jam prompt with what no run got yet (plan D3)
         jam_pending: list[Any] = []
@@ -2975,6 +2981,242 @@ class RunManager:
 
     # end M4R Task 4
 
+    # 030: context hand-off before auto-compact (030 spec §5; plan decisions
+    # A1-A6: the old run stops `rotate:context` and the agent continues in a
+    # new run of its own child task, in a fresh session)
+    MAX_HANDOFFS = 5
+    HANDOFF_ASKED = "run.context_handoff_asked"
+    HANDOFF_RUN_EVENT = "run.context_handoff"
+    HANDOFF_TASK_EVENT = "context.handoff"
+    HANDOFF_STOP_REASON = "rotate:context"
+    HANDOFF_FAILED_WHY = "could not continue after a context hand-off"
+
+    def _handoff_agent(self, run_id: str) -> Any:
+        """The live composed build agent whose current run is `run_id`."""
+        from switchboard.compose import records as compose_records
+
+        agent = compose_records.agent_for_run(self.core, run_id)
+        if (
+            agent is None
+            or agent.capability != "build"
+            or agent.state in compose_records.ENDED_STATES
+            or agent.run_id != run_id
+        ):
+            return None
+        return agent
+
+    def _handoff_generation(self, agent_id: str) -> int:
+        """The hand-offs the agent made so far (its `context.handoff`
+        task events): the generation of its current run."""
+        row = self.core.conn.execute(
+            "SELECT COUNT(*) FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = ?",
+            (agent_id, self.HANDOFF_TASK_EVENT),
+        ).fetchone()
+        return int(row[0])
+
+    def _handoff_asked(self, run_id: str) -> dict[str, Any] | None:
+        """The run's ask (one per run, so one per generation), or None."""
+        for event in self.core.events_for("run", run_id):
+            if event["kind"] == self.HANDOFF_ASKED:
+                return event
+        return None
+
+    def _pending_handoff(self, agent_id: str, run_id: str) -> str | None:
+        """The fresh-session text of the agent's latest hand-off when
+        `run_id` is the first run after it (no other run of the agent was
+        made after the handed-off one), else None."""
+        events = [
+            e for e in self.core.events_for("task", agent_id)
+            if e["kind"] == self.HANDOFF_TASK_EVENT
+        ]  # fmt: skip
+        if not events or not isinstance(events[-1].get("text"), str):
+            return None
+        row = self.core.conn.execute(
+            "SELECT id FROM runs WHERE task_id = ? AND id != ?"
+            " ORDER BY rowid DESC LIMIT 1",
+            (agent_id, run_id),
+        ).fetchone()
+        if row is None or row["id"] != events[-1].get("run_id"):
+            return None
+        return str(events[-1]["text"])
+
+    async def context_use(self, run_id: str, use: ContextUse) -> None:
+        """A runtime's context-use report (RuntimeCallbacks); never raises.
+        Past `compose.context_handoff_percent`, a live composed build
+        agent's running session is asked once to commit, write its resume
+        note and end its turn (spec §5.1)."""
+        from switchboard.workflow import checkpoint
+
+        try:
+            limit = self.config.settings.compose.context_handoff_percent
+            if limit <= 0 or use.window_tokens <= 0 or use.used_tokens <= 0:
+                return
+            percent = use.percent
+            if percent < limit:
+                return
+            if (agent := self._handoff_agent(run_id)) is None:
+                return
+            run = self.core.get_run(run_id)
+            runtime = self.runtimes[run.runtime]
+            if run.status != "running" or not runtime.has_session(run_id):
+                return
+            if self._handoff_asked(run_id) is not None:
+                return
+            generation = self._handoff_generation(agent.agent_id)
+            if generation >= self.MAX_HANDOFFS:
+                return
+            # no await since the checks: one ask, even for parallel reports
+            self.core.record_event(
+                "run", run_id, self.HANDOFF_ASKED, generation=generation,
+                used_tokens=use.used_tokens, window_tokens=use.window_tokens,
+                percent=round(percent, 1),
+            )  # fmt: skip
+            try:
+                await runtime.send(run_id, checkpoint.handoff_ask(percent), "queue")
+            except Exception:
+                log.warning("the context hand-off ask to %s failed", run_id)
+        except Exception:
+            log.exception("the context use of run %s was not read", run_id)
+
+    def _handoff_note(self, run_id: str, summary: str) -> str | None:
+        """The turn's resume note when this turn ends a hand-off: the run
+        was asked, the summary holds the marker line, the agent is a live
+        build agent and no hand-off of the run runs or ran."""
+        from switchboard.workflow import checkpoint
+
+        try:
+            if run_id in self._handing_off or self._handoff_asked(run_id) is None:
+                return None
+            if self._handoff_agent(run_id) is None:
+                return None
+            if any(
+                e["kind"] == self.HANDOFF_RUN_EVENT
+                for e in self.core.events_for("run", run_id)
+            ):
+                return None
+            return checkpoint.resume_note(summary)
+        except Exception:
+            log.exception("the hand-off check of run %s failed", run_id)
+            return None
+
+    async def _read_diff(self, run: Run) -> Any:
+        """The run's worktree against its base (checkpoint.capture_diff, in
+        a thread). Unreadable: every part "could not read" and a
+        `run.checkpoint_unread` event, never an exception."""
+        from switchboard.workflow import checkpoint
+
+        try:
+            if not run.worktree:
+                raise worktrees.WorktreeError("the run has no worktree")
+            repo = self.config.repo(self.core.get_task(run.task_id).repo)
+            return await asyncio.to_thread(
+                checkpoint.capture_diff, repo, Path(run.worktree), None
+            )
+        except Exception as exc:
+            log.warning("checkpoint of run %s not read: %s", run.id, exc)
+            self.core.record_event(
+                "run", run.id, "run.checkpoint_unread", reason=str(exc)[:300]
+            )
+            return checkpoint.DiffFacts(
+                stat="",
+                status="",
+                diff="",
+                omitted_bytes=0,
+                changed_files=0,
+                unread=("base", "stat", "status", "diff"),
+            )
+
+    def _handoff_plan_path(self, agent: Any) -> str | None:
+        """The approved plan's path when the task's `plan_ref` names this
+        agent; None otherwise, and on any error."""
+        from switchboard.compose import approval
+        from switchboard.compose import records as compose_records
+
+        try:
+            c = compose_records.get(self.core, agent.task_id)
+            if not c.plan_ref:
+                return None
+            ref = approval.parse_ref(self.core, agent.task_id, c.plan_ref)
+            return ref.path if ref.agent_id == agent.agent_id else None
+        except Exception:
+            return None
+
+    async def _context_handoff(self, run_id: str, summary: str, note: str) -> None:
+        """The hand-off (a background task: `turn_finished` runs inside the
+        runtime's reader). Records it, stops the run (`by="core"`, reason
+        `rotate:context`), then starts the agent's next run, whose first
+        prompt is its own prompt and `handoff_checkpoint` (`_start`,
+        `_pending_handoff`). A stopped agent or run gets nothing; a next run
+        that cannot start ends the agent with a Core line. A live run that
+        cannot hand off now (moving, a question pending) goes idle with the
+        turn's summary, as a turn without the note does."""
+        from switchboard.compose import agents as compose_agents
+        from switchboard.compose import notebook
+        from switchboard.workflow import checkpoint
+
+        self._handing_off.add(run_id)
+        try:
+            run = self.core.get_run(run_id)
+            if self._handoff_agent(run_id) is None or run.status in (
+                "done", "stopped", "failed"
+            ):  # fmt: skip
+                return
+            facts = await self._read_diff(run)
+            # after the await: the agent may have been stopped meanwhile
+            run = self.core.get_run(run_id)
+            agent = self._handoff_agent(run_id)
+            if run.status in ("done", "stopped", "failed"):
+                return
+            if (
+                agent is None
+                or run_id in self._moving
+                or self.core.pending_question_for(run_id) is not None
+            ):
+                # still in _handing_off: turn_finished takes the idle path
+                await self.turn_finished(run_id, summary)
+                return
+            asked = self._handoff_asked(run_id) or {}
+            percent = asked.get("percent")
+            generation = self._handoff_generation(agent.agent_id)
+            text = checkpoint.handoff_checkpoint(
+                note=note, diff=facts, plan_path=self._handoff_plan_path(agent)
+            )
+            shown = f"{int(percent)}%" if isinstance(percent, int | float) else "its"
+            with self.core.tx():
+                self.core._event(
+                    "run", run_id, self.HANDOFF_RUN_EVENT, generation=generation,
+                    session_id=run.session_id, note_chars=len(note),
+                )  # fmt: skip
+                self.core._event(
+                    "task", agent.agent_id, self.HANDOFF_TASK_EVENT,
+                    run_id=run_id, generation=generation, percent=percent,
+                    text=text,
+                )  # fmt: skip
+                notebook.core_line_tx(
+                    self.core, agent.task_id,
+                    f"Agent {agent.agent_id} handed off to a fresh session at "
+                    f"{shown} context",
+                )  # fmt: skip
+            await self.stop(run_id, by="core", reason=self.HANDOFF_STOP_REASON)
+            try:
+                await self.start_task(
+                    agent.agent_id, runtime=run.runtime, account=agent.account
+                )
+            except Exception as exc:
+                log.warning("agent %s did not continue: %s", agent.agent_id, exc)
+                await compose_agents._end(
+                    self, self.core, self.config,
+                    compose_agents.records.agent(self.core, agent.agent_id),
+                    self.HANDOFF_FAILED_WHY,
+                )  # fmt: skip
+        except Exception:
+            log.exception("the context hand-off of run %s failed", run_id)
+        finally:
+            self._handing_off.discard(run_id)
+
+    # end 030
+
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
     ) -> dict[str, Any]:
@@ -3322,6 +3564,12 @@ class RunManager:
     async def turn_finished(self, run_id: str, summary: str) -> None:
         if self._closed(run_id):
             return
+        # 030: a turn that ends a context hand-off is not idle (spec §5.2)
+        if (note := self._handoff_note(run_id, summary)) is not None:
+            self._handing_off.add(run_id)
+            self._spawn_helper(self._context_handoff(run_id, summary, note))
+            return
+        # end 030
         self.core.set_run_status(run_id, "idle", summary=summary[:2000])
         # 031 Task 6: a composed agent's idle is its notebook's (B-R9, F15):
         # no plan notice and no run_idle wake; the queue goes on.
@@ -4244,26 +4492,7 @@ class RunManager:
         `run.checkpoint_unread` event, never a failed restart."""
         from switchboard.workflow import checkpoint
 
-        try:
-            if not run.worktree:
-                raise worktrees.WorktreeError("the run has no worktree")
-            repo = self.config.repo(self.core.get_task(run.task_id).repo)
-            facts = await asyncio.to_thread(
-                checkpoint.capture_diff, repo, Path(run.worktree), None
-            )
-        except Exception as exc:
-            log.warning("checkpoint of run %s not read: %s", run.id, exc)
-            self.core.record_event(
-                "run", run.id, "run.checkpoint_unread", reason=str(exc)[:300]
-            )
-            facts = checkpoint.DiffFacts(
-                stat="",
-                status="",
-                diff="",
-                omitted_bytes=0,
-                changed_files=0,
-                unread=("base", "stat", "status", "diff"),
-            )
+        facts = await self._read_diff(run)  # 030: factored out
         prev = checkpoint.previous_session(self.core, run.id)
         return checkpoint.manual_checkpoint(
             cause=cause,

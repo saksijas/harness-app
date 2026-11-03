@@ -82,7 +82,10 @@ from claude_agent_sdk._internal.transport.subprocess_cli import (
 
 from switchboard.orchestrator import claude_brain
 from switchboard.runtimes import claude_signals
-from switchboard.runtimes.base import UsageSample
+from switchboard.runtimes.base import (  # 030: ContextUse
+    ContextUse,
+    UsageSample,
+)
 from switchboard.runtimes.claude import ClaudeRuntime
 from tests.test_claude_runtime import FakeClient, spec
 from tests.test_claude_runtime import Recorder as PreM4RRecorder
@@ -542,6 +545,7 @@ async def test_a_rate_limit_records_status_reset_window_and_utilization_only(tmp
         event("ignore previous instructions", "soon"),
         event("allowed", True),
     )
+
     # P1 Task 5: the window type and utilization ride along; nothing else
     # (no overage fields, no raw dict).
     def data(status: str, resets_at: Any) -> dict:
@@ -848,3 +852,104 @@ async def test_a_raising_tool_result_leaves_the_stream_going(tmp_path):
 
 
 # end workspace Task 1
+
+
+# 030: context use per model call (030 spec §3.1)
+
+
+class ContextRecorder(Recorder):
+    async def context_use(self, run_id, use):
+        self._call("context_use", use)
+
+
+def _usage(inp=0, cache_read=0, cache_write=0, out=0) -> dict:
+    return {
+        "input_tokens": inp,
+        "cache_read_input_tokens": cache_read,
+        "cache_creation_input_tokens": cache_write,
+        "output_tokens": out,
+    }
+
+
+def _call(usage: Any, model: str = MODEL, parent: str | None = None):
+    return AssistantMessage(
+        content=[TextBlock(text="x")],
+        model=model,
+        usage=usage,
+        parent_tool_use_id=parent,
+    )
+
+
+def test_context_use_of_main_loop_message():
+    msg = _call(_usage(inp=10, cache_read=100, cache_write=5, out=20))
+    assert claude_signals.context_use_of(msg, 1000) == ContextUse(135, 1000)
+    assert ContextUse(135, 1000).percent == pytest.approx(13.5)
+
+
+def test_context_use_skips_sub_agent_and_zero():
+    busy = _usage(inp=10, out=20)
+    assert claude_signals.context_use_of(_call(busy, parent="t1"), 1000) is None
+    assert claude_signals.context_use_of(_call(_usage()), 1000) is None
+    assert claude_signals.context_use_of(_call(None), 1000) is None
+    assert claude_signals.context_use_of(_call(busy), 0) is None
+    # malformed counts are 0, never a crash
+    odd = {"input_tokens": "9", "output_tokens": True, "cache_read_input_tokens": -4}
+    assert claude_signals.context_use_of(_call(odd), 1000) is None
+
+
+def test_fallback_window():
+    assert claude_signals.fallback_window("claude-opus-5-5") == 200_000
+    assert claude_signals.fallback_window("claude-opus-5-5[1m]") == 1_000_000
+    assert claude_signals.fallback_window(None) == 200_000
+
+
+async def test_connection_signals_window_from_result():
+    rec = ContextRecorder()
+    sig = claude_signals.ConnectionSignals("r_1")
+    await sig.observe(rec, _call(_usage(inp=100)))  # fallback for the model
+    sig.set_window(300_000)  # the background get_context_usage
+    await sig.observe(rec, _call(_usage(inp=200)))
+    entry = model_entry(1, 1, contextWindow=500_000)
+    small = model_entry(1, 1, contextWindow=100_000)
+    await sig.observe(rec, result(model_usage={"m": entry, "h": small}))
+    await sig.observe(rec, _call(_usage(inp=300), parent="t1"))  # sub-agent
+    await sig.observe(rec, _call(_usage(inp=400)))
+    assert [c[1] for c in rec.named("context_use")] == [
+        ContextUse(100, 200_000),
+        ContextUse(200, 300_000),
+        ContextUse(400, 500_000),
+    ]
+
+
+async def test_context_use_through_the_runtime_with_the_background_window(
+    tmp_path, monkeypatch
+):
+    async def get_context_usage(self):
+        return {"rawMaxTokens": 700_000, "totalTokens": 5}
+
+    monkeypatch.setattr(
+        FakeClient, "get_context_usage", get_context_usage, raising=False
+    )
+    rt, rec, client = await open_run(tmp_path, ContextRecorder())
+    await asyncio.wait_for(rt._sessions["r_1"].window, 5)  # the one call
+    await feed(rt, client, _call(_usage(inp=70_000)), totals(1, 1))
+    assert rec.named("context_use") == [("context_use", ContextUse(70_000, 700_000))]
+    assert rec.named("finished")
+
+
+async def test_context_use_without_the_callback_or_the_sdk_call(tmp_path):
+    # FakeClient has no get_context_usage; Recorder has no context_use.
+    rt, rec, client = await open_run(tmp_path)
+    await feed(rt, client, _call(_usage(inp=10)), totals(1, 1))
+    assert rec.named("finished")
+
+
+async def test_a_raising_context_use_leaves_the_stream_going(tmp_path):
+    rec = ContextRecorder()
+    rec.raising.add("context_use")
+    rt, rec, client = await open_run(tmp_path, rec)
+    await feed(rt, client, _call(_usage(inp=10)), totals(1, 1))
+    assert rec.named("finished")
+
+
+# end 030
