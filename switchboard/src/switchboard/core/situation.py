@@ -344,9 +344,12 @@ def _link(core: Core, task_id: str, kind: str) -> dict[str, str] | None:
     return None
 
 
-def situation(core: Core, task_id: str, now: datetime | None = None) -> dict[str, Any]:
+def situation(
+    core: Core, task_id: str, now: datetime | None = None, config: Any = None
+) -> dict[str, Any]:
     """The card of `task_id` (see the module docstring). NotFound for an
-    unknown task."""
+    unknown task. 050 Task 4: with `config`, the card's actions
+    (core/recovery.actions_for)."""
     from switchboard.workflow import control
     from switchboard.workflow import records as wf_records
 
@@ -395,8 +398,16 @@ def situation(core: Core, task_id: str, now: datetime | None = None) -> dict[str
         "subject_run_id": run.id if run is not None else None,
         "restarted_as": _link(core, task.id, "task.restarted_as"),
         "restarted_from": _link(core, task.id, "task.restarted_from"),
-        "actions": [],
+        "actions": _actions(core, config, task.id),
     }
+
+
+def _actions(core: Core, config: Any, task_id: str) -> list[dict[str, Any]]:
+    if config is None:
+        return []
+    from switchboard.core import recovery
+
+    return recovery.actions_for(core, config, task_id)
 
 
 def pending_run(core: Core, q: Any, fallback: Run | None) -> Run:

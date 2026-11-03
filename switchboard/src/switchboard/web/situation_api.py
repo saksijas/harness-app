@@ -58,4 +58,6 @@ def add_routes(
 
     @router.get("/tasks/{task_id}/situation")
     async def task_situation(task_id: str) -> SituationOut:
-        return SituationOut(**found(situation.situation, core, task_id))
+        return SituationOut(
+            **found(situation.situation, core, task_id, None, manager.config)
+        )
