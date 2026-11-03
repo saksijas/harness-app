@@ -83,7 +83,8 @@ DIGEST_WINDOW = timedelta(hours=24)
 # yolo mode: both name /grants (channels/grants_telegram.py).
 HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
-    "/stop <run_id>, /grants, /watch <PR>, /watches, /new (a new chat session). "
+    "/stop <run_id>, /grants, /watch <PR>, /watches, /new (a new chat session), "
+    "/gate (the 034 checklist). "
     "Answer a question with its buttons or by replying to it."
 )
 NEW_SESSION_TEXT = "New session started. Earlier sessions are in the web chat."  # 051
@@ -1417,9 +1418,40 @@ class TelegramChannel:
                 chat_sessions.new(self.core)
             reply = NEW_SESSION_TEXT
         # end 051 Task 3
+        # 034 Task 4: the gate checklist; `/gate <id> pass|fail [link] [note]`
+        elif name == "/gate":
+            reply = self._gate(arg)
+        # end 034 Task 4
         else:
             reply = HELP
         self._reply(reply)  # Pair Task 3
+
+    # 034 Task 4
+    def _gate(self, arg: str) -> str:
+        """`/gate`: the checklist (`gate.text`, the CLI's form). With an id
+        and pass or fail, a result recorded as the operator via Telegram:
+        an http(s) word after the result is the evidence link, the rest the
+        note."""
+        from switchboard.core import gate
+
+        if not arg:
+            return f"{gate.text(self.core)}\n{gate.RECORD_HINT}"
+        check, _, rest = arg.partition(" ")
+        result, _, rest = rest.strip().partition(" ")
+        link, note = None, rest.strip()
+        first, _, after = note.partition(" ")
+        if first.lower().startswith(("http://", "https://")):
+            link, note = first, after.strip()
+        try:
+            r = gate.record(
+                self.core, check, result, note=note, evidence_url=link,
+                by="operator", via="telegram",
+            )  # fmt: skip
+        except gate.GateError as exc:
+            return f"Not recorded: {exc}.\n{gate.RECORD_HINT}"
+        return f"Recorded {r.check_id}: {r.result}.\n{gate.text(self.core)}"
+
+    # end 034 Task 4
 
     # P2c Task 5
     def _post_proposal(self, helper_id: str) -> None:

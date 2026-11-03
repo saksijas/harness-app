@@ -164,3 +164,40 @@ def record(
         "SELECT * FROM gate_results WHERE id = ?", (row_id,)
     ).fetchone()
     return _result(row)
+
+
+# 034 Task 4: the one text form (CLI `switchboard gate`, Telegram `/gate`)
+MARK = {"pass": "✓", "fail": "✗", None: "·"}
+RECORD_HINT = "Record: /gate <id> pass|fail [link] [note]"
+
+
+def text(core: Core) -> str:
+    """The gate as plain text: k/n, one line per check, the interrupts."""
+    from switchboard.core import interrupts
+
+    v = view(core)
+    head = "passed" if v.passes else "not passed"
+    lines = [f"Gate {v.passed}/{v.total} ({head})"]
+    for c in v.checks:
+        r = c.latest
+        if r is None:
+            lines.append(f"{MARK[None]} {c.id} {c.title}: not recorded")
+            continue
+        when = r.recorded_at[:16].replace("T", " ")
+        line = f"{MARK[r.result]} {c.id} {c.title}: {r.result}, {when} UTC"
+        line += f" by {r.by} via {r.via}"
+        if r.evidence_url:
+            line += f", {r.evidence_url}"
+        if r.note:
+            line += f" ({r.note})"
+        lines.append(line)
+    n = interrupts.per_day(core)
+    week = " ".join(str(d.count) for d in n.days)
+    lines.append(
+        f"Interrupts today: {n.today} (target ≤ {n.target}). "
+        f"Last {len(n.days)} days, oldest first: {week}"
+    )
+    return "\n".join(lines)
+
+
+# end 034 Task 4
