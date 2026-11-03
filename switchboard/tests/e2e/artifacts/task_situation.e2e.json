@@ -1,0 +1,23 @@
+{
+  "worlds": {
+    "failed_manual_run": [
+      {
+        "command": "uv run pytest -q",
+        "doing_now": "Waiting for your answer: what to do about it (failed)",
+        "exit_code": 1,
+        "step": "1 a failed manual run's card",
+        "text": "Failed: the agent process crashed (the CLI exited with 1)"
+      }
+    ],
+    "who_stopped_it": [
+      {
+        "step": "1 three stops, three names",
+        "texts": [
+          "Stopped by you",
+          "Stopped by the orchestrator",
+          "Stopped by Switchboard"
+        ]
+      }
+    ]
+  }
+}

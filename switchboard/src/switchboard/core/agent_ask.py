@@ -45,6 +45,11 @@ GIT_TIMEOUT_S = 10.0
 ASK_TIMEOUT_S = 120.0
 MAX_TOKENS = 2000
 ASK_KINDS = ("ask", "explain")
+# 050 Task 2: the card's Explain (spec §5)
+EXPLAIN_QUESTION = (
+    "In five lines: what was this agent doing, what went wrong, and what "
+    "would fix it?"
+)
 LABEL_MAX = 80
 
 SYSTEM_PROMPT = (
