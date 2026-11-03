@@ -20,6 +20,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - <!-- 048 -->[5d. Agents: every agent, Ask, and the terminal look](#5d-agents-every-agent-ask-and-the-terminal-look)<!-- end 048 -->
    - <!-- 050 -->[5e. Every task explains itself: Retry, Resume, Start over](#5e-every-task-explains-itself-retry-resume-start-over)<!-- end 050 -->
    - <!-- 034 -->[5f. The 034 gate and interrupts per day](#5f-the-034-gate-and-interrupts-per-day)<!-- end 034 -->
+   - <!-- 052 -->[5g. Fleet rules: Switchboard runs under crew](#5g-fleet-rules-switchboard-runs-under-crew)<!-- end 052 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1197,6 +1198,32 @@ Each is counted once by its gate key, on the UTC day it was first recorded. This
 **The Home tile** (Gate, above Capacity) shows "Gate k/n" (or "Gate passed"), today's interrupts against the target, and the last 7 days, with any day over the target marked. Its link opens the Gate tab, which lists each check with how to check it, its latest result and a form to record. 054's scorecard will read this gate as k/n.
 <!-- end 034 -->
 
+## 5g. Fleet rules: Switchboard runs under crew
+
+<!-- 052 -->
+crew (the standalone `saksijas/crew` repo) enforces the fleet rules: drain, stop-all, a WIP cap per lane, the captain list for risky PRs, and reason-coded stops. Switchboard does not build these rules itself; it runs under crew through a thin adapter that calls the `crew` CLI. Spec: `docs/superpowers/specs/2026-11-03-052-crew-adapter-design.md`. Plan: `docs/superpowers/plans/2026-11-03-052-plan.md`.
+
+**Off by default.** `crew: {enabled: false, bin: /abs/path/crew, timeout_s: 5, home: null}` in `switchboard.yaml`. With it off, nothing calls crew and nothing changes. `switchboard doctor` prints a `crew` line: `off`, `crew 0.1.0 at <bin>`, or why crew cannot run.
+
+**The adapter** (`core/crew.py`) runs `bin` with argv and no shell, cwd `/`, killed after `timeout_s`, with only `PATH`, `HOME`, `GH_CONFIG_DIR`, `CREW_HOME` and `CREW_SESSION` in its environment. crew v1 prints text, so the adapter parses `crew status` (drain, stop-all, sessions with `WIP n/cap`, the captain queue). Exit 2 (`crew: <reason>`) is a refusal; anything else, a timeout or text it cannot read means crew is unavailable. **Gated actions fail closed** (a start, a join, a claim: nothing starts while crew is on and unreadable), **reads and stops fail open** (Home shows "crew unavailable"; a stop is retried by the tick).
+
+**Sessions and stops** (`core/crew_link.py`, migration 36 `crew_sessions`):
+- every run `RunManager` starts joins crew (`crew join --no-install`: crew's hook is never put in Switchboard's worktrees), as `builder` for a build capability and `reviewer` otherwise, on the run's account. A task with a GitHub issue claims it on the run's branch;
+- when a run ends or fails, Core sends `crew stop --reason <code>`, from the run's terminal `run.status` event: `done`; `rotate:context` (030); `stale` (a stall); `limit` (a usage limit); `manual` (stopped by the operator or the orchestrator); `error:<kind>` otherwise. `stop` and `failed` send it at once; the daemon tick sends any other (step closes, caps, stall stops) and retries one crew did not take.
+
+**Gates.** Before work starts, one `crew status` read checks stop-all, then drain, then the lane's WIP (claims summed over the live sessions with the same role and account, against crew's cap). The refusal is a plain reason:
+- a start (`start_run`, the API, compose's agents) gets it as its error, for example `WIP cap: 2 PRs waiting (builder on main, cap 2): review or restack one`;
+- the queue waits whole under drain or stop-all (nothing is parked), and a WIP refusal leaves that task queued;
+- `spawn_agent` returns `no agent spawned: <reason>` before any record (the lane's WIP needs the account, so a WIP refusal comes from the start: `agent tN could not start: WIP cap: …`);
+- `request_agent` tells the asking agent `No helper started: <reason>`.
+
+When Core opens a composed task's PR it calls `crew ready <n>` as the session of the run on that branch (a note in the result). Merges are not automated: auto-merge waits for 035 and CI.
+
+**Controls**, on the operator's own action only: Home's Fleet section (Drain with an optional reason, Undrain, Stop all with a confirm, Lift stop-all), Telegram `/drain [reason]`, `/undrain`, `/stopall`, `/stopall off`, and the orchestrator's user-wake tools `crew_drain`, `crew_undrain`, `crew_stop_all` (audited as `operator_ask.acted`; the orchestrator cannot lift stop-all). Each is a `crew.control` event (who, via). Stop-all interrupts every running run, and while it is on only the operator's own messages reach a run. A stop-all turned on from the operator's shell is noticed by the tick, which interrupts once per episode.
+
+**The captain queue** on Home lists the PRs crew wants the captain to land, in crew's order (migrations by number, stacks bottom up, the rest), each with crew's reason (`GET /api/crew`, every 15 s).
+<!-- end 052 -->
+
 ---
 
 ## 6. Safety: the Rule of Two
@@ -1516,7 +1543,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 -->now version 35<!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 -->now version 36<!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |

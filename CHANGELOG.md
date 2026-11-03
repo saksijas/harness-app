@@ -8,6 +8,15 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Switchboard runs under crew (052).** Off by default (`crew: {enabled, bin, timeout_s,
+  home}`; doctor reports crew's version). With it on, every run joins crew as a session, starts,
+  compose spawns and helper requests ask crew first (drain, stop-all, the lane's WIP cap; a
+  refusal is a plain reason, crew down refuses), every stop and failure sends crew its reason
+  code (`done`, `rotate:context`, `stale`, `limit`, `manual`, `error:<kind>`), and a PR Core
+  opens is marked `crew ready`. Drain, Undrain and Stop all are on Home (with crew's captain
+  queue), Telegram (`/drain`, `/undrain`, `/stopall`) and the orchestrator (`crew_drain`,
+  `crew_undrain`, `crew_stop_all`, on your own message only). Stop-all interrupts every running
+  run. Merges stay manual. Migration 36.
 - **The 034 gate and interrupts per day (034).** Switchboard keeps the gate's eight live checks
   (034's six plus 030's L1 and L3), each with pass or fail, a note, an evidence link, who and
   when. You record them on Home's new Gate tab, with Telegram `/gate`, or by telling the

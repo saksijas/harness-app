@@ -63,7 +63,7 @@ One check, `CrewLink.refusal(role, account)`, from one `crew status` read: stop-
 
 - **RunManager starts:** in `_start`, after the account is chosen, before any worktree or run. A refusal raises `CrewRefused` (a `RuntimeUnavailable`), so every existing caller shows the text: the orchestrator's `start_run`, the API's 409, compose's `spawn` ("agent X could not start: …").
 - **The queue:** `pump_queue` reads the gate once first; drain or stop-all hold the whole queue (nothing parked). A per-task `CrewRefused` leaves the task queued and skips it this tick.
-- **Compose spawns:** `spawn_agent` checks first and returns `no agent spawned: <reason>` as a tool error, before any record.
+- **Compose spawns:** `spawn_agent` checks first and returns `no agent spawned: <reason>` as a tool error, before any record. The lane's WIP needs the account, which is chosen at the start, so a WIP refusal arrives from the start as `agent tN could not start: WIP cap: …` (the agent is recorded and ended "could not start").
 - **Helper requests:** `request_agent` checks first and tells the asking agent `No helper started: <reason>`.
 - **PRs:** after Core opens a composed task's PR (`compose/publish.open_pr`), Core calls `crew ready <n>` with the session of the task's run on that branch (fail open: the result carries `crew: <note>`). Merges are **not** automated (auto-merge waits for 035 and CI). The Home captain queue shows whether crew lists a PR.
 
@@ -84,7 +84,7 @@ One check, `CrewLink.refusal(role, account)`, from one `crew status` read: stop-
 - D4. crew counts WIP per session, and a fresh run's session holds no claims. So the WIP cap is checked **per lane** (role + account) by summing the WIP of live sessions in `crew status`, and through `crew claim` for issue tasks. Only issue tasks hold claims, so only they count toward WIP.
 - D5. Roles: `build` → `builder`, every other capability → `reviewer`. Switchboard never joins as `captain`.
 - D6. The reason-code table above; an unknown core stop is `done` only for the listed reasons, otherwise `error:<reason>`.
-- D7. A failed run gets its stop (`error:…`, `limit`, `stale`) even if it is retried later in the same run; the retried run is not re-joined.
+- D7. A failed run gets its stop (`error:…`, `limit`, `stale`) at the failure, from its `failed` event, even while it waits on its failure question or is retried later in the same run; the retried run is not re-joined.
 - D8. Stop-all lifted only by the operator (Home, Telegram, shell), never by the orchestrator.
 - D9. `crew ready` only from compose's `open_pr` (the one place Core opens a PR for a run's branch). Docs PRs have no run session and are skipped.
 - D10. The Fleet section polls `GET /api/crew` every 15 s, and every control refetches it.

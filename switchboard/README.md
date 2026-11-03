@@ -1247,6 +1247,10 @@ last 7 days). `/gate <id> pass|fail [link] [note]` records a result as you (a pa
 the link). The same checklist is Home's Gate tab and `switchboard gate`; see
 HOW-IT-WORKS §5f.
 
+052 adds crew's controls, when `crew.enabled` is on: `/drain [reason]` (nothing new starts),
+`/undrain`, `/stopall` (every running run is interrupted; nothing starts) and `/stopall off`.
+The same controls and crew's captain queue are Home's Fleet section; see HOW-IT-WORKS §5g.
+
 ## Dashboard
 
 The dashboard (`/app/`; `/` redirects there once it is built) follows the device's light or
