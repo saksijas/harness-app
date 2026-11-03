@@ -105,7 +105,8 @@ export type IconName =
   | "x" // P2e Task 3
   | "info" | "copy" | "pr" | "merged" | "back" // P2e Task 4
   | "feed" | "issues" | "worktree" | "more" // Pair Task 25
-  | "workspace"; // workspace Task 5
+  | "workspace" // workspace Task 5
+  | "lightbulb"; // nav reorganize: Jam
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -163,6 +164,14 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
         </Icon>
       );
     // end Pair Task 25
+    // nav reorganize: Jam's lightbulb
+    case "lightbulb":
+      return (
+        <Icon size={size}>
+          <path d="M9 18h6M10 21h4" />
+          <path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" />
+        </Icon>
+      );
     // workspace Task 5: a tree pane beside a wide one
     case "workspace":
       return (

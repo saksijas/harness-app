@@ -3,7 +3,8 @@ import { AppShell } from "./components/AppShell"; // repolish Task 4
 import { ChatPage } from "./pages/ChatPage"; // chat-agents
 import { PlanPage } from "./pages/PlanPage"; // M4 Task 19
 import { QuestionPage } from "./pages/Questions";
-import { Home } from "./pages/Home"; // P2e Task 5
+import { HomeTabs } from "./pages/HomeTabs"; // nav reorganize
+import { AgentsLayout } from "./pages/AgentsLayout"; // nav reorganize
 import { Tasks } from "./pages/Tasks"; // P2e Task 5
 import { Issues } from "./pages/Issues"; // Pair Task 22
 import { RunDetail } from "./pages/RunDetail";
@@ -22,7 +23,6 @@ import { StackReviewPage } from "./pages/StackReviewPage"; // M4b Task 16
 import { ReportPage } from "./pages/ReportPage"; // P1 Task 10
 import { TaskDetail } from "./pages/TaskDetail";
 import { Worktrees } from "./pages/Worktrees"; // Pair Task 23
-import { Feed } from "./pages/Feed"; // Pair Task 21
 import { Workspace } from "./pages/Workspace"; // workspace Task 5
 import { Jam } from "./pages/Jam"; // 047 Task 8
 
@@ -32,44 +32,37 @@ function Redirect({ to }: { to: string }) {
   return <Navigate replace to={`${to}${search}${hash}`} />;
 }
 
-// P2e Task 5: /agents -> /tasks?view=moving, keeping any other query and the hash
-function ToTasksMoving() {
-  const { search, hash } = useLocation();
-  const params = new URLSearchParams(search);
-  params.set("view", "moving");
-  return <Navigate replace to={`/tasks?${params.toString()}${hash}`} />;
-}
-
 export function App() {
   return (
     <AppShell>
       <Routes>
         {/* P2e Task 5: Home · Tasks · Chat · Settings; the old places redirect */}
-        <Route path="/" element={<Home />} />
-        <Route path="/tasks" element={<Tasks />} />
+        <Route path="/" element={<HomeTabs />} /> {/* nav reorganize: Needs you · Activity */}
         <Route path="/chat" element={<ChatPage />} />
-        <Route path="/issues" element={<Issues />} /> {/* Pair Task 22 */}
-        <Route path="/worktrees" element={<Worktrees />} /> {/* Pair Task 23 */}
-        <Route path="/feed" element={<Feed />} /> {/* Pair Task 21 */}
-        {/* workspace Task 5 */}
-        <Route path="/workspace" element={<Workspace />} />
-        <Route path="/workspace/s/:runId" element={<Workspace />} />
-        <Route path="/workspace/w/:key" element={<Workspace />} />
-        {/* end workspace Task 5 */}
+        <Route path="/feed" element={<Redirect to="/?view=activity" />} />
+        {/* nav reorganize: Agents tabs wrap every task, session, worktree and issue page */}
+        <Route element={<AgentsLayout />}>
+          <Route path="/agents" element={<Tasks />} />
+          <Route path="/tasks" element={<Tasks />} />
+          <Route path="/issues" element={<Issues />} />
+          <Route path="/worktrees" element={<Worktrees />} />
+          <Route path="/workspace" element={<Workspace />} />
+          <Route path="/workspace/s/:runId" element={<Workspace />} />
+          <Route path="/workspace/w/:key" element={<Workspace />} />
+          <Route path="/runs/:runId" element={<RunDetail />} />
+          <Route path="/tasks/:taskId" element={<TaskDetail />} />
+          <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
+          <Route path="/tasks/:taskId/report" element={<ReportPage />} /> {/* P1 Task 10 */}
+          <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
+        </Route>
         {/* 047 Task 8: Jam, two panes (a new jam, or a stored one) */}
         <Route path="/jam" element={<Jam />} />
         <Route path="/jam/:jamId" element={<Jam />} />
         <Route path="/inbox" element={<Redirect to="/" />} />
-        <Route path="/agents" element={<ToTasksMoving />} />
         <Route path="/questions" element={<Redirect to="/" />} />
         {/* end P2e Task 5 */}
         <Route path="/questions/:questionId" element={<QuestionPage />} />
-        <Route path="/runs/:runId" element={<RunDetail />} />
-        <Route path="/tasks/new" element={<Home />} /> {/* repolish Task 6; P2e Task 5: the sheet opens over Home */}
-        <Route path="/tasks/:taskId" element={<TaskDetail />} />
-        <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
-<Route path="/tasks/:taskId/report" element={<ReportPage />} /> {/* P1 Task 10 */}
-        <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
+        <Route path="/tasks/new" element={<HomeTabs />} /> {/* repolish Task 6; P2e Task 5: the sheet opens over Home */}
         <Route path="/improve" element={<Redirect to="/settings/improve" />} /> {/* P5a Task 8 */}
         <Route path="/personas" element={<Redirect to="/settings/agents" />} />
         {/* P2e Task 9 */}
