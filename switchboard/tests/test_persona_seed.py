@@ -35,6 +35,10 @@ def test_the_committed_seed_is_valid_and_has_the_four_presets() -> None:
     assert by_key["planner"].capability == "read_only"
     assert by_key["planner"].role == "plan"
     assert by_key["builder"].capability == "build"
+    # builders decide: the Builder makes routine choices itself
+    builder = " ".join(by_key["builder"].instructions.split())
+    assert "Decide routine choices yourself" in builder
+    assert "ask only for scope, risk, money or taste" in builder
     assert by_key["reviewer"].runtime == "codex" and by_key["reviewer"].plugins == []
     assert by_key["stack_reviewer"].role == "review_stack"
     assert all(s.model is None for s in by_key.values())  # runtime default

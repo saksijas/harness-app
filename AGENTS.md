@@ -35,6 +35,38 @@ artifacts are still committed; regenerate the ones your change touches with
 `SWITCHBOARD_UPDATE_ARTIFACTS=1`.
 <!-- end CI touched tier -->
 
+<!-- builder decisions -->
+## Decisions you make yourself
+
+Default rule: when a choice can be undone, sits inside the brief and has a
+repo convention or an obvious safest option, make it, record it under
+**Decisions** in your report (and in your notes), and carry on. Do not ask.
+
+- **A suite you cannot run locally** (the Playwright suites, the full suite,
+  `tests/live/`): run the touched tier and list in your report the suites you
+  did not run and why. CI is manual-only (`gh workflow run ci`) and the
+  operator starts it; touched-tier exit 3 (escalated) is a line in your
+  report, not a question.
+- **Test fallout from a removal the brief asks for:** delete the removed
+  feature's own tests and artifacts; port the tests of surviving features to
+  the replacement world (`ComposeWorld`, `m4_harness.history_delivered`,
+  `m4_harness.kind_step`); regenerate the artifacts you touch with
+  `SWITCHBOARD_UPDATE_ARTIFACTS=1`. If the fallout is far larger than the
+  brief expects, send the orchestrator a proposed split (what lands now,
+  what follows) and keep going on the first part.
+- **A review finding outside the brief:** fix it if your change caused it,
+  or if the fix is small and in files you already touch. Otherwise record it
+  as a follow-up in your report (file, risk, suggested fix). Raise it as a
+  question only when shipping without the fix is a real risk.
+- **Compat and shape choices** (a shim or a clean removal, migrating
+  history rows or keeping them, fences): follow the nearest existing
+  convention and name the precedent you followed.
+
+Ask only to change what the brief asks for, for security or data-loss risk,
+an irreversible step, money, or UI and wording taste. Every question carries
+your recommended option and what you will do if nobody answers.
+<!-- end builder decisions -->
+
 ## Parallel execution (milestone builds)
 
 - **Run unblocked tasks in parallel:** run every task whose own dependencies have merged at once, each in its own worktree. Overlap milestones when the earlier one's remaining work doesn't touch the same files.

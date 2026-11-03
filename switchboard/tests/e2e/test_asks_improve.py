@@ -30,6 +30,12 @@ Ways the asks check can fail, written before the code:
    cannot be started (031 Task 14: a takeover is a composed task's turn-cap
    stop; Deliver's review-cycle cap went with it);
 9. the migration that adds `asks` to the findings table loses a row.
+
+builders decide (spec 2026-11-02, change 5), before the code:
+10. a composed ask the orchestrator raised for an agent counts under no
+    role, or under the role the orchestrator's words name, not the agent's
+    own capability; an ask naming an agent of another task (or none at all)
+    is stored; an ask without an agent stops counting as it did.
 """
 
 import json
@@ -644,6 +650,48 @@ def test_composed_asks_become_an_idea(tmp_path, monkeypatch):
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "composed_ask")
+
+
+# builders decide: an ask for an agent counts under the agent's capability
+def test_composed_asks_name_the_asking_agent(tmp_path, monkeypatch):
+    w = AsksComposeWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        tasks = [w.open_composed(f"Drop {i}", f"Remove flow {i}") for i in range(3)]
+        builders = [w.spawn(t, "build", "claude") for t in tasks]
+        refused = w.brain_user_wake(
+            f"ask about {tasks[0]}",
+            calls=[("ask_operator", {"task": tasks[0], "question": "Split it?",
+                                     "options": ["Yes", "No"],
+                                     "agent": builders[1]})],
+        )  # fmt: skip
+        assert refused["is_error"], refused
+        assert "is not an agent of" in refused["result"], refused
+        assert w.rows("SELECT id FROM questions") == []
+        for t, ag in zip(tasks, builders, strict=True):
+            qid = open_ask(w, t, agent=ag)
+            body = w.call(w.core.get_question, qid).body
+            assert (body["agent"], body["capability"]) == (ag, "build"), body
+            r = w.answer(qid, {"action": "answer", "choice": "OAuth"})
+            assert r.status_code == 200, r.text
+        w.run_job("improve_asks")
+        [f] = w.asks_findings()
+        assert f["title"] == (
+            "You answered 3 questions from build agents of composed tasks on app"
+        )
+        assert evidence(f)["cluster"] == "decision" and evidence(f)["tasks"] == 3
+        w.record(
+            "1 three asks for build agents: one idea under build agents; "
+            "an agent of another task refused",
+            refused=refused["result"],
+            finding=view(f),
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "composed_ask_agent")
+
+
+# end builders decide
 
 
 def test_composed_stops_at_the_turn_cap(tmp_path, monkeypatch):

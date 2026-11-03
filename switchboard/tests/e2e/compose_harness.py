@@ -1264,13 +1264,14 @@ def at_work(w: ComposeWorld, agent: str) -> None:
 # end 031 Task 8 fix
 
 
-def open_ask(w: ComposeWorld, t: str) -> str:
-    """An open ask_operator question on the task; its id."""
-    got = w.brain_user_wake(
-        f"ask about {t}",
-        calls=[("ask_operator", {"task": t, "question": "OAuth or magic link?",
-                                 "options": ["OAuth", "Magic link"]})],
-    )  # fmt: skip
+def open_ask(w: ComposeWorld, t: str, agent: str | None = None) -> str:
+    """An open ask_operator question on the task (for `agent`, when given);
+    its id."""
+    args = {"task": t, "question": "OAuth or magic link?",
+            "options": ["OAuth", "Magic link"]}  # fmt: skip
+    if agent is not None:  # builders decide
+        args["agent"] = agent
+    got = w.brain_user_wake(f"ask about {t}", calls=[("ask_operator", args)])
     assert not got["is_error"], got
     return got["result"].removeprefix("asked: ")
 

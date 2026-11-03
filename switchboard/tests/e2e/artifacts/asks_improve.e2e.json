@@ -21,6 +21,23 @@
         "title": "Fix 0"
       }
     ],
+    "composed_ask_agent": [
+      {
+        "finding": {
+          "cluster": "decision",
+          "count": 3,
+          "heads": [],
+          "kind": "idea",
+          "labelled": null,
+          "offer": null,
+          "state": "new",
+          "tasks": 3,
+          "title": "You answered 3 questions from build agents of composed tasks on app"
+        },
+        "refused": "t1 is not an agent of t2",
+        "step": "1 three asks for build agents: one idea under build agents; an agent of another task refused"
+      }
+    ],
     "composed_cap": [
       {
         "answers": [
