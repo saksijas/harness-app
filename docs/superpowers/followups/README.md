@@ -17,7 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 048, 050, 049, then 028, 030, 034 (051 in its spec PR) | M to L | 047 shipped; one item at a time |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 050, 049, 028, 030, 053, 034 (the gate), 052, 054 | M to L | 047, 051, 048 and the nav shipped; one item at a time |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 028, 029, 030, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 028, 029, 030 idea |
@@ -50,7 +50,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 ## Order
 
-0. **Next up (operator, 2026-11-03):** 047 Jam shipped (PRs #139–#142); then 048 (Agents tab and terminal look), then 050 (every task explains itself and can be restarted), then 049 (install MCPs from chat), then 028, 030 and 034 from phase 4. The rest of the order below still applies after these.
+0. **Next up (operator, 2026-11-03):** 047 Jam, 051 chat sessions, the nav reorganization and 048 Agents shipped. Then 050 (every task explains itself and can be restarted), 049 (install MCPs from chat), 028 and 030, then 053 (make the failing Look specs pass). After that, **034 is the gate**: its live checks must pass before any more autonomy. Then 052 (Switchboard runs under crew) and 054 (the protocol loop), and only then does Switchboard build Phase 4 onward itself across the operator's accounts. The rest of the order below still applies after these.
 1. **Phase 0**, in parallel with anything: it is the operator running checklists.
 2. **Phases 1, 2 and 3** have shipped (isolation, capacity, cost check and the work report; the PR watcher, GitHub issues intake and the UI overhaul; the evals); Phase 2c, helper agents, ships in the Phase 2c PR. Start at **phase 4**.
 3. **Phase 3** is the measuring stick: phases 4 and 5 change prompts and models, and 008 (shipped) judges them.
@@ -77,28 +77,11 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [048](#048--an-agents-tab-for-every-agent-and-a-terminal-look-for-every-chat) | An Agents tab for every agent, and a terminal look for every chat | idea | M to L | 047 (its Jam agent gets a slot) |
 | [050](#050--every-task-explains-itself-and-can-be-retried-or-started-over) | Every task explains itself and can be retried or started over | idea | M | 048 (the agent view) |
+| [053](#053--make-the-failing-look-specs-pass) | Make the failing Look specs pass (tier 2: CI and stage health) | idea | S to M | none |
+| [052](#052--fleet-rules-for-switchboard-built-work) | Fleet rules for Switchboard-built work: Switchboard runs under crew | idea | S to M | crew v1 (saksijas/crew), 034 gate |
+| [054](#054--protocol-loop-switchboard-measures-tunes-and-versions-its-own-rules) | Protocol loop: Switchboard measures, tunes and versions its own rules | idea | M | 052, 034 gate, 008 evals |
 | [049](#049--install-an-mcp-server-from-chat) | Install an MCP server from chat | idea | M | M4S MCP pins (shipped), 012 later |
-
-### 048 — An Agents tab for every agent, and a terminal look for every chat
-
-**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M to L.
-
-**Problem.** In the operator's words: *"I wanna be able to open agents and read properly what they are doing. Each agent that we spin up should have its slot in 'agents' and I can click and see what they are doing so I can ask questions or something. And entire chat system should be like terminal."* The Workspace tree (shipped, `web/workspace_api.py`) is built from worktrees, so only agents with a task worktree appear. Missing today: the orchestrator, review, research and test helpers, the PR-watch judge, the Miner, eval runs, and 047's jam agent.
-
-**Idea.**
-- An **Agents** tab: one flat list of every run Switchboard starts, live first, then recent. Each row shows role, repo and task, account, state dot (the `session_state` word), age and last line. Filters: role, repo, state. A run registers itself when it starts, so a new kind of agent gets a slot with no UI work.
-- Clicking a row opens the existing live transcript (`/runs/{id}/transcript/stream`) with two composer modes:
-  - **Ask**: a read-only side session that gets the agent's transcript and worktree and answers; the running agent is not touched;
-  - **Steer**: today's `/runs/{id}/send`, marked as changing what the agent does.
-- **Terminal look** for the Orchestrator chat, Jam and agent views: monospace, Claude Code style `●` messages, tool lines and bordered tables, a `❯` prompt. This reverses the 2026-10-20 choice of the hybrid style (the [CLI-style spec](../specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md) rejected full terminal as hard to read on a phone). Default until the operator says otherwise: terminal on desktop, hybrid on a phone, with a setting to pick either everywhere.
-
-**Done looks like.** Every agent started during a composed delivery, a helper request, a PR-watch check and a jam shows up in Agents within a second of starting. Asking one "what are you doing and why?" answers without a new turn in its own session.
-
-**Open questions.**
-- Ask costs an extra session per question. Cap it, or charge it to the asked agent's account?
-- Which runs are too small to list (the tool-less Haiku judge)? List them collapsed under "short runs"?
 
 ### 050 — Every task explains itself and can be retried or started over
 
@@ -119,6 +102,93 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 **Open questions.**
 - Start over: keep the approved plan, or re-plan from the brief? (Default: ask, with "keep the plan" first.)
 - Retry limit per task before it asks the operator (default 3)?
+
+### 053 — Make the failing Look specs pass
+
+**Status:** idea. **Added:** 2026-11-03. **Effort:** S to M. **Tier 2** (in the crew-protocol sense: it protects CI and stage health), so it ranks above any new feature.
+
+**Problem.** About 22 Look (Playwright) checks fail on main and have been treated as notes by every build today: `look-chat` (desktop permission rows), `look-cli-chat`, `look-workspace` (a `runs.id` UNIQUE error in the test world), `look-card`, `look-wide`, and an axe rule on scrollable markdown tables. A red suite that everyone has learned to ignore hides real regressions.
+
+**Done looks like.** Every Look spec passes on main at phone and desktop width, in light and dark. A known flake is fixed, not skipped.
+
+### 052 — Fleet rules for Switchboard-built work
+
+**Status:** idea. **Added:** 2026-11-03, by the operator, after reading another team's crew protocol (protocol 8: one ranked list, fix findings in the PR, builders self-merge green work with a merge captain for risky changes, a supervisor that sizes the fleet, reason-coded stops, drain and stop-everything controls). **Effort:** M. **Order:** after the 034 gate, before Switchboard builds Phase 4 onward unattended.
+
+**Problem.** From Phase 4 on, Switchboard builds its own roadmap across three accounts. Today's single-session run showed what goes wrong without fleet rules:
+- migration numbers collided (30, 31, 32);
+- stacked PRs needed restacking after squash merges;
+- stacks three deep waited on the operator's merges;
+- follow-ups pile up as "leftovers" items (019–027) instead of being fixed in the PR.
+
+Switchboard can pause one delivery (`pause_delivery`), but it has no global drain and no stop-everything control.
+
+**Decision (operator, 2026-11-03): Switchboard uses crew.** The engine is the standalone private repo `saksijas/crew` ([spec PR crew#1](https://github.com/saksijas/crew/pull/1)): a `crew` CLI, Claude Code PreToolUse hooks, SQLite, `gh`, a `crew tick` supervisor, knob trials and rule proposals. 052 no longer builds these rules inside Switchboard. Switchboard **runs under crew** instead:
+- its builder, reviewer and helper sessions join crew;
+- Core asks crew before it claims, publishes or merges;
+- 050's stop records carry crew's reason codes;
+- `drain` and `stop-all` from crew are honoured by RunManager and the compose engine.
+
+What stays in Switchboard is only the adapter. The rules below are what crew enforces.
+
+**Idea.** Take the protocol's rules, not its format: each rule is a Core check, not a paragraph agents are trusted to follow.
+1. **Drain and stop-everything.** `drain` finishes running turns and starts nothing new. `stop all` interrupts every run at once. Both are on the dashboard, Telegram and orchestrator tools, and only on the operator's own message. Every start, claim and merge checks them first.
+2. **WIP cap per lane.** A builder with two of its own PRs waiting for a verdict or a merge starts nothing new. It reviews or restacks instead.
+3. **Merge rules.** A green, approved, low-risk PR auto-merges, with the approval at its head and every finding rechecked. A **captain list** always goes to the operator or the main session: a migration, a security path (`security/`, the guards, tool pins), a stack, a change to `orchestrator/tools.py` or `core/runs.py`, and a production delete. Migrations land in number order as one chain. *Self-merge needs a trustworthy gate: 035's fast suite, or CI back on.*
+4. **Fix findings in the PR.** A review finding is fixed in the same PR as a delta at a SHA and rechecked. A new item is filed only when the fix needs the operator's ruling, a migration or a contract change. A parent has at most 4 open children.
+5. **Reason-coded stops.** Every stop carries a code: `limit`, `duplicate`, `stale`, `done`, `error`, `rotate:context` (030), `manual` or `off`. Each code has its own restart rule. This builds on 050's record of who stopped a run and why.
+6. **Stale and orphaned work.** A claimed item with no PR for a working day goes back to the queue. An approved PR whose author run has been silent for 4 hours is adopted by another builder.
+7. **One ranked list.** Items are ranked by whether they fix a failing check (tier 1), protect a passing check or CI health (tier 2), or are feature work (tier 3). A check that passed yesterday and fails today goes to the top the same day.
+
+**Done looks like.** An E2E world with three builders on two accounts:
+- the WIP cap holds;
+- a migration PR waits for the captain;
+- a green low-risk PR auto-merges;
+- `drain` stops new starts within one tick, and `stop all` interrupts every run;
+- a stale claim returns to the queue;
+- every stop in the transcript carries a reason code.
+
+**Open questions.**
+- Auto-merge before 035, behind a local "touched plus named suites" gate, or only after it?
+- Is the main session (an interactive Claude Code session) an allowed captain, or the operator only?
+
+### 054 — Protocol loop: Switchboard measures, tunes and versions its own rules
+
+**Status:** idea. **Added:** 2026-11-03, by the operator. **Effort:** M. **Order:** after 052, before Switchboard builds Phase 4. **Engine:** crew (052).
+
+**Problem.** Phase 5a makes Switchboard *more efficient*: the Miner, the UX reviewer, Scout and the bucket list. Nothing checks whether it gets *closer to done*, and no setting is ever revisited once chosen. On 2026-11-03 the builds chose dozens of defaults that nobody will look at again:
+- 048: the Ask cap of 40 a day and the Sonnet ask model;
+- 050: the retry limit of 3;
+- 030: the 60% hand-off point;
+- the stall minutes;
+- `max_concurrent_runs: 2`;
+- the review model and the helper caps.
+
+The ledger's lessons (the touched tier selecting 340 files, migration collisions, estimates written after the build started) stay prose that nobody acts on.
+
+**Idea** (the Switchboard side; crew provides the engine):
+1. **Scorecard.** Every day, from Core data only:
+   - **the gate as k/n:** 034's live checks plus "tests and Look specs green on main";
+   - fix rounds per delivery;
+   - review findings by class;
+   - restacks and conflicts;
+   - stops by reason code;
+   - interrupts per day (034);
+   - tokens per merged PR;
+   - time to merge.
+
+   The scorecard is shown on Home and reported to crew as metrics.
+2. **Knob registry.** Every tunable default is registered with crew with its bounds, for example `agents.ask_per_day: 40 [10..100]` and `tasks.retry_limit: 3 [1..5]`. Crew runs one 24-hour trial at a time and reverts on its own when the objective gets worse (k/n first, then tokens per merged PR).
+3. **Versioned operating rules ("protocol N").** Persona prompts, review checklists and Core defaults form one versioned pack. Crew's learner turns incidents and ledger lessons into **rule PRs with evidence**. A prompt or instruction change is judged by 008's evals before it becomes the default (the Phase 5b rule), and the operator approves every one. CC3, 009, 003 and CC7 plug into this loop instead of each having their own.
+
+**Done looks like.**
+- The scorecard shows k/n every day.
+- At least three of today's defaults are under crew trials, and one trial has been kept or reverted with its numbers.
+- One rule PR came from a ledger lesson and was judged by evals before you merged it.
+
+**Open questions.**
+- Which defaults are knobs and which stay fixed? (Default: anything an agent picked as "D" or "P" in a plan is a knob candidate. Security and Rule-of-Two settings are never knobs.)
+- Does the scorecard live in Switchboard's UI, in crew's status, or both? (Default: both, with Switchboard as the source.)
 
 ### 049 — Install an MCP server from chat
 
@@ -553,6 +623,14 @@ Brainstorm after Pair lands.
 - a run that sat for 20 h without a session;
 - the validator EPERM;
 - 88 questions in 7 days.
+
+**Gate (operator, 2026-11-03).** 034 is the gate before any more autonomy (052, and Switchboard building Phase 4 onward). It passes when every check below has passed once against the live daemon, on real accounts, and is recorded in its PR. Busy is not progress: 047, 051, 048 and 050 shipped on 2026-11-03 with none of these run.
+1. A jam round-trip on a real repo: chat, distil a spec, revise, Publish, and a real PR opens. Reopening the jam resumes its stored session.
+2. Chat sessions: New session, then switch back to yesterday's session; the brain resumes that session; Telegram `/new` works.
+3. Agents: every agent of a real composed delivery shows up within a second; Ask on a live builder answers and leaves the builder's transcript untouched.
+4. Recovery: a real failed task shows its card with the failing command; Retry, Resume and Start over each work once.
+5. Accounts: all three subscriptions are healthy in Capacity, with readings less than 1 hour old.
+6. The L-P3 eval baseline and an A/A run are recorded.
 
 **Done looks like:**
 - one week of real Pair tasks;
@@ -1476,3 +1554,6 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **041 Any repo, no blockers:** shipped (the 041 PR). On the operator's own message the orchestrator's `add_repo` clones and registers a GitHub repo the daemon's login can push to (push rights checked first, `validation: {commands: []}`, `linear_team` on a new entry only, audited with the message); `deliver_linear_issue(repo=)` delivers an issue of an unmapped team in the repo the issue or the message names; `auto_approve_plan` (off by default, per repo, inherited from switchboard.yaml) approves the plan gate without a question; and with `require_own_label: false` the Linear poller also takes assigned issues with no label. The sandbox switch shipped as full-access mode (#104). [HOW-IT-WORKS](../../../HOW-IT-WORKS.md).
 
 - **047 Jam:** shipped (PRs #139–#142). Jam is an open chat with a fresh, read-only agent about one repo. Stored jams sit in a sidebar, and the chat always opens on a clean new-jam screen. Clicking a stored jam resumes its stored session, or starts a fresh one seeded with a summary. Spec, Note and Roadmap item drafts are revised by chatting. Core publishes a draft as a PR after a secrets scan, or sends it to the orchestrator as a task. [Spec](../specs/2026-11-03-jam-design.md), [plan](../plans/2026-11-03-jam-plan.md), [execution record](../plans/2026-11-03-jam-execution.md).
+- **051 Orchestrator chat sessions:** shipped (PRs #145, #146). Chat has a New session button and past sessions in a sidebar (the shared `SessionSidebar`). A past session resumes, or starts a fresh session seeded with a summary. Telegram `/new` works, and old messages are filed under "Before sessions". [Spec](../specs/2026-11-03-051-orchestrator-chat-sessions-design.md), [plan](../plans/2026-11-03-051-plan.md), [execution record](../plans/2026-11-03-051-execution.md).
+- **Nav reorganization:** shipped (PR #147). The rail is Home (Needs you, Activity), Agents (Tasks, Sessions, Worktrees, Issues), Chat, Jam and Settings; old links redirect.
+- **048 Agents tab and terminal look:** shipped (PRs #149–#151). The agent registry covers runs plus orchestrator turns, the judge, the labeller and asks. The All agents tab has an agent view with Ask (the agent is not interrupted) and Steer. The terminal look is on desktop and the hybrid look on phones, with a setting. [Spec](../specs/2026-11-03-048-050-agents-and-task-recovery-design.md), [plan](../plans/2026-11-03-048-plan.md), [execution record](../plans/2026-11-03-048-execution.md).
