@@ -57,3 +57,19 @@ export function useRecoveryAction(taskId: string) {
     onSettled: () => void client.invalidateQueries({ queryKey: situationKeys.all }),
   });
 }
+
+// 050 Task 10: Start over (spec §6). keep_plan null keeps an approved plan
+// when there is one (D9); false plans again.
+export function useStartOver(taskId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (keepPlan: boolean | null) =>
+      unwrap(
+        api.POST("/api/tasks/{task_id}/start-over", {
+          params: { path: { task_id: taskId } },
+          body: { keep_plan: keepPlan },
+        }),
+      ),
+    onSettled: () => void client.invalidateQueries({ queryKey: situationKeys.all }),
+  });
+}

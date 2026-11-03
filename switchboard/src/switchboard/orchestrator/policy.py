@@ -53,6 +53,11 @@ TOOL_NAMES = (
     # amend_delivery went with Deliver), a task's notes, Core's timings.
     "pause_delivery",
     "resume_delivery",
+    # 050 Task 9: the task card's Retry, Resume and Start over
+    "retry_task",
+    "resume_task",
+    "start_over_task",
+    # end 050 Task 9
     "read_task_notes",
     "progress",
     # end Orchestrator control
@@ -130,6 +135,11 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         "resume_delivery",
         "read_task_notes",
         # end Orchestrator control
+        # 050 Task 9 (D12): they rerun, continue or replace work
+        "retry_task",
+        "resume_task",
+        "start_over_task",
+        # end 050 Task 9
     }
 )
 # 031 Task 1: design B's third class. Allowed on the operator's message; on

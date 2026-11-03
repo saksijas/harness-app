@@ -692,6 +692,38 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "Only while you handle a user message.",
         _schema({"task_id": {"type": "string", "maxLength": ID_MAX}}, ["task_id"]),
     ),
+    # 050 Task 9: the task card's three actions (spec §6, D12)
+    (
+        "retry_task",
+        "Retry a failed task when the user asks: a manual run's failure is "
+        "retried in the same session, told why it failed; a composed task's "
+        "failed agent is respawned on its branch with Core's failure note. At "
+        "most 3 retries per task. Only while you handle a user message.",
+        _schema({"task_id": {"type": "string", "maxLength": ID_MAX}}, ["task_id"]),
+    ),
+    (
+        "resume_task",
+        "Resume a stopped or paused task when the user asks: a paused composed "
+        "task is unpaused, a stall is continued, a stopped manual run resumes "
+        "its session in a new run. A closed task cannot be resumed (use "
+        "start_over_task). Only while you handle a user message.",
+        _schema({"task_id": {"type": "string", "maxLength": ID_MAX}}, ["task_id"]),
+    ),
+    (
+        "start_over_task",
+        "Start a task over from fresh main when the user asks: a new task "
+        "(' (attempt N)') with the same brief, the approved plan kept unless "
+        "keep_plan is false, the old task cancelled and its open PRs closed "
+        "with a link to the new one. Only while you handle a user message.",
+        _schema(
+            {
+                "task_id": {"type": "string", "maxLength": ID_MAX},
+                "keep_plan": {"type": "boolean"},
+            },
+            ["task_id"],
+        ),
+    ),
+    # end 050 Task 9
     (
         "read_task_notes",
         "Read a task's plan and notes, cancelled and done tasks too. Without "
@@ -2765,6 +2797,56 @@ class OrchestratorTools(ComposeTools):
         except control.ControlRefused as exc:
             return _error(str(exc))
         return _ok({"task_id": task_id, **got})
+
+    # 050 Task 9 (spec §6, D12): the card's actions, on the user's message
+    # only; Core's recovery module does the work (plan Q12).
+    async def _recover(self, name: str, args: dict[str, Any]) -> ToolResult:
+        from switchboard.core import recovery
+
+        task_id = self._task_arg(args)
+        try:
+            if name == "retry_task":
+                got = await recovery.retry(
+                    self.manager, task_id, by="orchestrator", via="orchestrator"
+                )
+            elif name == "resume_task":
+                got = await recovery.resume(
+                    self.manager, task_id, by="orchestrator", via="orchestrator"
+                )
+            else:
+                from switchboard.channels.render import task_link
+
+                base = self.manager.config.settings.web_base_url
+                keep = args.get("keep_plan")
+                got = await recovery.start_over(
+                    self.manager, task_id,
+                    keep_plan=keep if isinstance(keep, bool) else None,
+                    by="orchestrator", via="orchestrator",
+                    link=lambda tid: task_link(base, tid),
+                )  # fmt: skip
+        except recovery.Refused as exc:
+            return _error(exc.detail)
+        return _ok({"task_id": task_id, **got})
+
+    @_guarded
+    async def retry_task(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("retry_task runs"):
+            return refused
+        return await self._recover("retry_task", args)
+
+    @_guarded
+    async def resume_task(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("resume_task runs"):
+            return refused
+        return await self._recover("resume_task", args)
+
+    @_guarded
+    async def start_over_task(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("start_over_task runs"):
+            return refused
+        return await self._recover("start_over_task", args)
+
+    # end 050 Task 9
 
     @_guarded
     async def read_task_notes(self, args: dict[str, Any]) -> ToolResult:

@@ -8,6 +8,14 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **Every task explains itself (050).** Each task page and agent view opens with Core's card:
+  what it is doing, what it has done, and why it stopped (the error in plain words, the failing
+  command and its exit code, who stopped it). **Explain** adds a model summary. **Retry** reruns
+  the failed part (a composed task's failed agent is respawned on its branch), 3 per task.
+  **Resume** continues a stopped run in its session or unpauses a task. **Start over** opens a
+  new attempt from fresh main, keeps the approved plan by default, and closes the old task and
+  its PRs. The orchestrator has the same three as tools, on your message only. No migration.
+
 - **Orchestrator chat sessions (051).** New session (in Chat, or `/new` on Telegram) starts a
   clean thread; earlier threads sit on the side, grouped by day, with search, rename and archive.
   Sending in a past thread makes it current and resumes its own Claude session, or continues in a

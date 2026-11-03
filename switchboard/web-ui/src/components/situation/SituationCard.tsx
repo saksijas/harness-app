@@ -3,9 +3,9 @@
 // Core's; only Explain's answer is a model's, and it says so.
 import { useState } from "react";
 import { Link } from "react-router";
-import { useExplain, useExplainAnswer, useRecoveryAction, useSituation } from "../../api/situation";
+import { useExplain, useExplainAnswer, useRecoveryAction, useSituation, useStartOver } from "../../api/situation";
 import { CONFIRMS, cardButtons, kindChip } from "../../lib/situation";
-import { useConfirm } from "../ConfirmDialog";
+import { ConfirmDialog, useConfirm } from "../ConfirmDialog";
 
 export function SituationCard({ taskId, runId }: { taskId: string; runId?: string | null }) {
   const situation = useSituation(taskId);
@@ -14,6 +14,10 @@ export function SituationCard({ taskId, runId }: { taskId: string; runId?: strin
   const answer = useExplainAnswer(askId);
   const recover = useRecoveryAction(taskId); // 050 Task 7
   const { confirm, dialog } = useConfirm();
+  // 050 Task 10: Start over, with the plan choice for a composed task (D9)
+  const startOver = useStartOver(taskId);
+  const [starting, setStarting] = useState(false);
+  const [keepPlan, setKeepPlan] = useState(true);
   const s = situation.data;
   if (!s) return null;
   const why = s.why_stopped;
@@ -55,10 +59,8 @@ export function SituationCard({ taskId, runId }: { taskId: string; runId?: strin
         </p>
       )}
       <div className="situation-actions">
-        {/* 050 Task 7: Retry, Resume (Start over: Task 10) */}
-        {cardButtons(s.actions)
-          .filter((b) => b.name !== "start_over")
-          .map((b) => (
+        {/* 050 Task 7: Retry, Resume; Task 10: Start over */}
+        {cardButtons(s.actions).map((b) => (
             <button
               key={b.name}
               type="button"
@@ -67,7 +69,12 @@ export function SituationCard({ taskId, runId }: { taskId: string; runId?: strin
               title={b.title}
               aria-describedby={b.disabled ? `why-${b.name}` : undefined}
               onClick={() => {
-                const name = b.name as "retry" | "resume";
+                if (b.name === "start_over") {
+                  setKeepPlan(true);
+                  setStarting(true);
+                  return;
+                }
+                const name = b.name;
                 void confirm(CONFIRMS[name]).then((ok) => ok && recover.mutate(name));
               }}
             >
@@ -86,13 +93,37 @@ export function SituationCard({ taskId, runId }: { taskId: string; runId?: strin
         )}
       </div>
       {cardButtons(s.actions)
-        .filter((b) => b.disabled && b.title && b.name !== "start_over")
+        .filter((b) => b.disabled && b.title)
         .map((b) => (
           <p key={b.name} id={`why-${b.name}`} className="small muted situation-why-not">
             {b.label}: {b.title}
           </p>
         ))}
       {recover.isError && <p className="small situation-error">{(recover.error as Error).message}</p>}
+      {startOver.isError && <p className="small situation-error">{(startOver.error as Error).message}</p>}
+      {startOver.data?.warnings.map((w) => (
+        <p key={w} className="small situation-error">
+          {w}
+        </p>
+      ))}
+      <ConfirmDialog
+        open={starting}
+        onOpenChange={setStarting}
+        title={CONFIRMS.start_over.title}
+        confirmLabel={CONFIRMS.start_over.confirmLabel}
+        onConfirm={() => startOver.mutate(s.kind === "composed" ? keepPlan : null)}
+        consequence={
+          <>
+            {CONFIRMS.start_over.consequence}
+            {s.kind === "composed" && (
+              <label className="situation-keep-plan">
+                <input type="checkbox" checked={keepPlan} onChange={(e) => setKeepPlan(e.target.checked)} /> Keep the
+                approved plan (clear it to plan again)
+              </label>
+            )}
+          </>
+        }
+      />
       {explain.isError && <p className="small situation-error">{(explain.error as Error).message}</p>}
       {dialog}
       {askId && (

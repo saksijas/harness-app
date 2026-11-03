@@ -555,6 +555,8 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # Orchestrator control: they hold, move or read deliveries and notes;
         # none writes configuration
         "pause_delivery", "resume_delivery",
+        # 050 Task 9, a deliberate change: Core's recovery; no configuration
+        "retry_task", "resume_task", "start_over_task",
         "read_task_notes", "progress",
         # Orchestrator push_branch: a push of committed sb/ work; writes no
         # configuration (it refuses agent and CI configuration)

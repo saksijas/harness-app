@@ -61,7 +61,9 @@ KEPT_TOOLS = (
     "push_branch", "open_pr", "add_repo", "host_command", "restart_daemon",
     "trust_git_config", "integrations_status", "github_read", "github_prs",
     "watch_pr", "pr_watch_status", "create_stack_review", "rerun_stack_review",
-    "pause_delivery", "resume_delivery", "read_task_notes", "progress",
+    "pause_delivery", "resume_delivery",
+    "retry_task", "resume_task", "start_over_task",  # 050 Task 9
+    "read_task_notes", "progress",
     "change_config", "propose_grant", "open_task",
 )  # fmt: skip
 

@@ -18,6 +18,7 @@ so a second press finds the agent already retried (one respawn).
 """
 
 import logging
+import re
 from typing import Any
 
 from switchboard.core.models import Question, Task
@@ -158,6 +159,8 @@ def actions_for(core: Core, config: Any, task_id: str) -> list[dict[str, Any]]:
     out.append({"name": "retry", "enabled": ok, "why_not": why})
     target, why = _resume_target(core, task)
     out.append({"name": "resume", "enabled": target is not None, "why_not": why})
+    why = _start_over_refusal(core, task)  # 050 Task 8
+    out.append({"name": "start_over", "enabled": why is None, "why_not": why})
     return out
 
 
@@ -319,3 +322,256 @@ async def resume(manager: Any, task_id: str, *, by: str, via: str) -> dict[str, 
         raise Refused(409, str(exc)) from exc
     core.record_task_event(task_id, RESUMED, by=by, via=via, **out)
     return out
+
+
+# --- Start over (050 Task 8) -------------------------------------------------
+
+STARTED_AS = "task.restarted_as"
+STARTED_FROM = "task.restarted_from"
+PR_CLOSE_FAILED = "task.pr_close_failed"
+PUSH_IN_FLIGHT = "a push is in flight: try again in a minute"
+SUPERSEDED = "Superseded by {link}"
+_ATTEMPT = re.compile(r"^(?P<base>.*) \(attempt (?P<n>\d+)\)$")
+_PR_NUMBER = re.compile(r"/pull/(\d+)(?:$|[/?#])")
+
+
+def _restarted_as(core: Core, task_id: str) -> str | None:
+    for ev in reversed(core.events_for("task", task_id)):
+        if ev["kind"] == STARTED_AS and isinstance(ev.get("task_id"), str):
+            return ev["task_id"]
+    return None
+
+
+def _start_over_refusal(core: Core, task: Task) -> str | None:
+    """Why the task cannot be started over, or None (plan Q9)."""
+    from switchboard.workflow import records
+
+    if (new := _restarted_as(core, task.id)) is not None:
+        return f"started over already as {new}"
+    if core.conn.execute(
+        "SELECT 1 FROM compose_agents WHERE agent_id = ?", (task.id,)
+    ).fetchone():
+        return "an agent of a composed task: start the composed task over"
+    if core.conn.execute("SELECT 1 FROM jams WHERE task_id = ?", (task.id,)).fetchone():
+        return "a jam is not started over: open a new jam"
+    wf = records.workflow_for_task(core, task.id)
+    if wf is not None and wf.kind == "review_stack":
+        return "a stack review is rerun from its page"
+    if wf is not None and wf.kind != "composed":
+        return "this kind of task is not started over"
+    return None
+
+
+def attempt_title(title: str) -> str:
+    """`title (attempt N+1)`; a first start over is attempt 2."""
+    if m := _ATTEMPT.match(title):
+        return f"{m.group('base')} (attempt {int(m.group('n')) + 1})"
+    return f"{title} (attempt 2)"
+
+
+def _old_prs(core: Core, task: Task) -> list[tuple[str, str | None, int]]:
+    """(url, slug or None, number) of the task's PRs to close: a composed
+    task's stack (or its one PR), and its PR watches still open."""
+    from switchboard.compose import finish, records
+
+    urls: list[str] = []
+    if records.is_composed(core, task.id):
+        urls.extend(finish.pr_urls_of(core, records.get(core, task.id)))
+    out: list[tuple[str, str | None, int]] = []
+    for url in urls:
+        if m := _PR_NUMBER.search(url):
+            out.append((url, None, int(m.group(1))))
+    for row in core.conn.execute(
+        "SELECT url, slug, number FROM pr_watches WHERE task_id = ?"
+        " AND state != 'stopped'",
+        (task.id,),
+    ):
+        if row["url"] not in [u for u, _, _ in out]:
+            out.append((row["url"], row["slug"], int(row["number"])))
+    return out
+
+
+def _read_blob(repo: Any, blob: str) -> bytes:
+    """The plan file's bytes by its blob id (blocking git)."""
+    import subprocess
+
+    done = subprocess.run(
+        ["git", "-C", str(repo.path), "cat-file", "blob", blob],
+        capture_output=True, timeout=30, check=True,
+    )  # fmt: skip
+    return done.stdout
+
+
+async def _keep_plan(manager: Any, old: Task, new_id: str) -> str | None:
+    """Copy the old composed task's plan into the new one, approved by the
+    operator (plan Q10); None when done, else the warning."""
+    import asyncio
+
+    from switchboard.compose import approval, notebook, records
+
+    core, config = manager.core, manager.config
+    c = records.get(core, old.id)
+    if not (c.plan_ref and c.plan_commit and c.plan_blob):
+        return "the old task has no recorded plan to keep"
+    try:
+        repo = config.repo(old.repo)
+        data = await asyncio.to_thread(_read_blob, repo, c.plan_blob)
+    except Exception as exc:
+        return f"the plan could not be read ({type(exc).__name__}); plan again"
+    path = c.plan_ref.partition(":")[2]
+    kept = None
+    try:
+        with core.tx():
+            kept = approval.record_plan_tx(
+                core, new_id, plan_ref=c.plan_ref, path=path, commit=c.plan_commit,
+                blob=c.plan_blob, data=data,
+                state_dir=config.settings.db_path.parent,
+            )  # fmt: skip
+            records.update_tx(
+                core, new_id, plan_approved_at=core.now(), plan_approved_by="operator"
+            )
+            notebook.core_line_tx(
+                core, new_id,
+                f"Plan kept from {old.id} and approved by the operator: "
+                f"{c.plan_ref} at {c.plan_commit}. Start build agents from "
+                f"checkout_ref {c.plan_commit}, so the plan is in the branch.",
+            )  # fmt: skip
+    except Exception as exc:
+        if kept is not None:
+            kept.unlink(missing_ok=True)
+        return f"the plan could not be copied ({type(exc).__name__}); plan again"
+    return None
+
+
+async def _close_prs(
+    manager: Any, old: Task, link: str, runner: Any = None
+) -> tuple[list[str], list[str]]:
+    from switchboard.core.github import github_auth
+    from switchboard.workflow import github_pr, intake
+
+    core, config = manager.core, manager.config
+    prs = _old_prs(core, old)
+    closed: list[str] = []
+    warnings: list[str] = []
+    if not prs:
+        return closed, warnings
+    auth = github_auth(config)
+    try:
+        default_slug = intake.slug_for(config.repo(old.repo))
+    except Exception:
+        default_slug = None
+    for url, slug, number in prs:
+        slug = slug or default_slug
+        if auth is None or slug is None:
+            warnings.append(f"GitHub is not set up here: close {url} by hand")
+            continue
+        try:
+            kw = {"runner": runner} if runner is not None else {}
+            await github_pr.close_pr(
+                auth, slug=slug, number=number,
+                comment=SUPERSEDED.format(link=link), **kw,
+            )  # fmt: skip
+            closed.append(url)
+        except Exception as exc:
+            warnings.append(f"{url} was not closed: {str(exc)[:200]}")
+            core.record_task_event(old.id, PR_CLOSE_FAILED, url=url,
+                                   error=str(exc)[:300])  # fmt: skip
+    return closed, warnings
+
+
+async def start_over(
+    manager: Any,
+    task_id: str,
+    *,
+    keep_plan: bool | None,
+    by: str,
+    via: str,
+    link: Any,
+) -> dict[str, Any]:
+    """A new attempt of the task's brief from fresh main (spec §6 Start
+    over; plan Q9-Q11): a new task (" (attempt N)"), its plan copied and
+    approved when kept (the default when one is approved), the old task
+    closed `cancelled` and its open PRs closed with "Superseded by <link>",
+    the two linked by `task.restarted_as` / `task.restarted_from`. `link`
+    maps a task id to its dashboard URL. Refused 409 before anything is
+    written: a push in flight, a task that is not started over. A failed PR
+    close or a close that fails after the new task exists is a warning."""
+    from switchboard.compose import admit, records
+    from switchboard.core.runs import PublicationInProgress
+
+    core, config = manager.core, manager.config
+    old = core.get_task(task_id)  # NotFound
+    if (why := _start_over_refusal(core, old)) is not None:
+        raise Refused(409, why)
+    is_open = old.status not in CLOSED
+    guard = manager.workflow_guard
+    if is_open and guard is not None and old.workflow != "manual":
+        try:
+            guard.before_close(old)
+        except PublicationInProgress as exc:
+            raise Refused(409, PUSH_IN_FLIGHT) from exc
+    title = attempt_title(old.title)
+    warnings: list[str] = []
+    plan_kept = False
+    if old.workflow == "composed":
+        c = records.get(core, old.id)
+        keep = keep_plan if keep_plan is not None else bool(c.plan_approved_at)
+        got = admit.admit_composed(
+            core, config, title=title, repo=old.repo, goal=old.body or old.title,
+            started_by="operator", origin=old.origin or "dashboard",
+            linear_id=old.linear_id, github_issue=old.github_issue,
+        )  # fmt: skip
+        if got.error is not None or got.task is None:
+            raise Refused(409, got.error or "the new task was not admitted")
+        new_id = got.task.id
+        if keep:
+            problem = await _keep_plan(manager, old, new_id)
+            plan_kept = problem is None
+            if problem:
+                warnings.append(problem)
+    else:
+        new = core.create_task(
+            title, old.repo, body=old.body, linear_id=old.linear_id,
+            runtime=old.default_runtime, mode=old.mode, persona_id=old.persona_id,
+            workflow="manual", origin=old.origin,
+        )  # fmt: skip
+        new_id = new.id
+        if old.github_issue:
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE tasks SET github_issue = ? WHERE id = ?",
+                    (old.github_issue, new_id),
+                )
+    with core.tx():  # `task_id` is the event's data here, not its subject
+        core._event("task", old.id, STARTED_AS, task_id=new_id, by=by, via=via)
+        core._event("task", new_id, STARTED_FROM, task_id=old.id, by=by, via=via)
+    if is_open:
+        try:
+            if old.workflow == "composed":  # its agents end first (close does not)
+                from switchboard.compose import agents as compose_agents
+
+                for a in records.agents(core, old.id):
+                    if a.state not in records.ENDED_STATES:
+                        await compose_agents.stop(manager, core, a.agent_id, by=by)
+            await manager.close_task(old.id, "cancelled", by=by)
+        except PublicationInProgress:
+            warnings.append(f"{old.id} was not closed: {PUSH_IN_FLIGHT}")
+        except Exception as exc:
+            warnings.append(f"{old.id} was not closed: {str(exc)[:200]}")
+    closed, pr_warnings = await _close_prs(manager, old, link(new_id))
+    warnings.extend(pr_warnings)
+    # start the new attempt
+    if old.workflow == "composed":
+        line = f"Started over from {old.id}: compose it from the goal."
+        if plan_kept:
+            line += " The approved plan was kept (see the notebook)."
+        admit._wake(guard, new_id, line)
+    else:
+        try:
+            await manager.start_task(new_id)
+        except Exception as exc:
+            warnings.append(f"the new task did not start: {str(exc)[:200]}")
+    return {
+        "task_id": new_id, "title": title, "plan_kept": plan_kept,
+        "closed_prs": closed, "warnings": warnings,
+    }  # fmt: skip

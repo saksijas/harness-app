@@ -130,3 +130,40 @@ describe("SituationCard buttons", () => {
     expect(await screen.findByText("3 retries used: start over or ask in Chat")).toBeInTheDocument();
   });
 });
+
+// 050 Task 10: Start over (D9: keep the approved plan by default)
+describe("SituationCard Start over", () => {
+  const acts = [
+    { name: "retry", enabled: false, why_not: "nothing failed that a retry can run again" },
+    { name: "resume", enabled: false, why_not: "nothing is stopped or paused" },
+    { name: "start_over", enabled: true, why_not: null },
+  ];
+  const routes = (kind: string) => ({
+    "GET /api/tasks/t_1/situation": () => json(card({ kind, actions: acts })),
+    "POST /api/tasks/t_1/start-over": () =>
+      json({ task_id: "t_2", title: "Fix login (attempt 2)", plan_kept: true, closed_prs: [], warnings: ["https://github.com/o/a/pull/3 was not closed: gh failed"] }),
+  });
+
+  it("keeps the approved plan by default, or plans again", async () => {
+    const { calls } = renderApp(<SituationCard taskId="t_1" />, { routes: routes("composed") });
+    await userEvent.click(await screen.findByRole("button", { name: "Start over" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const keep = within(dialog).getByRole("checkbox", { name: /Keep the approved plan/ });
+    expect(keep).toBeChecked();
+    await userEvent.click(keep);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start over" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/tasks/t_1/start-over")).toBe(true));
+    expect(calls.find((c) => c.path === "/api/tasks/t_1/start-over")!.body).toEqual({ keep_plan: false });
+    expect(await screen.findByText("https://github.com/o/a/pull/3 was not closed: gh failed")).toBeInTheDocument();
+  });
+
+  it("offers no plan choice on a manual task", async () => {
+    const { calls } = renderApp(<SituationCard taskId="t_1" />, { routes: routes("manual") });
+    await userEvent.click(await screen.findByRole("button", { name: "Start over" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start over" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/tasks/t_1/start-over")).toBe(true));
+    expect(calls.find((c) => c.path === "/api/tasks/t_1/start-over")!.body).toEqual({ keep_plan: null });
+  });
+});
