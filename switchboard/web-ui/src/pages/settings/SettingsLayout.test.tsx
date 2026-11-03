@@ -110,7 +110,7 @@ const CARDS: Record<string, string[]> = {
   general: ["Account", "Appearance", "Chat look", "Notifications"], // 048 Task 7: Chat look
   // Pair Task 24; Connectors Task 8: Subscription connectors; orchestrator first: Agents' questions
   integrations: [
-    "GitHub", "Linear", "GitHub issues", "Telegram", "MCP servers", "Subscription connectors",
+    "GitHub", "Linear", "GitHub issues", "Telegram", "MCP servers", "Installed from chat", "Subscription connectors",
     "Agents' questions", "Accounts",
   ],
   repositories: ["Configured repositories", "Permission presets", "Permission grants"],
