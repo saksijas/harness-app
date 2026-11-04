@@ -27,6 +27,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 057 -->[5k. What an orchestrator wake costs](#5k-what-an-orchestrator-wake-costs)<!-- end 057 -->
   - <!-- 038 -->[5l. A reviewer fallback when Codex is out](#5l-a-reviewer-fallback-when-codex-is-out)<!-- end 038 -->
   - <!-- CC8 -->[5m. No "shall I…?" at turn end](#5m-no-shall-i-at-turn-end)<!-- end CC8 -->
+  - <!-- 029 -->[5n. A pass that admits a failure is not a pass](#5n-a-pass-that-admits-a-failure-is-not-a-pass)<!-- end 029 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1384,6 +1385,24 @@ An agent whose turn ends "Shall I add tests?" sits idle until something wakes it
 `turn_end.nudge: false` turns it off; `turn_end` is flagged sensitive in `change_config`.
 
 <!-- end CC8 -->
+
+<!-- 029 -->
+## 5n. A pass that admits a failure is not a pass
+
+Spec: `docs/superpowers/specs/2026-11-04-029-admission-check-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-029-plan.md`, `2026-11-04-029-execution.md`.
+
+A reviewer may approve while its own text says it "could not verify the migration", or a builder may say "all tests pass" next to "fails on CI". Before Core accepts a composed review agent's `verdict(approve)` (038's same-vendor fallback reviews included), it scans the verdict's text with a fixed pattern list (`core/admissions.py`, version `029.1`, no model call): "could not verify", "cannot be verified", "not tested", "fails on", "pre-existing bug", "tests fail", "caveat", "skipped". Negations ("no caveats"), test counts ("2 skipped"), the bug being fixed ("fixes the crash that fails on…"), code and quotes do not count.
+
+- **Bounce, once:** an approval that admits a failure is not recorded: no notebook verdict line, no 055 post, no `verdict: approve` line. The verdict tool's answer, in the reviewer's own live turn, quotes the line and asks for a verdict that lists it as a finding or explains it. The next verdict is the answer and is never bounced again.
+- **Flagged, never looped:** an answer that still admits a failure, an admission past 2 bounces per task, or a bounce the reviewer leaves unanswered at its turn end is recorded flagged: the notebook line `review: approve, admits: "…"`, a situation-card line `Agent X (review) approved, but admits: "…"`, and on GitHub (055) `admits: …` lines with **no `verdict:` line** (crew sees no approve; the round is `done`: no captain, no builder wake).
+- **028:** a failure-type admission ("pre-existing", "fails on main") is fine when 028 classified a failure of the task as `inherited`, or when the line names the inherited check or failing test. "Could not verify" is never excused.
+- **Builders:** a composed build agent whose turn summary claims a pass and admits a failure gets one Core message in the same session (CC8's way: the run stays `running`), "Your summary says the tests pass but also admits a failure: …". The next turn end records `fixed` or `flagged` (a notebook line and the situation card). At most 2 per task.
+- **Not a wake (057):** a bounce is the tool's answer or a session message; the orchestrator is never woken by it.
+- **Measured:** `admission.bounced` and `admission.outcome` (`finding`, `explained`, `flagged`, `unanswered`, `fixed`, `clean`) events on the agent, for the review-outcome learning item.
+
+`review.admission_check: false` turns it off; `review` is flagged sensitive in `change_config`.
+
+<!-- end 029 -->
 
 ## 6. Safety: the Rule of Two
 

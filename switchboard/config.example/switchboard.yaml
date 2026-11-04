@@ -479,6 +479,12 @@ sandbox:
 #   # `wait`: it waits for Codex.
 #   fallback: claude
 #   fallback_after_min: 10
+#   # 029: an approving review whose text admits a failure ("could not
+#   # verify", "fails on CI", "pre-existing bug", "caveat", "skipped") goes
+#   # back to the same session once; a second admission is shown flagged
+#   # "admits" (never a clean approve). Builders' "all tests pass" next to an
+#   # admitted failure too. At most 2 bounces per task; never a wake.
+#   admission_check: true
 # turn_end:
 #   # CC8: a build or plan turn that ends asking permission ("Shall I…?"),
 #   # with options and no choice, or an undone recommendation gets one Core

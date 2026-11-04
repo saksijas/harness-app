@@ -406,6 +406,23 @@ turn_end:
 ```
 <!-- end CC8 -->
 
+<!-- 029 -->**A pass that admits a failure is not a pass.** When a composed review agent
+approves but its own text admits a failure ("could not verify the migration", "fails on
+CI", "pre-existing bug", "caveat", "skipped"), Core does not accept it: the verdict tool
+answers, in the same session, with the line quoted, asking for a finding or an
+explanation. The next verdict is taken as it is; one that still admits a failure (or a
+bounce left unanswered, or a third on the task) is shown flagged "admits" in the
+notebook, on the situation card and on GitHub (no `verdict: approve` line), never as a
+clean approve. A failure 028 classified as inherited is fine. A builder whose summary says
+"all tests pass" next to an admitted failure gets one message too. No orchestrator wake;
+`admission.bounced` / `admission.outcome` events count it. Off with:
+
+```yaml
+review:
+  admission_check: false   # default true
+```
+<!-- end 029 -->
+
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
 opens one button per account; Telegram: one button meaning the best other account). It
