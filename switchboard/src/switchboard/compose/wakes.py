@@ -279,6 +279,45 @@ def due_wakes(core: Core) -> list[tuple[str, str]]:
 # end 031 Task 14
 
 
+# --- 057 D5, D6: what a task wake's session is -------------------------------------
+
+
+def wake_choice(core: Core, settings: Any, event: Any) -> tuple[str | None, bool]:
+    """(model, slim) of the fresh session for `event`: a routine task wake
+    gets `orchestrator_wake_model` (budget mode frugal: its frugal model)
+    and, with `compose.wake_slim`, a slim session. Anything else, and an
+    urgent wake (an operator answer, plan approval, a resume): (None,
+    False), the session as before."""
+    from switchboard.core import spend
+
+    if event.kind != TASK_EVENT or not event.reason or event.reason in URGENT_KINDS:
+        return None, False
+    model = settings.orchestrator_wake_model or None
+    if model is not None:
+        model = spend.model_for(core, model)
+    return model, bool(settings.compose.wake_slim)
+
+
+def tokens(text: str) -> int:
+    """An estimate: 4 characters a token."""
+    return (len(text) + 3) // 4
+
+
+def prefix_tokens(repos: list[Any]) -> int:
+    """The cacheable prefix of a task wake's session: its system prompt
+    and its tools' names, descriptions and schemas (constant for a config)."""
+    from switchboard.orchestrator.policy import session_tools
+    from switchboard.orchestrator.prompt import session_system_prompt
+    from switchboard.orchestrator.tools import TOOL_SPECS
+
+    shown = set(session_tools(TASK_EVENT))
+    tools = "".join(n + d + json.dumps(sc) for n, d, sc in TOOL_SPECS if n in shown)
+    return tokens(session_system_prompt(TASK_EVENT, repos) + tools)
+
+
+# end 057 D5, D6
+
+
 def _rank(kind: str) -> int:
     return RANK.index(kind) if kind in RANK else len(RANK)
 
@@ -310,6 +349,8 @@ class ComposeWaker:
         self._due: dict[str, datetime] = {}
         self._last: dict[str, datetime] = {}
         self._tasks: set[Any] = set()  # 057 D2: Core's continues in flight
+        self.repos: Any = ()  # 057 D5: the configured repos (app.build)
+        self._prefix: int | None = None
         # 057 D4: a met condition re-checked after the rewake guard, when
         # each (task, until) last woke, and the tasks held at the hour's cap
         self._recheck: dict[str, datetime] = {}
@@ -931,7 +972,12 @@ class ComposeWaker:
         if quiet := self._take_quiet(tuple(live)):
             more = "\n" + QUIET_HEAD + "\n" + "\n".join(f"- {q}" for q in quiet)
             text, line = text + more, line + more
-        extra = {"merged": len(items)} if len(items) > 1 else {}
+        extra: dict[str, Any] = {"merged": len(items)} if len(items) > 1 else {}
+        event = WakeEvent(
+            TASK_EVENT, text, task_ids=tuple(live), reason=kind,
+            wake_id=new_id("wk"),  # 031 Task 8: its turn is counted once
+        )  # fmt: skip
+        extra["prompt_tokens"] = self._measure(event)  # 057 D5
         named = next(i for i, (k, _) in enumerate(items) if k == kind)
         folded = [x for i, x in enumerate(items) if i != named]
         for task_id in live:
@@ -943,13 +989,19 @@ class ComposeWaker:
                 self.core.record_task_event(
                     task_id, COALESCED_EVENT, wake_kind=k, line=x, into=kind
                 )
-        self.orchestrator.submit(
-            WakeEvent(
-                TASK_EVENT, text, task_ids=tuple(live), reason=kind,
-                wake_id=new_id("wk"),  # 031 Task 8: its turn is counted once
-            )
-        )  # fmt: skip
+        self.orchestrator.submit(event)
         return True
+
+    def _measure(self, event: Any) -> int | None:
+        """057 D5: the wake's first call, estimated: the session's prefix
+        (system prompt and tools, constant) and this prompt."""
+        try:
+            if self._prefix is None:
+                self._prefix = prefix_tokens(list(self.repos))
+            return self._prefix + tokens(task_prompt(self.core, event))
+        except Exception:
+            log.exception("the prompt of a wake was not measured")
+            return None
 
     def started(self, event: Any) -> None:
         """The Orchestrator starts this wake's turn: its tasks may be woken

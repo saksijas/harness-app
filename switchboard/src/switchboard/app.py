@@ -601,6 +601,11 @@ def build(
         # 031 Task 8: it notifies the questions a turn's end raises
         compose_waker.engine = engine
         # end 031 Task 8
+        # 057 D5, D6: a routine task wake's session (model, slim)
+        from switchboard.compose.wakes import wake_choice
+
+        orchestrator.wake_choice = lambda event: wake_choice(core, settings, event)
+        compose_waker.repos = config.repos
     # end 031 Task 7
 
     # M4 Task 11b: after the orchestrator's listener (never awaits advance).

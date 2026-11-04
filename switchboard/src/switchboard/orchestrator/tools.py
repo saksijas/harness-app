@@ -1581,6 +1581,11 @@ class OrchestratorTools(ComposeTools):
         # session only (never a non-user session's: a question's session
         # must not see another run's text).
         notes = worker_notes(self.core) if self._user_wake() is not None else {}
+        # 057 D5: a slim task wake sees its own tasks and the counts only
+        if self.wake.kind == "task_event" and self.wake.slim and self.wake.task_ids:
+            from switchboard.core.snapshot import task_snapshot
+
+            return _ok(task_snapshot(self.core, self.wake.task_ids))
         return _ok({**status_snapshot(self.core), **repos, **notes})
 
     @_guarded

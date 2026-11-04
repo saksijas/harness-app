@@ -198,6 +198,9 @@ class ComposeBrain(ScriptedBrain):
                 "message_id": self.tools.wake.message_id,
                 "connectors_on": self.connectors_on(),
                 # end 031 Task 7
+                # 057: the session's model and slim (WakeContext)
+                "model": self.tools.wake.model,
+                "slim": self.tools.wake.slim,
             }
         )
         self._made = []

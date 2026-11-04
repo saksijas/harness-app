@@ -277,3 +277,48 @@ def test_pause_on_the_cap_question_pauses_and_wakes_nothing(w):
     assert w.call(control.is_paused, w.core, wf)
     w.tick(seconds=300)
     assert len(_wake_times(w, t)) == 6
+
+
+# --- Task 6: a smaller, cheaper wake (D5, D6) --------------------------------------
+
+
+def test_a_routine_wake_is_slim_and_on_the_wake_model(w):
+    import json
+
+    from tests.e2e.compose_harness import Rule
+
+    t1, _ = task_with_n_agents(w, 1)
+    t2 = w.open_composed("Other secret task", "Other, tested")
+    w.compose_script.append(
+        Rule(lambda v: v.kind == "task_event" and t1 in v.task_ids,
+             [("status", {})])
+    )  # fmt: skip
+    _wake(w, t1, "compose.wait_met", "the wait for all_idle is met")
+    w.tick(seconds=10)
+    w.settle_wakes()
+    wake = w.model_wakes(t1)[-1]
+    assert wake["slim"] is True and wake["model"] == "claude-sonnet-5-5"
+    got = json.loads(w.brain_calls[-1]["result"])
+    assert [x["task_id"] for x in got["tasks"]] == [t1]
+    assert t2 not in w.brain_calls[-1]["result"]
+    assert {"runs_open_total", "queue_total", "questions_pending_total"} <= set(got)
+    # an operator answer keeps the orchestrator's model and connectors
+    _wake(w, t1, "compose.answered", "the operator answered a question")
+    w.settle_wakes()
+    last = w.model_wakes(t1)[-1]
+    assert last["slim"] is False and last["model"] is None
+    assert last["connectors_on"] is True
+
+
+def test_every_wake_records_its_measured_prompt_under_60k(w):
+    t, (a1,) = task_with_n_agents(w, 1)
+    w.notebook_summary(t, a1, "x" * 4000)
+    _wake(w, t, "compose.wait_met", "met")
+    w.tick(seconds=10)
+    w.settle_wakes()
+    [ev] = w.wake_events(t)
+    assert 1_000 < ev["prompt_tokens"] < 60_000, ev["prompt_tokens"]
+    prompt = w.model_wakes(t)[-1]["prompt"]
+    from switchboard.compose import wakes
+
+    assert ev["prompt_tokens"] >= wakes.tokens(prompt)
