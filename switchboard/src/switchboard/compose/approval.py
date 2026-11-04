@@ -166,6 +166,12 @@ def record_plan_tx(
     records._need_tx(core, "record_plan_tx")
     if plan_ref.partition(":")[2] != path:
         raise ValueError(f"plan_ref {plan_ref!r} does not name {path!r}")
+    # 013 Task 1: the plan's switchboard-tasks block (ValueError: refused)
+    from switchboard.compose import plan_graph
+
+    specs = plan_graph.parse(data.decode("utf-8", errors="replace"))
+    plan_graph.record_tx(core, task_id, specs, gitops._sha(commit))
+    # end 013 Task 1
     records.update_tx(
         core,
         task_id,

@@ -1185,6 +1185,22 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end review-outcome learning Task 1
+    # 013 Task 1: a composed plan's tasks (compose/plan_graph.py)
+    (
+        43,
+        (
+            "CREATE TABLE plan_tasks (task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " key TEXT NOT NULL, ordinal INTEGER NOT NULL, title TEXT NOT NULL,"
+            " brief TEXT NOT NULL, depends_on TEXT NOT NULL, base_key TEXT,"
+            " state TEXT NOT NULL, agent_id TEXT, base_sha TEXT, landed_sha TEXT,"
+            " branch TEXT, head_sha TEXT, pr_number INTEGER, pr_url TEXT, why TEXT,"
+            " started_at TEXT, built_at TEXT, approved_at TEXT, merged_at TEXT,"
+            " plan_commit TEXT NOT NULL, PRIMARY KEY(task_id, key))",
+            "CREATE INDEX plan_tasks_agent ON plan_tasks(agent_id)",
+            "CREATE INDEX plan_tasks_pr ON plan_tasks(pr_url)",
+        ),
+    ),
+    # end 013 Task 1
 ]
 
 
