@@ -177,7 +177,15 @@ class ComposeTools:
                     approval.auto_approve_tx(
                         self.core, task_id, alias=repo.alias, source=source
                     )
-                return _ok(f"plan auto-approved (auto_approve_plan on {repo.alias})")
+                # 013 D3: a plan with tasks runs under Core at once
+                from switchboard.compose import plan_run
+
+                more = plan_run.approval_line(self.core, task_id)
+                plan_run.kick(self.core, task_id)
+                # end 013
+                return _ok(
+                    f"plan auto-approved (auto_approve_plan on {repo.alias}){more}"
+                )
             # end 031 Task 14
             text = data.decode("utf-8", errors="replace")
             # correction p1: read and checked here, written only after commit

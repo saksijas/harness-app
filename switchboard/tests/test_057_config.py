@@ -42,7 +42,7 @@ def _at(tmp_path, version: int) -> sqlite3.Connection:
 
 
 def test_migration_40_adds_the_wait_flags(tmp_path):
-    assert LATEST_VERSION == 40
+    assert LATEST_VERSION >= 40  # 042: 41 follows
     conn = _at(tmp_path, 39)
     conn.execute("PRAGMA foreign_keys = OFF")
     conn.execute(
@@ -50,7 +50,7 @@ def test_migration_40_adds_the_wait_flags(tmp_path):
         " VALUES ('cw_1', 't_1', 'all_idle', 'd', 'core')"
     )
     migrate(conn)
-    assert schema_version(conn) == 40
+    assert schema_version(conn) == LATEST_VERSION
     row = conn.execute("SELECT * FROM compose_waits").fetchone()
     wait = Wait.from_row(row)
     assert (wait.wake, wait.cont) == (0, 0)

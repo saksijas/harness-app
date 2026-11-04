@@ -235,6 +235,11 @@ def main(argv: list[str] | None = None) -> int:
 
     spend_cli.add_parsers(sub)
     # end 056 Task 5
+    # review-outcome learning Task 3: review learn [--week] (review_cli.py).
+    from switchboard import review_cli
+
+    review_cli.add_parsers(sub)
+    # end review-outcome learning Task 3
     # P1 Task 7: backlog add|list|move|rm (jobs/backlog.py).
     from switchboard.jobs import backlog as backlog_module
 
@@ -564,6 +569,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "spend":
         return spend_cli.run(args, config)
     # end 056 Task 5
+    # review-outcome learning Task 3
+    if args.command == "review":
+        return review_cli.run(args, config)
+    # end review-outcome learning Task 3
     # P2 Task 4
     if args.command == "pr":
         return pr_cli.run(args, config)

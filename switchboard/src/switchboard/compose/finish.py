@@ -159,7 +159,17 @@ async def _finish_pr(
         # stacked PRs: each PR at its own head and base (one PR: the branch)
         heads = [(p.head, p.base) for p in stack] or [(str(c.branch), None)]
         checks = []
+        from switchboard.compose import plan_graph  # 013 D7
+
         for url, (branch, base) in zip(urls, heads, strict=True):
+            # 013 D7: a plan task's PR that merged already is not read again
+            done = plan_graph.of_pr(core, url)
+            if done is not None and done.state == "merged":
+                sha = str(done.head_sha or "")
+                ok = pr_verify.PrCheck(True, None, done.pr_number, sha)
+                checks.append((url, sha, ok))
+                continue
+            # end 013
             auth, tip = await publish.checked_tip(
                 core, config, wake, task_id, repo, branch, action="finish"
             )

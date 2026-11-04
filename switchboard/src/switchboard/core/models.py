@@ -136,6 +136,8 @@ class Run:
     # manual runs.
     step_id: str | None = None
     # end M4 Task 1
+    # 042 Task 2 (migration 41): NULL not offered, 0 not loaded, 1 loaded
+    code_graph: int | None = None
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:

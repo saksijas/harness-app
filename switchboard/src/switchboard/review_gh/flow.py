@@ -271,6 +271,13 @@ async def _post(
             f"{' (admits a failure)' if flagged else ''} at {sha[:7]},"
             f" {len(open_now)} open finding(s), {len(accepted)} accepted",
         )  # fmt: skip
+    # review-outcome learning Task 2 (spec D3): the conversation ended
+    ended = "flagged" if flagged else state if state in ("approved", "capped") else None
+    if ended is not None:
+        from switchboard.review_gh import learn
+
+        await learn.record_quietly(core, b.config, slug, number, ended)
+    # end review-outcome learning Task 2
     await _after(b, auth, core, rnd, pr)
     return f" Core posted it on PR #{number} (round {round_}, {verdict} at {sha[:7]})."
 
@@ -548,6 +555,17 @@ async def _respawn(
         runtime=old.runtime, capability="review", account=old.account,
         checkout_ref=head,
     )  # fmt: skip
+
+
+async def on_merged(core: Core, slug: str, number: int) -> None:
+    """Review-outcome learning (spec D3): the PR merged: its conversation's
+    outcomes are recorded again, ended `merged`. Never raises."""
+    b = _BINDINGS.get(core)
+    if b is None or not on(b.config):
+        return
+    from switchboard.review_gh import learn
+
+    await learn.record_quietly(core, b.config, slug, number, "merged")
 
 
 # --- finish -----------------------------------------------------------------------

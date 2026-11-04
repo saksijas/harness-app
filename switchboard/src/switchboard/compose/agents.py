@@ -374,6 +374,11 @@ async def _end(
     with core.tx():
         records.set_agent_state_tx(core, agent.agent_id, "stopped")
         notebook.core_line_tx(core, agent.task_id, line)
+    # 013: a plan builder that ends before it is built fails its task
+    from switchboard.compose import plan_run
+
+    plan_run.on_agent_ended(core, agent, line)
+    # end 013
     # 031 Task 7: an ended agent may meet the task's wait (all_idle, agent:<id>)
     if (waker := getattr(manager, "compose_waker", None)) is not None:
         waker.agent_state_changed(agent.task_id, agent.agent_id)
@@ -481,6 +486,12 @@ class ComposeAgentHandler:
         if (waker := getattr(self.manager, "compose_waker", None)) is not None:
             waker.agent_state_changed(agent.task_id, agent.agent_id)
         # end 031 Task 7
+        # 013 D4: a plan builder's turn ended: Core pushes and opens its PR
+        if agent.capability == "build":
+            from switchboard.compose import plan_run
+
+            plan_run.on_idle(core, agent)
+        # end 013
         # 055 Task 5: a builder's turn ended, maybe with its answers on GitHub
         if agent.capability == "build":
             from switchboard.review_gh import flow as review_flow
