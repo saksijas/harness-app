@@ -6582,6 +6582,7 @@ export interface components {
             note?: string | null;
             /** Today Usd */
             today_usd: number;
+            wakes?: components["schemas"]["WakesOut"] | null;
             /** Week Usd */
             week_usd: number;
             /** Weekly Usd */
@@ -7578,6 +7579,17 @@ export interface components {
             reason: string;
             /** Step Id */
             step_id?: string | null;
+        };
+        /** WakesOut */
+        WakesOut: {
+            /** Avg Usd */
+            avg_usd: number | null;
+            /** Coalesced */
+            coalesced: number;
+            /** Count */
+            count: number;
+            /** Skipped */
+            skipped: number;
         };
         /** WhyStoppedOut */
         WhyStoppedOut: {

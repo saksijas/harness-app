@@ -3,7 +3,7 @@
 // put on new starts (with Lift), and the budget mode switch (frugal, normal,
 // wild; "Use config" drops the Home override). A failed read shows nothing.
 import { Link } from "react-router";
-import { type BudgetMode, MODE_TEXT, usd, useLiftCap, useSetBudgetMode, useSpendControls } from "../../api/spend";
+import { type BudgetMode, MODE_TEXT, type SpendControls, usd, useLiftCap, useSetBudgetMode, useSpendControls } from "../../api/spend";
 import { plainError } from "../../lib/plainError";
 
 const MODES: BudgetMode[] = ["frugal", "normal", "wild"];
@@ -11,6 +11,13 @@ const LABEL: Record<BudgetMode, string> = { frugal: "Frugal", normal: "Normal", 
 
 function against(used: number, cap: number): string {
   return cap > 0 ? `${usd(used)} of ${usd(cap)}` : `${usd(used)} · no cap`;
+}
+
+// 057 D7: today's task wakes, what each cost on average, and the events
+// that were folded into another wake or woke nothing
+function wakesLine(w: NonNullable<SpendControls["wakes"]>): string {
+  const each = w.avg_usd === null || w.avg_usd === undefined ? "no price" : `${usd(w.avg_usd)} each`;
+  return `${w.count} · ${each} · ${w.coalesced} coalesced, ${w.skipped} skipped`;
 }
 
 export function SpendCard() {
@@ -52,6 +59,12 @@ export function SpendCard() {
             <dt>This week</dt>
             <dd>{against(c.week_usd, c.weekly_usd)}</dd>
           </div>
+          {c.wakes && (
+            <div>
+              <dt>Orchestrator wakes</dt>
+              <dd>{wakesLine(c.wakes)}</dd>
+            </div>
+          )}
         </dl>
         <fieldset className="spend-mode">
           <legend>Budget mode</legend>

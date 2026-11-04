@@ -66,5 +66,6 @@ export const spendControls = (over: Record<string, unknown> = {}) => ({
   mode_source: "config",
   crew: true,
   note: null,
+  wakes: { count: 12, avg_usd: 0.12, coalesced: 9, skipped: 31 }, // 057 D7
   ...over,
 });

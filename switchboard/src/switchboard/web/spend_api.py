@@ -4,7 +4,8 @@
   day or week: totals, top spenders, by role, account and task, 7-day trend.
 - `GET /spend/controls` -> `SpendControlsOut`: Home's Spend card: today's and
   this week's known dollars against the caps, the hold (a cap reached), the
-  budget mode and where it comes from.
+  budget mode and where it comes from; 057: today's orchestrator task
+  wakes (count, average $, coalesced and skipped events).
 - `POST /spend/mode {mode}` (`frugal|normal|wild`, or null for the config's)
   and `POST /spend/lift` (lift a cap's hold; crew is undrained if Core drained
   it) -> `SpendControlsOut`, as the operator via the web. 422 for a mode
@@ -101,6 +102,13 @@ class SpendHoldOut(BaseModel):
     drained: bool  # crew took the drain; else Core holds starts itself
 
 
+class WakesOut(BaseModel):  # 057 D7: the orchestrator's task wakes today
+    count: int
+    avg_usd: float | None  # None: no wake, or none priced
+    coalesced: int  # events folded into another wake
+    skipped: int  # events that woke nothing (routine, limit, rewake, cap)
+
+
 class SpendControlsOut(BaseModel):
     today_usd: float
     week_usd: float
@@ -111,6 +119,7 @@ class SpendControlsOut(BaseModel):
     mode_source: Literal["home", "config"]
     crew: bool
     note: str | None = None
+    wakes: WakesOut | None = None  # 057 D7
 
 
 class SpendModeIn(BaseModel):
@@ -131,6 +140,7 @@ def controls(manager: Any, note: str | None = None) -> SpendControlsOut:
         mode_source=spend.mode_source(core),
         crew=getattr(manager, "crew", None) is not None,
         note=note,
+        wakes=WakesOut(**spend.wake_stats(core, now)),  # 057 D7
     )
 
 
