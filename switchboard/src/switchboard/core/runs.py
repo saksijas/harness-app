@@ -533,6 +533,7 @@ class RunManager:
         self._opening: dict[str, int] = {}
         self._refused_kind: dict[str, str] = {}
         self._handing_off: set[str] = set()  # 030: runs whose hand-off runs
+        self._turn_asked: set[str] = set()  # CC8: asked in this turn (turn_nudge)
         # end M3c Task 7 fixes
         # fullaccess: the daemon's host commands and restarter (app.build;
         # None in a bare RunManager)
@@ -2803,6 +2804,12 @@ class RunManager:
             run_id, "tool_use", tool_input, tool=tool[:100], tool_id=_tid(tool_id)
         )
         # end workspace Task 1
+        # CC8: a routed question in this turn is never nudged at its end
+        from switchboard.core import turn_nudge
+
+        if tool in turn_nudge.ROUTED_TOOLS:
+            turn_nudge.mark_asked(self, run_id)
+        # end CC8
         # repolish Task 9: TodoWrite's list is the run's plan; best effort.
         if tool == "TodoWrite":
             try:
@@ -3355,6 +3362,10 @@ class RunManager:
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
     ) -> dict[str, Any]:
+        if kind == "decision":  # CC8: an AskUserQuestion is never nudged
+            from switchboard.core import turn_nudge
+
+            turn_nudge.mark_asked(self, run_id)
         # 031 Task 6 (F11): a composed agent never asks the operator
         agent = self._compose_agent(self.core.get_run(run_id).task_id)
         if agent is not None:
@@ -3723,6 +3734,12 @@ class RunManager:
             self._spawn_helper(self._context_handoff(run_id, summary, note))
             return
         # end 030
+        # CC8: a build or plan turn that ends asking permission goes on once
+        from switchboard.core import turn_nudge
+
+        if await turn_nudge.maybe_nudge(self, run_id, summary):
+            return
+        # end CC8
         self.core.set_run_status(run_id, "idle", summary=summary[:2000])
         # 031 Task 6: a composed agent's idle is its notebook's (B-R9, F15):
         # no plan notice and no run_idle wake; the queue goes on.
