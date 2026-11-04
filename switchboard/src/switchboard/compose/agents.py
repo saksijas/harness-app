@@ -424,6 +424,12 @@ class ComposeAgentHandler:
                     )
             else:
                 notebook.summary_tx(core, agent.task_id, agent.agent_id, body["text"])
+        # 055 Task 5: with the review conversation on, Core posts it on the PR
+        if name == worker_tools.VERDICT_TOOL:
+            from switchboard.review_gh import flow as review_flow
+
+            return REPORTED + await review_flow.on_verdict(core, agent, body)
+        # end 055 Task 5
         return REPORTED
 
     async def on_idle(self, run_id: str) -> bool:
@@ -455,6 +461,12 @@ class ComposeAgentHandler:
         if (waker := getattr(self.manager, "compose_waker", None)) is not None:
             waker.agent_state_changed(agent.task_id, agent.agent_id)
         # end 031 Task 7
+        # 055 Task 5: a builder's turn ended, maybe with its answers on GitHub
+        if agent.capability == "build":
+            from switchboard.review_gh import flow as review_flow
+
+            await review_flow.advance(core, agent.task_id)
+        # end 055 Task 5
         return False
 
     # 031 Task 7 (B-R11, F11, F15): RunManager.failed (a second crash, or any

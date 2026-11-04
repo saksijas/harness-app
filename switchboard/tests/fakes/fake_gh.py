@@ -113,7 +113,9 @@ with `"review_writes": true`, on the P2 `pr_reads["<slug>#<n>"]` rows:
   databaseId); with `resolveReviewThread` (`-f id=<thread>`) resolves one.
 - `fail.review_post`: "timeout_after_post" (adds it, then sleeps 120 s),
   "422_inline" (exit 1 when the review has inline comments), "error".
-Every write is also appended to `review_calls`.
+Every write is also appended to `review_calls`. A `pr_reads` row with
+`live_head: <branch>` answers `pr view` with that branch's tip on the bare
+remote (FAKE_GH_REMOTES), as GitHub follows a PR's pushes.
 P3 Task 2 (eval harvest; the module is evals/gh_allow.py):
 - State key `merged_prs["<slug>"]` = [{number, title, body, author, mergeCommit:
   {"oid"}, baseRefName, files: [{"path"}], mergedAt}]. `pr list --repo
@@ -597,6 +599,11 @@ def p2_view(state: dict, argv: list[str], row: dict | None) -> int:
             return code
         print(json.dumps({"files": row.get("files", [])}))
         return 0
+    # 055 Task 3: a row with `live_head` (a branch) follows the bare remote
+    if row.get("live_head") and state.get("FAKE_GH_REMOTES"):
+        sha = branch_sha(state, flag(argv, "--repo") or "", row["live_head"])
+        row = {**row, "headRefOid": sha or row.get("headRefOid")}
+    # end 055 Task 3
     print(json.dumps({n: row.get(n) for n in fields.split(",")}))
     return 0
 
