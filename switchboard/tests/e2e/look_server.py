@@ -65,6 +65,11 @@ CLI Chat Task 6: then `seed_cli_ready` (ids under `ready: {long, short}`, their
 task titles under `ready_titles`): two live deliveries (PRs #81 and #82, still
 watched), one with a title long enough to be cut even at 2560px and one short
 ("Notebooks"), so Chat shows two PR-ready cards.
+plan view: `POST /_test/plan_world` -> `{phone|desktop: {task, question}}`:
+per browser project, one composed task whose build agent asked for approval
+twice (two kept plan versions, as `request_plan_approval` records them) and
+whose second plan question is pending. The v2 plan has headings, a wide
+table, a code block and hostile markup (`PLAN_V2`).
 workspace Task 5: `POST /_test/workspace_world` -> `{phone|desktop: {running,
 waiting, idle, failed, flip, <name>Run, <name>Title}}`: per browser project,
 five tasks with real git worktrees of the world's repo and one session each:
@@ -122,6 +127,7 @@ worktree panel's Changes, Commits and PR, and a diff wider than a phone.
 
 import argparse
 import asyncio  # Pair Task 17
+import hashlib  # plan view
 import json
 import shutil
 import subprocess
@@ -135,6 +141,8 @@ from fastapi import APIRouter, FastAPI
 
 from switchboard import attention_store  # Pair Task 17
 from switchboard.channels.telegram import TelegramChannel  # Pair Task 17
+from switchboard.compose import admit, approval, records  # plan view
+from switchboard.compose import questions as compose_questions  # plan view
 from switchboard.config import RepoConfig
 from switchboard.core import (
     mcp_pins,  # Pair Task 24
@@ -142,11 +150,15 @@ from switchboard.core import (
 )
 from switchboard.core.github import GitHubAuth, run_cmd
 from switchboard.core.mcp_pins import ServerDef  # Pair Task 24
+from switchboard.core.mockups import Staged  # plan view
 from switchboard.core.service import Core
+from switchboard.core.store import new_id  # plan view
 from switchboard.doctor import CommandResult  # Pair Task 24
 from switchboard.github_issues.api import IssuesApi
 from switchboard.linear.client import LinearClient
 from switchboard.web import integrations_api  # Pair Task 24
+from switchboard.workflow import questions as wq  # plan view
+from switchboard.workflow import transitions  # plan view
 from tests.e2e import p2e_server
 from tests.e2e.m2b_deliveries import AT
 from tests.e2e.m4_harness import FAKE_GH
@@ -237,6 +249,7 @@ def seed_cards(core: Core) -> dict[str, dict[str, str]]:
 
 
 # end Pair Task 16
+
 
 # Pair Task 17
 def _plan_gate_question(core: Core, wf: str, step: str, out: str, qid: str) -> None:
@@ -1535,6 +1548,93 @@ def seed_cli_ready(core: Core) -> dict[str, str]:
 # end CLI Chat Task 6
 
 
+# plan view
+PLAN_PATH = "docs/superpowers/specs/2026-11-04-login.md"
+PLAN_V1 = "# Add login\n\nOne step: a login form.\n"
+PLAN_V2 = (
+    "# Add login\n\n## Steps\n\n1. A login form.\n2. A session cookie.\n\n"
+    "## Files\n\n| file | change | test | owner | risk | notes |"
+    " step | size |\n|---|---|---|---|---|---|---|---|\n"
+    "| web/login_page_component_with_a_long_name.tsx | new | e2e | web |"
+    " low | the form and its validation messages | 1 | 120 lines |\n"
+    "| api/session_cookie_middleware_long_name.py | new | e2e | api |"
+    " medium | signed, http-only, same-site strict | 2 | 80 lines |\n\n"
+    "```python\ndef login(user: str, password: str) -> Session:\n"
+    "    return sessions.open(check(user, password))\n```\n\n"
+    "## Hostile\n\n<script>alert(1)</script> <img src=x onerror=alert(2)>"
+    " [click](javascript:alert(3))\n"
+)
+
+
+def _blob(data: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def seed_plan(core: Core, state_dir: Path) -> dict[str, dict[str, str]]:
+    """Per browser project: a composed task (written as admit_composed does)
+    whose plan was recorded twice (approval.record_plan_tx, at two made-up
+    commits) and whose second plan question (raise_plan_tx) is pending."""
+    out = {}
+    for n, who in enumerate(WHOS):
+        task_id, agent = new_id("t"), new_id("a")
+        with core.tx():
+            core._insert_task(
+                task_id, f"Add login ({who})", "app", body="Add login, tested",
+                linear_id=None, runtime="claude", queued=False, mode="deliver",
+                persona_id=None, workflow="composed", origin="dashboard",
+            )  # fmt: skip
+            core.conn.execute(
+                "UPDATE tasks SET started_by = 'operator', status = 'active'"
+                " WHERE id = ?",
+                (task_id,),
+            )
+            wf = transitions.create_workflow_tx(
+                core, task_id=task_id, personas={}, cycle_cap=2,
+                branch=f"sb/{task_id}", base_ref="main", repo_slug="octo/app",
+                kind="composed",
+            )  # fmt: skip
+            admit._admit_tx(core, wf, by="operator", via="dashboard", message_id=None)
+            core.conn.execute(
+                "INSERT INTO composed_tasks (task_id, workflow_id, goal, branch,"
+                " turn_cap, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (task_id, wf, "Add login, tested", f"sb/{task_id}",
+                 records.MAX_TURNS, core.now()),
+            )  # fmt: skip
+        qid = ""
+        for v, text in enumerate((PLAN_V1, PLAN_V2), 1):
+            data = text.encode()
+            commit = f"{n}{v}".ljust(40, "c")
+            ref = f"{agent}:{PLAN_PATH}"
+            with core.tx():
+                approval.record_plan_tx(
+                    core, task_id, plan_ref=ref, path=PLAN_PATH, commit=commit,
+                    blob=_blob(data), data=data, state_dir=state_dir,
+                )  # fmt: skip
+                if v == 1:  # v1 asked; the operator's comment led to v2
+                    q1 = compose_questions.raise_plan_tx(
+                        core, task_id, plan_ref=ref, plan_commit=commit,
+                        plan_blob=_blob(data), summary=("Add login", ""),
+                        staged=Staged([], {}),
+                    )  # fmt: skip
+                    wq.answer_tx(
+                        core, wq.get(core, q1),
+                        {"action": "comment", "text": "Add a session cookie"},
+                        by="operator", via="web",
+                    )  # fmt: skip
+                else:
+                    qid = compose_questions.raise_plan_tx(
+                        core, task_id, plan_ref=ref, plan_commit=commit,
+                        plan_blob=_blob(data),
+                        summary=("Add login", "a form and a session cookie"),
+                        staged=Staged([], {}),
+                    )  # fmt: skip
+        out[who] = {"task": task_id, "question": qid}
+    return out
+
+
+# end plan view
+
+
 def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
@@ -1913,6 +2013,17 @@ def make_app(port: int, state: Path) -> FastAPI:
         return cli_ids
 
     # end CLI Chat Task 2
+    # plan view
+    plans: dict[str, dict[str, str]] = {}
+
+    @control.post("/plan_world")
+    async def plan_world() -> dict[str, dict[str, str]]:
+        if not plans:
+            settings = app.state.manager.config.settings
+            plans.update(seed_plan(core, settings.db_path.parent))
+        return plans
+
+    # end plan view
     app.include_router(control)
     return app
 

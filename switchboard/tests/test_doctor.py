@@ -224,6 +224,7 @@ def test_isolated_host_passes(host) -> None:
         "telegram", "dashboard", "sandbox", "sandbox exclusions", "sdk process",
         "mockup renderer",  # mockups Task 5: a WARN, never a FAIL, without one
         "crew",  # 052 Task 1, a deliberate change: always reported ("off")
+        "code graph",  # 042 Task 4, a deliberate change: always reported
         "worker user", "worker cli", "probe python", "repo permissions",
         "database", "state dir", "api socket",
         # M3b: always reported (no plugin_dir: PASS "not set")

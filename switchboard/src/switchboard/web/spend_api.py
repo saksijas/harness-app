@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from switchboard.core import spend, spend_watch
+from switchboard.web.plan_api import PlanStatsOut  # 013 Task 5
 
 Mode = Literal["frugal", "normal", "wild"]
 
@@ -91,6 +92,8 @@ class SpendViewOut(BaseModel):
     by_account: list[SpendAccountOut]
     by_task: list[SpendTaskOut]
     trend: list[SpendDayOut]
+    # 013 Task 5: plan runs in the period, wall-clock against serial
+    plans: list[PlanStatsOut] = []
 
 
 class SpendHoldOut(BaseModel):

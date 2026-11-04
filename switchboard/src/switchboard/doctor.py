@@ -304,6 +304,85 @@ def _dashboard(config: Config) -> Check:
     return Check("dashboard", True, f"built at {dist} (served under /app/)")
 
 
+# 042 Task 4: the code graph's server and builder (addendum A10). Never a
+# FAIL: without them a run just has no graph.
+def _graph_python(server: Path) -> str | None:
+    """The interpreter of a python console script (its shebang), or None."""
+    try:
+        with server.open("rb") as fh:
+            first = fh.readline(512).decode(errors="replace").strip()
+    except OSError:
+        return None
+    if not first.startswith("#!"):
+        return None
+    words = first[2:].split()
+    return words[0] if words and "python" in Path(words[0]).name else None
+
+
+def _graph_probe(python: str) -> tuple[bool, str]:
+    """(the mcp extra imports, graphifyy's version or the error)."""
+    code = (
+        "import importlib.metadata as m\n"
+        "v = m.version('graphifyy')\n"
+        "import mcp\n"
+        "print(v)"
+    )
+    try:
+        res = subprocess.run(
+            [python, "-I", "-c", code], capture_output=True, text=True, timeout=20,
+            env={"PATH": "/usr/bin:/bin"},
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)[:200]
+    if res.returncode != 0:
+        last = (res.stderr.strip().splitlines() or ["?"])[-1]
+        return False, last[:200]
+    return True, res.stdout.strip()
+
+
+def code_graph_check(
+    config: Config, probe: Callable[[str], tuple[bool, str]] | None = None
+) -> Check:
+    from switchboard.core import code_graph as cg
+    from switchboard.core import mcp_pins as mp
+
+    name = "code graph"
+    s = config.settings.code_graph
+    if not s.enabled:
+        return Check(name, True, "off (code_graph.enabled: false)")
+    repos = [r.alias for r in config.repos if cg.repo_on(config, r)]
+    if not repos:
+        return Check(name, True, "on; no repo sets code_graph: true (add_repo does)")
+    where = f"{len(repos)} repo(s) in graph mode ({', '.join(repos)})"
+    no = f"no graph for {where}: "
+    server, builder = s.server_path(), s.builder_path()
+    try:
+        mp.hash_files(cg.server_def(s), mp.forbidden_roots(config))
+    except mp.PinProblem as exc:
+        return Check(name, True, f"{no}{exc}; install: {cg.INSTALL_HINT}", warn=True)
+    if not builder.is_file():
+        return Check(
+            name, True, f"{no}builder {builder} is missing; install: {cg.INSTALL_HINT}",
+            warn=True,
+        )  # fmt: skip
+    python = _graph_python(server)
+    if python is None:
+        return Check(
+            name, True, f"{server} (not a python script: version unknown); {where}"
+        )  # fmt: skip
+    ok, text = (probe or _graph_probe)(python)
+    if not ok:
+        return Check(
+            name, True,
+            f"{no}{server} cannot serve ({text}); install: {cg.INSTALL_HINT}",
+            warn=True,
+        )  # fmt: skip
+    return Check(name, True, f"graphifyy {text} at {server}; {where}")
+
+
+# end 042 Task 4
+
+
 # 052 Task 1: whether crew is found, and which version (spec 2026-11-03-052)
 def crew_check(crew_settings: Any) -> Check:
     """`crew --version` at `crew.bin`; `off` when crew is not enabled."""
@@ -3660,6 +3739,7 @@ def run_checks(
         _dashboard(config),
         _mockup_renderer(config),  # mockups Task 5
         crew_check(config.settings.crew),  # 052 Task 1
+        code_graph_check(config),  # 042 Task 4
         *_repo_setups(config),
         _plugin_dir(config),
         *_codex_untrusted(config),  # M4S Task 19 (was _codex_trust)

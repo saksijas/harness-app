@@ -63,7 +63,7 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "removed": frozenset(),
 }
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
-RESERVED = frozenset({"switchboard", "switchboard_worker"})
+RESERVED = frozenset({"switchboard", "switchboard_worker", "code_graph"})  # 042
 KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
 MAX_VALUE = 8 * 1024  # bytes of one secret value
 MAX_TOOLS = 200

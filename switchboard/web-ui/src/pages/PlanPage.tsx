@@ -8,8 +8,9 @@ import { Markdown } from "../lib/markdown";
 import { ErrorNotice } from "../components/Notice";
 import { CardSkeleton } from "../components/Skeleton";
 import { Mockups } from "../components/Mockups"; // mockups Task 6
+import { ComposedPlan } from "../components/ComposedPlan"; // plan view
 
-/** A delivery's plan versions, read-only (031 Task 14: B replaced Deliver, so
+/** A delivery's plan versions, read-only (a composed task's: ComposedPlan) (031 Task 14: B replaced Deliver, so
  * its plan gate, the operator's edit and Request changes went with it; a
  * delivery from before is history here). Phone-first: the plan as
  * text-only Markdown, the latest version first, any earlier one a tap away. */
@@ -21,6 +22,16 @@ export function PlanPage() {
   if (!task.data) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const stale = task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
   const delivery = task.data.delivery;
+  // plan view: a composed task's plan, the copy Core recorded for the approval
+  if (task.data.workflow === "composed") {
+    return (
+      <>
+        {stale}
+        <ComposedPlan taskId={taskId} title={task.data.title} />
+      </>
+    );
+  }
+  // end plan view
   if (!delivery) {
     return (
       <section>

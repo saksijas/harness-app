@@ -224,6 +224,11 @@ async def _poll(
 
         await review_flow.on_watch_pass(core, w, items)
         # end 055 Task 5
+        # 013 D5: an approved plan task's PR starts its dependents
+        from switchboard.compose import plan_run
+
+        await plan_run.on_review_pass(core, w.url, items)
+        # end 013
         # stacked PRs review M1: a retarget a lower PR's merge left pending
         from switchboard.prwatch import restack
 
@@ -331,6 +336,16 @@ async def _ended(
             await merge_next.on_merged(core, stopped, now=now)
         except Exception:
             log.exception("the merge hook failed for watch %s", w.id)
+        # review-outcome learning Task 2: the conversation's outcomes at merge
+        from switchboard.review_gh import flow as review_flow
+
+        await review_flow.on_merged(core, w.slug, w.number)
+        # end review-outcome learning Task 2
+        # 013 D5, D6: a merged plan task's PR starts (or restacks) dependents
+        from switchboard.compose import plan_run
+
+        await plan_run.on_merged(core, w.url)
+        # end 013
     # stacked PRs Task 4: the next PR of a composed stack is retargeted
     if auth is not None:
         from switchboard.prwatch import restack

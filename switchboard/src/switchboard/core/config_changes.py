@@ -189,6 +189,8 @@ SENSITIVE = (*SENSITIVE, "budget_mode")
 # 055 Task 5: the review conversation posts on GitHub as the operator's login
 SENSITIVE = (*SENSITIVE, "review")
 # end 055 Task 5
+# CC8: the turn-end nudge decides how long an asking agent sits idle
+SENSITIVE = (*SENSITIVE, "turn_end")
 
 
 class ChangeError(ValueError):

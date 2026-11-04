@@ -877,6 +877,10 @@ class RepoConfig(BaseModel):
     # (never a reviewer, helper, Scout or Pair run). Doctor WARNs per repo.
     connectors: bool = False
     # end Connectors Task 2
+    # 042 Task 1: builders and planners get the code graph (addendum A4);
+    # `add_repo` writes true while code_graph.enabled. None/false: off.
+    code_graph: bool | None = None
+    # end 042 Task 1
 
     @field_validator("plan_docs_dir")
     @classmethod
@@ -1256,6 +1260,9 @@ class ComposeSettings(BaseModel):
     # D5: a routine wake's status is its task's, with no connectors
     wake_slim: bool = True
     # end 057
+    # 013 (spec 2026-11-04-013 D3): at most this many plan builders of one
+    # task at once (also bounded by capacity and crew); a 054 knob [1..4]
+    max_parallel_builders: int = Field(default=2, ge=1, le=4)
 
 
 # end 031 Task 1
@@ -1277,9 +1284,56 @@ class ReviewSettings(BaseModel):
     fallback: Literal["claude", "wait"] = "claude"
     fallback_after_min: int = Field(default=10, ge=0, le=10080)
     # end 038
+    # 029 (spec 2026-11-04-029): an approval (or a builder's "tests pass")
+    # that admits a failure goes back to the same session once, then is
+    # flagged "admits" (compose/admission_check.py)
+    admission_check: bool = True
 
 
 # end 055 Task 1
+
+
+# CC8: a build or plan turn that ends asking permission gets one Core
+# message in the same session (spec 2026-11-04-cc8, core/turn_nudge.py).
+class TurnEndSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nudge: bool = True
+    max_nudges_per_run: int = Field(default=3, ge=0, le=20)
+    # the operator is away (no dashboard open): the stronger text, more nudges
+    max_nudges_away: int = Field(default=5, ge=0, le=20)
+
+
+# end CC8
+
+
+# 042 Task 1: the code graph (spec 2026-11-04-042 addendum A2). graphify's
+# own MCP server, pinned per repo; Core rebuilds the graph (A7).
+class CodeGraphSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    server: Path | None = None  # graphify-mcp; None: ~/.local/bin/graphify-mcp
+    builder: Path | None = None  # graphify; None: ~/.local/bin/graphify
+    build_timeout_s: int = Field(default=120, ge=10, le=1800)
+    rebuild_debounce_s: int = Field(default=30, ge=0, le=3600)  # a 054 knob
+
+    @model_validator(mode="after")
+    def _absolute(self) -> Self:
+        for key in ("server", "builder"):
+            p = getattr(self, key)
+            if p is not None and not p.is_absolute():
+                raise ValueError(f"code_graph.{key} must be an absolute path, not {p}")
+        return self
+
+    def server_path(self) -> Path:
+        return self.server or Path.home() / ".local/bin/graphify-mcp"
+
+    def builder_path(self) -> Path:
+        return self.builder or Path.home() / ".local/bin/graphify"
+
+
+# end 042 Task 1
 
 
 # 052 Task 1: Switchboard runs under crew (spec 2026-11-03-052). Off by
@@ -1338,6 +1392,8 @@ class Settings(BaseModel):
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
     crew: CrewSettings = Field(default_factory=CrewSettings)  # 052 Task 1
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
+    turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
+    code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4

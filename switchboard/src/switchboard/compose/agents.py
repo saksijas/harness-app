@@ -374,6 +374,11 @@ async def _end(
     with core.tx():
         records.set_agent_state_tx(core, agent.agent_id, "stopped")
         notebook.core_line_tx(core, agent.task_id, line)
+    # 013: a plan builder that ends before it is built fails its task
+    from switchboard.compose import plan_run
+
+    plan_run.on_agent_ended(core, agent, line)
+    # end 013
     # 031 Task 7: an ended agent may meet the task's wait (all_idle, agent:<id>)
     if (waker := getattr(manager, "compose_waker", None)) is not None:
         waker.agent_state_changed(agent.task_id, agent.agent_id)
@@ -414,9 +419,20 @@ class ComposeAgentHandler:
             return worker_tools.STOPPED
         if name not in worker_tools.compose_tools_for(agent.capability):
             return NOT_SERVED.format(tool=name, capability=agent.capability)
+        # 029: an approval that admits a failure goes back once, then is flagged
+        from switchboard.compose import admission_check
+
+        gate = admission_check.Gate()
+        if name == worker_tools.VERDICT_TOOL:
+            gate = admission_check.on_verdict(self.manager, core, agent, body)
+            if gate.bounce is not None:
+                return gate.bounce
+        # end 029
         with core.tx():
             if name == worker_tools.VERDICT_TOOL:
-                line = f"{agent.agent_id} review: {body['kind']}"
+                line = admission_check.review_line(
+                    agent.agent_id, body["kind"], gate.admits
+                )
                 notebook.core_line_tx(core, agent.task_id, line)
                 if str(body.get("text") or "").strip():
                     notebook.summary_tx(
@@ -428,7 +444,10 @@ class ComposeAgentHandler:
         if name == worker_tools.VERDICT_TOOL:
             from switchboard.review_gh import flow as review_flow
 
-            return REPORTED + await review_flow.on_verdict(core, agent, body)
+            said = await review_flow.on_verdict(core, agent, body, admits=gate.admits)
+            if gate.admits:
+                said += admission_check.FLAGGED_NOTE
+            return REPORTED + said
         # end 055 Task 5
         return REPORTED
 
@@ -457,10 +476,22 @@ class ComposeAgentHandler:
         except Exception:
             log.exception("the idle of composed run %s was not recorded", run_id)
             return False
+        # 029 D6: a bounce left unanswered leaves its approval flagged
+        if agent.capability == "review":
+            from switchboard.compose import admission_check
+
+            await admission_check.on_review_idle(self.manager, core, agent)
+        # end 029
         # 031 Task 7
         if (waker := getattr(self.manager, "compose_waker", None)) is not None:
             waker.agent_state_changed(agent.task_id, agent.agent_id)
         # end 031 Task 7
+        # 013 D4: a plan builder's turn ended: Core pushes and opens its PR
+        if agent.capability == "build":
+            from switchboard.compose import plan_run
+
+            plan_run.on_idle(core, agent)
+        # end 013
         # 055 Task 5: a builder's turn ended, maybe with its answers on GitHub
         if agent.capability == "build":
             from switchboard.review_gh import flow as review_flow

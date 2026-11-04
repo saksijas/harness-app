@@ -479,6 +479,21 @@ sandbox:
 #   # `wait`: it waits for Codex.
 #   fallback: claude
 #   fallback_after_min: 10
+#   # 029: an approving review whose text admits a failure ("could not
+#   # verify", "fails on CI", "pre-existing bug", "caveat", "skipped") goes
+#   # back to the same session once; a second admission is shown flagged
+#   # "admits" (never a clean approve). Builders' "all tests pass" next to an
+#   # admitted failure too. At most 2 bounces per task; never a wake.
+#   admission_check: true
+# turn_end:
+#   # CC8: a build or plan turn that ends asking permission ("Shall I…?"),
+#   # with options and no choice, or an undone recommendation gets one Core
+#   # message in the same session to decide. Once a turn; per run at most
+#   # max_nudges_per_run, or max_nudges_away (stronger text) with no dashboard
+#   # open. Never reviewers, read agents, helpers or jams; never a wake.
+#   nudge: true
+#   max_nudges_per_run: 3
+#   max_nudges_away: 5
 # hooks:
 #   # Event hooks run your script when something happens. The command is an
 #   # absolute path to a regular file owned by root or the daemon user, not
@@ -523,3 +538,18 @@ sandbox:
 #   asks_every_days: 1   # how often the check runs
 #   asks_days: 14        # the window it reads, 1..90
 #   asks_min_count: 3    # times a pattern must repeat, 2 or more
+#
+# --- Code graph (042) -----------------------------------------------------------
+# Claude builders and planners of a repo with `code_graph: true` (repos.yaml;
+# add_repo writes it) get graphify's MCP server over a structural graph of
+# their worktree, built with no model (GRAPHIFY_BACKEND=none) and rebuilt by
+# Core when the code changed. Install once (doctor's `code graph` line checks):
+#   uv tool install --force 'graphifyy[mcp]==0.9.32'
+# Without it every run just has no graph. Paths must be absolute and outside
+# every agent-writable directory (the server is pinned at daemon start).
+# code_graph:
+#   enabled: true
+#   server: /Users/you/.local/bin/graphify-mcp   # default
+#   builder: /Users/you/.local/bin/graphify      # default
+#   build_timeout_s: 120
+#   rebuild_debounce_s: 30   # a crew knob (054), 10..300
