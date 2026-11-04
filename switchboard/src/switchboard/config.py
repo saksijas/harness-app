@@ -1227,6 +1227,21 @@ class ComposeSettings(BaseModel):
     # of itself. 0 turns the hand-off off; at most 95 (below auto-compact).
     context_handoff_percent: int = Field(default=60, ge=0, le=95)
     # end 030
+    # 057 (spec 2026-11-04-057): what a task wake costs. Each defaults to
+    # the new behaviour; setting it back restores the old path.
+    # D1: at most one routine wake per task per window (0: every event wakes)
+    wake_coalesce_s: int = Field(default=90, ge=0, le=3600)
+    # D2: a met wait wakes only when a decision is needed
+    wake_skip_routine: bool = True
+    # D3: a capacity wait (usage limit) wakes nothing
+    limit_quiet: bool = True
+    # D4: the same wait condition re-wakes a task after this (0: off), and a
+    # task's routine wakes per hour before one operator question (0: off)
+    wake_rewake_s: int = Field(default=60, ge=0, le=3600)
+    max_wakes_per_hour: int = Field(default=6, ge=0, le=1000)
+    # D5: a routine wake's status is its task's, with no connectors
+    wake_slim: bool = True
+    # end 057
 
 
 # end 031 Task 1
@@ -1376,6 +1391,9 @@ class Settings(BaseModel):
     telegram_token_file: Path | None = None
     orchestrator_enabled: bool | None = None
     orchestrator_model: str = "claude-opus-5-5"
+    # 057 D6: the model of routine task wakes (empty: orchestrator_model);
+    # the chat, answers, plan approval and resume keep orchestrator_model
+    orchestrator_wake_model: str | None = "claude-sonnet-5-5"
     orchestrator_account: str | None = None
     worker_user: str | None = None
     worker_cli: Path | None = None

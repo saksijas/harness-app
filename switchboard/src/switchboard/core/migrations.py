@@ -1141,6 +1141,16 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 055 Task 1
+    # 057 Task 1: a wait's own wake rules (spec 2026-11-04-057 D2): `wake`
+    # always wakes when met, `cont` lets Core continue a healthy turn.
+    (
+        40,
+        (
+            "ALTER TABLE compose_waits ADD COLUMN wake INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE compose_waits ADD COLUMN cont INTEGER NOT NULL DEFAULT 0",
+        ),
+    ),
+    # end 057 Task 1
 ]
 
 
