@@ -32,6 +32,7 @@ import { Timeline } from "../components/Timeline";
 import { HelperOfLine, HelpersList } from "../components/HelpersList"; // P2c Task 7
 import { NotebookPanel } from "../components/NotebookPanel"; // 031 Task 10
 import { PrStackPanel } from "../components/PrStackPanel"; // stacked PRs Task 5
+import { PlanGraph } from "../components/PlanGraph"; // 013 Task 4
 // Pair Task 16: the shared card heads the page; opening the page is a look
 import { useAckOnOpen, useTaskCard } from "../api/queries";
 import { TaskCard, type CardHandlers } from "../components/TaskCard";
@@ -214,6 +215,8 @@ export function TaskDetail() {
         {/* 031 Task 10: a composed task's notebook, read-only */}
         {/* stacked PRs Task 5: a composed task's PRs, bottom first */}
         {t.workflow === "composed" && <PrStackPanel stack={t.pr_stack} />}
+        {/* 013 Task 4: Core's plan tasks and their states */}
+        {t.workflow === "composed" && <PlanGraph taskId={t.id} />}
         {t.workflow === "composed" && <NotebookPanel taskId={t.id} />}
         <Activity task={t} />
       </div>

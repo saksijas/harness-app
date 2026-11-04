@@ -93,9 +93,31 @@ async def on_ended(
     row = _row_of(core, w)
     if row is None:
         return
-    up = next_of(core, row)
-    if up is None or up.number is None:
-        return
+    # 013: a plan's stack is a tree: every PR on the merged head moves
+    for up in ups_of(core, row):
+        await _on_ended_one(core, w, pr, row, up, auth=auth, runner=runner, now=now)
+
+
+def ups_of(core: Core, row: records.StackPr) -> list[records.StackPr]:
+    """013: every stack PR above `row` based on its head (a linear stack:
+    `next_of`'s one)."""
+    return [
+        p for p in records.pr_rows(core, row.task_id)
+        if p.position > row.position and p.base == row.head and p.number is not None
+    ]  # fmt: skip
+
+
+async def _on_ended_one(
+    core: Core,
+    w: WatchRow,
+    pr: PrState,
+    row: records.StackPr,
+    up: records.StackPr,
+    *,
+    auth: GitHubAuth,
+    runner: Runner,
+    now: datetime,
+) -> None:
     if pr.state != "MERGED":
         line = (
             f"PR #{w.number} closed without merging; PR #{up.number} still "
@@ -104,7 +126,8 @@ async def on_ended(
         _notify(core, w.id, up, line, now=now)
         return
     try:
-        now_pr = await gh_reads.pr_state(auth, w.slug, up.number, runner=runner)
+        number = int(up.number or 0)
+        now_pr = await gh_reads.pr_state(auth, w.slug, number, runner=runner)
     except GitHubError as exc:  # a read (a rate limit too): nothing edited yet
         _pending(core, up, target=pr.base_ref, below=w.number, why=str(exc))
         return
@@ -198,6 +221,9 @@ async def _retarget(
         )  # fmt: skip
     how = "GitHub moved it" if by == "github" else "Core moved it"
     note = SQUASH_NOTE.format(below=below, number=up.number, head=up.head, base=target)
+    from switchboard.compose import plan_run  # 013 D6: the exact --onto
+
+    note += plan_run.onto_hint(core, up.url, target)
     line = f"PR #{up.number} now targets {target} (PR #{below} merged; {how}). {note}"
     _notify(core, watch_id, up, line, now=now)
 

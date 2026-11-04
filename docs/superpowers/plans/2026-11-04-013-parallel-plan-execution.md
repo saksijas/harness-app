@@ -35,7 +35,7 @@ Files: `compose/plan_run.py`, `compose/publish.py` (`_base_of` tree mode for pla
 
 ## Task 4: shown on the task page and the agent page
 
-Files: `web/models.py` (`PlanGraphOut`), `web/` route `GET /api/tasks/{id}/plan`, `web-ui/openapi.json` and `schema.d.ts` (regenerated), `web-ui/src/api/plan.ts`, `web-ui/src/components/PlanGraph.tsx`, `TaskDetail.tsx`, `AgentView.tsx`. Tests: `tests/test_013_plan_api.py`, `PlanGraph.test.tsx`.
+Files: `web/models.py` (`PlanGraphOut`), `web/` route `GET /api/tasks/{id}/plan-tasks`, `web-ui/openapi.json` and `schema.d.ts` (regenerated), `web-ui/src/api/plan.ts`, `web-ui/src/components/PlanGraph.tsx`, `TaskDetail.tsx`, `AgentView.tsx`. Tests: `tests/test_013_plan_api.py`, `PlanGraph.test.tsx`.
 
 ## Task 5: measured
 

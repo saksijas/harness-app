@@ -8801,6 +8801,38 @@
         "title": "PinIn",
         "type": "object"
       },
+      "PlanGraphOut": {
+        "properties": {
+          "stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/PlanTaskOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "tasks",
+          "stats"
+        ],
+        "title": "PlanGraphOut",
+        "type": "object"
+      },
       "PlanItemOut": {
         "properties": {
           "state": {
@@ -8859,6 +8891,220 @@
           "asks"
         ],
         "title": "PlanOut",
+        "type": "object"
+      },
+      "PlanStatsOut": {
+        "properties": {
+          "built": {
+            "title": "Built",
+            "type": "integer"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "merged": {
+            "title": "Merged",
+            "type": "integer"
+          },
+          "serial_min": {
+            "title": "Serial Min",
+            "type": "number"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tasks": {
+            "title": "Tasks",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "tokens_per_merged_pr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Per Merged Pr"
+          },
+          "wall_min": {
+            "title": "Wall Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "tasks",
+          "built",
+          "merged",
+          "finished",
+          "started_at",
+          "ended_at",
+          "wall_min",
+          "serial_min",
+          "tokens",
+          "tokens_per_merged_pr"
+        ],
+        "title": "PlanStatsOut",
+        "type": "object"
+      },
+      "PlanTaskOut": {
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "base_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Key"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "built_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built At"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "state",
+          "depends_on",
+          "base_key",
+          "depth",
+          "agent_id",
+          "branch",
+          "pr_number",
+          "pr_url",
+          "why",
+          "started_at",
+          "built_at"
+        ],
+        "title": "PlanTaskOut",
         "type": "object"
       },
       "PlanVersionOut": {
@@ -10883,6 +11129,39 @@
             "title": "Merged",
             "type": "integer"
           },
+          "plan_serial_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Serial Min"
+          },
+          "plan_tokens_per_pr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Tokens Per Pr"
+          },
+          "plan_wall_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Wall Min"
+          },
           "reported_day": {
             "anyOf": [
               {
@@ -11848,6 +12127,14 @@
             ],
             "title": "Period",
             "type": "string"
+          },
+          "plans": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlanStatsOut"
+            },
+            "title": "Plans",
+            "type": "array"
           },
           "start": {
             "title": "Start",
@@ -24906,6 +25193,61 @@
           }
         },
         "summary": "Task Plan"
+      }
+    },
+    "/api/tasks/{task_id}/plan-tasks": {
+      "get": {
+        "operationId": "read_plan_api_tasks__task_id__plan_tasks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanGraphOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Plan"
       }
     },
     "/api/tasks/{task_id}/plan/docs-pr": {

@@ -34,7 +34,7 @@ The publish gate learns one thing for this: a commit whose history contains the 
 - the end: every plan task approved or merged (`compose.plan_done`, listing the PRs in stack order for `finish`).
 While the plan runs and nothing else is busy, Core arms no wait and raises no idle question. `finish` skips the verification of a plan task's PR that already merged.
 
-**D8. Shown and measured.** `GET /api/tasks/{id}/plan` (the composed task's id or one of its agents') returns the tasks with their state, dependencies, agent, branch and PR, and the run's numbers. The task page and the agent page show it as a small list (indented by depth, a state chip each). Spend gains `plans` and the Scorecard `plan_wall_min`, `plan_serial_min` and `plan_tokens_per_pr` for the day:
+**D8. Shown and measured.** `GET /api/tasks/{id}/plan-tasks` (the composed task's id or one of its agents') returns the tasks with their state, dependencies, agent, branch and PR, and the run's numbers. The task page and the agent page show it as a small list (indented by depth, a state chip each). Spend gains `plans` and the Scorecard `plan_wall_min`, `plan_serial_min` and `plan_tokens_per_pr` for the day:
 - wall-clock: first start to the last task approved or merged;
 - serial: the sum of each task's build time (start to built), what one builder at a time would have taken (an estimate, labelled so);
 - tokens per merged PR: the plan builders' counted tokens over the plan's merged PRs.

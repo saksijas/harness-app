@@ -2632,6 +2632,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/plan-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Plan */
+        get: operations["read_plan_api_tasks__task_id__plan_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/plan/docs-pr": {
         parameters: {
             query?: never;
@@ -5768,6 +5785,14 @@ export interface components {
             /** Pinned */
             pinned: boolean;
         };
+        /** PlanGraphOut */
+        PlanGraphOut: {
+            stats: components["schemas"]["PlanStatsOut"] | null;
+            /** Task Id */
+            task_id: string;
+            /** Tasks */
+            tasks: components["schemas"]["PlanTaskOut"][];
+        };
         /** PlanItemOut */
         PlanItemOut: {
             /**
@@ -5792,6 +5817,62 @@ export interface components {
             path: string;
             /** Text */
             text: string;
+        };
+        /** PlanStatsOut */
+        PlanStatsOut: {
+            /** Built */
+            built: number;
+            /** Ended At */
+            ended_at: string | null;
+            /** Finished */
+            finished: boolean;
+            /** Merged */
+            merged: number;
+            /** Serial Min */
+            serial_min: number;
+            /** Started At */
+            started_at: string;
+            /** Task Id */
+            task_id: string;
+            /** Tasks */
+            tasks: number;
+            /** Title */
+            title: string;
+            /** Tokens */
+            tokens: number;
+            /** Tokens Per Merged Pr */
+            tokens_per_merged_pr: number | null;
+            /** Wall Min */
+            wall_min: number;
+        };
+        /** PlanTaskOut */
+        PlanTaskOut: {
+            /** Agent Id */
+            agent_id: string | null;
+            /** Base Key */
+            base_key: string | null;
+            /** Branch */
+            branch: string | null;
+            /** Built At */
+            built_at: string | null;
+            /** Depends On */
+            depends_on: string[];
+            /** Depth */
+            depth: number;
+            /** Key */
+            key: string;
+            /** Pr Number */
+            pr_number: number | null;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** State */
+            state: string;
+            /** Title */
+            title: string;
+            /** Why */
+            why: string | null;
         };
         /**
          * PlanVersionOut
@@ -6443,6 +6524,12 @@ export interface components {
             interrupts: number;
             /** Merged */
             merged: number;
+            /** Plan Serial Min */
+            plan_serial_min?: number | null;
+            /** Plan Tokens Per Pr */
+            plan_tokens_per_pr?: number | null;
+            /** Plan Wall Min */
+            plan_wall_min?: number | null;
             /** Reported Day */
             reported_day: string | null;
             /** Restacks */
@@ -6768,6 +6855,11 @@ export interface components {
              * @enum {string}
              */
             period: "day" | "week";
+            /**
+             * Plans
+             * @default []
+             */
+            plans: components["schemas"]["PlanStatsOut"][];
             /** Start */
             start: string;
             /** Top */
@@ -13672,6 +13764,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_plan_api_tasks__task_id__plan_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanGraphOut"];
+                };
             };
             /** @description Validation Error */
             422: {
