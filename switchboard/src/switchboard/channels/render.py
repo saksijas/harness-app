@@ -524,6 +524,10 @@ def _render_compose_question(q: Question, task: Task, link: str) -> Rendered:
     open_row = [{"text": "Open", "url": link}]
     rows: Buttons = []
     if q.body.get("compose") == "plan":
+        # plan view: the button and the link open the plan itself
+        link = f"{link}/plan"
+        open_row = [{"text": "Read the plan", "url": link}]
+        # end plan view
         summary = _flat(q.body.get("summary_plain", ""), MAX_SUMMARY)
         first = f"Plan ready: {title} ({_flat(task.repo, 100)}) — {summary}".rstrip()
         hint = "Tap Comment, or reply to this message, to comment on the plan."

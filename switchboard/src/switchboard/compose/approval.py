@@ -184,7 +184,11 @@ def record_plan_tx(
     )
     kept = plan_keep.keep_plan_bytes(state_dir, task_id, data, core.clock())
     try:
-        core._event("task", task_id, "task.plan_saved", path=str(kept), bytes=len(data))
+        core._event(
+            "task", task_id, "task.plan_saved", path=str(kept), bytes=len(data),
+            # plan view: the version's commit and blob, for the dashboard
+            plan_ref=plan_ref, plan_commit=commit, plan_blob=blob,
+        )  # fmt: skip
     except BaseException:
         kept.unlink(missing_ok=True)  # the transaction rolls back: no copy
         raise

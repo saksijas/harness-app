@@ -3636,6 +3636,23 @@ export interface components {
             /** Subject */
             subject: string;
         };
+        /** ComposedPlanVersionOut */
+        ComposedPlanVersionOut: {
+            /** Blob */
+            blob: string;
+            /** Bytes */
+            bytes: number;
+            /** Commit */
+            commit: string | null;
+            /** Path */
+            path: string;
+            /** Saved At */
+            saved_at: string;
+            /** State */
+            state: string;
+            /** Version */
+            version: number;
+        };
         /** ConnectorAnswerOut */
         ConnectorAnswerOut: {
             /** Id */
@@ -5807,16 +5824,28 @@ export interface components {
         PlanOut: {
             /** Approved */
             approved: boolean;
+            /** Approved By */
+            approved_by: string | null;
             /** Asks */
             asks: {
                 [key: string]: unknown;
             }[];
+            /** Blob */
+            blob: string;
             /** Commit */
-            commit: string;
+            commit: string | null;
             /** Path */
             path: string;
+            /** Question Id */
+            question_id: string | null;
             /** Text */
             text: string;
+            /** Verified */
+            verified: boolean;
+            /** Version */
+            version: number;
+            /** Versions */
+            versions: components["schemas"]["ComposedPlanVersionOut"][];
         };
         /** PlanStatsOut */
         PlanStatsOut: {
@@ -13738,7 +13767,9 @@ export interface operations {
     };
     task_plan_api_tasks__task_id__plan_get: {
         parameters: {
-            query?: never;
+            query?: {
+                version?: number | null;
+            };
             header?: {
                 "tailscale-user-login"?: string | null;
             };
@@ -13758,7 +13789,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlanOut"];
                 };
             };
-            /** @description not a composed task, or no plan */
+            /** @description not a composed task, no plan, or no such version */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -312,7 +312,11 @@ def plan_records_and_stop(w: ComposeWorld) -> None:
     assert (q.body["plan_commit"], q.body["plan_blob"]) == (sha, blob)
     msg = message_for(w, qid)
     assert msg["first_line"] == f"Plan ready: Add login (app) — {SUMMARY}"
-    assert msg["keyboard"] == [["Approve", "Comment"], ["Stop"], ["Open (link)"]]
+    assert msg["keyboard"] == [
+        ["Approve", "Comment"],
+        ["Stop"],
+        ["Read the plan (link)"],
+    ]  # plan view
     assert kinds(w, t) == ["compose.plan_ready"]
     # compose questions fix
     assert inbox_title(w, qid) == "A plan is ready for your approval"
