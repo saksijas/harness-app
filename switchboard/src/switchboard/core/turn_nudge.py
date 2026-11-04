@@ -73,19 +73,22 @@ def _compose_ask_pending(manager: Any, run: Any) -> bool:
 
 
 def _counts(core: Any, run_id: str) -> tuple[int, bool]:
-    """(nudges so far, this turn was started by a nudge): the newest nudge
-    is newer than the run's newest idle."""
+    """(nudges so far, leave this turn alone): this turn was started by a
+    nudge, or someone interrupted it (the newest nudge or interrupt is newer
+    than the run's newest idle)."""
     rows = core.conn.execute(
         "SELECT kind, MAX(id) AS last, COUNT(*) AS n FROM events"
-        " WHERE subject_type = 'run' AND subject_id = ? AND (kind = ?"
-        " OR (kind = 'run.status' AND json_extract(data_json, '$.status') = 'idle'))"
+        " WHERE subject_type = 'run' AND subject_id = ?"
+        " AND (kind IN (?, 'run.interrupted') OR (kind = 'run.status'"
+        " AND json_extract(data_json, '$.status') = 'idle'))"
         " GROUP BY kind",
         (run_id, EVENT),
     ).fetchall()
     got = {r["kind"]: (int(r["last"]), int(r["n"])) for r in rows}
     last_nudge, n = got.get(EVENT, (0, 0))
+    last_stop = got.get("run.interrupted", (0, 0))[0]
     last_idle = got.get("run.status", (0, 0))[0]
-    return n, n > 0 and last_nudge > last_idle
+    return n, max(last_nudge, last_stop) > last_idle
 
 
 def away(core: Any, task_id: str) -> bool:
@@ -115,9 +118,9 @@ async def maybe_nudge(manager: Any, run_id: str, summary: str) -> bool:
             return False
         if _compose_ask_pending(manager, run):
             return False
-        n, nudged_turn = _counts(core, run_id)
+        n, leave = _counts(core, run_id)
         is_away = away(core, run.task_id)
-        if nudged_turn or n >= turn_end.cap(settings, away=is_away):
+        if leave or n >= turn_end.cap(settings, away=is_away):
             return False
         text = turn_end.nudge_text(match, away=is_away)
         core.record_event(

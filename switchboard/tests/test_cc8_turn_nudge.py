@@ -177,3 +177,12 @@ async def test_away_uses_the_stronger_text_and_five(env):
     nudges = _nudges(core, run.id)
     assert len(nudges) == 5 and all(e["away"] for e in nudges)
     assert _sent(fake, run.id)[0].startswith(turn_end.NUDGE_AWAY)
+
+
+async def test_an_interrupted_turn_is_not_nudged(env):
+    core, manager, fake, _, _ = env
+    run = await _start(manager, core)
+    fake._live.add(run.id)
+    await manager.interrupt(run.id)
+    await manager.turn_finished(run.id, ASK)
+    assert _nudges(core, run.id) == [] and core.get_run(run.id).status == "idle"
