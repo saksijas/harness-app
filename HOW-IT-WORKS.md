@@ -24,6 +24,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 054 -->[5h. The protocol loop: scorecard, knobs and versioned rules](#5h-the-protocol-loop-scorecard-knobs-and-versioned-rules)<!-- end 054 -->
   - <!-- 056 -->[5i. Token spend: who burns what, caps and budget mode](#5i-token-spend-who-burns-what-caps-and-budget-mode)<!-- end 056 -->
   - <!-- 055 -->[5j. The review conversation on GitHub](#5j-the-review-conversation-on-github)<!-- end 055 -->
+  - <!-- 057 -->[5k. What an orchestrator wake costs](#5k-what-an-orchestrator-wake-costs)<!-- end 057 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1327,6 +1328,24 @@ Migration 39 adds three tables:
 - `gh_review_findings`: one row per finding, numbered per PR;
 - `gh_review_seen`: the PR items already read.
 <!-- end 055 -->
+
+<!-- 057 -->
+## 5k. What an orchestrator wake costs
+
+Spec: `docs/superpowers/specs/2026-11-04-057-orchestrator-wake-cost-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-057-plan.md`, `2026-11-04-057-execution.md`.
+
+On 2026-11-04 the orchestrator's 107 composed-task wakes cost $202 of the day's $308: each was a fresh Opus session of about 130k tokens a call (seven claude.ai connectors and the installs loaded into every wake, plus the whole-board `status`), and many wakes were not decisions. Every wake now goes through `ComposeWaker`, which decides whether and when it reaches the model; each rule has a switch that defaults to it:
+
+- **Coalesce** (`compose.wake_coalesce_s`, 90): a task's routine events are held and delivered as one wake per window (5 s settle after the first, so a burst lands together), named by the most decisive kind. An operator's answer, plan approval or resume is never held and carries the held events with it.
+- **A met wait wakes only for a decision** (`compose.wake_skip_routine`): no agent busy any more, the agent ended, or its turn ended with no summary. While others work, Core keeps waiting (`all_idle`, same deadline). `wait_for` takes `wake: true` (always wake), `continue: true` (Core tells an agent that ends a healthy turn to continue, up to 20 times, no model call) and `until: timeout` (time alone: CI, a reset). Each skip is a notebook line and `compose.wake_skipped`.
+- **A usage limit is not a crash** (`compose.limit_quiet`): a failure reported while a run waits for its limit's reset is the session's close and is ignored (this was the false `crash`, the resume on the limited account and the second crash that ended the agent). The wait wakes nothing; the next real wake's prompt has one "Since your last wake" line; Core resumes the run at the reset or moves it. The situation card says `limit`.
+- **Loop guard**: one wake per wait condition per task a minute (`compose.wake_rewake_s`, 60), and at most `compose.max_wakes_per_hour` (6) routine wakes a task; past it one operator question (`wakes`: Continue starts a fresh hour, Pause pauses the task) and nothing more until it is answered.
+- **A small, cheap session** (`compose.wake_slim`; `orchestrator_wake_model`, `claude-sonnet-5-5`): every task wake loads no connectors or installs, runs on the read-only egress, and its `status` returns only its tasks and the counts it needs; the system prompt and tool list are constant, so the prefix is read from the cache. Routine wakes run on Sonnet (frugal mode: `budget.frugal_model`); answers, plan approval and resume keep `orchestrator_model`. `compose.wake` records `prompt_tokens` (about 5k).
+- **Measured on Home**: the Spend card's "Orchestrator wakes" row (today's count, average $ each, events coalesced and skipped).
+
+Replaying the day's events: 106 wake events become 51 wakes from the limit, coalesce and loop-guard rules alone, at about 5k tokens a call instead of 130k: roughly $5 a day instead of $202 (the execution record has the numbers).
+
+<!-- end 057 -->
 
 ## 6. Safety: the Rule of Two
 

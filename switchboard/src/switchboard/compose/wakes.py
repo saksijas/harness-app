@@ -283,19 +283,23 @@ def due_wakes(core: Core) -> list[tuple[str, str]]:
 
 
 def wake_choice(core: Core, settings: Any, event: Any) -> tuple[str | None, bool]:
-    """(model, slim) of the fresh session for `event`: a routine task wake
-    gets `orchestrator_wake_model` (budget mode frugal: its frugal model)
-    and, with `compose.wake_slim`, a slim session. Anything else, and an
-    urgent wake (an operator answer, plan approval, a resume): (None,
-    False), the session as before."""
+    """(model, slim) of the fresh session for `event`. Every task wake is
+    slim with `compose.wake_slim`; a routine one also gets
+    `orchestrator_wake_model` (budget mode frugal: its frugal model), while
+    an urgent one (an operator answer, plan approval, a resume) keeps the
+    orchestrator's model (None). Any other wake: (None, False), the
+    session as before."""
     from switchboard.core import spend
 
-    if event.kind != TASK_EVENT or not event.reason or event.reason in URGENT_KINDS:
+    if event.kind != TASK_EVENT:
         return None, False
+    slim = bool(settings.compose.wake_slim)
+    if not event.reason or event.reason in URGENT_KINDS:
+        return None, slim
     model = settings.orchestrator_wake_model or None
     if model is not None:
         model = spend.model_for(core, model)
-    return model, bool(settings.compose.wake_slim)
+    return model, slim
 
 
 def tokens(text: str) -> int:

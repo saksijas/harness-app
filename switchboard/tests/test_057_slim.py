@@ -4,8 +4,8 @@ Ways it can fail, written down before the code:
 1. the slim twin still loads connectors or installs, or keeps the user
    egress (130k tokens per call, live);
 2. it changes the parent brain, or its model leaks into the chat;
-3. an operator answer, plan approval or resume gets the cheap model or
-   loses its connectors;
+3. an operator answer, plan approval or resume gets the cheap model (it
+   is slim too: the composed-task tools only, no connectors);
 4. frugal mode is ignored, or an empty wake model is used as a model;
 5. the measured task-wake prompt is not far under 60k tokens.
 """
@@ -65,8 +65,8 @@ def test_routine_wakes_get_the_wake_model_and_slim():
     assert wakes.wake_choice(_Core(), s, _event("compose.wait_met")) == (
         "claude-sonnet-5-5", True
     )  # fmt: skip
-    for urgent in ("compose.answered", "compose.resume"):
-        assert wakes.wake_choice(_Core(), s, _event(urgent)) == (None, False)
+    for urgent in ("compose.answered", "compose.resume"):  # the model kept
+        assert wakes.wake_choice(_Core(), s, _event(urgent)) == (None, True)
     assert wakes.wake_choice(_Core(), s, WakeEvent("user_message", "hi")) == (
         None, False
     )  # fmt: skip

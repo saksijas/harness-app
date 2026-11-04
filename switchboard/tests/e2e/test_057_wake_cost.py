@@ -16,7 +16,7 @@ from itertools import pairwise
 
 import pytest
 
-from tests.e2e.compose_harness import task_with_n_agents
+from tests.e2e.compose_harness import open_ask, task_with_n_agents
 from tests.e2e.wakecost_harness import WakeCostWorld
 
 H = timedelta(hours=1)
@@ -302,12 +302,11 @@ def test_a_routine_wake_is_slim_and_on_the_wake_model(w):
     assert [x["task_id"] for x in got["tasks"]] == [t1]
     assert t2 not in w.brain_calls[-1]["result"]
     assert {"runs_open_total", "queue_total", "questions_pending_total"} <= set(got)
-    # an operator answer keeps the orchestrator's model and connectors
+    # an operator answer keeps the orchestrator's model (slim too)
     _wake(w, t1, "compose.answered", "the operator answered a question")
     w.settle_wakes()
     last = w.model_wakes(t1)[-1]
-    assert last["slim"] is False and last["model"] is None
-    assert last["connectors_on"] is True
+    assert last["slim"] is True and last["model"] is None
 
 
 def test_every_wake_records_its_measured_prompt_under_60k(w):
@@ -322,3 +321,72 @@ def test_every_wake_records_its_measured_prompt_under_60k(w):
     from switchboard.compose import wakes
 
     assert ev["prompt_tokens"] >= wakes.tokens(prompt)
+
+
+# --- Task 8: today's three patterns, replayed -----------------------------------------
+
+
+def test_replay_ten_healthy_turn_ends_make_no_model_wake(w):
+    """Most of today's 66 wait_met wakes only re-armed a wait or told the
+    agent to carry on."""
+    t, (a1, a2) = task_with_n_agents(w, 2)
+    _arm(w, t, f"agent:{a1}", **{"continue": True})
+    before = len(w.model_wakes(t))
+    for n in range(10):
+        w.agents.idle(a1, f"step {n} built and tested")
+        w.tick(seconds=30)
+    w.settle_wakes()
+    assert len(w.model_wakes(t)) == before == 0
+    assert w.wake_events(t) == []
+    skipped = [e["why"] for e in w.events(kind="compose.wake_skipped")]
+    assert skipped == ["continue"] * 10
+    assert w.state_of(a2) == "running"
+
+
+def test_replay_a_limit_hit_reaches_the_next_real_wake_as_one_line(w):
+    t = w.open_composed("Limit line", "Limit line, tested")
+    agent = w.pinned_agent(t)
+    w.hit_limit(agent, H)
+    w.call(w.manager.failed, w.agent(agent).run_id, "crash", "ClosedResourceError()")
+    w.settle()
+    assert w.model_wakes(t) == []
+    qid = open_ask(w, t)
+    r = w.answer(qid, {"action": "answer", "choice": "OAuth"})
+    assert r.status_code == 200, r.text
+    w.settle_wakes()
+    [wake] = w.model_wakes(t)
+    head = wake["prompt"].split("\n\n## ", 1)[0]
+    assert "Since your last wake" in head
+    assert head.count("usage limit") == 1
+
+
+def test_replay_an_operator_answer_wakes_within_5_s(w):
+    t, _ = task_with_n_agents(w, 1)
+    _wake(w, t, "compose.wait_met", "first")  # a routine wake just went out
+    w.tick(seconds=10)
+    w.settle_wakes()
+    qid = open_ask(w, t)
+    at = w.clock.now
+    r = w.answer(qid, {"action": "answer", "choice": "OAuth"})
+    assert r.status_code == 200, r.text
+    w.settle_wakes()  # no tick: the clock has not moved
+    ev = w.wake_events(t)[-1]
+    assert ev["wake_kind"] == "compose.answered"
+    assert (w.clock.now - at).total_seconds() <= 5
+    assert w.model_wakes(t)[-1]["reason"] == "compose.answered"
+
+
+def test_replay_a_measured_wake_prompt_is_under_60k_tokens(w):
+    from switchboard.compose import wakes
+
+    t, (a1, a2) = task_with_n_agents(w, 2)
+    for n in range(30):  # a long notebook: 30 summaries of 2 KB
+        w.notebook_summary(t, a1 if n % 2 else a2, f"turn {n}: " + "y" * 2000)
+    _wake(w, t, "compose.wait_met", "met")
+    w.tick(seconds=10)
+    w.settle_wakes()
+    prompt = w.model_wakes(t)[-1]["prompt"]
+    measured = wakes.prefix_tokens(w.config.repos) + wakes.tokens(prompt)
+    print(f"057 measured wake prompt: {measured} tokens")
+    assert measured < 60_000, measured
+    assert w.wake_events(t)[-1]["prompt_tokens"] == measured
