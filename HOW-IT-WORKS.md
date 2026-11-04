@@ -23,6 +23,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - <!-- 052 -->[5g. Fleet rules: Switchboard runs under crew](#5g-fleet-rules-switchboard-runs-under-crew)<!-- end 052 -->
   - <!-- 054 -->[5h. The protocol loop: scorecard, knobs and versioned rules](#5h-the-protocol-loop-scorecard-knobs-and-versioned-rules)<!-- end 054 -->
   - <!-- 056 -->[5i. Token spend: who burns what, caps and budget mode](#5i-token-spend-who-burns-what-caps-and-budget-mode)<!-- end 056 -->
+  - <!-- 055 -->[5j. The review conversation on GitHub](#5j-the-review-conversation-on-github)<!-- end 055 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1289,6 +1290,43 @@ Spec: `docs/superpowers/specs/2026-11-03-056-token-spend-design.md`. Plan and ex
 <!-- end 056 -->
 
 ---
+
+<!-- 055 -->
+## 5j. The review conversation on GitHub
+
+Roadmap 055 ([spec](docs/superpowers/specs/2026-11-03-055-github-review-conversation-design.md), [plan](docs/superpowers/plans/2026-11-03-055-plan.md), [execution record](docs/superpowers/plans/2026-11-03-055-execution.md)). It is **off by default**: `review.github_conversation: true` turns it on. With it off, a review verdict reaches only the task's notebook, as before. The code is in `switchboard/src/switchboard/review_gh/` (`store`, `text`, `gh`, `flow`).
+
+**Who posts.** Core does, never an agent, and it posts as the operator's `gh` login, which also opens every PR. GitHub does not let you Approve or Request changes on your own PR, so each verdict is a **COMMENT review**. The review has a plain summary, one inline comment per finding (`finding #n · severity · path:line — text`), and a last line `verdict: approve at <sha>` or `verdict: changes at <sha>`. Core and crew read that line as the verdict. 036's GitHub App later gives the reviewer its own identity. The post happens once per (PR, reviewed SHA): the same verdict again posts nothing. A timeout is checked against the PR's reviews before any retry. If GitHub refuses an inline line outside the diff, Core posts the review again with the findings listed in its body only.
+
+**The loop.**
+1. A composed review agent calls `verdict` with `findings` (severity, path, line, text). Core posts the review on the task's PR. The verdict of a task with no PR yet stays in the notebook.
+2. Core sends the task's live build agent the open findings and the exact reply command. The builder fixes each one, commits, and answers in the finding's thread with `delta #n at <sha>: what changed` or `disagree #n: why`. The Pair guard lets a composed builder post that one reply on its own PR only, with a `body` field only.
+3. Core runs a conversation pass whenever the builder goes idle, a composed push lands, or the PR watcher reads a watched PR. Once every open finding has an answer and the fixes are pushed (the PR head moved), Core sends **the same review agent** the range `git diff <reviewed>..<head>` with each finding and its answer. That is CC9's delta rule, on for this flow. A reviewer that has ended is respawned at the head.
+4. The reviewer's next `verdict` carries `accept` (the numbers it accepts), `followups` (`{n, text}`) and any new findings. Core resolves the accepted threads, replies in the others, and posts the new verdict at the new head. An `approve` accepts everything still open.
+
+**Round cap.** `review.github_rounds` (default 3, range 1 to 5) is the number of `changes` verdicts the builder is asked to fix. It is also a 054 knob [1..5]. Past the cap, Core still posts the verdict but does not wake the builder. It asks you **one** question listing the open threads: *Fix it on GitHub myself*, *Merge with the open threads* or *Stop the task*.
+
+**Your comments are findings.** Any other comment on the PR after Core's first post becomes a finding (`source: operator`) and goes to the builder:
+- a new inline comment;
+- a PR comment;
+- a review with a body.
+
+A reply in a finding's thread opens that finding again. Comments that were already on the PR before the first post are not read. All writers share one login, so the roles are told apart by text: Core's posts carry a `<!-- switchboard: -->` marker, and the builder's answers start with `delta #n at` or `disagree #n`.
+
+**Finish and crew.** With the flow on, `finish(pr)` waits while findings are open or a recheck is pending, unless the round cap was reached. `open_pr` still runs `crew ready`, but the captain check (`crew captain check --enqueue`) waits for `verdict: approve at <head>` with nothing open. crew's own merge check reads review bodies: every `finding #n` line needs a `delta #n at <sha>`, and Core writes that line (`delta #n at <sha7> accepted`) only for an accepted delta. crew's approval-at-head check still wants a real `APPROVED` review. That comes with 036's App, or with a crew change that reads the verdict line.
+
+**Settings** (`review:` in the config; flagged for `change_config`):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `github_conversation` | false | post verdicts on the PR and run the loop |
+| `github_rounds` | 3 | `changes` verdicts the builder fixes before the operator is asked (1 to 5; a knob) |
+
+Migration 39 adds three tables:
+- `gh_review_rounds`: one row per posted verdict, unique per PR and SHA;
+- `gh_review_findings`: one row per finding, numbered per PR;
+- `gh_review_seen`: the PR items already read.
+<!-- end 055 -->
 
 ## 6. Safety: the Rule of Two
 

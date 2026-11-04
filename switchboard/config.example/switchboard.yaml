@@ -465,6 +465,14 @@ sandbox:
 # # spare-quota jobs; wild: spare-quota jobs may use the whole weekly window.
 # # The Home switch overrides it until you pick "Use config".
 # budget_mode: normal
+# review:
+#   # 055: Core posts a composed task's review verdict on its PR (inline
+#   # findings, a `verdict: approve|changes at <sha>` line, as your gh login),
+#   # the builder answers in the threads and the same reviewer rechecks the
+#   # deltas. Off by default.
+#   github_conversation: false
+#   # `changes` verdicts the builder fixes before you are asked (1 to 5).
+#   github_rounds: 3
 # hooks:
 #   # Event hooks run your script when something happens. The command is an
 #   # absolute path to a regular file owned by root or the daemon user, not

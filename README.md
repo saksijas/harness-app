@@ -127,6 +127,10 @@ milestone has a spec, a plan and an execution record (see the
   capacity view with auto-move on a limit, a spare-quota backlog, the work report and digest.
 - **The PR watcher (Phase 2a):** Core watches every delivery PR in code, with one notice per
   condition and Send to builder as a fix delivery on the PR's branch.
+- <!-- 055 -->**The review conversation on GitHub (055, off by default):** Core posts a composed
+  task's review verdict on its PR (inline findings, a `verdict: … at <sha>` line), the builder
+  answers in the threads, and the same reviewer rechecks the deltas, up to
+  `review.github_rounds` ([HOW-IT-WORKS §5j](HOW-IT-WORKS.md#5j-the-review-conversation-on-github)).<!-- end 055 -->
 - **GitHub issues intake (Phase 2b, off by default),** **helper agents** a worker can ask for
   (Phase 2c; a `test` helper's failed checks are classified against the base commit, 028), **evals** on frozen tasks (Phase 3) and the **learning loop** on spare quota
   (Phase 5a).

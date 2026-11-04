@@ -8,6 +8,14 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **055 review conversation on GitHub** (off by default, `review.github_conversation`). Core posts
+  a composed task's review verdict on its PR as a COMMENT review: one inline comment per finding
+  and a `verdict: approve|changes at <sha>` line, once per PR and reviewed SHA. The builder answers
+  in each thread with `delta #n at <sha>` or `disagree #n`. The same reviewer then rechecks only the
+  deltas, and Core resolves the threads it accepts and replies where it follows up. After
+  `review.github_rounds` rounds (default 3, a crew knob [1..5]) the operator gets one question.
+  The operator's own PR comments count as findings. `finish(pr)` waits while findings are open,
+  and the crew captain check waits for the approval. Migration 39.
 - **056 token spend.** Agents → Spend and `switchboard spend [--day|--week]`: tokens and dollars
   per agent, role, task, account and UTC day or week, each with its source, the top spenders
   with their task links and a 7-day trend. Orchestrator turns, the PR judge, the labeller and
