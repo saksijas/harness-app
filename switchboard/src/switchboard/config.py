@@ -243,6 +243,21 @@ class ReviewConfig(BaseModel):
     def _checklist(cls, v: str | None) -> str | None:
         return None if v is None else _relative_inside(v, "review.checklist")
 
+    # 015 (W6): the documents a candidate is held to (a spec, a lifecycle
+    # doc), read with the checklist at the default branch's tip and fenced
+    # into composed build and review agents' prompts (compose/review_docs)
+    target_documents: list[str] = Field(default_factory=list, max_length=3)
+
+    @field_validator("target_documents")
+    @classmethod
+    def _targets(cls, v: list[str]) -> list[str]:
+        out = [_relative_inside(x, "review.target_documents") for x in v]
+        if len(set(out)) != len(out):
+            raise ValueError("review.target_documents lists a path twice")
+        return out
+
+    # end 015
+
 
 class PublishConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")

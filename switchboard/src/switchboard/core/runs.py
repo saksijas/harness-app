@@ -970,6 +970,12 @@ class RunManager:
 
         await prefetch(self.core, self.config, agent.agent_id)
         # end orchestrator first
+        # 015 (W1, W6): the checklist and target documents at the default
+        # branch's tip, for a build or review agent's prompt (never blocking)
+        from switchboard.compose import review_docs
+
+        await review_docs.capture(self.core, self.config, agent.agent_id)
+        # end 015
         if agent.capability == "build":
             path, branch = await asyncio.to_thread(
                 worktrees.ensure_worktree_at, repo, root, task.id, sha,

@@ -1882,6 +1882,17 @@ def _repo_delivery(
                 f"review.checklist {checklist} does not exist at {ref}; fix: "
                 "commit it to the default branch or remove review.checklist"
             )
+    # 015 (W6): each target document, the same as the checklist
+    for target in repo.review.target_documents:
+        ref = f"refs/heads/{repo.default_branch}"
+        try:
+            _run_git(repo.path, ["cat-file", "-e", f"{ref}:{target}"])
+        except (WorktreeError, OSError):
+            problems.append(
+                f"review.target_documents {target} does not exist at {ref}; "
+                "fix: commit it to the default branch or remove it from the list"
+            )
+    # end 015
     if config.settings.gh_config_dir is None:
         problems.append(
             "GitHub is not configured (publication needs gh); fix: switchboard "
