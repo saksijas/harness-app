@@ -206,3 +206,19 @@ class _Tools:
             return {}
 
         return handler
+
+
+# 015 (W7): an escalation the operator can answer from a phone, in one reply;
+# W5: the tier names the kind of work
+def test_prompt_shapes_an_escalation_and_names_the_tier() -> None:
+    text = " ".join(COMPOSE_RULES.split()).lower()
+    for rule in (
+        "the facts it turns on",
+        "each option with its trade-off",
+        "what waits on the answer",
+        "tier (plan, build or fix)",
+    ):
+        assert rule in text, rule
+
+
+# end 015
