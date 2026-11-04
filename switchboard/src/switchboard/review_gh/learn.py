@@ -229,3 +229,91 @@ async def record_quietly(
         await record(core, config, slug, number, ended)
     except Exception:
         log.exception("review outcomes of %s#%s not recorded", slug, number)
+
+
+# --- Task 2: the nightly metrics (spec D6) ----------------------------------
+
+
+def _rate(part: int, whole: int) -> float:
+    return round(part / whole, 4)
+
+
+def _grouped(rows: list[Any], key: str) -> dict[str | None, list[Any]]:
+    """None: all rows; each runtime: its rows."""
+    out: dict[str | None, list[Any]] = {None: list(rows)}
+    for r in rows:
+        out.setdefault(str(r[key]), []).append(r)
+    return out
+
+
+def metrics(core: Core, day: Any) -> dict[str, float]:
+    """For 054's nightly batch: the review conversations recorded on the UTC
+    `day` (findings, false-positive and miss rate, rounds per PR, review
+    tokens per merged PR), each in total and per reviewer runtime, and that
+    day's 029 admission bounces and outcomes per role (and runtime). A rate
+    with nothing to divide is left out."""
+    from switchboard.core.scorecard import _on, metric_name
+
+    out: dict[str, float] = {}
+    found = [r for r in core.conn.execute("SELECT * FROM review_outcomes")
+             if _on(r["recorded_at"], day)]  # fmt: skip
+    for rt, rs in _grouped(found, "reviewer_runtime").items():
+        if not rs:
+            continue
+        sfx = "" if rt is None else f".{rt}"
+        n = len(rs)
+        out[metric_name(f"review.findings{sfx}")] = n
+        withdrawn = sum(1 for r in rs if r["outcome"] == "withdrawn")
+        late = sum(1 for r in rs if r["outcome"] == "late")
+        out[metric_name(f"review.fp_rate{sfx}")] = _rate(withdrawn, n)
+        out[metric_name(f"review.miss_rate{sfx}")] = _rate(late, n)
+    convs = [r for r in core.conn.execute("SELECT * FROM review_conversations")
+             if _on(r["recorded_at"], day)]  # fmt: skip
+    for rt, rs in _grouped(convs, "reviewer_runtime").items():
+        if not rs:
+            continue
+        sfx = "" if rt is None else f".{rt}"
+        out[metric_name(f"review.rounds_per_pr{sfx}")] = round(
+            sum(r["rounds"] for r in rs) / len(rs), 2
+        )
+        merged = [r for r in rs if r["merged"]]
+        if merged:
+            out[metric_name(f"review.tokens_per_merged_pr{sfx}")] = round(
+                sum(r["review_tokens"] for r in merged) / len(merged), 1
+            )
+    _admissions(core, day, out)
+    return out
+
+
+def _admissions(core: Core, day: Any, out: dict[str, float]) -> None:
+    import json
+
+    from switchboard.compose.admission_check import BOUNCED, OUTCOME
+    from switchboard.core.scorecard import _on, metric_name
+
+    runtimes: dict[str, str] = {}
+    for r in core.conn.execute(
+        "SELECT subject_id, kind, at, data_json FROM events WHERE kind IN (?, ?)",
+        (BOUNCED, OUTCOME),
+    ):
+        if not _on(r["at"], day):
+            continue
+        try:
+            data = json.loads(r["data_json"])
+        except ValueError:
+            continue
+        role = str(data.get("role") or "unknown")
+        name = (
+            f"review.admission.bounced.{role}"
+            if r["kind"] == BOUNCED
+            else f"review.admission.outcome.{role}.{data.get('outcome') or 'unknown'}"
+        )
+        agent = r["subject_id"]
+        if agent not in runtimes:
+            row = core.conn.execute(
+                "SELECT runtime FROM compose_agents WHERE agent_id = ?", (agent,)
+            ).fetchone()
+            runtimes[agent] = str(row["runtime"]) if row else "unknown"
+        for key in (name, f"{name}.{runtimes[agent]}"):
+            k = metric_name(key)
+            out[k] = out.get(k, 0) + 1

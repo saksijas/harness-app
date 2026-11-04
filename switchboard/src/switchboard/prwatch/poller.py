@@ -331,6 +331,11 @@ async def _ended(
             await merge_next.on_merged(core, stopped, now=now)
         except Exception:
             log.exception("the merge hook failed for watch %s", w.id)
+        # review-outcome learning Task 2: the conversation's outcomes at merge
+        from switchboard.review_gh import flow as review_flow
+
+        await review_flow.on_merged(core, w.slug, w.number)
+        # end review-outcome learning Task 2
     # stacked PRs Task 4: the next PR of a composed stack is retargeted
     if auth is not None:
         from switchboard.prwatch import restack
