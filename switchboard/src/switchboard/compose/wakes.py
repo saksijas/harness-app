@@ -57,6 +57,8 @@ WAKE_KINDS = (
     "compose.push_denied",
     "compose.agent_waiting",
     "compose.resume",
+    "compose.plan_task_failed",  # 013 D7
+    "compose.plan_done",  # 013 D7
 )
 TASK_EVENT = "task_event"  # orchestrator.policy.TASK_WAKE
 WAKE_EVENT = "compose.wake"
@@ -72,6 +74,7 @@ QUIET_HEAD = "Since your last wake (Core, no wake):"
 URGENT_KINDS = ("compose.answered", "compose.resume")
 RANK = (
     "compose.answered", "compose.resume", "compose.agent_failed",
+    "compose.plan_task_failed", "compose.plan_done",  # 013 D7
     "compose.push_denied", "compose.wait_timeout", "compose.agent_waiting",
     "compose.wait_met",
 )  # fmt: skip
@@ -238,6 +241,12 @@ def met(core: Core, task_id: str, until: str) -> bool:
     if until == TIMER_UNTIL:  # 057 D4: the deadline (tick) fires it
         return False
     live = records.agents(core, task_id, live_only=True)
+    # 013 D7: Core's plan builders are not the orchestrator's to wait for
+    from switchboard.compose import plan_graph
+
+    if plan := plan_graph.agent_ids(core, task_id):
+        live = [a for a in live if a.agent_id not in plan]
+    # end 013 D7
     if until == "any_idle":
         return not live or any(a.state == "idle" for a in live)
     if until == "all_idle":
@@ -772,11 +781,20 @@ class ComposeWaker:
                 return
             what = _LIMIT_WHAT.get(str(q.body.get("compose")), what)
             # end 031 Task 8
+            # 013 D3, D7: an approved plan with tasks runs under Core
+            more = ""
+            if plan and action == "approve":
+                from switchboard.compose import plan_run
+
+                more = plan_run.approval_line(self.core, task_id)
+            # end 013
             self.wake(
                 (task_id,), "compose.answered",
                 f"task {task_id}: the operator answered {what} ({question_id}):"
-                f" {action}",
+                f" {action}{more}",
             )  # fmt: skip
+            if more:  # 013: after the wake, so its line is first
+                plan_run.kick(self.core, task_id)
         except Exception:
             log.exception("the answer to %s did not wake its task", question_id)
 

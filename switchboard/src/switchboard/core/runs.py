@@ -461,6 +461,13 @@ HELPER_QUESTION_PENDING = "a question to the operator is already pending for thi
 HELPER_REVIEW_ROLES = ("review", "review_stack")
 # Connectors Task 5: the persona roles and step kinds that may get connectors
 CONNECTOR_ROLES = ("plan", "build")
+# 042 Task 2
+GRAPH_WAIT_S = 45.0  # how long a graph call waits for its build
+GRAPH_EVENTS = {
+    "run.runtime.code_graph_loaded": 1,
+    "run.runtime.code_graph_unavailable": 0,
+}
+# end 042 Task 2
 HELPER_WAITING_ON = "helper:"  # + the request id: the run.status event's waiting_on
 HELPER_RESTATED = "helpers.restated."  # + the request id: the kv key, set once
 HELPER_EVENT = "run.runtime.helper_tool"  # runtimes/codex.HELPER_EVENT
@@ -533,6 +540,7 @@ class RunManager:
         self._opening: dict[str, int] = {}
         self._refused_kind: dict[str, str] = {}
         self._handing_off: set[str] = set()  # 030: runs whose hand-off runs
+        self._turn_asked: set[str] = set()  # CC8: asked in this turn (turn_nudge)
         # end M3c Task 7 fixes
         # fullaccess: the daemon's host commands and restarter (app.build;
         # None in a bare RunManager)
@@ -1072,7 +1080,98 @@ class RunManager:
         if scope is not None and spec.runtime == "claude":
             spec = self._with_installed(spec, scope)
         # end 049 Task 9
+        # 042 Task 2: builders and planners get the code graph, through the
+        # same loader as the installs above (addendum A3, A5)
+        if self._code_graph_for(run, spec):
+            spec = self._with_code_graph(spec)
+        # end 042 Task 2
         return spec
+
+    # 042 Task 2
+    def _code_graph_for(self, run: Run, spec: RunSpec) -> bool:
+        """A Claude builder or planner of a graph-mode repo with a worktree:
+        a plan or build run (persona role and step, the connectors' rule),
+        or a composed build or read agent. Never a helper, jam, Scout,
+        reviewer, research agent or Codex run."""
+        from switchboard.core import code_graph
+
+        if spec.runtime != "claude" or not spec.repo_alias or spec.helper:
+            return False
+        if str(spec.cwd) in ("", "."):
+            return False
+        repo = next((r for r in self.config.repos if r.alias == spec.repo_alias), None)
+        if repo is None or not code_graph.repo_on(self.config, repo):
+            return False
+        if spec.compose is not None:
+            return spec.compose.capability in ("build", "read")
+        if self._jam_of(run.task_id) is not None:
+            return False
+        snap = self._snapshot(run)
+        if snap.persona_id in persona_store.scout_persona_ids(self.core):
+            return False
+        return self._connector_role(run, snap)
+
+    def _with_code_graph(self, spec: RunSpec) -> RunSpec:
+        from switchboard.core import code_graph, mcp_installs
+
+        assert spec.repo_alias is not None
+        loaded = mcp_installs.Loaded(
+            server=code_graph.server_def(self.config.settings.code_graph),
+            read_only=frozenset(code_graph.GRAPH_TOOLS),
+            install_id=code_graph.SERVER,
+        )
+        graph_pins = code_graph.pin_set(self.core, self.config, spec.repo_alias)
+        had = spec.installed_pins
+        pins = mcp_pins.PinSet(
+            repo=had.repo if had is not None else graph_pins.repo,
+            runtime="claude",
+            pins=(*(had.pins if had is not None else ()), *graph_pins.pins),
+            roots=graph_pins.roots,
+        )
+        return dataclasses.replace(
+            spec, installed_mcp=(*spec.installed_mcp, loaded),
+            installed_pins=pins, code_graph=spec.cwd,
+        )  # fmt: skip
+
+    async def code_graph_fresh(self, run_id: str, wait: float = GRAPH_WAIT_S) -> str:
+        """RuntimeCallbacks: the run's graph made current (code_graph.ensure
+        in a thread, one build per worktree at a time); waits at most `wait`
+        seconds ("building" then: the build goes on). Never raises."""
+        import time
+
+        from switchboard.core import code_graph, knobs
+
+        try:
+            run = self.core.get_run(run_id)
+            if not run.worktree:
+                return "none"
+            task = self.core.get_task(run.task_id)
+            repo = self.config.repo(task.repo)
+            wt = Path(run.worktree)
+            s = self.config.settings
+            builds = self.__dict__.setdefault("_graph_builds", {})
+            last = self.__dict__.setdefault("_graph_last", {})
+            job = builds.get(str(wt))
+            if job is None or job.done():
+                job = asyncio.ensure_future(
+                    asyncio.to_thread(
+                        code_graph.ensure, repo.path, wt, s.code_graph,
+                        s.db_path.parent / "code-graph", last=last,
+                        now=time.monotonic(),
+                        debounce_s=knobs.value(
+                            self.core, s, "code_graph.rebuild_debounce_s"
+                        ),
+                    )
+                )  # fmt: skip
+                builds[str(wt)] = job
+            return await asyncio.wait_for(asyncio.shield(job), wait)
+        except TimeoutError:
+            return "building"
+        except Exception:
+            log.exception("code graph refresh of %s failed", run_id)
+            return "failed"
+
+    # end 042 Task 2
 
     # 049 Task 9 (spec §3): which installs a run loads. A jam run: its
     # repo's `@jam:` installs; a build-capability run that is no helper and
@@ -1934,6 +2033,10 @@ class RunManager:
         task = self.core.get_task(task_id)
         # 031 Task 6: a composed agent (never a step)
         agent = self._compose_agent(task_id) if launch is None else None
+        # 038: a queued review whose runtime is out moves to Claude first
+        if agent is not None and account is None and resume_from is None:
+            agent = self._review_fallback(agent)
+        # end 038
         # 047 Task 2: a jam's task (never a step or a composed agent)
         jam = self._jam_of(task_id) if launch is None and agent is None else None
         # end 047 Task 2
@@ -2024,6 +2127,14 @@ class RunManager:
                 if fallback and launch is not None
                 else frozenset()
             )
+            # 038 D4: an unpinned review prefers an account no build used
+            if agent is not None and agent.capability == "review" and not excluded:
+                from switchboard.compose import review_fallback
+
+                avoid = frozenset(
+                    review_fallback.author_accounts(self.core, agent.task_id)
+                )
+            # end 038
             choice = capacity.choose_account(
                 self.core,
                 runtimes,
@@ -2040,7 +2151,13 @@ class RunManager:
             account = selection.alias
             full = not self.global_slot_free()  # gate: the shared slot rule
             if account is None or full:
-                self._record_no_capacity(task_id, runtime, selection, not full)
+                wrote = self._record_no_capacity(
+                    task_id, runtime, selection, not full
+                )
+                # 038 D7: one plain line per distinct wait of a review
+                if wrote and agent is not None and agent.capability == "review":
+                    self._review_wait_line(agent, selection)
+                # end 038
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
                 # P2c Task 3: a helper child is never queued (the tick retries)
                 helper = launch is not None and launch.helper
@@ -2414,7 +2531,7 @@ class RunManager:
 
     def _record_no_capacity(
         self, task_id: str, provider: str, selection: capacity.Selection, slot: bool
-    ) -> None:
+    ) -> bool:
         """One `task.no_capacity` event per distinct wait (M3c Task 5): the
         pump retries every tick, so an unchanged (reasons, global_slot) since
         the task's last wait is not written again. A wait after the task's
@@ -2435,7 +2552,7 @@ class RunManager:
             old = json.loads(last["data_json"])
             same = old.get("reasons") == reasons and old.get("global_slot") == slot
             if same and (started is None or started < last["id"]):
-                return
+                return False
         self.core.record_event(
             "task",
             task_id,
@@ -2444,6 +2561,41 @@ class RunManager:
             reasons=reasons,
             global_slot=slot,
         )
+        return True  # 038: written (a new wait)
+
+    # 038 (spec 2026-11-04-038)
+    def _review_fallback(self, agent: Any) -> Any:
+        """The composed agent, moved to Claude first when it is a queued
+        review whose runtime's accounts are out (compose/review_fallback)."""
+        from switchboard.compose import records as compose_records
+        from switchboard.compose import review_fallback
+
+        if agent.capability != "review":
+            return agent
+        if self.unavailable_reason(review_fallback.FALLBACK):
+            return agent
+        route = review_fallback.decide(
+            self.core, self.config, agent, now=self.core.clock()
+        )
+        if not route.move:
+            return agent
+        with self.core.tx():
+            review_fallback.apply_tx(self.core, self.config, agent, route)
+        log.info("review %s moves to claude: %s", agent.agent_id, route.cause)
+        return compose_records.agent(self.core, agent.agent_id)
+
+    def _review_wait_line(self, agent: Any, selection: capacity.Selection) -> None:
+        from switchboard.compose import notebook as compose_notebook
+        from switchboard.compose import review_fallback
+
+        try:
+            line = review_fallback.wait_line(self.core, self.config, agent, selection)
+            with self.core.tx():
+                compose_notebook.core_line_tx(self.core, agent.task_id, line)
+        except Exception:
+            log.exception("the wait line of review %s was not written", agent.agent_id)
+
+    # end 038
 
     def unavailable_reason(self, runtime: str) -> str | None:
         """Why tasks for `runtime` can never start with this config, or None."""
@@ -2750,6 +2902,12 @@ class RunManager:
             run_id, "tool_use", tool_input, tool=tool[:100], tool_id=_tid(tool_id)
         )
         # end workspace Task 1
+        # CC8: a routed question in this turn is never nudged at its end
+        from switchboard.core import turn_nudge
+
+        if tool in turn_nudge.ROUTED_TOOLS:
+            turn_nudge.mark_asked(self, run_id)
+        # end CC8
         # repolish Task 9: TodoWrite's list is the run's plan; best effort.
         if tool == "TodoWrite":
             try:
@@ -2868,6 +3026,17 @@ class RunManager:
             except Exception:
                 log.exception("could not record the publish refusal of %s", run_id)
         # end 031 Task 5
+        # 042 Task 2: the run's code graph, for Spend (runs.code_graph)
+        if event_kind in GRAPH_EVENTS:
+            try:
+                with self.core.tx():
+                    self.core.conn.execute(
+                        "UPDATE runs SET code_graph = ? WHERE id = ?",
+                        (GRAPH_EVENTS[event_kind], run_id),
+                    )
+            except Exception:
+                log.exception("could not record the code graph of %s", run_id)
+        # end 042 Task 2
         # P1 Task 5: a Claude rate-limit event is also a usage reading.
         if event_kind == "run.runtime.rate_limit":
             try:
@@ -3302,6 +3471,10 @@ class RunManager:
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
     ) -> dict[str, Any]:
+        if kind == "decision":  # CC8: an AskUserQuestion is never nudged
+            from switchboard.core import turn_nudge
+
+            turn_nudge.mark_asked(self, run_id)
         # 031 Task 6 (F11): a composed agent never asks the operator
         agent = self._compose_agent(self.core.get_run(run_id).task_id)
         if agent is not None:
@@ -3670,6 +3843,18 @@ class RunManager:
             self._spawn_helper(self._context_handoff(run_id, summary, note))
             return
         # end 030
+        # CC8: a build or plan turn that ends asking permission goes on once
+        from switchboard.core import turn_nudge
+
+        if await turn_nudge.maybe_nudge(self, run_id, summary):
+            return
+        # end CC8
+        # 029 D7: a builder's "tests pass" next to an admitted failure, once
+        from switchboard.compose import admission_check
+
+        if await admission_check.maybe_bounce_builder(self, run_id, summary):
+            return
+        # end 029
         self.core.set_run_status(run_id, "idle", summary=summary[:2000])
         # 031 Task 6: a composed agent's idle is its notebook's (B-R9, F15):
         # no plan notice and no run_idle wake; the queue goes on.

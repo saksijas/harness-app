@@ -157,6 +157,10 @@ KNOBS: dict[str, Knob] = {
         define("helpers.max_open_per_task", "Open helpers per task", min=1, max=3),
         define("review.github_rounds", "Review rounds on GitHub", min=1,
                max=5),  # 055 Task 1
+        define("code_graph.rebuild_debounce_s", "Code graph rebuild debounce (s)",
+               min=10, max=300),  # 042 Task 1
+        define("compose.max_parallel_builders", "Plan builders at once", min=1,
+               max=4),  # 013
     )
 }  # fmt: skip
 

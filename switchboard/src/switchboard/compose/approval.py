@@ -166,6 +166,12 @@ def record_plan_tx(
     records._need_tx(core, "record_plan_tx")
     if plan_ref.partition(":")[2] != path:
         raise ValueError(f"plan_ref {plan_ref!r} does not name {path!r}")
+    # 013 Task 1: the plan's switchboard-tasks block (ValueError: refused)
+    from switchboard.compose import plan_graph
+
+    specs = plan_graph.parse(data.decode("utf-8", errors="replace"))
+    plan_graph.record_tx(core, task_id, specs, gitops._sha(commit))
+    # end 013 Task 1
     records.update_tx(
         core,
         task_id,
@@ -201,15 +207,43 @@ PLAN_CHANGED = (
 PLAN_NOT_IN_HISTORY = "this commit does not contain the approved plan commit"
 
 
-def _plan_refusal(c: records.ComposedTask, repo: RepoConfig, sha: str) -> str | None:
+def _landed(
+    repo: RepoConfig, landed: tuple[str, ...], path: str, blob: str, sha: str
+) -> bool:
+    """013 D6: one of `landed` (default-branch tips a plan task was restacked
+    onto) is an ancestor of `sha` and holds the approved plan blob at
+    `path`: the plan reached the default branch through a squash."""
+    for tip in landed:
+        try:
+            if not gitops.is_ancestor(repo, tip, sha):
+                continue
+        except (WorktreeError, ValueError):
+            continue
+        code, out, _ = gitops._git_raw(
+            repo, ["rev-parse", "--verify", "-q", f"{gitops._sha(tip)}:{path}"]
+        )
+        if code == 0 and out.strip() == blob:
+            return True
+    return False
+
+
+def _plan_refusal(
+    c: records.ComposedTask,
+    repo: RepoConfig,
+    sha: str,
+    landed: tuple[str, ...] = (),  # 013 D6
+) -> str | None:
     """Git only (blocking): None when `c`'s approved plan commit is an
-    ancestor of `sha` and the plan file's blob at `sha` is the approved one.
-    A git failure (an unknown SHA) refuses."""
+    ancestor of `sha` (or, 013, a landed tip holding the plan is) and the
+    plan file's blob at `sha` is the approved one. A git failure (an
+    unknown SHA) refuses."""
     if not (c.plan_approved_at and c.plan_ref and c.plan_commit and c.plan_blob):
         return NO_PLAN.format(id=c.task_id)
     path = c.plan_ref.partition(":")[2]
     try:
-        if not gitops.is_ancestor(repo, c.plan_commit, sha):
+        if not gitops.is_ancestor(repo, c.plan_commit, sha) and not _landed(
+            repo, landed, path, c.plan_blob, sha
+        ):
             return PLAN_NOT_IN_HISTORY
     except (WorktreeError, ValueError):
         return PLAN_NOT_IN_HISTORY
@@ -227,7 +261,19 @@ def publish_refusal(
     """Why `sha` may not be published for `task_id` on a wake that is not
     the operator's message, or None (B-R4). Reads Core, then runs git
     (blocking: `publish_gate` keeps the git in a thread)."""
-    return _plan_refusal(records.get(core, task_id), repo, sha)
+    landed = _landed_tips(core, task_id)  # 013 D6
+    return _plan_refusal(records.get(core, task_id), repo, sha, landed)
+
+
+def _landed_tips(core: Core, task_id: str) -> tuple[str, ...]:
+    """013 D6: the default-branch tips the task's plan tasks landed on."""
+    from switchboard.compose import plan_graph
+
+    return tuple(
+        dict.fromkeys(
+            r.landed_sha for r in plan_graph.rows(core, task_id) if r.landed_sha
+        )
+    )
 
 
 async def publish_gate(
@@ -247,7 +293,8 @@ async def publish_gate(
             )
         return None
     c = records.get(core, task_id)
-    return await asyncio.to_thread(_plan_refusal, c, repo, sha)
+    landed = _landed_tips(core, task_id)  # 013 D6
+    return await asyncio.to_thread(_plan_refusal, c, repo, sha, landed)
 
 
 # end 031 Task 5

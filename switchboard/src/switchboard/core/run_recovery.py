@@ -230,6 +230,19 @@ async def _tick_one(manager: "RunManager", run_id: str) -> None:
     others: list[str] = []
     if not due and manager.config.settings.auto_move_on_limit:
         others = manager._other_accounts(run, "rate_limit")
+    # 038 D6: a review waiting on its runtime's limit moves to Claude after
+    # review.fallback_after_min (another account of its own runtime first)
+    if not due and not others:
+        from switchboard.compose import review_fallback
+
+        agent = review_fallback.due_waiting(core, manager.config, run)
+        if agent is not None:
+            if not _slot_free(manager):
+                return
+            _end(manager, run_id, "fallback")
+            await review_fallback.move_waiting(manager, agent, run)
+            return
+    # end 038
     if (due or others) and not _slot_free(manager):
         return  # every slot is taken: still waiting, tried again next tick
     if due:

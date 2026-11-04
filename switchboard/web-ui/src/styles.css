@@ -3944,3 +3944,16 @@ main { overflow-wrap: anywhere; }
 .spend-mode-choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
 .spend-mode-choices label { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); }
 /* end 056 Task 6 */
+
+/* 013 Task 4: a composed plan's tasks, indented by dependency depth. */
+.plan-task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.plan-task {
+  overflow-wrap: anywhere;
+}

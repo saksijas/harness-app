@@ -25,3 +25,7 @@ accounts:
   #   provider: codex
   #   config_dir: /srv/switchboard/accounts/codex-a
   #   max_runs: 1
+  #   # 038: another tool also drains this account (a PR-review bot on the
+  #   # same ChatGPT login): reviews prefer Claude while it can run.
+  #   shared: true
+  #   shared_reason: the jo-reviewer bot uses it too
