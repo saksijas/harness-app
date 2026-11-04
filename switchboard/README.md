@@ -365,6 +365,28 @@ the wanted runtime, the runtime and account it got, `same_account`, `cause`
 windows past their reset time count as reset. Set it to `false` to keep the strict
 waits.<!-- end fullaccess accounts -->
 
+<!-- 038 -->**Reviewer fallback.** A composed review agent on Codex runs on Claude, on an
+account no build agent of its task used (the author's only when no other is free), when
+every Codex account is out (disabled, cooling down, over the usage limit), when Codex's
+only free accounts are `shared`, or after `review.fallback_after_min` (default 10) of
+waiting for a busy one; a running review waiting for Codex's limit to reset moves after
+the same wait (a new review agent of the same commit). It is marked "same-vendor
+review" (title, notebook, situation card, the GitHub review body). A review pinned to an
+account never moves. `review.fallback: wait` keeps the wait. Mark an account another tool
+also drains as shared, for example:
+
+```yaml
+# accounts.yaml
+- alias: codex-a
+  provider: codex
+  config_dir: /path/to/codex-a
+  shared: true
+  shared_reason: the jo-reviewer PR bot uses the same ChatGPT account
+```
+
+`switchboard doctor` then prints `review fallback  codex-a: shared with another tool (…);
+reviews prefer Claude`.<!-- end 038 -->
+
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
 opens one button per account; Telegram: one button meaning the best other account). It
@@ -1505,8 +1527,8 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`; 056: `daily_usd`, `weekly_usd`, `frugal_model`; and top-level `budget_mode`) and `hooks.events` (operator event hooks); 057: `compose.wake_coalesce_s` (90), `compose.wake_skip_routine`, `compose.limit_quiet`, `compose.wake_rewake_s` (60), `compose.max_wakes_per_hour` (6), `compose.wake_slim` and `orchestrator_wake_model` (`claude-sonnet-5-5`), each defaulting to the cheaper wake; 055: `review:` (`github_conversation`, off by default, and `github_rounds`, 3); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
-| `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`; 056: `daily_usd`, `weekly_usd`, `frugal_model`; and top-level `budget_mode`) and `hooks.events` (operator event hooks); 057: `compose.wake_coalesce_s` (90), `compose.wake_skip_routine`, `compose.limit_quiet`, `compose.wake_rewake_s` (60), `compose.max_wakes_per_hour` (6), `compose.wake_slim` and `orchestrator_wake_model` (`claude-sonnet-5-5`), each defaulting to the cheaper wake; 055: `review:` (`github_conversation`, off by default, and `github_rounds`, 3; 038: `fallback`, `claude` or `wait`, and `fallback_after_min`, 10); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
+| `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs); 038: optional `shared` and `shared_reason` (another tool drains it: reviews prefer Claude) |
 | `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
 **Changing settings from chat.** Ask the orchestrator to change a setting in your own

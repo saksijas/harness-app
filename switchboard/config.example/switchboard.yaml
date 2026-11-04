@@ -473,6 +473,12 @@ sandbox:
 #   github_conversation: false
 #   # `changes` verdicts the builder fixes before you are asked (1 to 5).
 #   github_rounds: 3
+#   # 038: a composed review on Codex runs on Claude (an account the build did
+#   # not use, marked "same-vendor review") when every Codex account is out or
+#   # only shared ones are free, or after fallback_after_min of waiting.
+#   # `wait`: it waits for Codex.
+#   fallback: claude
+#   fallback_after_min: 10
 # hooks:
 #   # Event hooks run your script when something happens. The command is an
 #   # absolute path to a regular file owned by root or the daemon user, not

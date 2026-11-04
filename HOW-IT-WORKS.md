@@ -25,6 +25,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 056 -->[5i. Token spend: who burns what, caps and budget mode](#5i-token-spend-who-burns-what-caps-and-budget-mode)<!-- end 056 -->
   - <!-- 055 -->[5j. The review conversation on GitHub](#5j-the-review-conversation-on-github)<!-- end 055 -->
   - <!-- 057 -->[5k. What an orchestrator wake costs](#5k-what-an-orchestrator-wake-costs)<!-- end 057 -->
+  - <!-- 038 -->[5l. A reviewer fallback when Codex is out](#5l-a-reviewer-fallback-when-codex-is-out)<!-- end 038 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1346,6 +1347,22 @@ On 2026-11-04 the orchestrator's 107 composed-task wakes cost $202 of the day's 
 Replaying the day's events: 106 wake events become 51 wakes from the limit, coalesce and loop-guard rules alone, at about 5k tokens a call instead of 130k: roughly $5 a day instead of $202 (the execution record has the numbers).
 
 <!-- end 057 -->
+
+<!-- 038 -->
+## 5l. A reviewer fallback when Codex is out
+
+Spec: `docs/superpowers/specs/2026-11-04-038-reviewer-fallback-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-038-plan.md`, `2026-11-04-038-execution.md`.
+
+`codex-a` is also the jo-reviewer bot's ChatGPT login, and that bot drains it daily, so a review spawned on Codex used to wait for its weekly reset. Now (`review.fallback: claude`, the default; `wait` keeps the old wait) a composed review agent that is not pinned to an account runs on Claude when Claude can run now and:
+
+- **every Codex account is out** (disabled, logged out, a flagged login, cooling down, or over `usage_skip_percent`): at once;
+- **Codex's only free accounts are shared** (`shared: true` in `accounts.yaml`): a shared account is never a review's first choice while Claude can review; doctor says so (`review fallback: codex-a: shared with another tool (…); reviews prefer Claude`);
+- **Codex is only busy** (at `max_runs`): after `review.fallback_after_min` (10) of waiting since the spawn;
+- **a running review waits for Codex's limit to reset** (057's quiet limit wait): after `review.fallback_after_min` of that wait the agent stops and a new review agent of the same commit runs on Claude, with Core's note in its brief (a Codex session cannot continue on Claude). Another free Codex account is still taken first.
+
+Every review prefers an account no build agent of its task ran on, and takes the author's only when no other is free. A fallback is marked **same-vendor review**: in the agent's title (the Agents page and Spend label), a `compose.review_fallback` event, a notebook Core line, the first line of the situation card's "done so far", and a line under the heading of the 055 GitHub review. Spend needs nothing new: the run is a Claude run on its Claude account. With every account out the review stays queued, quietly: one `task.no_capacity` and one notebook line per distinct wait (`Agent X (review) waits: no reviewer account can run now (…)`), no wake, no crash.
+
+<!-- end 038 -->
 
 ## 6. Safety: the Rule of Two
 
