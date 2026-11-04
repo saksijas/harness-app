@@ -141,6 +141,8 @@ with parallel plan execution, 013), the rest of Phase 5 (the learning loop), Pha
 (security and tools, with the tool gateway, 012) and Phase 7 (salvage and leftovers). Their
 plans are in [docs/superpowers/plans/](docs/superpowers/plans/README.md).
 
+- **015 shipped** the Harness rules that cut correction rounds into composed agents
+  ([HOW-IT-WORKS §5q](HOW-IT-WORKS.md#5q-what-a-composed-agent-is-held-to-the-harness-port)).
 - **015 and 016,** from the Harness cleanup (#28), now in Phases 4 and 7:
   [port the useful Harness prompts and agent roles](docs/superpowers/followups/README.md#015--port-the-useful-harness-prompts-and-agent-roles)
   and [what the cleanup removed that Switchboard can still use](docs/superpowers/followups/README.md#016--harness-salvage-the-rest).

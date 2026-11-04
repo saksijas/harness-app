@@ -29,6 +29,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- CC8 -->[5m. No "shall I…?" at turn end](#5m-no-shall-i-at-turn-end)<!-- end CC8 -->
   - <!-- 029 -->[5n. A pass that admits a failure is not a pass](#5n-a-pass-that-admits-a-failure-is-not-a-pass)<!-- end 029 -->
   - <!-- 042 -->[5o. A code graph for builders and planners](#5o-a-code-graph-for-builders-and-planners)<!-- end 042 -->
+  - <!-- 015 -->[5q. What a composed agent is held to (the Harness port)](#5q-what-a-composed-agent-is-held-to-the-harness-port)<!-- end 015 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1479,6 +1480,22 @@ What each 055 re-review says about the review before it is evidence of how good 
 - **No automatic instruction change.** The module writes only its two tables. Instruction changes still come only as crew rule proposals (054) that you approve and merge; the E2E world checks the protocol manifest's rule files are unchanged.
 
 <!-- end review-outcome learning -->
+
+<!-- 015 -->
+## 5q. What a composed agent is held to (the Harness port)
+
+Spec: `docs/superpowers/specs/2026-11-04-015-harness-port-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-015-harness-port.md`, `2026-11-04-015-execution.md`.
+
+Roadmap 015 ports the Harness rules that cut correction rounds and idle turns into today's composed agents. A composed agent gets no persona instructions, so the rules live in `compose/agents.py`. The seeds carry the same lines for manual runs.
+
+- **A build agent** (`BUILD_RULES`) runs installs, builds and tests in the foreground with a timeout, and never ends a turn while a command is still running. It fixes the root cause with the smallest correct change that matches the surrounding code, and runs formatters only on the files it names. It is told the contract the review holds it to: entry point, state and transaction, identity checks, retry and recovery, a refusal writes nothing, only the cases that apply, an end-to-end run, and no silent removal. Its report names, per changed operation, the cases it skipped and why. When it writes a plan, the plan states the root cause or requirement, the exact files, the proving tests (E2E first) and the risks, splits the work in 013's `switchboard-tasks` block, and never broadens beyond the brief. Already Core's, not restated: 030's resume note and CC8's turn-end nudge.
+- **A review agent** (`REVIEW_RULES`) checks behaviour against the target documents themselves and reviews to the checklist. It never invents adversarial identities or hypothetical callers, and it reviews a candidate that names its skipped cases on that basis.
+- **The review documents.** When a build or review agent's run starts, Core reads the repo's `review.checklist` and up to three `review.target_documents` (`repos.yaml`) at the tip of the default branch, never the agent's branch, at most 20,000 bytes each. It keeps them as one task event (`compose.review_docs`). The first prompt fences them as `review_checklist` and `target_document`, both listed as inputs of the build and review roles in the Rule of Two. A missing file or a git error means no section, never a blocked start. `doctor` names a target document the default branch lacks. This repo's `docs/review-checklist.md` now ends with Harness's recurring defect classes and four worked examples.
+- **Model tiers (plumbing only).** `compose.model_tiers` {plan, build, fix} maps spawn_agent's optional `tier` to a Claude model; a build agent without a tier is `build`. Every tier is null by default (the runtime's default model), and a Codex agent keeps its own. Core never falls back to another model. A Retry keeps the tier. Judge a tier with 008's evals before setting one.
+- **Escalation.** The orchestrator's `ask_operator` question names the facts it turns on, each option's trade-off and what waits on the answer, so it can be answered from a phone in one reply.
+- **Cut:** queue sequencing (capacity orders the queue) and a pre-submit critic step: the orchestrator already spawns a review agent before `open_pr`, and 055, 029 and 038 cover the rest.
+- **Protocol 2.** `docs/protocol/protocol.yaml` is version 2 and adds `compose/agents.py`, `compose/prompt.py` and `orchestrator/tools.py` as rule files, so crew's proposals to them are judged by the `delivery` eval set.
+<!-- end 015 -->
 
 ## 6. Safety: the Rule of Two
 

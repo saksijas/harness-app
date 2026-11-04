@@ -99,8 +99,8 @@ async def review(core, config, gh, evals, tmp_path):
 
 def test_the_committed_manifest_is_valid_and_real():
     m = protocol.load(ROOT / protocol.MANIFEST)
-    assert m.version >= 1
-    assert len(m.rules) == 3
+    assert m.version >= 2  # 015: version 2
+    assert len(m.rules) == 6  # 015: agents, composition rules, tools
     for r in m.rules:
         assert (ROOT / r.path).is_file(), r.path
         assert r.eval_set
@@ -142,7 +142,7 @@ async def test_a_proposal_with_rule_files_gets_the_eval_comment(
     edits = [c for c in gh.calls if c[1:3] == ["pr", "edit"]]
     assert len(edits) == 1 and edits[0][3] == "7" and "--add-label=protocol" in edits[0]
     (body,) = gh.bodies(7)
-    assert "protocol v1" in body and "passed 4/4 (run r1)" in body
+    assert "protocol v2" in body and "passed 4/4 (run r1)" in body
     assert "`docs/review-checklist.md`" in body and "never merges" in body
     assert gh.bodies(8) == []  # not crew's proposal
     assert {v for v in gh.verbs()} <= {("pr", "list"), ("label", "create"),

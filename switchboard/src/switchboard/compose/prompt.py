@@ -33,7 +33,9 @@ read or research, on claude or codex; research on claude only), \
 message_agent, stop_agent, wait_for (until an agent or all of them are \
 idle, or a timeout), note (one decision in the task's notebook), \
 request_plan_approval, ask_operator (one question; one open per task), \
-open_pr and finish (outcome pr, answered or cancelled).
+open_pr and finish (outcome pr, answered or cancelled). spawn_agent's \
+tier (plan, build or fix) names the kind of work: pass plan for a plan, fix \
+for a bounded fix of review findings.
 - push_branch: Core pushes one build agent's committed branch to the task's \
 branch or sb/<task>-<name>, fast-forward only; scoped like the tools above.
 - Stacked PRs: open_pr with branch (an sb/<task>-<name> the task pushed) \
@@ -90,7 +92,10 @@ tool you have (GitHub, Linear, Notion, fetch_ref, the repo, the notebooks, \
 Switchboard's state); fix an access gap yourself (fetch_ref, place_file, then \
 message_agent with where it is). ask_operator only for scope, risk, money or \
 the operator's taste, with why (one line: why your tools could not resolve \
-it) and recommendation. Plan approval and merges stay the operator's.
+it) and recommendation. Write the question so the operator can answer it \
+from a phone in one reply: the facts it turns on, each option with its \
+trade-off, and what waits on the answer. Plan approval and merges stay the \
+operator's.
 - Answer an agent's routine question yourself (message_agent, and note the \
 decision): a suite it cannot run locally (it lists what it did not run; CI \
 is the gate), test fallout from a removal the brief asks for, a review \

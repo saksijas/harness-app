@@ -181,6 +181,10 @@ repos: []
 #     # builder wrote). Relative to the repo root; doctor checks it exists.
 #     review:
 #       checklist: docs/review-checklist.md
+#       # 015: at most 3 documents a candidate is held to (a spec, a lifecycle
+#       # doc). Read with the checklist at the default branch's tip and given,
+#       # fenced, to composed build and review agents.
+#       # target_documents: [docs/lifecycle.md]
 #     # Approved deliveries open ready-for-review PRs; true opens drafts.
 #     # A "Publish draft (not approved)" PR is always a draft.
 #     publish:

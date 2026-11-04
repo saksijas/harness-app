@@ -5420,3 +5420,24 @@ def test_local_binding_is_a_warn(config, tmp_path) -> None:
     line = m4s(config, sec)["sandbox domains"]
     assert line.ok and line.warn
     assert "sandbox.allow_local_binding" in line.detail
+
+
+# 015 (W6): a target document missing at the default branch is a problem
+def test_a_missing_target_document_is_a_delivery_problem(
+    tmp_path, config, sandbox_ok
+) -> None:
+    deliver_repo(config, checklist="docs/review.md")
+    config.repos[0] = config.repos[0].model_copy(
+        update={
+            "review": ReviewConfig(
+                checklist="docs/review.md", target_documents=["docs/spec.md"]
+            )
+        }
+    )
+    checks = by_name(doctor.delivery_checks(config, FakeRunner()))
+    assert not checks["delivery app"].ok
+    assert "review.target_documents docs/spec.md" in checks["delivery app"].detail
+    assert "review.checklist" not in checks["delivery app"].detail
+
+
+# end 015

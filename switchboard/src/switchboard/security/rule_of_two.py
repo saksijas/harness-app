@@ -223,6 +223,12 @@ POLICY_BYPASS = (
 )
 for _role in ("compose_build", "compose_review", "compose_read"):
     ROLE_INPUTS[_role] = (*COMPOSE_INPUTS, "repo")
+# 015 (W1, W6): a build or review agent also reads the repo's review
+# checklist and target documents, fenced (compose/review_docs; repo files)
+REVIEW_DOC_INPUTS = ("review_checklist", "target_document")
+for _role in ("compose_build", "compose_review"):
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], *REVIEW_DOC_INPUTS)
+# end 015
 ROLE_INPUTS["compose_research"] = (*COMPOSE_INPUTS, "web")
 # end 031 Task 10
 

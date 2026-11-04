@@ -799,6 +799,7 @@ class RunManager:
         connectors, never a helper's or routine tool; the model is the
         runtime's default. A build agent on Claude is the Pair author, with
         the PARENT's PairContext (its gh calls pinned to the task's PR)."""
+        from switchboard.compose import agents as compose_agents  # 015
         from switchboard.compose import records as compose_records
         from switchboard.compose.ceiling import ceiling_for
 
@@ -835,7 +836,9 @@ class RunManager:
             run_id=run.id,
             cwd=cwd,
             config_dir=account.config_dir,
-            model=self.config.settings.default_model(run.runtime),
+            # 015 (W5): the tier's model when the operator set one
+            model=compose_agents.tier_model(self.core, self.config, agent)
+            or self.config.settings.default_model(run.runtime),
             session_id=run.session_id,
             auto_allow_commands=() if research else tuple(repo.auto_allow_commands),
             git_dir=None if research else repo.path / ".git",
@@ -970,6 +973,12 @@ class RunManager:
 
         await prefetch(self.core, self.config, agent.agent_id)
         # end orchestrator first
+        # 015 (W1, W6): the checklist and target documents at the default
+        # branch's tip, for a build or review agent's prompt (never blocking)
+        from switchboard.compose import review_docs
+
+        await review_docs.capture(self.core, self.config, agent.agent_id)
+        # end 015
         if agent.capability == "build":
             path, branch = await asyncio.to_thread(
                 worktrees.ensure_worktree_at, repo, root, task.id, sha,

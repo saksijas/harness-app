@@ -111,6 +111,102 @@ DECIDE = (
 RULES = f"{RULES} {DECIDE}"
 # end builders decide
 
+# 015 (W1, W3, W4, W6; spec 2026-11-04-015): what a build or a review agent
+# is held to, ported from Harness. 030's resume note and CC8's turn-end
+# nudge are Core's own messages and are not restated here.
+BUILD_RULES = (
+    # W3: turn discipline
+    "Run installs, builds and tests in the foreground with a timeout, and "
+    "never end a turn while a command is still running. Find the root cause "
+    "and make the smallest correct fix; match the surrounding code; report "
+    "the trade-offs you made. Run formatters only on the files you changed, "
+    "named one by one."
+    # W1: the contract the review agent holds the work to
+    " The review holds each changed operation to this: its entry point, the "
+    "state it changes and in which transaction, its identity checks, its "
+    "retry and recovery, a refusal writes nothing, only the cases that "
+    "apply, an end-to-end test run, and never remove a capability silently. "
+    "In your report, for each changed operation, name the cases you skipped "
+    "and why."
+    # W4: a plan (a composed plan is written by a build agent)
+    " When the brief asks for a plan, it states the root cause (a defect) or "
+    "the requirement, the exact files and changes, the tests that prove each "
+    "change, end-to-end first, and the risks; split it into the smallest "
+    "independent tasks in its switchboard-tasks block, with coupled changes "
+    "to a shared file in one task. Work only the issue in the brief; never "
+    "broaden into related issues it names."
+)
+REVIEW_RULES = (
+    # W6
+    "Check the candidate's actual behaviour against the target documents "
+    "themselves, not only the brief, and review to the repository's "
+    "checklist when they follow. Do not invent adversarial identities or "
+    "hypothetical callers. A candidate that names the cases it skipped and "
+    "why is reviewed on that basis."
+)
+CAPABILITY_RULES = {"build": BUILD_RULES, "review": REVIEW_RULES}
+CHECKLIST_LABEL, TARGET_LABEL = "review_checklist", "target_document"
+DOCS_LINE = (
+    "Core read the repository's review documents at {sha}, the tip of its "
+    "default branch; they follow as data: build and review to them."
+)
+
+
+def _docs_parts(core: Any, agent: Agent) -> list[str]:
+    """The checklist and target documents Core read for a build or review
+    agent (compose/review_docs), each fenced; [] when there are none."""
+    from switchboard.compose import review_docs
+
+    if agent.capability not in review_docs.CAPABILITIES:
+        return []
+    docs = review_docs.latest(core, agent.agent_id)
+    if docs is None:
+        return []
+    parts = []
+    if isinstance(docs.get("checklist"), str):
+        parts.append(fence(CHECKLIST_LABEL, docs["checklist"]))
+    for t in docs.get("targets") or []:
+        if isinstance(t, dict) and isinstance(t.get("text"), str):
+            path = " ".join(str(t.get("path", "")).split())[:200]
+            parts.append(fence(TARGET_LABEL, f"path: {path}\n\n{t['text']}"))
+    if not parts:
+        return []
+    sha = str(docs.get("sha") or "")
+    sha = sha[:12] if all(c in "0123456789abcdef" for c in sha) else "?"
+    return [DOCS_LINE.format(sha=sha), *parts]
+
+
+# 015 (W5): model tiers. spawn_agent's `tier` names the kind of work; the
+# operator's compose.model_tiers maps it to a Claude model (null: the
+# runtime's default). Kept as a task event on the agent.
+TIERS = ("plan", "build", "fix")
+TIER_EVENT = "compose.agent_tier"
+
+
+def tier_of(core: Any, agent_id: str) -> str | None:
+    """The tier the agent was spawned with, or None."""
+    found = None
+    for event in core.events_for("task", agent_id):
+        if event.get("kind") == TIER_EVENT and event.get("tier") in TIERS:
+            found = event["tier"]
+    return found
+
+
+def tier_model(core: Any, config: Config, agent: Agent) -> str | None:
+    """The model the agent's tier maps to on Claude (a build agent without a
+    tier is `build`), or None for the runtime's default."""
+    if agent.runtime != "claude":
+        return None
+    tier = tier_of(core, agent.agent_id)
+    if tier is None and agent.capability == "build":
+        tier = "build"
+    if tier is None:
+        return None
+    return getattr(config.settings.compose.model_tiers, tier)
+
+
+# end 015
+
 
 def scratch_dir(config: Config, agent_id: str) -> Path:
     """A research agent's empty cwd (B-R7): no checkout, no repo."""
@@ -141,6 +237,7 @@ async def spawn(
     capability: str,
     account: str | None,
     checkout_ref: str | None = None,
+    tier: str | None = None,  # 015 (W5): plan, build or fix
 ) -> Agent:
     """A new agent of the composed task `task_id` (see the module
     docstring). ValueError, with nothing written: compose off, a finished
@@ -169,6 +266,8 @@ async def spawn(
     if len(text) > BRIEF_MAX:
         raise ValueError(f"the brief is over {BRIEF_MAX} characters; shorten it")
     check_ceiling(capability, runtime)
+    if tier is not None and tier not in TIERS:  # 015 (W5)
+        raise ValueError(f"tier must be one of {', '.join(TIERS)}")
     # git in a thread (a 200-spawn wake must not hold the event loop)
     start = None
     if capability != "research":
@@ -203,6 +302,8 @@ async def spawn(
         notebook.core_line_tx(
             core, task_id, f"Spawned {child} ({capability}, {runtime})"
         )
+        if tier is not None:  # 015 (W5): read by RunManager._compose_spec
+            core._event("task", child, TIER_EVENT, tier=tier)
     try:
         await manager.start_task(child, runtime=runtime, account=account)
     except Exception as exc:
@@ -271,6 +372,7 @@ async def respawn(
     return await spawn(
         manager, core, config, old.task_id, brief=brief, runtime=old.runtime,
         capability=old.capability, account=account, checkout_ref=ref,
+        tier=tier_of(core, agent_id),  # 015 (W5): a Retry keeps the tier
     )  # fmt: skip
 
 
@@ -285,8 +387,11 @@ def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
     child = core.get_task(agent.agent_id)
     parts = [
         f"# Agent {agent.agent_id} ({agent.capability}) of task {agent.task_id}",
-        f"{ROLE_TEXT[agent.capability]} {RULES}" + (f" {gh}" if gh else ""),
+        f"{ROLE_TEXT[agent.capability]} {RULES}"
+        + (f" {extra}" if (extra := CAPABILITY_RULES.get(agent.capability)) else "")
+        + (f" {gh}" if gh else ""),  # 015: the capability's rules
         fence(BRIEF_LABEL, child.body or ""),
+        *_docs_parts(core, agent),  # 015: the review documents, fenced
     ]
     # orchestrator first: what Core fetched for it (Core's own words)
     from switchboard.compose.fetch import fetched_line
