@@ -64,6 +64,15 @@ HELD_KV = "compose.held_wake."
 SKIPPED_EVENT = "compose.wake_skipped"
 COALESCED_EVENT = "compose.wake_coalesced"
 QUIET_HEAD = "Since your last wake (Core, no wake):"
+# 057 D1: never held (an operator's answer, plan approval, a resume); the
+# most decisive kind names a coalesced wake; a burst settles this long
+URGENT_KINDS = ("compose.answered", "compose.resume")
+RANK = (
+    "compose.answered", "compose.resume", "compose.agent_failed",
+    "compose.push_denied", "compose.wait_timeout", "compose.agent_waiting",
+    "compose.wait_met",
+)  # fmt: skip
+SETTLE_S = 5
 CHAT_LABEL = "chat_tail"
 # A named user wake's sections after the message (the harness splits on them).
 CHAT_HEAD = "Recent chat"
@@ -252,6 +261,10 @@ def due_wakes(core: Core) -> list[tuple[str, str]]:
 # end 031 Task 14
 
 
+def _rank(kind: str) -> int:
+    return RANK.index(kind) if kind in RANK else len(RANK)
+
+
 class ComposeWaker:
     """Built by app.build when compose is on and the orchestrator exists;
     `Orchestrator.compose`, `RunManager.compose_waker` and
@@ -273,6 +286,11 @@ class ComposeWaker:
         # 057 D3: per task, Core's lines since its last wake that woke nothing
         # (a limit wait); the next real wake's prompt carries them
         self._quiet: dict[str, list[str]] = {}
+        # 057 D1: per task, the routine events held for its next wake, when
+        # they are due, and when the task was last woken
+        self._held: dict[str, list[tuple[str, str]]] = {}
+        self._due: dict[str, datetime] = {}
+        self._last: dict[str, datetime] = {}
         self._in_flight: set[tuple[str, str]] = set()
         # 031 Task 8: the delivery engine (app.build), which notifies the
         # questions the end of a turn raises; None leaves them to the
@@ -362,6 +380,7 @@ class ComposeWaker:
         its task once (B-R16); a finished task's is cancelled, no wake.
         031 Task 14: then each wake asked for from outside the daemon."""
         now = self.clock()
+        self.flush_due(now)  # 057 D1
         rows = self.core.conn.execute(
             "SELECT * FROM compose_waits WHERE fired_at IS NULL ORDER BY deadline, id"
         ).fetchall()
@@ -406,7 +425,9 @@ class ComposeWaker:
     def pending(self, task_id: str) -> bool:
         """A wake of the task, of any kind, was submitted and its turn has
         not started yet (or it was kept for recovery)."""
-        return any(t == task_id for t, _ in self._in_flight)
+        return any(t == task_id for t, _ in self._in_flight) or bool(
+            self._held.get(task_id)  # 057 D1: held for its window
+        )
 
     # end 031 Task 9
 
@@ -523,33 +544,128 @@ class ComposeWaker:
     # --- the wake --------------------------------------------------------------------
 
     def wake(self, task_ids: tuple[str, ...], kind: str, line: str) -> None:
-        """Submit `WakeEvent("task_event", "<kind>: <line>", task_ids=...,
-        reason=kind)` for the tasks not paused (a paused one keeps it as its
-        held wake) and not already woken for `kind` (one in flight per
-        (task, kind), until its turn starts). Records `compose.wake` on each
-        task it submits for."""
-        from switchboard.orchestrator.agent import WakeEvent
-
+        """Wake the orchestrator about these tasks with `kind` and `line`. A
+        paused task keeps it as its held wake (B-R29). 057 D1: with
+        `wake_coalesce_s`, a routine event is held for the task's window and
+        delivered with every other event held (`flush_due`, from the tick);
+        an urgent one (URGENT_KINDS) goes at once, carrying them. With 0,
+        each call is submitted as before (`_submit`)."""
         live = []
         for task_id in dict.fromkeys(task_ids):
             if self.held(task_id):
                 self._hold(task_id, kind, line)
-            elif (task_id, kind) not in self._in_flight:
+            else:
                 live.append(task_id)
         if not live:
             return
+        if not self.settings.wake_coalesce_s:
+            self._submit(tuple(live), kind, [(kind, line)])
+            return
+        now = self.clock()
+        for task_id in live:
+            held = self._held.setdefault(task_id, [])
+            if (kind, line) not in held:
+                held.append((kind, line))
+            if kind in URGENT_KINDS:
+                self._deliver(task_id, now)
+            elif task_id not in self._due:
+                window = timedelta(seconds=self.settings.wake_coalesce_s)
+                last = self._last_wake(task_id)
+                due = now + timedelta(seconds=SETTLE_S)
+                self._due[task_id] = max(due, last + window) if last else due
+
+    # 057 D1
+    def _last_wake(self, task_id: str) -> datetime | None:
+        """When the task was last woken: this process's memory, else its
+        latest `compose.wake` event (a restart keeps the window)."""
+        if task_id in self._last:
+            return self._last[task_id]
+        row = self.core.conn.execute(
+            "SELECT at FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = ? ORDER BY id DESC LIMIT 1",
+            (task_id, WAKE_EVENT),
+        ).fetchone()
+        return datetime.fromisoformat(row["at"]) if row is not None else None
+
+    def flush_due(self, now: datetime) -> int:
+        """Deliver each task's held events whose time has come; a task with
+        a wake still in flight waits for the next tick. The wakes sent."""
+        sent = 0
+        for task_id, due in list(self._due.items()):
+            if due > now:
+                continue
+            try:
+                if self.held(task_id):  # paused meanwhile: its held wake
+                    self._due.pop(task_id, None)
+                    for kind, line in self._held.pop(task_id, []):
+                        self._hold(task_id, kind, line)
+                    continue
+                if self.pending_in_flight(task_id):
+                    continue
+                sent += self._deliver(task_id, now)
+            except Exception:
+                log.exception("the held wakes of composed task %s failed", task_id)
+        return sent
+
+    def pending_in_flight(self, task_id: str) -> bool:
+        return any(t == task_id for t, _ in self._in_flight)
+
+    def _deliver(self, task_id: str, now: datetime) -> int:
+        """Every held event of the task as one wake, named by its most
+        decisive kind. 1 when it was submitted."""
+        items = self._held.pop(task_id, [])
+        self._due.pop(task_id, None)
+        if not items:
+            return 0
+        kind = min((k for k, _ in items), key=_rank)
+        if not self._submit((task_id,), kind, items):
+            # a wake of that kind is still on its way: kept for the next tick
+            self._held[task_id] = items + self._held.get(task_id, [])
+            self._due[task_id] = now + timedelta(seconds=SETTLE_S)
+            return 0
+        self._last[task_id] = now
+        return 1
+
+    # end 057 D1
+
+    def _submit(
+        self, task_ids: tuple[str, ...], kind: str, items: list[tuple[str, str]]
+    ) -> bool:
+        """Submit `WakeEvent("task_event", "<kind>: <line>" per item,
+        task_ids=..., reason=kind)` for the tasks not already woken for
+        `kind` (one in flight per (task, kind), until its turn starts).
+        Records `compose.wake` on each (057: `merged`, and one
+        `compose.wake_coalesced` per further item). False: none was."""
+        from switchboard.orchestrator.agent import WakeEvent
+
+        live = [t for t in task_ids if (t, kind) not in self._in_flight]
+        if not live:
+            return False
+        text = "\n".join(f"{k}: {x}" for k, x in items)
+        line = "\n".join(x for _, x in items) if len(items) > 1 else items[0][1]
         # 057 D3: the quiet lines since the task's last wake ride along
         if quiet := self._take_quiet(tuple(live)):
-            line += "\n" + QUIET_HEAD + "\n" + "\n".join(f"- {q}" for q in quiet)
+            more = "\n" + QUIET_HEAD + "\n" + "\n".join(f"- {q}" for q in quiet)
+            text, line = text + more, line + more
+        extra = {"merged": len(items)} if len(items) > 1 else {}
+        named = next(i for i, (k, _) in enumerate(items) if k == kind)
+        folded = [x for i, x in enumerate(items) if i != named]
         for task_id in live:
             self._in_flight.add((task_id, kind))
-            self.core.record_task_event(task_id, WAKE_EVENT, wake_kind=kind, line=line)
+            self.core.record_task_event(
+                task_id, WAKE_EVENT, wake_kind=kind, line=line, **extra
+            )
+            for k, x in folded:
+                self.core.record_task_event(
+                    task_id, COALESCED_EVENT, wake_kind=k, line=x, into=kind
+                )
         self.orchestrator.submit(
             WakeEvent(
-                TASK_EVENT, f"{kind}: {line}", task_ids=tuple(live), reason=kind,
+                TASK_EVENT, text, task_ids=tuple(live), reason=kind,
                 wake_id=new_id("wk"),  # 031 Task 8: its turn is counted once
             )
         )  # fmt: skip
+        return True
 
     def started(self, event: Any) -> None:
         """The Orchestrator starts this wake's turn: its tasks may be woken
