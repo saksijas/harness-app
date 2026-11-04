@@ -198,7 +198,9 @@ async def test_protocol_world(w, fake):
     ]  # fmt: skip
     await tick(w, NIGHT + timedelta(hours=1))
     (body,) = w.gh.bodies(7)
-    assert "protocol v1" in body and "passed: 4/4" in body and "never merges" in body
+    version = protocol.parse(manifest).version  # 015: the committed version
+    assert f"protocol v{version}" in body and "passed: 4/4" in body
+    assert "never merges" in body
     assert "`switchboard/src/switchboard/personas_seed.yaml`" in body
     assert any(
         c[1:3] == ["pr", "edit"] and "--add-label=protocol" in c for c in w.gh.calls

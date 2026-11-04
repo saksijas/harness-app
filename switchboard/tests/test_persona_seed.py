@@ -212,3 +212,20 @@ def test_every_fallback_name_taken_skips_the_preset_with_a_warning(
         ]  # fmt: skip
     assert any("planner" in r.getMessage() for r in caplog.records), caplog.records
     assert not any(p.seed_key == "planner" for p in persona_store.list_personas(core))
+
+
+# 015: manual runs get the ported Harness lines too (composed agents get them
+# from compose/agents.py, which ignores persona instructions)
+def test_the_seeds_carry_the_ported_harness_lines() -> None:
+    by_key = {k: " ".join(s.instructions.split()) for k, s in load_seed()}
+    for phrase in ("foreground with a timeout", "smallest correct fix",
+                   "name the cases you skipped"):  # fmt: skip
+        assert phrase in by_key["builder"], phrase
+    for phrase in ("root cause or the requirement", "end-to-end first",
+                   "never broaden"):  # fmt: skip
+        assert phrase in by_key["planner"], phrase
+    for phrase in ("hypothetical callers", "target documents"):
+        assert phrase in by_key["reviewer"], phrase
+
+
+# end 015

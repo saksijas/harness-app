@@ -523,6 +523,18 @@ sandbox:
 # compose:
 #   context_handoff_percent: 60
 #
+# --- Composed tasks: model tiers (015) ------------------------------------------
+# The Claude model per kind of agent work. The orchestrator names the kind with
+# spawn_agent's `tier` (a build agent without one is `build`); null keeps the
+# runtime's default, and Codex agents always keep theirs. No fallback: a run
+# on a model that is unavailable fails like any other run. A cheaper fix model
+# may add correction rounds, so judge a change with 008's evals first.
+# compose:
+#   model_tiers:
+#     plan: null    # plans (e.g. the strongest model)
+#     build: null   # implementation
+#     fix: null     # bounded fixes of review findings
+#
 # --- Improve (Phase 5a) --------------------------------------------------------
 # Switchboard working on itself with your leftover quota (HOW-IT-WORKS §4d).
 # asks Task 6: the asks check counts what agents had to bring to you

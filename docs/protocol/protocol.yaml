@@ -6,7 +6,7 @@
 # runs each changed file's 008 eval set on the PR head; the result is a PR
 # comment. Switchboard never merges: the operator does.
 # Spec: docs/superpowers/specs/2026-11-03-054-protocol-loop-design.md
-version: 1
+version: 2
 rules:
   - path: switchboard/src/switchboard/personas_seed.yaml
     kind: persona prompt seeds
@@ -16,4 +16,16 @@ rules:
     eval_set: delivery
   - path: switchboard/config.example/switchboard.yaml
     kind: Core defaults
+    eval_set: delivery
+  # 015: the Harness port (spec 2026-11-04-015): composed agents' role text
+  # and rules, the orchestrator's composition rules, and the tool
+  # descriptions (spawn_agent's tier)
+  - path: switchboard/src/switchboard/compose/agents.py
+    kind: composed agents' role text and rules
+    eval_set: delivery
+  - path: switchboard/src/switchboard/compose/prompt.py
+    kind: orchestrator composition rules
+    eval_set: delivery
+  - path: switchboard/src/switchboard/orchestrator/tools.py
+    kind: orchestrator tool descriptions
     eval_set: delivery
