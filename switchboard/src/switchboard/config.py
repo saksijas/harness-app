@@ -1277,6 +1277,10 @@ class ReviewSettings(BaseModel):
     fallback: Literal["claude", "wait"] = "claude"
     fallback_after_min: int = Field(default=10, ge=0, le=10080)
     # end 038
+    # 029 (spec 2026-11-04-029): an approval (or a builder's "tests pass")
+    # that admits a failure goes back to the same session once, then is
+    # flagged "admits" (compose/admission_check.py)
+    admission_check: bool = True
 
 
 # end 055 Task 1
