@@ -479,6 +479,15 @@ sandbox:
 #   # `wait`: it waits for Codex.
 #   fallback: claude
 #   fallback_after_min: 10
+# turn_end:
+#   # CC8: a build or plan turn that ends asking permission ("Shall I…?"),
+#   # with options and no choice, or an undone recommendation gets one Core
+#   # message in the same session to decide. Once a turn; per run at most
+#   # max_nudges_per_run, or max_nudges_away (stronger text) with no dashboard
+#   # open. Never reviewers, read agents, helpers or jams; never a wake.
+#   nudge: true
+#   max_nudges_per_run: 3
+#   max_nudges_away: 5
 # hooks:
 #   # Event hooks run your script when something happens. The command is an
 #   # absolute path to a regular file owned by root or the daemon user, not

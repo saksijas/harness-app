@@ -26,6 +26,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 055 -->[5j. The review conversation on GitHub](#5j-the-review-conversation-on-github)<!-- end 055 -->
   - <!-- 057 -->[5k. What an orchestrator wake costs](#5k-what-an-orchestrator-wake-costs)<!-- end 057 -->
   - <!-- 038 -->[5l. A reviewer fallback when Codex is out](#5l-a-reviewer-fallback-when-codex-is-out)<!-- end 038 -->
+  - <!-- CC8 -->[5m. No "shall I…?" at turn end](#5m-no-shall-i-at-turn-end)<!-- end CC8 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1363,6 +1364,26 @@ Spec: `docs/superpowers/specs/2026-11-04-038-reviewer-fallback-design.md`. Plan 
 Every review prefers an account no build agent of its task ran on, and takes the author's only when no other is free. A fallback is marked **same-vendor review**: in the agent's title (the Agents page and Spend label), a `compose.review_fallback` event, a notebook Core line, the first line of the situation card's "done so far", and a line under the heading of the 055 GitHub review. Spend needs nothing new: the run is a Claude run on its Claude account. With every account out the review stays queued, quietly: one `task.no_capacity` and one notebook line per distinct wait (`Agent X (review) waits: no reviewer account can run now (…)`), no wake, no crash.
 
 <!-- end 038 -->
+
+<!-- CC8 -->
+## 5m. No "shall I…?" at turn end
+
+Spec: `docs/superpowers/specs/2026-11-04-cc8-turn-end-nudge-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-cc8-plan.md`, `2026-11-04-cc8-execution.md`.
+
+An agent whose turn ends "Shall I add tests?" sits idle until something wakes it, and since 057 that can be hours. So when a build or plan turn ends, Core reads the closing of its final message (`core/turn_end.classify`: deterministic patterns, no model call) for a closing permission question ("shall I", "should I", "want me to", "would you like me to", "let me know if", "do you want me to"), options listed with no choice made, or a recommendation it did not carry out. On a match Core sends **one** message into the same live session, and the turn goes on:
+
+> You ended by asking permission for work that's in scope. Decide and do it now, or say exactly what you need from the operator and why only they can decide.
+
+- **Who:** composed build agents, manual build runs and planners (plan mode). Never reviewers, read or research agents, helper children, jams, step runs or the orchestrator's own chat.
+- **Not routed twice:** a turn that asked through AskUserQuestion (or `ask_orchestrator`), a run with a pending question, and an agent the orchestrator already asked the operator about (`ask_operator`) are never nudged. Courtesy lines ("Let me know if you have any questions") and follow-up recommendations ("I recommend a follow-up PR…") do not match.
+- **Limits:** once per turn (the turn a nudge started is never nudged) and `turn_end.max_nudges_per_run` (3) per run, counted from `run.nudged` events, so a restart keeps the count. After that the turn ends as usual.
+- **Away:** with no dashboard open (the attention gate's presence) the text says the operator is away and will not answer for hours, and a run gets up to `turn_end.max_nudges_away` (5).
+- **Not a wake (057):** the run stays `running`; no idle, no `run_idle`, no compose wake, no turn source. The orchestrator hears only the idle that follows.
+- **Not a hook:** this is Core's own turn-end handling. Agents never register hooks; hooks stay in operator config behind the agent-config gate.
+
+`turn_end.nudge: false` turns it off; `turn_end` is flagged sensitive in `change_config`.
+
+<!-- end CC8 -->
 
 ## 6. Safety: the Rule of Two
 

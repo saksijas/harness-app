@@ -387,6 +387,25 @@ also drains as shared, for example:
 `switchboard doctor` then prints `review fallback  codex-a: shared with another tool (…);
 reviews prefer Claude`.<!-- end 038 -->
 
+<!-- CC8 -->**No "shall I…?" at turn end.** When a build or plan turn (a composed build
+agent, a manual build run, a planner) ends asking permission ("Shall I add tests?",
+"Want me to…", "Let me know if you want me to…"), listing options without picking one, or
+recommending something it did not do, Core sends one message into the same session:
+"You ended by asking permission for work that's in scope. Decide and do it now, or say
+exactly what you need from the operator and why only they can decide." At most once a turn
+and three times a run (five, with a stronger text, when no dashboard is open); recorded
+as a `run.nudged` event. Reviewers, read agents, helpers, jams, a turn that asked through
+AskUserQuestion and a run with a pending question are never nudged. It is no orchestrator
+wake. Off with:
+
+```yaml
+turn_end:
+  nudge: false            # default true
+  max_nudges_per_run: 3
+  max_nudges_away: 5
+```
+<!-- end CC8 -->
+
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
 opens one button per account; Telegram: one button meaning the best other account). It
