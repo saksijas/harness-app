@@ -1151,6 +1151,10 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 057 Task 1
+    # 042 Task 2: whether a run had the code graph (NULL: not offered; 0:
+    # offered, not loaded; 1: loaded), so Spend can compare tokens per build
+    (41, ("ALTER TABLE runs ADD COLUMN code_graph INTEGER",)),
+    # end 042 Task 2
 ]
 
 
