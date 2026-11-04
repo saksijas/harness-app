@@ -186,6 +186,9 @@ SENSITIVE = (*SENSITIVE, "crew")
 # 056 Task 3: the budget mode changes models and the spare-quota window
 SENSITIVE = (*SENSITIVE, "budget_mode")
 # end 056 Task 3
+# 055 Task 5: the review conversation posts on GitHub as the operator's login
+SENSITIVE = (*SENSITIVE, "review")
+# end 055 Task 5
 
 
 class ChangeError(ValueError):

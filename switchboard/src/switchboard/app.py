@@ -722,6 +722,11 @@ def build(
     restarted = core_restart.on_start(core, config)
     # end fullaccess
     prwatch_delta.bind(core, config)  # P2 Task 8
+    # 055 Task 5: the review conversation on GitHub
+    from switchboard.review_gh import flow as review_flow
+
+    review_flow.bind(core, manager, config, gh_runner or run_cmd)
+    # end 055 Task 5
     prwatch_poller.bind(
         core,
         settings=lambda: config.settings.pr_watch,

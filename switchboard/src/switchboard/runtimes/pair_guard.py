@@ -958,21 +958,39 @@ def _check_api(args: list[str], ctx: PairContext) -> GuardResult:
         return GuardResult("allow", "gh api GET")
     m = re.fullmatch(r"repos/([^/?#]+/[^/?#]+)/issues/\d+/comments", endpoint)
     if method == "POST" and m and _slug_ok(m[1], ctx):
-        for name, value in fields:
-            key, _, val = value.partition("=")
-            if key != "body":
-                return _deny(f"gh api comment: only the body field, not {key!r}")
-            if (
-                name in ("-F", "--field")
-                and val.startswith("@")
-                and (val == "@-" or not _inside(ctx.cwd, val[1:], ctx.cwd))
-            ):
-                return _deny("gh api: a @file field must be inside the task's worktree")
-        return GuardResult("allow", "gh api comment")
+        return _body_only(fields, ctx) or GuardResult("allow", "gh api comment")
+    # 055 Task 4: a reply in a review thread of the task's own PR, body only
+    m = re.fullmatch(
+        r"repos/([^/?#]+/[^/?#]+)/pulls/(\d+)/comments/\d+/replies", endpoint
+    )
+    if method == "POST" and m and _slug_ok(m[1], ctx):
+        if ctx.pr_number is None or int(m[2]) != ctx.pr_number:
+            return _deny(
+                "gh api replies: only in a thread of the task's own pull request"
+                f" (#{ctx.pr_number})" if ctx.pr_number else
+                "gh api replies: the task has no pull request yet"
+            )  # fmt: skip
+        return _body_only(fields, ctx) or GuardResult("allow", "gh api reply")
+    # end 055 Task 4
     return _deny(
         "gh api may only GET, or POST a comment to"
         f" repos/{ctx.repo_slug}/issues/<n>/comments"
     )
+
+
+def _body_only(fields: list[tuple[str, str]], ctx: PairContext) -> GuardResult | None:
+    """A deny unless the only field is `body` (a @file one inside the worktree)."""
+    for name, value in fields:
+        key, _, val = value.partition("=")
+        if key != "body":
+            return _deny(f"gh api comment: only the body field, not {key!r}")
+        if (
+            name in ("-F", "--field")
+            and val.startswith("@")
+            and (val == "@-" or not _inside(ctx.cwd, val[1:], ctx.cwd))
+        ):
+            return _deny("gh api: a @file field must be inside the task's worktree")
+    return None
 
 
 # agents gh: the helpers runtimes/gh_guard shares, under public names (the

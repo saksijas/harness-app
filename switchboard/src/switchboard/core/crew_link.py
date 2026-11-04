@@ -446,7 +446,9 @@ class CrewLink:
             ],
         }  # fmt: skip
 
-    async def ready(self, task_id: str, number: int, slug: str, head: str) -> str:
+    async def ready(
+        self, task_id: str, number: int, slug: str, head: str, *, captain: bool = True
+    ) -> str:
         """`crew ready` for a PR Core opened, as the session of the task's
         run on `head` (else its newest one), then `crew captain check
         --enqueue`. crew v1.1 links a PR without a claim to the session's
@@ -479,6 +481,11 @@ class CrewLink:
             else f"lane {got.get('lane')}"
         )  # fmt: skip
         note = f"#{number} is ready for review ({linked})"
+        # 055 Task 5 (D12): with the review conversation on, the captain
+        # check waits for `verdict: approve at <head>` (captain_enqueue)
+        if not captain:
+            return f"{note}; the captain check waits for the review's approval"
+        # end 055 Task 5
         try:
             cc = await self.crew.captain_check(number, slug, enqueue=True)
         except (CrewRefusal, CrewUnavailable) as exc:
@@ -489,6 +496,22 @@ class CrewLink:
             "queued for the captain" if cc.enqueued or cc.queued else "for the captain"
         )
         return f"{note}; {when}: {'; '.join(cc.reasons)}"
+
+    # 055 Task 5 (D12): the PR's review approved it at its head, with no
+    # finding open: now crew's captain check (and its queue). A note.
+    async def captain_enqueue(self, number: int, slug: str) -> str:
+        try:
+            cc = await self.crew.captain_check(number, slug, enqueue=True)
+        except (CrewRefusal, CrewUnavailable) as exc:
+            return f"captain check failed: {exc}"
+        if not cc.captain:
+            return "not on the captain list"
+        when = (
+            "queued for the captain" if cc.enqueued or cc.queued else "for the captain"
+        )
+        return f"{when}: {'; '.join(cc.reasons)}"
+
+    # end 055 Task 5
 
     async def _ready_in_lane(
         self, role: str, account: str, number: int, slug: str

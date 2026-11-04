@@ -155,6 +155,8 @@ KNOBS: dict[str, Knob] = {
                signal="switchboard.fix_rounds", threshold=2, direction="up"),
         define("helpers.max_per_task", "Helpers per task", min=1, max=6),
         define("helpers.max_open_per_task", "Open helpers per task", min=1, max=3),
+        define("review.github_rounds", "Review rounds on GitHub", min=1,
+               max=5),  # 055 Task 1
     )
 }  # fmt: skip
 

@@ -219,6 +219,11 @@ async def _poll(
         # P2 Task 8
         await delta.maybe_delta(core, w, now=now, settings=s, auth=auth, runner=runner)
         # end P2 Task 8
+        # 055 Task 5: the operator's comments and the builder's answers
+        from switchboard.review_gh import flow as review_flow
+
+        await review_flow.on_watch_pass(core, w, items)
+        # end 055 Task 5
         # stacked PRs review M1: a retarget a lower PR's merge left pending
         from switchboard.prwatch import restack
 

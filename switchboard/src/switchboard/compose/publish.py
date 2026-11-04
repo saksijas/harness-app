@@ -208,6 +208,11 @@ async def push_composed(
         # end 031 Task 12
     except push_branch.Asked as exc:
         return {"status": "asked", "question": exc.ask_id, "message": str(exc)}
+    # 055 Task 5: a push may be the builder's fixes (a conversation pass)
+    from switchboard.review_gh import flow as review_flow
+
+    await review_flow.advance(core, task_id)
+    # end 055 Task 5
     return {**got, "status": "pushed", "warnings": got["findings"]}
 
 
@@ -471,7 +476,11 @@ async def open_pr(
         from switchboard.core import crew_link
 
         if (link := crew_link.for_config(core, config)) is not None:
-            got["crew"] = await link.ready(task_id, number, slug, head)
+            from switchboard.review_gh import flow as review_flow  # 055 Task 5
+
+            got["crew"] = await link.ready(
+                task_id, number, slug, head, captain=not review_flow.on(config)
+            )
         # end 052 Task 3
         return got
 

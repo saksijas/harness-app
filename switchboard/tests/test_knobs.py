@@ -41,6 +41,7 @@ def test_the_054_knobs_and_their_bounds(config):
         "compose.context_handoff_percent", "stall_minutes",
         "max_concurrent_runs", "pr_watch.judge_model",
         "helpers.max_per_task", "helpers.max_open_per_task",
+        "review.github_rounds",  # 055 Task 1
     }  # fmt: skip
     k = knobs.KNOBS
     assert (k["agents.ask_per_day"].min, k["agents.ask_per_day"].max) == (10, 100)

@@ -329,6 +329,81 @@ def _text(args: dict[str, Any], key: str, *, required: bool) -> str:
     return value
 
 
+# 055 Task 4 (spec 2026-11-03-055 D2): a review verdict's optional GitHub
+# findings, accepted deltas and follow-ups. A body without them is unchanged.
+REVIEW_KEYS = {"findings", "accept", "followups"}
+SEVERITIES = ("Critical", "Important", "Minor")
+FINDINGS_MAX, NUMBERS_MAX, FINDING_TEXT_MAX = 20, 50, 1000
+
+
+def _short(value: Any, what: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{what} must be a non-empty string")
+    if len(value) > FINDING_TEXT_MAX:
+        raise ValueError(f"{what} is over {FINDING_TEXT_MAX} characters")
+    return value
+
+
+def _number(value: Any, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{what} must be a finding number (1 or more)")
+    return value
+
+
+def _finding(item: Any) -> dict[str, Any]:
+    from switchboard.workflow.schemas import _rel_path
+
+    if not isinstance(item, dict) or set(item) - {"severity", "path", "line", "text"}:
+        raise ValueError("a finding is {severity, path?, line?, text}")
+    if item.get("severity") not in SEVERITIES:
+        raise ValueError(f"a finding's severity is one of {', '.join(SEVERITIES)}")
+    out: dict[str, Any] = {
+        "severity": item["severity"],
+        "text": _short(item.get("text"), "a finding's text"),
+        "path": None, "line": None,
+    }  # fmt: skip
+    path, line = item.get("path"), item.get("line")
+    if path is not None:
+        if not isinstance(path, str) or len(path) > 500:
+            raise ValueError("a finding's path must be a string")
+        out["path"] = _rel_path(path)
+    if line is not None:
+        if out["path"] is None:
+            raise ValueError("a finding's line needs a path")
+        out["line"] = _number(line, "a finding's line")
+    return out
+
+
+def review_keys(args: dict[str, Any]) -> dict[str, Any]:
+    """The verdict's REVIEW_KEYS, checked; only the keys given."""
+    out: dict[str, Any] = {}
+    if "findings" in args:
+        items = args["findings"]
+        if not isinstance(items, list) or len(items) > FINDINGS_MAX:
+            raise ValueError(f"findings is a list of at most {FINDINGS_MAX}")
+        out["findings"] = [_finding(i) for i in items]
+    if "accept" in args:
+        nums = args["accept"]
+        if not isinstance(nums, list) or len(nums) > NUMBERS_MAX:
+            raise ValueError(f"accept is a list of at most {NUMBERS_MAX} numbers")
+        out["accept"] = [_number(n, "accept") for n in nums]
+    if "followups" in args:
+        items = args["followups"]
+        if not isinstance(items, list) or len(items) > NUMBERS_MAX:
+            raise ValueError(f"followups is a list of at most {NUMBERS_MAX}")
+        ups = []
+        for i in items:
+            if not isinstance(i, dict) or set(i) != {"n", "text"}:
+                raise ValueError("a follow-up is {n, text}")
+            ups.append({"n": _number(i["n"], "a follow-up's n"),
+                        "text": _short(i["text"], "a follow-up's text")})  # fmt: skip
+        out["followups"] = ups
+    return out
+
+
+# end 055 Task 4
+
+
 def pair_body(name: str, role: str, args: Any) -> dict[str, Any]:
     """The body Core gets for a pair tool call; ValueError on an unknown tool
     for the role, a verdict kind outside the role's list, text over 20 KB or
@@ -339,7 +414,8 @@ def pair_body(name: str, role: str, args: Any) -> dict[str, Any]:
         raise ValueError("arguments must be an object")
     keys = {
         PEER_TOOL: {"text"},
-        VERDICT_TOOL: {"kind", "text"},
+        # 055 Task 4: a reviewer's verdict may carry its GitHub findings
+        VERDICT_TOOL: {"kind", "text"} | (REVIEW_KEYS if role == "reviewer" else set()),
         DONE_TOOL: {"pr_url"},
         LINEAR_READ_TOOL: {"ref"},
         LINEAR_COMMENT_TOOL: {"body"},
@@ -353,11 +429,14 @@ def pair_body(name: str, role: str, args: Any) -> dict[str, Any]:
         kind = args.get("kind")
         if kind not in kinds:
             raise ValueError(f"kind must be one of {', '.join(kinds)}")
-        return {"kind": kind, "text": _text(args, "text", required=False)}
+        body = {"kind": kind, "text": _text(args, "text", required=False)}
+        return {**body, **review_keys(args)}  # 055 Task 4
     if name == DONE_TOOL:
         url = args.get("pr_url")
         if not isinstance(url, str) or not PAIR_PR_URL.fullmatch(url):
-            raise ValueError("pr_url must be https://github.com/<owner>/<repo>/pull/<n>")
+            raise ValueError(
+                "pr_url must be https://github.com/<owner>/<repo>/pull/<n>"
+            )
         return {"pr_url": url}
     if name == LINEAR_READ_TOOL:
         ref = args.get("ref")
@@ -417,6 +496,10 @@ _COMPOSE_PEER_DESC = (
 _COMPOSE_VERDICT_DESC = (
     "Your review verdict for the orchestrator: approve, changes or escalate. "
     "Say why in text."
+    # 055 Task 4
+    " When Core posts reviews on GitHub, list each problem in `findings` "
+    "(severity, path, line, text); on a recheck, `accept` the finding "
+    "numbers whose answer you accept and give `followups` for the others."
 )
 
 
@@ -443,6 +526,36 @@ def _compose_spec(name: str) -> tuple[str, dict[str, Any]]:
             "properties": {
                 "kind": {"type": "string", "enum": list(REVIEWER_VERDICTS)},
                 "text": {"type": "string"},
+                # 055 Task 4
+                "findings": {
+                    "type": "array",
+                    "maxItems": FINDINGS_MAX,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "severity": {"type": "string", "enum": list(SEVERITIES)},
+                            "path": {"type": "string"},
+                            "line": {"type": "integer", "minimum": 1},
+                            "text": {"type": "string", "minLength": 1},
+                        },
+                        "required": ["severity", "text"],
+                        "additionalProperties": False,
+                    },
+                },
+                "accept": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                "followups": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "n": {"type": "integer", "minimum": 1},
+                            "text": {"type": "string", "minLength": 1},
+                        },
+                        "required": ["n", "text"],
+                        "additionalProperties": False,
+                    },
+                },
+                # end 055 Task 4
             },
             "required": ["kind"],
             "additionalProperties": False,

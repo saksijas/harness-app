@@ -118,6 +118,12 @@ async def _finish_pr(
     pr_urls: list[str] | None = None,
 ) -> str:
     task_id = c.task_id
+    # 055 Task 5 (D11): the review conversation's open findings first
+    from switchboard.review_gh import flow as review_flow
+
+    if (block := review_flow.finish_block(core, config, task_id)) is not None:
+        raise Refused(block)
+    # end 055 Task 5
     # stacked PRs: `pr_urls`, bottom first, is the whole recorded stack
     urls = list(pr_urls) if pr_urls else [pr_url] if pr_url else []
     if not urls:
