@@ -2624,6 +2624,23 @@ export interface components {
              */
             status: "done" | "cancelled";
         };
+        /** ComposedPlanVersionOut */
+        ComposedPlanVersionOut: {
+            /** Blob */
+            blob: string;
+            /** Bytes */
+            bytes: number;
+            /** Commit */
+            commit: string | null;
+            /** Path */
+            path: string;
+            /** Saved At */
+            saved_at: string;
+            /** State */
+            state: string;
+            /** Version */
+            version: number;
+        };
         /** ConnectorAnswerOut */
         ConnectorAnswerOut: {
             /** Id */
@@ -2808,7 +2825,7 @@ export interface components {
              * Plans
              * @default []
              */
-            plans: components["schemas"]["switchboard__web__models__PlanVersionOut"][];
+            plans: components["schemas"]["PlanVersionOut"][];
             pr: components["schemas"]["PrOut"] | null;
             /** Question Id */
             question_id: string | null;
@@ -4359,7 +4376,33 @@ export interface components {
             /** Version */
             version: number;
             /** Versions */
-            versions: components["schemas"]["switchboard__web__compose_api__PlanVersionOut"][];
+            versions: components["schemas"]["ComposedPlanVersionOut"][];
+        };
+        /**
+         * PlanVersionOut
+         * @description One accepted plan version (agent or operator); the text is at
+         *     GET /workflows/{wf}/outputs/{id}.
+         */
+        PlanVersionOut: {
+            /** Author */
+            author: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Mockups
+             * @default []
+             */
+            mockups: components["schemas"]["MockupOut"][];
+            /** Sha256 */
+            sha256: string;
+            /** Step Id */
+            step_id: string;
+            /** Summary Plain */
+            summary_plain: string;
+            /** Version */
+            version: number | null;
         };
         /** PluginOut */
         PluginOut: {
@@ -5836,23 +5879,6 @@ export interface components {
             /** Total Bytes */
             total_bytes: number;
         };
-        /** PlanVersionOut */
-        switchboard__web__compose_api__PlanVersionOut: {
-            /** Blob */
-            blob: string;
-            /** Bytes */
-            bytes: number;
-            /** Commit */
-            commit: string | null;
-            /** Path */
-            path: string;
-            /** Saved At */
-            saved_at: string;
-            /** State */
-            state: string;
-            /** Version */
-            version: number;
-        };
         /** StartIn */
         switchboard__web__improve_api__StartIn: {
             /**
@@ -5865,32 +5891,6 @@ export interface components {
         switchboard__web__issues_api__StartIn: {
             /** Ref */
             ref: string;
-        };
-        /**
-         * PlanVersionOut
-         * @description One accepted plan version (agent or operator); the text is at
-         *     GET /workflows/{wf}/outputs/{id}.
-         */
-        switchboard__web__models__PlanVersionOut: {
-            /** Author */
-            author: string;
-            /** Created At */
-            created_at: string;
-            /** Id */
-            id: string;
-            /**
-             * Mockups
-             * @default []
-             */
-            mockups: components["schemas"]["MockupOut"][];
-            /** Sha256 */
-            sha256: string;
-            /** Step Id */
-            step_id: string;
-            /** Summary Plain */
-            summary_plain: string;
-            /** Version */
-            version: number | null;
         };
     };
     responses: never;

@@ -1398,6 +1398,56 @@
         "title": "CloseBody",
         "type": "object"
       },
+      "ComposedPlanVersionOut": {
+        "properties": {
+          "blob": {
+            "title": "Blob",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "saved_at": {
+            "title": "Saved At",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "path",
+          "commit",
+          "blob",
+          "bytes",
+          "saved_at",
+          "state"
+        ],
+        "title": "ComposedPlanVersionOut",
+        "type": "object"
+      },
       "ConnectorAnswerOut": {
         "properties": {
           "id": {
@@ -2003,7 +2053,7 @@
           "plans": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/switchboard__web__models__PlanVersionOut"
+              "$ref": "#/components/schemas/PlanVersionOut"
             },
             "title": "Plans",
             "type": "array"
@@ -6918,7 +6968,7 @@
           },
           "versions": {
             "items": {
-              "$ref": "#/components/schemas/switchboard__web__compose_api__PlanVersionOut"
+              "$ref": "#/components/schemas/ComposedPlanVersionOut"
             },
             "title": "Versions",
             "type": "array"
@@ -6938,6 +6988,65 @@
           "versions"
         ],
         "title": "PlanOut",
+        "type": "object"
+      },
+      "PlanVersionOut": {
+        "description": "One accepted plan version (agent or operator); the text is at\nGET /workflows/{wf}/outputs/{id}.",
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mockups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MockupOut"
+            },
+            "title": "Mockups",
+            "type": "array"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "summary_plain": {
+            "title": "Summary Plain",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "step_id",
+          "version",
+          "author",
+          "sha256",
+          "summary_plain",
+          "created_at"
+        ],
+        "title": "PlanVersionOut",
         "type": "object"
       },
       "PluginOut": {
@@ -11876,56 +11985,6 @@
         "title": "WorktreesOut",
         "type": "object"
       },
-      "switchboard__web__compose_api__PlanVersionOut": {
-        "properties": {
-          "blob": {
-            "title": "Blob",
-            "type": "string"
-          },
-          "bytes": {
-            "title": "Bytes",
-            "type": "integer"
-          },
-          "commit": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Commit"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "saved_at": {
-            "title": "Saved At",
-            "type": "string"
-          },
-          "state": {
-            "title": "State",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "path",
-          "commit",
-          "blob",
-          "bytes",
-          "saved_at",
-          "state"
-        ],
-        "title": "PlanVersionOut",
-        "type": "object"
-      },
       "switchboard__web__improve_api__StartIn": {
         "properties": {
           "confirm_unmeasured": {
@@ -11950,65 +12009,6 @@
           "ref"
         ],
         "title": "StartIn",
-        "type": "object"
-      },
-      "switchboard__web__models__PlanVersionOut": {
-        "description": "One accepted plan version (agent or operator); the text is at\nGET /workflows/{wf}/outputs/{id}.",
-        "properties": {
-          "author": {
-            "title": "Author",
-            "type": "string"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "mockups": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/MockupOut"
-            },
-            "title": "Mockups",
-            "type": "array"
-          },
-          "sha256": {
-            "title": "Sha256",
-            "type": "string"
-          },
-          "step_id": {
-            "title": "Step Id",
-            "type": "string"
-          },
-          "summary_plain": {
-            "title": "Summary Plain",
-            "type": "string"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
-          }
-        },
-        "required": [
-          "id",
-          "step_id",
-          "version",
-          "author",
-          "sha256",
-          "summary_plain",
-          "created_at"
-        ],
-        "title": "PlanVersionOut",
         "type": "object"
       }
     }

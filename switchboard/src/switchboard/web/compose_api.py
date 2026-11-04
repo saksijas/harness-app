@@ -39,7 +39,7 @@ ASK_FIELDS = ("action", "detail", "message_id", "message_text", "at")
 
 
 # plan view
-class PlanVersionOut(BaseModel):
+class ComposedPlanVersionOut(BaseModel):
     version: int  # 1-based, oldest first
     path: str
     commit: str | None  # None: an older record that names no commit
@@ -65,7 +65,7 @@ class PlanOut(BaseModel):
     question_id: str | None  # the open plan question, if any
     version: int  # the version shown
     verified: bool  # its kept bytes hash to its recorded blob
-    versions: list[PlanVersionOut]
+    versions: list[ComposedPlanVersionOut]
     # end plan view
 
 
@@ -200,7 +200,7 @@ def compose_router(core: Core) -> APIRouter:
         known = _recorded(core, c)
         asking = _pending(core, c.plan_question_id)
         datas = await asyncio.to_thread(_read_all, task_id, saved)
-        versions: list[PlanVersionOut] = []
+        versions: list[ComposedPlanVersionOut] = []
         checks: list[bool] = []
         for n, (s, data) in enumerate(zip(saved, datas, strict=True), 1):
             latest = n == len(saved)
@@ -217,7 +217,7 @@ def compose_router(core: Core) -> APIRouter:
                 ok = ok and blob == c.plan_blob and commit == c.plan_commit
             checks.append(ok)
             versions.append(
-                PlanVersionOut(
+                ComposedPlanVersionOut(
                     version=n,
                     path=(ref or c.plan_ref).partition(":")[2],
                     commit=commit,
