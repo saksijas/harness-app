@@ -743,6 +743,14 @@ def build(
 
     review_flow.bind(core, manager, config, gh_runner or run_cmd)
     # end 055 Task 5
+    # 013: Core runs an approved plan's tasks (compose/plan_run.py)
+    from switchboard.compose import plan_run
+
+    plan_run.bind(
+        core, manager, config, gh_runner or run_cmd, engine=engine,
+        waker=compose_waker,
+    )  # fmt: skip
+    # end 013
     prwatch_poller.bind(
         core,
         settings=lambda: config.settings.pr_watch,
@@ -904,6 +912,9 @@ def build(
                 except Exception:
                     log.exception("composed task wait timeouts failed; will retry")
             # end 031 Task 7
+            # 013 D3: running plans start what capacity now allows
+            await plan_run.tick(core)
+            # end 013
             # Pair Task 3: held Telegram texts whose burst or focus ended (the
             # channel's own timers do this too; the tick is the backstop)
             if telegram is not None:

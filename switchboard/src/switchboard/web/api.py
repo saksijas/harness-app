@@ -951,6 +951,11 @@ def api_router(
     from switchboard.web.spend_api import spend_router
 
     router.include_router(spend_router(manager))
+    # 013 Task 4: a composed plan's tasks
+    from switchboard.web.plan_api import plan_router
+
+    router.include_router(plan_router(manager))
+    # end 013 Task 4
     # end 056 Task 5
     # review-outcome learning Task 3: the week's brief (Home's card)
     from switchboard.web.review_learning_api import review_learning_router

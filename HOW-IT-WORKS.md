@@ -669,6 +669,50 @@ review and research agents are never asked, and an agent hands off at most 5 tim
 (`MAX_HANDOFFS`); after that its session compacts as it would without this.
 <!-- end 030 -->
 
+<!-- 013 -->
+### Plan tasks run in parallel (013)
+
+A composed plan may declare its tasks in one fenced block with the info string
+`switchboard-tasks`: a YAML list, each item `key`, `title`, `brief` and `depends_on`
+(keys). Core checks it when `request_plan_approval` records the plan (an unknown key, a
+cycle, more than 12 tasks or two blocks refuse the request), and keeps the tasks in
+`plan_tasks` (migration 43). A plan without the block runs exactly as before.
+
+Once the plan is approved, Core runs the tasks itself (`compose/plan_run.py`):
+
+- **Ready tasks start at once.** A task is ready when every dependency's PR is approved
+  or merged (derived from the edges each time, never stored). Each gets its own Claude
+  build agent and `sb/<agent>` worktree branch, started on the approved plan commit (no
+  dependency) or on its dependency's pushed tip. Starts are bounded by
+  `compose.max_parallel_builders` (default 2, a crew knob from 1 to 4), the free run
+  slots, a Claude account that can run now and, with crew on, crew's gate for a builder.
+  When nothing can start the task's notebook gets one line saying why (again only when
+  the reason changes); the daemon's tick tries again.
+- **Built means pushed and opened.** When a plan builder ends a turn, Core pushes its
+  branch to `sb/<task>-<key>` (the usual push: the scan, fast-forward only, the CI
+  question) and opens its PR on its dependency's branch or the default branch, then
+  watches it. A plan's stack is a tree: several PRs may sit on one head.
+- **Approval starts the dependents.** An `APPROVED` review the PR watcher reads, or the
+  merge, starts the tasks that waited for it.
+- **A squash merge restacks.** When a task's PR squash-merges, a dependent that has not
+  been pushed yet is restacked before its push: its own commits only, replayed onto the
+  new default tip (`--onto`, done with `merge-tree` and `commit-tree`, so no worktree is
+  written). The publish gate accepts a commit built on that tip when the tip holds the
+  approved plan file byte for byte. A dependent already pushed is never force-pushed:
+  its PR is retargeted as before and the notice gives the exact `git rebase --onto`.
+- **The orchestrator is not woken per task.** Plan builders are not counted by
+  `wait_for` or Core's end-of-turn wait. The orchestrator is woken for a failure
+  (`compose.plan_task_failed`: a refused push, a restack conflict, a builder that could
+  not start) and once at the end (`compose.plan_done`, with the PRs in stack order for
+  `finish`; a merged one is not re-verified).
+
+The task page and the agent page list the plan's tasks with their state, builder and PR
+(`GET /api/tasks/{id}/plan-tasks`). Spend lists each plan's wall-clock against the sum of
+its build times (one builder at a time, an estimate) and its tokens per merged PR; the
+Scorecard reports the day's medians as `plan_wall_min`, `plan_serial_min` and
+`plan_tokens_per_pr`.
+<!-- end 013 -->
+
 ---
 
 ## 4. Stack review
@@ -1753,7 +1797,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 -->now version 42<!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning --><!-- 013 -->composed plans' tasks (their state, builder, branch and PR), <!-- end 013 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 --><!-- 013 -->now version 43<!-- end 013 --><!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |

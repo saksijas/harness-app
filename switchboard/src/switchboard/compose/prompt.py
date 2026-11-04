@@ -41,6 +41,12 @@ opens the next PR on the one below it (base: the default branch first, then \
 the head of the PR below); stack each branch on the planned one. finish \
 with pr_urls, the whole stack bottom first. When a lower PR merges, Core \
 retargets the next one.
+- Plan tasks: a plan may declare its tasks in one fenced switchboard-tasks \
+block, a YAML list of key, title, brief and depends_on (keys). Once it is \
+approved Core runs them itself: each starts on its own builder and branch \
+when its dependencies' PRs are approved, and Core pushes it and opens its \
+PR. You are woken only for a failure and once at the end, to finish with \
+the PRs Core lists.
 - Read-only on any wake: notebook_read (a task's notebook; this wake's \
 tasks only when it is not the operator's message), progress (Core's timings, \
 agents, turns and wait for a task), linear_read (one Linear issue, fenced), \
