@@ -31,6 +31,7 @@ import { StageStepper } from "../components/StageStepper";
 import { Timeline } from "../components/Timeline";
 import { HelperOfLine, HelpersList } from "../components/HelpersList"; // P2c Task 7
 import { NotebookPanel } from "../components/NotebookPanel"; // 031 Task 10
+import { PlanCard } from "../components/ComposedPlan"; // plan view
 // Pair Task 16: the shared card heads the page; opening the page is a look
 import { useAckOnOpen, useTaskCard } from "../api/queries";
 import { TaskCard, type CardHandlers } from "../components/TaskCard";
@@ -210,6 +211,9 @@ export function TaskDetail() {
         <HelpersList helpers={t.helpers ?? []} />
         {/* 031 Task 10: a composed task's notebook, read-only */}
         {t.workflow === "composed" && <NotebookPanel taskId={t.id} />}
+        {/* plan view */}
+        {t.workflow === "composed" && <PlanCard taskId={t.id} />}
+        {/* end plan view */}
         <Activity task={t} />
       </div>
       <DetailsPanel desktop={desktop} open={detailsOpen} onOpenChange={setDetailsOpen}>
