@@ -1155,6 +1155,36 @@ MIGRATIONS: list[Migration] = [
     # offered, not loaded; 1: loaded), so Spend can compare tokens per build
     (41, ("ALTER TABLE runs ADD COLUMN code_graph INTEGER",)),
     # end 042 Task 2
+    # review-outcome learning Task 1 (spec 2026-11-04-review-outcome-learning
+    # D1-D6): one row per finding of an ended review conversation (its
+    # outcome, who reviewed it), one per conversation (rounds, review tokens).
+    (
+        42,
+        (
+            "CREATE TABLE review_outcomes(slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, n INTEGER NOT NULL, task_id TEXT NOT NULL,"
+            " outcome TEXT NOT NULL CHECK"
+            " (outcome IN ('fixed', 'withdrawn', 'stood', 'late')),"
+            " resolution TEXT NOT NULL CHECK"
+            " (resolution IN ('fixed', 'withdrawn', 'stood')),"
+            " late INTEGER NOT NULL, late_basis TEXT NOT NULL,"
+            " severity TEXT NOT NULL, file_kind TEXT NOT NULL,"
+            " source TEXT NOT NULL, path TEXT, text TEXT NOT NULL,"
+            " round INTEGER NOT NULL, reviewer_agent TEXT,"
+            " reviewer_runtime TEXT NOT NULL, reviewer_account TEXT,"
+            " fallback INTEGER NOT NULL DEFAULT 0, ended TEXT NOT NULL,"
+            " pr_url TEXT NOT NULL, recorded_at TEXT NOT NULL,"
+            " PRIMARY KEY(slug, number, n))",
+            "CREATE INDEX review_outcomes_at ON review_outcomes(recorded_at)",
+            "CREATE TABLE review_conversations(slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, task_id TEXT NOT NULL,"
+            " rounds INTEGER NOT NULL, ended TEXT NOT NULL,"
+            " reviewer_runtime TEXT NOT NULL, review_tokens INTEGER NOT NULL,"
+            " merged INTEGER NOT NULL DEFAULT 0, pr_url TEXT NOT NULL,"
+            " recorded_at TEXT NOT NULL, PRIMARY KEY(slug, number))",
+        ),
+    ),
+    # end review-outcome learning Task 1
 ]
 
 
