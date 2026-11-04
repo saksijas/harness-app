@@ -1,0 +1,18 @@
+[
+  {
+    "accepted": "t1:docs/superpowers/plans/login.md",
+    "builder": "Write plan files under docs/superpowers/plans/ (and specs under docs/superpowers/specs/), committed in your worktree. Plans elsewhere are refused at approval.",
+    "reader": null,
+    "refused": "the plan must be under docs/superpowers/plans/, not at docs/plans/login.md",
+    "reviewer": null,
+    "step": "1 the repo's AGENTS.md rule is told to the builder and checked"
+  },
+  {
+    "builder": "Write plan files under docs/plans/, committed in your worktree. Plans elsewhere are refused at approval.",
+    "step": "2 no rule: the default docs/plans"
+  },
+  {
+    "builder": "Write plan files under docs/plans/, committed in your worktree. Plans elsewhere are refused at approval.",
+    "step": "3 a rule naming folders outside the repo is ignored"
+  }
+]

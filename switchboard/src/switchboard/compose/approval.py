@@ -22,7 +22,7 @@ from switchboard.config import RepoConfig
 from switchboard.core import plan_keep
 from switchboard.core.service import Core, NotFound
 from switchboard.core.worktrees import WorktreeError  # 031 Task 5
-from switchboard.workflow import docs_pr, gitops
+from switchboard.workflow import gitops, plan_paths
 
 PATH_MAX = 300
 _BAD_PATH = re.compile(r"[\x00-\x1f\x7f\\]")
@@ -91,15 +91,16 @@ def _git(repo: RepoConfig, ref: PlanRef, *args: str) -> tuple[int, str]:
 def read_committed(repo: RepoConfig, ref: PlanRef) -> tuple[str, str, bytes]:
     """(plan_commit, plan_blob, bytes): the worktree's HEAD, `HEAD:<path>`
     and the blob's bytes. ValueError when the path is not under the repo's
-    plan docs folder at that commit, not committed at HEAD, not a file or
-    over MAX_PLAN_BYTES. Blocking (git)."""
+    plans folder (`plan_folder`), not committed at HEAD, not a file or over
+    MAX_PLAN_BYTES. Blocking (git)."""
     code, out = _git(repo, ref, "rev-parse", "--verify", "-q", "HEAD^{commit}")
     if code != 0:
         raise ValueError(f"agent {ref.agent_id}'s worktree has no commit yet")
     commit = gitops._sha(out.strip())
     # Judged at the commit that holds the plan, as the docs PR judges it at
-    # its target.
-    folder = docs_pr.docs_dir(repo, commit).strip("/")
+    # its target; the folder the agent's first prompt named (compose/agents)
+    # unless its own commits change the repo's rule.
+    folder = plan_paths.resolve_plan_paths(repo, commit).plans_dir
     if not ref.path.startswith(f"{folder}/"):
         raise ValueError(f"the plan must be under {folder}/, not at {ref.path}")
     code, out = _git(repo, ref, "rev-parse", "--verify", "-q", f"{commit}:{ref.path}")

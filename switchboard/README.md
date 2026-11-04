@@ -196,8 +196,10 @@ explicit-refspec push with no force, and the same listing that keeps one PR per 
 second click adds a commit to the same branch and PR; an unchanged plan pushes nothing.
 The PR shows as a row on the task page. A repo without `github:`, or a task without a
 plan, is refused in plain words. `plan_docs_dir` in `repos.yaml` is optional (a relative
-path inside the repo, no `..`); the default is `docs/superpowers/specs` when the default
-branch has that folder, else `docs/plans`.
+path inside the repo, no `..`); without it the repo's own rule in its root `AGENTS.md`
+or `CLAUDE.md` (e.g. "plans under docs/superpowers/plans/") decides, else
+`docs/superpowers/specs` when the default branch has that folder, else `docs/plans`.
+A composed task's build agent is told the same folder, and its plan approval checks it.
 
 **Role capabilities** are enforced in code, not by prompt text:
 
