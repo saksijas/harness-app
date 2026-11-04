@@ -153,6 +153,8 @@ interface Props {
   /** Called with every failed answer: the page can keep a 409 visible after the
    * refetch removes this card. */
   onAnswerError?: (question: Question, error: Error) => void;
+  /** plan view: a plan question links its whole plan (not on the plan page itself). */
+  planLink?: boolean;
 }
 
 export function QuestionCard({
@@ -161,6 +163,7 @@ export function QuestionCard({
   showRunLink = true,
   onSelect,
   onAnswerError,
+  planLink = true, // plan view
 }: Props) {
   const answer = useAnswer(question.id, (error) => onAnswerError?.(question, error));
   const [reason, setReason] = useState("");
@@ -242,7 +245,7 @@ export function QuestionCard({
       {/* end M4 Task 19 */}
       {/* compose questions fix */}
       {compose === "ask" && <ComposeAsk body={body} />}
-      {compose === "plan" && <ComposePlan body={body} />}
+      {compose === "plan" && <ComposePlan body={body} taskId={planLink ? question.task_id : null} />} {/* plan view: taskId */}
       {limit && <ComposeLimit question={question} />}
       {/* end compose questions fix */}
       {question.kind === "decision" && !pending && (
@@ -1045,7 +1048,7 @@ function ComposeAsk({ body }: { body: Body }) {
 }
 
 /** The plan's summary, its file (plan_ref is "<task id>:<path>") and commit. */
-function ComposePlan({ body }: { body: Body }) {
+function ComposePlan({ body, taskId }: { body: Body; taskId?: string | null }) { // plan view: taskId
   const ref = str(body.plan_ref);
   const path = ref.slice(ref.indexOf(":") + 1);
   const commit = str(body.plan_commit).slice(0, 12);
@@ -1063,6 +1066,15 @@ function ComposePlan({ body }: { body: Body }) {
           )}
         </p>
       )}
+      {/* plan view: the whole text, read before the actions below */}
+      {taskId && (
+        <p>
+          <Link className="read-plan" to={`/tasks/${taskId}/plan`}>
+            Read the whole plan<span aria-hidden="true"> ›</span>
+          </Link>
+        </p>
+      )}
+      {/* end plan view */}
     </>
   );
 }
@@ -1471,7 +1483,7 @@ function ChatQuestionBody({ question, compact = false }: { question: Question; c
       {question.kind === "routine" && <Routine body={body} mockups={question.mockups} />}
       {/* compose questions fix */}
       {composeOf(question) === "ask" && <ComposeAsk body={body} />}
-      {composeOf(question) === "plan" && <ComposePlan body={body} />}
+      {composeOf(question) === "plan" && <ComposePlan body={body} taskId={question.task_id} />} {/* plan view: taskId */}
       {limit && <ComposeLimit question={question} />}
       {/* end compose questions fix */}
       {question.kind === "decision" &&

@@ -93,6 +93,11 @@ test("compose plan: the title, summary, plan file and commit, and its three acti
     screen.getByText("docs/superpowers/specs/2026-10-28-questions-to-orchestrator-first.md"),
   ).toBeInTheDocument();
   expect(screen.getByText("5c014124abcd")).toBeInTheDocument();
+  // plan view: the whole plan is a tap away, above the actions
+  expect(screen.getByRole("link", { name: "Read the whole plan" })).toHaveAttribute(
+    "href",
+    "/tasks/t_db64dfa7bec8/plan",
+  );
   for (const name of ["Approve", "Comment", "Stop"]) {
     expect(screen.getByRole("button", { name })).toBeInTheDocument();
   }
@@ -156,6 +161,11 @@ test("chat card, compose plan: summary and plan file; Approve in one tap, Commen
     screen.getByText("docs/superpowers/specs/2026-10-28-questions-to-orchestrator-first.md"),
   ).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Comment" })).toBeNull();
+  // plan view
+  expect(screen.getByRole("link", { name: "Read the whole plan" })).toHaveAttribute(
+    "href",
+    "/tasks/t_db64dfa7bec8/plan",
+  );
   expect(screen.getByRole("link", { name: "More…" })).toHaveAttribute("href", "/questions/q_01d356df4619");
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
   const posts = () => calls.filter((c) => c.method === "POST"); // the card reads its task too
