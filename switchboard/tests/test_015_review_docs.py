@@ -109,3 +109,28 @@ async def test_capture_never_raises(core) -> None:
 def test_config_refuses_bad_targets(targets) -> None:
     with pytest.raises(ValidationError):
         ReviewConfig(target_documents=targets)
+
+
+# 015 Task 4 (W5): a Retry keeps the tier the failed agent was spawned with
+async def test_respawn_keeps_the_tier(core, monkeypatch) -> None:
+    from switchboard.compose import agents as compose_agents
+
+    agent_id = agent_of(core, "build")
+    core.record_event("task", agent_id, compose_agents.TIER_EVENT, tier="fix")
+    with core.tx():
+        core.conn.execute(
+            "UPDATE compose_agents SET state = 'stopped' WHERE agent_id = ?",
+            (agent_id,),
+        )
+    seen = {}
+
+    async def spawn(*args, **kw):
+        seen.update(kw)
+        return None
+
+    monkeypatch.setattr(compose_agents, "spawn", spawn)
+    monkeypatch.setattr(compose_agents, "_branch_ref", lambda repo, agent: None)
+    config = SimpleNamespace(repo=lambda alias: None)
+    await compose_agents.respawn(None, core, config, agent_id, why="crashed")
+    assert seen["tier"] == "fix"
+    assert compose_agents.tier_of(core, agent_id) == "fix"

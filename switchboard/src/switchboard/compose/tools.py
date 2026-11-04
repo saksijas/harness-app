@@ -613,7 +613,7 @@ class ComposeTools:
     # 031 Task 6: the task's agents (compose/agents.py): spawned inside their
     # ceiling, never refused for a count (B-R24), steered and stopped.
     async def spawn_agent(self, args: dict[str, Any]) -> dict[str, Any]:
-        """{task, brief, runtime, capability, account?, checkout_ref?}: a new
+        """{task, brief, runtime, capability, account?, checkout_ref?, tier?}: a new
         agent of the task; {agent_id, state} (`queued` until a run slot and
         an account are free)."""
         from switchboard.orchestrator.tools import (
@@ -636,6 +636,9 @@ class ComposeTools:
         ref = args.get("checkout_ref")
         if ref is not None:
             ref = _str_arg(args, "checkout_ref", max_length=200).strip()
+        tier = args.get("tier")  # 015 (W5)
+        if tier is not None:
+            tier = _str_arg(args, "tier", max_length=16).strip() or None
         # 052 Task 3: crew's gate before any record (drain, stop-all, the
         # lane's WIP when the account is named); a refusal is plain text.
         crew = getattr(self.manager, "crew", None)
@@ -650,6 +653,7 @@ class ComposeTools:
                 self.manager, self.core, self.manager.config, task_id,
                 brief=brief, runtime=runtime, capability=capability,
                 account=account or None, checkout_ref=ref or None,
+                tier=tier,  # 015 (W5)
             )  # fmt: skip
         except ValueError as exc:
             raise ToolInputError(str(exc)) from None

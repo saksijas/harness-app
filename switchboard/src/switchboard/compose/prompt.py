@@ -33,7 +33,9 @@ read or research, on claude or codex; research on claude only), \
 message_agent, stop_agent, wait_for (until an agent or all of them are \
 idle, or a timeout), note (one decision in the task's notebook), \
 request_plan_approval, ask_operator (one question; one open per task), \
-open_pr and finish (outcome pr, answered or cancelled).
+open_pr and finish (outcome pr, answered or cancelled). spawn_agent's \
+tier (plan, build or fix) names the kind of work: pass plan for a plan, fix \
+for a bounded fix of review findings.
 - push_branch: Core pushes one build agent's committed branch to the task's \
 branch or sb/<task>-<name>, fast-forward only; scoped like the tools above.
 - Stacked PRs: open_pr with branch (an sb/<task>-<name> the task pushed) \

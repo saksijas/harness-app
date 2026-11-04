@@ -194,6 +194,9 @@
                 "mcp__switchboard__github_read",
                 "mcp__switchboard__pause_delivery",
                 "mcp__switchboard__resume_delivery",
+                "mcp__switchboard__retry_task",
+                "mcp__switchboard__resume_task",
+                "mcp__switchboard__start_over_task",
                 "mcp__switchboard__read_task_notes",
                 "mcp__switchboard__progress",
                 "mcp__switchboard__push_branch",
@@ -217,7 +220,13 @@
                 "mcp__switchboard__add_repo",
                 "mcp__switchboard__fetch_ref",
                 "mcp__switchboard__gh_api",
-                "mcp__switchboard__place_file"
+                "mcp__switchboard__place_file",
+                "mcp__switchboard__install_mcp",
+                "mcp__switchboard__remove_mcp",
+                "mcp__switchboard__record_gate_result",
+                "mcp__switchboard__crew_drain",
+                "mcp__switchboard__crew_undrain",
+                "mcp__switchboard__crew_stop_all"
               ],
               "mcp_servers": [
                 "switchboard"

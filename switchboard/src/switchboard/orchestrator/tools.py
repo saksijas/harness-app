@@ -967,8 +967,9 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "and checkout_ref (a SHA or ref; default the task branch's tip) are "
         "optional. There is no agent cap: an agent waits queued for a free run "
         "slot and account, and starts in turn. Agents never publish, never ask "
-        "the operator and report back with send_to_peer. Returns agent_id and "
-        "state.",
+        "the operator and report back with send_to_peer. tier (plan, build or "
+        "fix; optional) names the kind of work, and the operator's model for it "
+        "runs a claude agent. Returns agent_id and state.",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
@@ -980,6 +981,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                 },
                 "account": {"type": "string", "maxLength": ID_MAX},
                 "checkout_ref": {"type": "string", "maxLength": 200},
+                "tier": {"type": "string", "enum": ["plan", "build", "fix"]},  # 015
             },
             ["task", "brief", "runtime", "capability"],
         ),

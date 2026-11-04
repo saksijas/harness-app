@@ -1278,6 +1278,24 @@ class ComposeSettings(BaseModel):
     # 013 (spec 2026-11-04-013 D3): at most this many plan builders of one
     # task at once (also bounded by capacity and crew); a 054 knob [1..4]
     max_parallel_builders: int = Field(default=2, ge=1, le=4)
+    # 015 (W5): the Claude model per kind of agent work, picked by
+    # spawn_agent's `tier` (a build agent without one is `build`); null is
+    # the runtime's default. No fallback: a run on a model that is not
+    # available fails as any run does. Judge a change with 008's evals.
+    model_tiers: "ModelTiers" = Field(default_factory=lambda: ModelTiers())
+
+
+# 015 (W5)
+class ModelTiers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan: str | None = Field(default=None, min_length=1)  # plans
+    build: str | None = Field(default=None, min_length=1)  # implementation
+    fix: str | None = Field(default=None, min_length=1)  # bounded fixes
+
+
+ComposeSettings.model_rebuild()
+# end 015
 
 
 # end 031 Task 1
