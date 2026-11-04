@@ -443,10 +443,16 @@ async def _open_pr(
 # --- approved and merged -----------------------------------------------------------
 
 
+TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")  # who can approve a plan PR
+
+
 def _approved(items: Any) -> bool:
+    """An APPROVED review by the repo's owner, a member or a collaborator
+    (a drive-by review on a public repo starts nothing)."""
     return any(
         getattr(i, "kind", None) == "review"
         and str(getattr(i, "review_state", "") or "").upper() == "APPROVED"
+        and str(getattr(i, "association", "") or "").upper() in TRUSTED
         for i in items or ()
     )
 

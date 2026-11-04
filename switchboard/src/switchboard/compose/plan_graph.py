@@ -235,8 +235,10 @@ def ready(rs: list[Row]) -> list[Row]:
 
 
 def active(core: Core, task_id: str) -> bool:
-    """The task's plan is running: it has tasks and its plan is approved,
-    and some task is neither done nor failed."""
+    """The task's plan is running: it has tasks, its plan is approved, and
+    Core still has something to do or wait for: a task building or built
+    (its PR waits for review), or a ready one. A plan whose rest waits on a
+    failed task is not running (the failure woke the orchestrator)."""
     rs = rows(core, task_id)
     if not rs:
         return False
@@ -245,7 +247,7 @@ def active(core: Core, task_id: str) -> bool:
             return False
     except Exception:
         return False
-    return any(r.state not in (*DONE, "failed") for r in rs)
+    return any(r.state in ("building", "built") for r in rs) or bool(ready(rs))
 
 
 def record_tx(core: Core, task_id: str, specs: list[Spec], plan_commit: str) -> None:

@@ -1314,6 +1314,36 @@ answers:
 ```
 <!-- end 031 Task 12 -->
 
+<!-- 013 -->
+### Plan tasks in parallel (013)
+
+A plan can name its tasks, and Core then runs them in parallel as their dependencies
+allow: each ready task gets its own builder, is pushed and opened as a PR stacked on its
+dependency, and an approved (or merged) PR starts the tasks that waited for it. Declare
+them in the plan file:
+
+````markdown
+```switchboard-tasks
+- key: A
+  title: Schema
+  brief: Add the users table and its migration.
+- key: B
+  title: API
+  brief: Add the login API on the new table.
+  depends_on: [A]
+```
+````
+
+```yaml
+compose:
+  max_parallel_builders: 2   # plan builders of one task at once (1-4; a crew knob)
+```
+
+The orchestrator is woken only when a task fails and once at the end, to finish with the
+PRs. A squash merge restacks the dependents that are not pushed yet; Core never
+force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-in-parallel-013).
+<!-- end 013 -->
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a

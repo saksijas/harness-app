@@ -155,3 +155,26 @@ def test_the_cap_is_a_knob_in_bounds(config):
     assert config.settings.compose.max_parallel_builders == 2
     k = knobs.KNOBS["compose.max_parallel_builders"]
     assert (k.min, k.max) == (1, 4)
+
+
+def test_a_plan_stuck_behind_a_failure_is_not_running(core, t):
+    with core.tx():
+        plan_graph.record_tx(core, t, plan_graph.parse(FOUR), "c" * 40)
+        records.update_tx(core, t, plan_approved_at=core.now())
+        plan_graph.set_tx(core, t, "A", state="failed", why="x")
+    assert not plan_graph.active(core, t)
+    with core.tx():
+        plan_graph.set_tx(core, t, "A", state="built")
+    assert plan_graph.active(core, t)  # its PR waits for review
+
+
+def test_only_a_trusted_approval_counts():
+    from types import SimpleNamespace as N
+
+    from switchboard.compose import plan_run
+
+    review = {"kind": "review", "review_state": "APPROVED"}
+    assert plan_run._approved([N(**review, association="MEMBER")])
+    assert not plan_run._approved([N(**review, association="NONE")])
+    assert not plan_run._approved([N(kind="review", review_state="COMMENTED",
+                                     association="OWNER")])  # fmt: skip
