@@ -15,6 +15,7 @@ from datetime import timedelta
 
 import pytest
 
+from tests.e2e.compose_harness import task_with_n_agents
 from tests.e2e.wakecost_harness import WakeCostWorld
 
 H = timedelta(hours=1)
@@ -102,3 +103,90 @@ def test_an_operator_answer_is_never_held_and_carries_the_held(w):
     assert ev["wake_kind"] == "compose.answered" and ev["merged"] == 2
     w.settle_wakes()
     assert "held one" in w.model_wakes(t)[-1]["prompt"]
+
+
+# --- Task 4: skip routine wait_met (D2) --------------------------------------------
+
+
+def _arm(w: WakeCostWorld, t: str, until: str, **flags: bool) -> dict:
+    got = w.tool_call("wait_for", {"task": t, "until": until, **flags})
+    assert not got["is_error"], got
+    return got
+
+
+def _armed(w: WakeCostWorld, t: str) -> dict | None:
+    rows = w.rows("SELECT * FROM compose_waits WHERE task_id = ? AND fired_at"
+                  " IS NULL", t)  # fmt: skip
+    return dict(rows[0]) if rows else None
+
+
+def test_a_healthy_turn_end_with_others_at_work_wakes_nothing(w):
+    t, (a1, a2) = task_with_n_agents(w, 2)
+    _arm(w, t, f"agent:{a1}")
+    deadline = _armed(w, t)["deadline"]
+    w.agents.idle(a1, "built step one")
+    w.tick(seconds=100)
+    assert w.wake_events(t) == []
+    again = _armed(w, t)
+    assert again["until"] == "all_idle" and again["deadline"] == deadline
+    assert [e["why"] for e in w.events(kind="compose.wake_skipped")] == ["routine"]
+    assert "Core keeps waiting" in w.notebook(t)
+    # the round is over: a decision, so a wake
+    w.agents.idle(a2, "reviewed")
+    w.tick(seconds=10)
+    assert [e["wake_kind"] for e in w.wake_events(t)] == ["compose.wait_met"]
+
+
+def test_continue_resumes_the_agent_without_a_model_call(w):
+    t, (a1, _) = task_with_n_agents(w, 2)
+    _arm(w, t, f"agent:{a1}", **{"continue": True})
+    for n in range(3):
+        w.agents.idle(a1, f"turn {n} done")
+        w.settle()
+        assert w.state_of(a1) == "running", n
+        assert _armed(w, t)["until"] == f"agent:{a1}"
+    w.tick(seconds=100)
+    assert w.wake_events(t) == []
+    assert sum("Continue" in x for x in w.sent_texts(a1)) == 3
+
+
+def test_wake_true_still_wakes(w):
+    t, (a1, _) = task_with_n_agents(w, 2)
+    _arm(w, t, f"agent:{a1}", wake=True)
+    w.agents.idle(a1, "done")
+    w.tick(seconds=10)
+    assert len(w.wake_events(t)) == 1
+
+
+def test_an_empty_turn_still_wakes(w):
+    t, (a1, _) = task_with_n_agents(w, 2)
+    _arm(w, t, f"agent:{a1}")
+    w.agents.idle(a1, "")  # an interrupted turn: no summary
+    w.tick(seconds=10)
+    assert len(w.wake_events(t)) == 1
+
+
+def test_continue_failure_wakes(w, monkeypatch):
+    from switchboard.compose import agents as compose_agents
+
+    async def refused(*args, **kw):
+        raise ValueError("agent stopped")
+
+    t, (a1, _) = task_with_n_agents(w, 2)
+    _arm(w, t, f"agent:{a1}", **{"continue": True})
+    monkeypatch.setattr(compose_agents, "message", refused)
+    w.agents.idle(a1, "done a turn")
+    w.tick(seconds=10)
+    [ev] = w.wake_events(t)
+    assert "could not continue" in ev["line"]
+
+
+def test_until_timeout_waits_for_time_alone(w):
+    t, (a1,) = task_with_n_agents(w, 1)
+    w.agents.idle(a1, "done")
+    _arm(w, t, "timeout", timeout=300)
+    w.tick(seconds=290)
+    assert w.wake_events(t) == []
+    w.tick(seconds=30)
+    w.tick(seconds=10)  # the settle
+    assert [e["wake_kind"] for e in w.wake_events(t)] == ["compose.wait_timeout"]

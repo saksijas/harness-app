@@ -1011,15 +1011,22 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "wait_for",
         "Be woken about a composed task when until holds: any_idle (an agent "
         "is idle, or none is left), all_idle (every live agent is idle) or "
-        "agent:<agent_id> (that agent of the task is idle or ended), or when "
-        "timeout seconds pass (60 to 14400, default 1800; clamped, and said "
-        "so). One wait per task: a new one replaces the one armed. The wake "
-        "is a fresh turn with the task's notebook.",
+        "agent:<agent_id> (that agent of the task is idle or ended), or "
+        "timeout (time alone: a CI run, a reset), or when timeout seconds "
+        "pass (60 to 14400, default 1800; clamped, and said so). One wait per task: a new one replaces the one armed. The wake "
+        "is a fresh turn with the task's notebook. Core wakes you only when "
+        "a decision is needed (no agent busy any more, an agent ended or "
+        "ended a turn with no summary, the timeout); while other agents work "
+        "it keeps waiting. wake: true wakes you whenever until holds; "
+        "continue: true has Core tell an agent that ends a healthy turn to "
+        "continue, with no wake.",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
                 "until": {"type": "string", "maxLength": ID_MAX + 8},
                 "timeout": {"type": "integer"},
+                "wake": {"type": "boolean"},  # 057 D2
+                "continue": {"type": "boolean"},  # 057 D2
             },
             ["task", "until"],
         ),

@@ -43,6 +43,9 @@ from switchboard.workflow.prompting import fence
 log = logging.getLogger(__name__)
 
 UNTIL = ("any_idle", "all_idle")  # or "agent:<id>"
+# 057 D4: a wait for time alone (a CI run, a reset): only its deadline fires
+TIMER_UNTIL = "timeout"
+UNTIL = (*UNTIL, TIMER_UNTIL)
 AGENT_UNTIL = "agent:"
 WAIT_MIN_SECONDS, WAIT_MAX_SECONDS, WAIT_DEFAULT_SECONDS = 60, 4 * 3600, 1800
 CHAT_TAIL, CHAT_TAIL_BYTES = 6, 4 * 1024
@@ -73,6 +76,18 @@ RANK = (
     "compose.wait_met",
 )  # fmt: skip
 SETTLE_S = 5
+# 057 D2: what Core tells an agent whose wait says `continue`, and at most
+# how many times per wait before the orchestrator is woken instead
+CONTINUE_TEXT = (
+    "Continue with the brief from where you stopped. When the work is done,"
+    " say so in your summary."
+)
+CONTINUE_MAX = 20
+ROUTINE_LINE = (
+    "Agent {agent} ended a turn; {n} agent(s) still at work: Core keeps"
+    " waiting for all_idle (no wake)"
+)
+CONTINUE_LINE = "Core told agent {agent} to continue (wait_for continue; no wake)"
 CHAT_LABEL = "chat_tail"
 # A named user wake's sections after the message (the harness splits on them).
 CHAT_HEAD = "Recent chat"
@@ -219,6 +234,8 @@ def met(core: Core, task_id: str, until: str) -> bool:
     """The condition now: `any_idle`, one live agent idle or none live;
     `all_idle`, every live agent idle (queued, running and waiting are not);
     `agent:<id>`, that agent idle or ended."""
+    if until == TIMER_UNTIL:  # 057 D4: the deadline (tick) fires it
+        return False
     live = records.agents(core, task_id, live_only=True)
     if until == "any_idle":
         return not live or any(a.state == "idle" for a in live)
@@ -291,6 +308,7 @@ class ComposeWaker:
         self._held: dict[str, list[tuple[str, str]]] = {}
         self._due: dict[str, datetime] = {}
         self._last: dict[str, datetime] = {}
+        self._tasks: set[Any] = set()  # 057 D2: Core's continues in flight
         self._in_flight: set[tuple[str, str]] = set()
         # 031 Task 8: the delivery engine (app.build), which notifies the
         # questions the end of a turn raises; None leaves them to the
@@ -300,7 +318,17 @@ class ComposeWaker:
 
     # --- wait_for -------------------------------------------------------------------
 
-    def arm_tx(self, task_id: str, until: str, timeout_s: int, *, by: str) -> Wait:
+    def arm_tx(
+        self,
+        task_id: str,
+        until: str,
+        timeout_s: int | None,
+        *,
+        by: str,
+        wake: bool = False,  # 057 D2: wake whenever met
+        cont: bool = False,  # 057 D2: Core continues a healthy turn
+        deadline: str | None = None,  # 057 D2: a re-arm keeps the deadline
+    ) -> Wait:
         """Inside the caller's transaction: arm the task's wait, replacing
         (`cancelled`) one already armed. ValueError, nothing written: an
         unknown condition, an agent that is not a live agent of this task, a
@@ -316,7 +344,9 @@ class ComposeWaker:
         if until not in UNTIL:
             agent_id = until.removeprefix(AGENT_UNTIL)
             if not until.startswith(AGENT_UNTIL) or not agent_id:
-                raise ValueError("until must be any_idle, all_idle or agent:<agent_id>")
+                raise ValueError(
+                    "until must be any_idle, all_idle, timeout or agent:<agent_id>"
+                )
             try:
                 agent = records.agent(core, agent_id)
             except NotFound:
@@ -331,25 +361,35 @@ class ComposeWaker:
             " WHERE task_id = ? AND fired_at IS NULL",
             (now, task_id),
         )
-        deadline = iso(self.clock() + timedelta(seconds=clamp_timeout(timeout_s)))
+        if deadline is None:
+            deadline = iso(self.clock() + timedelta(seconds=clamp_timeout(timeout_s)))
         wait_id = new_id("cw")
         core.conn.execute(
-            "INSERT INTO compose_waits (id, task_id, until, deadline, armed_by)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (wait_id, task_id, until, deadline, by),
+            "INSERT INTO compose_waits (id, task_id, until, deadline, armed_by,"
+            " wake, cont) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (wait_id, task_id, until, deadline, by, int(wake), int(cont)),
         )
         wait = records.armed_wait(core, task_id)
         assert wait is not None and wait.id == wait_id
         return wait
 
-    def check(self, task_id: str) -> bool:
+    def check(self, task_id: str, agent_id: str | None = None) -> bool:
         """Fire the task's armed wait if its condition holds now (one
         transaction, compare-and-set), then wake. True when it fired.
-        Never raises."""
+        057 D2: with `wake_skip_routine`, a met wait not marked `wake` that
+        needs no decision (`_decision`) wakes nothing (`_routine`). `agent_id`:
+        the agent whose state change this is. True: it woke. Never raises."""
         try:
             wait = records.armed_wait(self.core, task_id)
             if wait is None or not met(self.core, task_id, wait.until):
                 return False
+            if (
+                self.settings.wake_skip_routine
+                and not wait.wake
+                and not self._decision(task_id, wait, agent_id)
+            ):
+                self._routine(wait, agent_id)
+                return False  # fired, but nothing woke
             if not self._fire(wait, "met"):
                 return False
             self.wake(
@@ -364,7 +404,108 @@ class ComposeWaker:
     def agent_state_changed(self, task_id: str, agent_id: str) -> None:
         """An agent of the task went idle, or ended: the armed wait, if any,
         is checked. An idle with no wait armed does nothing more (B-R9)."""
-        self.check(task_id)
+        self.check(task_id, agent_id)
+
+    # 057 D2: the decision rule (spec 2026-11-04-057 D2)
+    def _decision(self, task_id: str, wait: Wait, agent_id: str | None) -> bool:
+        """The orchestrator must decide now: no agent of the task is busy
+        (queued, running or waiting) any more; or the agent whose change met
+        the wait ended, or ended its turn with no summary (not healthy)."""
+        from switchboard.compose.agents import _turn_summary
+        from switchboard.compose.caps import BUSY_STATES
+
+        live = records.agents(self.core, task_id, live_only=True)
+        if not any(a.state in BUSY_STATES for a in live):
+            return True
+        if agent_id is None:
+            return False
+        try:
+            agent = records.agent(self.core, agent_id)
+        except NotFound:
+            return True
+        if agent.state in records.ENDED_STATES:
+            return True
+        if agent.state == "idle" and agent.run_id is not None:
+            return not _turn_summary(self.core, agent.run_id).strip()
+        return False
+
+    def _routine(self, wait: Wait, agent_id: str | None) -> bool:
+        """A met wait that needs no decision: Core continues the agent
+        (`cont`) or keeps waiting for all_idle, same deadline, with a
+        notebook line and `compose.wake_skipped`. True: the wait fired."""
+        import asyncio
+
+        core, task_id = self.core, wait.task_id
+        go_on = bool(wait.cont) and agent_id is not None
+        if go_on and self._continues(wait) >= CONTINUE_MAX:
+            go_on = False
+            if self._fire(wait, "met"):
+                self.wake((task_id,), "compose.wait_met",
+                          f"task {task_id}: the wait for {wait.until} is met"
+                          f" ({CONTINUE_MAX} turns continued by Core)")  # fmt: skip
+            return True
+        if not self._fire(wait, "met"):
+            return False
+        if go_on:
+            assert agent_id is not None
+            with core.tx():
+                core._event("task", task_id, SKIPPED_EVENT, why="continue",
+                            until=wait.until, agent_id=agent_id,
+                            wait_id=wait.id)  # fmt: skip
+            task = asyncio.get_running_loop().create_task(
+                self._continue(wait, agent_id)
+            )
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+            return True
+        live = records.agents(core, task_id, live_only=True)
+        busy = sum(1 for a in live if a.state not in ("idle",))
+        with core.tx():
+            self.arm_tx(task_id, "all_idle", None, by=wait.armed_by,
+                        deadline=wait.deadline)  # fmt: skip
+            line = ROUTINE_LINE.format(agent=agent_id or "?", n=busy)
+            notebook.core_line_tx(core, task_id, line)
+            core._event("task", task_id, SKIPPED_EVENT, why="routine",
+                        until=wait.until, agent_id=agent_id)  # fmt: skip
+        return True
+
+    def _continues(self, wait: Wait) -> int:
+        """How many times Core continued an agent under this wait's chain
+        (the re-arms keep `deadline`, `until` and `cont`)."""
+        row = self.core.conn.execute(
+            "SELECT COUNT(*) FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = ? AND json_extract(data_json,"
+            " '$.why') = 'continue' AND json_extract(data_json, '$.until') = ?"
+            " AND id > COALESCE((SELECT MAX(id) FROM events WHERE"
+            " subject_type = 'task' AND subject_id = ? AND kind = ?), 0)",
+            (wait.task_id, SKIPPED_EVENT, wait.until, wait.task_id, WAKE_EVENT),
+        ).fetchone()
+        return int(row[0])
+
+    async def _continue(self, wait: Wait, agent_id: str) -> None:
+        """Send CONTINUE_TEXT and re-arm the same wait; a send that fails
+        (the agent stopped meanwhile) wakes the orchestrator instead."""
+        from switchboard.compose import agents as compose_agents
+
+        task_id = wait.task_id
+        try:
+            manager = self.engine.manager
+            await compose_agents.message(
+                manager, self.core, agent_id, CONTINUE_TEXT, "queue"
+            )
+            with self.core.tx():
+                self.arm_tx(task_id, wait.until, None, by=wait.armed_by,
+                            cont=True, deadline=wait.deadline)  # fmt: skip
+                notebook.core_line_tx(
+                    self.core, task_id, CONTINUE_LINE.format(agent=agent_id)
+                )
+        except Exception as exc:
+            log.info("agent %s was not continued: %s", agent_id, exc)
+            self.wake((task_id,), "compose.wait_met",
+                      f"task {task_id}: the wait for {wait.until} is met; Core"
+                      f" could not continue agent {agent_id}")  # fmt: skip
+
+    # end 057 D2
 
     def _fire(self, wait: Wait, why: str) -> bool:
         with self.core.tx():

@@ -698,6 +698,7 @@ class ComposeTools:
         from switchboard.orchestrator.tools import (
             ID_MAX,
             ToolInputError,
+            _bool_arg,
             _error,
             _ok,
             _str_arg,
@@ -713,9 +714,13 @@ class ComposeTools:
         raw = args.get("timeout")
         if raw is not None and (not isinstance(raw, int) or isinstance(raw, bool)):
             raise ToolInputError("timeout must be a whole number of seconds")
+        # 057 D2: wake whenever met; Core continues a healthy turn
+        wake, cont = _bool_arg(args, "wake"), _bool_arg(args, "continue")
         try:
             with self.core.tx():
-                wait = waker.arm_tx(task_id, until, raw, by="orchestrator")
+                wait = waker.arm_tx(
+                    task_id, until, raw, by="orchestrator", wake=wake, cont=cont
+                )
         except ValueError as exc:
             raise ToolInputError(str(exc)) from None
         seconds = compose_wakes.clamp_timeout(raw)
@@ -726,6 +731,8 @@ class ComposeTools:
                 f"; the timeout {raw} s was clamped to {seconds} s (the bounds are"
                 f" {low} to {high})"
             )
+        if wake or cont:
+            said += "; " + ("wake: true" if wake else "continue: true")
         if waker.check(task_id):
             said += (
                 "; the condition holds already: you will be woken right after this turn"
