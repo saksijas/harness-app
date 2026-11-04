@@ -369,6 +369,13 @@ def _done_so_far(core: Core, task: Task, kind: str) -> list[str]:
             ):
                 lines.append(f"Agent {a.agent_id} (review): {said}")
         # end 038
+        # 029 D5: an approval (or a builder's pass) that admits a failure
+        from switchboard.compose import admission_check
+
+        for a in records.agents(core, task.id):
+            if flagged := admission_check.flag_line(core, a):
+                lines.append(flagged)
+        # end 029
         if c.plan_approved_at:
             lines.append(f"Plan approved by {c.plan_approved_by or 'the operator'}")
         for a in records.agents(core, task.id):

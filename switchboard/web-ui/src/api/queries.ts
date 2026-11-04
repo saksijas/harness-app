@@ -659,6 +659,26 @@ export const useTaskNotebook = (taskId: string, enabled = true) =>
   });
 // end 031 Task 10
 
+// plan view: a composed task's plan, one version (null: the latest). Its key
+// starts with `keys.task(id)`, so the task events that refresh the page
+// refresh it too. No retry: a 404 (no plan yet, no such version) is an answer.
+export const composedPlanKey = (id: string, version: number | null) =>
+  ["task", id, "plan", "composed", version] as const;
+
+export const useComposedPlan = (taskId: string, version: number | null, enabled = true) =>
+  useQuery({
+    queryKey: composedPlanKey(taskId, version),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/tasks/{task_id}/plan", {
+          params: { path: { task_id: taskId }, query: version == null ? {} : { version } },
+        }),
+      ),
+    enabled: enabled && taskId !== "",
+    retry: false,
+  });
+// end plan view
+
 // keep-plans: a task's saved plans (listed, then one's text). Keys start with
 // `keys.task(id)`, so the live events that refresh the task page refresh them
 // too. No retry: a 404 (an older server) is an answer.

@@ -53,6 +53,11 @@ async def report_scorecard(
 
     sent |= spend.role_metrics(core, at.date())
     # end 056 Task 5
+    # review-outcome learning Task 2: review outcomes and 029's admissions
+    from switchboard.review_gh import learn
+
+    sent |= learn.metrics(core, at.date())
+    # end review-outcome learning Task 2
     crew = Crew(settings.crew)
     problems: list[str] = []
     stored = 0

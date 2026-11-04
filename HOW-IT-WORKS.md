@@ -27,6 +27,8 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 057 -->[5k. What an orchestrator wake costs](#5k-what-an-orchestrator-wake-costs)<!-- end 057 -->
   - <!-- 038 -->[5l. A reviewer fallback when Codex is out](#5l-a-reviewer-fallback-when-codex-is-out)<!-- end 038 -->
   - <!-- CC8 -->[5m. No "shall I…?" at turn end](#5m-no-shall-i-at-turn-end)<!-- end CC8 -->
+  - <!-- 029 -->[5n. A pass that admits a failure is not a pass](#5n-a-pass-that-admits-a-failure-is-not-a-pass)<!-- end 029 -->
+  - <!-- 042 -->[5o. A code graph for builders and planners](#5o-a-code-graph-for-builders-and-planners)<!-- end 042 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -666,6 +668,50 @@ ends the agent with a Core line. A turn without the marker goes idle as usual, r
 review and research agents are never asked, and an agent hands off at most 5 times
 (`MAX_HANDOFFS`); after that its session compacts as it would without this.
 <!-- end 030 -->
+
+<!-- 013 -->
+### Plan tasks run in parallel (013)
+
+A composed plan may declare its tasks in one fenced block with the info string
+`switchboard-tasks`: a YAML list, each item `key`, `title`, `brief` and `depends_on`
+(keys). Core checks it when `request_plan_approval` records the plan (an unknown key, a
+cycle, more than 12 tasks or two blocks refuse the request), and keeps the tasks in
+`plan_tasks` (migration 43). A plan without the block runs exactly as before.
+
+Once the plan is approved, Core runs the tasks itself (`compose/plan_run.py`):
+
+- **Ready tasks start at once.** A task is ready when every dependency's PR is approved
+  or merged (derived from the edges each time, never stored). Each gets its own Claude
+  build agent and `sb/<agent>` worktree branch, started on the approved plan commit (no
+  dependency) or on its dependency's pushed tip. Starts are bounded by
+  `compose.max_parallel_builders` (default 2, a crew knob from 1 to 4), the free run
+  slots, a Claude account that can run now and, with crew on, crew's gate for a builder.
+  When nothing can start the task's notebook gets one line saying why (again only when
+  the reason changes); the daemon's tick tries again.
+- **Built means pushed and opened.** When a plan builder ends a turn, Core pushes its
+  branch to `sb/<task>-<key>` (the usual push: the scan, fast-forward only, the CI
+  question) and opens its PR on its dependency's branch or the default branch, then
+  watches it. A plan's stack is a tree: several PRs may sit on one head.
+- **Approval starts the dependents.** An `APPROVED` review the PR watcher reads, or the
+  merge, starts the tasks that waited for it.
+- **A squash merge restacks.** When a task's PR squash-merges, a dependent that has not
+  been pushed yet is restacked before its push: its own commits only, replayed onto the
+  new default tip (`--onto`, done with `merge-tree` and `commit-tree`, so no worktree is
+  written). The publish gate accepts a commit built on that tip when the tip holds the
+  approved plan file byte for byte. A dependent already pushed is never force-pushed:
+  its PR is retargeted as before and the notice gives the exact `git rebase --onto`.
+- **The orchestrator is not woken per task.** Plan builders are not counted by
+  `wait_for` or Core's end-of-turn wait. The orchestrator is woken for a failure
+  (`compose.plan_task_failed`: a refused push, a restack conflict, a builder that could
+  not start) and once at the end (`compose.plan_done`, with the PRs in stack order for
+  `finish`; a merged one is not re-verified).
+
+The task page and the agent page list the plan's tasks with their state, builder and PR
+(`GET /api/tasks/{id}/plan-tasks`). Spend lists each plan's wall-clock against the sum of
+its build times (one builder at a time, an estimate) and its tokens per merged PR; the
+Scorecard reports the day's medians as `plan_wall_min`, `plan_serial_min` and
+`plan_tokens_per_pr`.
+<!-- end 013 -->
 
 ---
 
@@ -1385,6 +1431,55 @@ An agent whose turn ends "Shall I add tests?" sits idle until something wakes it
 
 <!-- end CC8 -->
 
+<!-- 029 -->
+## 5n. A pass that admits a failure is not a pass
+
+Spec: `docs/superpowers/specs/2026-11-04-029-admission-check-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-029-plan.md`, `2026-11-04-029-execution.md`.
+
+A reviewer may approve while its own text says it "could not verify the migration", or a builder may say "all tests pass" next to "fails on CI". Before Core accepts a composed review agent's `verdict(approve)` (038's same-vendor fallback reviews included), it scans the verdict's text with a fixed pattern list (`core/admissions.py`, version `029.1`, no model call): "could not verify", "cannot be verified", "not tested", "fails on", "pre-existing bug", "tests fail", "caveat", "skipped". Negations ("no caveats"), test counts ("2 skipped"), the bug being fixed ("fixes the crash that fails on…"), code and quotes do not count.
+
+- **Bounce, once:** an approval that admits a failure is not recorded: no notebook verdict line, no 055 post, no `verdict: approve` line. The verdict tool's answer, in the reviewer's own live turn, quotes the line and asks for a verdict that lists it as a finding or explains it. The next verdict is the answer and is never bounced again.
+- **Flagged, never looped:** an answer that still admits a failure, an admission past 2 bounces per task, or a bounce the reviewer leaves unanswered at its turn end is recorded flagged: the notebook line `review: approve, admits: "…"`, a situation-card line `Agent X (review) approved, but admits: "…"`, and on GitHub (055) `admits: …` lines with **no `verdict:` line** (crew sees no approve; the round is `done`: no captain, no builder wake).
+- **028:** a failure-type admission ("pre-existing", "fails on main") is fine when 028 classified a failure of the task as `inherited`, or when the line names the inherited check or failing test. "Could not verify" is never excused.
+- **Builders:** a composed build agent whose turn summary claims a pass and admits a failure gets one Core message in the same session (CC8's way: the run stays `running`), "Your summary says the tests pass but also admits a failure: …". The next turn end records `fixed` or `flagged` (a notebook line and the situation card). At most 2 per task.
+- **Not a wake (057):** a bounce is the tool's answer or a session message; the orchestrator is never woken by it.
+- **Measured:** `admission.bounced` and `admission.outcome` (`finding`, `explained`, `flagged`, `unanswered`, `fixed`, `clean`) events on the agent, for the review-outcome learning item.
+
+`review.admission_check: false` turns it off; `review` is flagged sensitive in `change_config`.
+
+<!-- end 029 -->
+
+<!-- 042 -->
+## 5o. A code graph for builders and planners
+
+Spec: `docs/superpowers/specs/2026-10-29-042-code-graph.md` and its addendum `2026-11-04-042-code-graph-addendum.md` (which wins). Plan and execution record: `docs/superpowers/plans/2026-11-04-042-code-graph.md`, `2026-11-04-042-execution.md`.
+
+Builders in an unfamiliar repo spend many tokens mapping it by grep. A structural graph answers "what calls this" and "how do these connect" in one tool call.
+
+- **What serves it.** graphify's own `graphify-mcp` (default `~/.local/bin/graphify-mcp`, `switchboard.yaml` `code_graph.server`) in multi-project mode: every tool takes `project_path`, and the server reads `<project_path>/graphify-out/graph.json`, reloading it when the file changes. Only the seven graph tools run; `list_prs`, `get_pr_impact` and `triage_prs` are denied.
+- **Graph mode.** `repos.yaml` `code_graph: true`, written by `add_repo` (chat and `repo add`) while `code_graph.enabled`; Core also writes `graphify-out/` into the clone's `info/exclude`. Existing repos opt in by hand.
+- **Pinned, one loader.** At daemon start Core pins the server per graph-mode repo with 049's `pin_one` under `@code_graph:<alias>` (command sha256, no arguments, env `GRAPHIFY_BACKEND=none`; refused inside any agent-writable directory). A run gets it as one more `RunSpec.installed_mcp` entry, verified at every open by the same loader as chat installs.
+- **Who.** Claude runs whose persona role and step are plan or build, and composed build and read agents. Never reviewers, helpers, Scout, jams, research agents, Codex runs or the orchestrator (057's wakes load no MCP).
+- **Fenced to the run's worktree.** `policy.decide` allows a graph call only when `project_path` is exactly the run's worktree, before skip permissions and full access: the server runs as the worker outside the Bash sandbox and would otherwise read another task's checkout. The prompt line tells the agent the path.
+- **Fresh.** Before each allowed graph call the hook asks Core (`code_graph_fresh`, at most 45 s): Core fingerprints the worktree (HEAD, `git status`, each changed path's size and mtime, the builder's) and, when it differs from `graphify-out/.switchboard-fingerprint` and no rebuild ran in the last `rebuild_debounce_s` (default 30, a crew knob), runs `graphify update --force <worktree>` under an `flock` in `<state>/code-graph/` with only `PATH`, a state-dir `HOME` and `GRAPHIFY_BACKEND=none`, capped at `build_timeout_s`. A failed build keeps the last good graph. The first build starts when the server loads.
+- **Quiet.** A missing, unpinned or changed server, or a failed build, never fails a run: `run.runtime.code_graph_unavailable` (or `_loaded`) on the timeline, and doctor's `code graph` line (WARN) says what to install.
+- **Measured.** Migration 41: `runs.code_graph` (NULL not offered, 0 unavailable, 1 loaded), so Spend can compare tokens per build with and without it (the addendum's measurement plan).
+
+<!-- end 042 -->
+
+## 5p. Review-outcome learning
+
+Spec: `docs/superpowers/specs/2026-11-04-review-outcome-learning-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-review-outcome-learning.md`, `2026-11-04-review-outcome-learning-execution.md`.
+
+What each 055 re-review says about the review before it is evidence of how good that review was. Switchboard records it, reports it to crew, and shows it to you; it never changes an instruction itself.
+
+- **An outcome per finding.** When a review conversation ends (the round is approved, capped or a flagged 029 approve), and again when the PR watcher sees the merge, `review_gh/learn.record` writes one `review_outcomes` row per finding (migration 42): `fixed` (accepted, the builder's last answer a `delta`), `withdrawn` (accepted after a `disagree`, or swept by an approve with no answer: a likely false positive), `stood` (still open), or `late` (first raised in round 2 or later on a file `git diff --name-only` shows unchanged since round 1: missed earlier). Withdrawn beats late; `resolution` keeps the underlying fixed/withdrawn/stood. Each row has the severity, the file kind (code, test, docs, config, none) and the reviewer of the round that raised it: runtime, account, and whether 038 moved it to Claude. `review_conversations` keeps rounds and the review agents' tokens per PR. Late detection is local git only; a SHA git does not have gives `late_basis = unknown`, never late.
+- **Metrics.** 054's nightly batch adds `switchboard.review.findings`, `.fp_rate` (withdrawn / all), `.miss_rate` (late / all), `.rounds_per_pr`, `.tokens_per_merged_pr`, each also per reviewer runtime (`.codex`, `.claude`), and 029's `review.admission.bounced.<role>` and `review.admission.outcome.<role>.<outcome>` (also per runtime), from that UTC day's rows. A rate with nothing to divide is left out.
+- **The weekly brief.** `switchboard review learn [--week YYYY-Www] [--json] [--out PATH]`, `GET /api/review/learning` and Home's Review learning card: counts per outcome, per runtime the false-positive and miss rate, rounds and tokens per PR, and the top five withdrawn and late patterns (severity on file kind) with examples linking their PRs. It is an artifact, not a Core PR: `--out docs/protocol/learning/<week>.md` in your checkout writes it where you can commit it if you want it kept.
+- **No automatic instruction change.** The module writes only its two tables. Instruction changes still come only as crew rule proposals (054) that you approve and merge; the E2E world checks the protocol manifest's rule files are unchanged.
+
+<!-- end review-outcome learning -->
+
 ## 6. Safety: the Rule of Two
 
 Agents read untrusted text: issues, PR descriptions, the repo itself. A prompt injection is only dangerous if the agent can also reach something valuable *and* get it out. So no role holds all three:
@@ -1702,7 +1797,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 -->now version 39<!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning --><!-- 013 -->composed plans' tasks (their state, builder, branch and PR), <!-- end 013 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 --><!-- 013 -->now version 43<!-- end 013 --><!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |

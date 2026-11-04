@@ -49,6 +49,11 @@ class Scorecard:
     interrupts: int = 0
     tokens_per_merged_pr: int | None = None
     time_to_merge_min: float | None = None
+    # 013 Task 5: plans that finished that day (medians; an estimate for
+    # serial: the builds one after another)
+    plan_wall_min: float | None = None
+    plan_serial_min: float | None = None
+    plan_tokens_per_pr: int | None = None
 
 
 def _bounds(day: date) -> tuple[str, str]:
@@ -188,7 +193,14 @@ def compute(core: Core, day: date | None = None) -> Scorecard:
         interrupts=_interrupts(core, day),
         tokens_per_merged_pr=sum(tokens) // len(tokens) if tokens else None,
         time_to_merge_min=round(statistics.median(minutes), 1) if minutes else None,
+        **_plans(core, day),  # 013 Task 5
     )
+
+
+def _plans(core: Core, day: date) -> dict[str, Any]:
+    from switchboard.core import plan_stats
+
+    return plan_stats.day_metrics(core, *_bounds(day))
 
 
 def metric_name(name: str) -> str:
@@ -214,6 +226,9 @@ def metrics(card: Scorecard) -> dict[str, float]:
         m["tokens_per_merged_pr"] = card.tokens_per_merged_pr
     if card.time_to_merge_min is not None:
         m["time_to_merge_min"] = card.time_to_merge_min
+    for k in ("plan_wall_min", "plan_serial_min", "plan_tokens_per_pr"):  # 013
+        if (v := getattr(card, k)) is not None:
+            m[k] = v
     for k, v in card.findings.items():
         m[f"findings.{k}"] = v
     for k, v in card.stops.items():
@@ -247,5 +262,16 @@ def text(card: Scorecard) -> str:
             f"Interrupts: {card.interrupts}",
             f"Tokens per merged PR: {_or_none(card.tokens_per_merged_pr)}",
             f"Time to merge: {_or_none(card.time_to_merge_min, ' min')}",
+            *_plan_line(card),  # 013 Task 5
         ]
     )
+
+
+def _plan_line(card: Scorecard) -> list[str]:
+    if card.plan_wall_min is None:
+        return []
+    return [
+        f"Plans: {card.plan_wall_min:g} min wall-clock against about"
+        f" {card.plan_serial_min:g} min serial (median); tokens per merged plan"
+        f" PR: {_or_none(card.plan_tokens_per_pr)}"
+    ]

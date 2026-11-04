@@ -406,6 +406,64 @@ turn_end:
 ```
 <!-- end CC8 -->
 
+<!-- 029 -->**A pass that admits a failure is not a pass.** When a composed review agent
+approves but its own text admits a failure ("could not verify the migration", "fails on
+CI", "pre-existing bug", "caveat", "skipped"), Core does not accept it: the verdict tool
+answers, in the same session, with the line quoted, asking for a finding or an
+explanation. The next verdict is taken as it is; one that still admits a failure (or a
+bounce left unanswered, or a third on the task) is shown flagged "admits" in the
+notebook, on the situation card and on GitHub (no `verdict: approve` line), never as a
+clean approve. A failure 028 classified as inherited is fine. A builder whose summary says
+"all tests pass" next to an admitted failure gets one message too. No orchestrator wake;
+`admission.bounced` / `admission.outcome` events count it. Off with:
+
+```yaml
+review:
+  admission_check: false   # default true
+```
+<!-- end 029 -->
+
+<!-- 042 -->**A code graph for builders and planners.** A repo with `code_graph: true` in
+`repos.yaml` (`add_repo` writes it) gives its Claude builders, planners and composed build
+and read agents graphify's MCP server (`code_graph`: `query_graph`, `get_node`,
+`get_neighbors`, `get_community`, `god_nodes`, `graph_stats`, `shortest_path`) over a
+structural graph of their own worktree, built with no model (`GRAPHIFY_BACKEND=none`) into
+`graphify-out/` (git-excluded). Core rebuilds it under a lock when the code changed, at
+most once per `rebuild_debounce_s` (a crew knob). Reviewers, helpers, Scout, jams, Codex
+and orchestrator wakes never get it. Install graphify once; without it a run just has no
+graph and `switchboard doctor`'s `code graph` line says why:
+
+```bash
+uv tool install --force 'graphifyy[mcp]==0.9.32'
+```
+
+```yaml
+code_graph:
+  enabled: true            # default
+  rebuild_debounce_s: 30   # 10..300
+```
+`runs.code_graph` (1 loaded, 0 offered but unavailable) lets Spend compare tokens per build
+with and without it.
+<!-- end 042 -->
+
+<!-- review-outcome learning -->**What the reviews were worth.** When a 055 review
+conversation ends (and again at the merge), Core records each finding's outcome: `fixed`,
+`withdrawn` (the reviewer dropped it after the builder disagreed: a likely false
+positive), `stood`, or `late` (first raised in a later round on a file round 1 already
+saw: missed earlier), with severity, file kind and the reviewer's runtime and account.
+054's nightly crew batch gets the false-positive rate, miss rate, rounds per PR and review
+tokens per merged PR, in total and per reviewer runtime, plus 029's admission bounces.
+The weekly brief lists the top withdrawn and late patterns with PR links (Home shows a
+summary card):
+
+```bash
+switchboard review learn --config ... [--week 2026-W45] [--out docs/protocol/learning/2026-W45.md]
+```
+
+Nothing rewrites review instructions: changes still come only as crew rule proposals you
+approve.
+<!-- end review-outcome learning -->
+
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
 opens one button per account; Telegram: one button meaning the best other account). It
@@ -1256,6 +1314,36 @@ answers:
 ```
 <!-- end 031 Task 12 -->
 
+<!-- 013 -->
+### Plan tasks in parallel (013)
+
+A plan can name its tasks, and Core then runs them in parallel as their dependencies
+allow: each ready task gets its own builder, is pushed and opened as a PR stacked on its
+dependency, and an approved (or merged) PR starts the tasks that waited for it. Declare
+them in the plan file:
+
+````markdown
+```switchboard-tasks
+- key: A
+  title: Schema
+  brief: Add the users table and its migration.
+- key: B
+  title: API
+  brief: Add the login API on the new table.
+  depends_on: [A]
+```
+````
+
+```yaml
+compose:
+  max_parallel_builders: 2   # plan builders of one task at once (1-4; a crew knob)
+```
+
+The orchestrator is woken only when a task fails and once at the end, to finish with the
+PRs. A squash merge restacks the dependents that are not pushed yet; Core never
+force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-in-parallel-013).
+<!-- end 013 -->
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -1616,6 +1704,7 @@ switchboard grants revoke GRANT_ID                  # ask again
 switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
 switchboard scorecard [--day YYYY-MM-DD] [--json]   # 054: one UTC day's scorecard and the metrics crew gets (read-only)
 switchboard spend [--day|--week] [--json]           # 056: token spend by agent, role, task and account (read-only)
+switchboard review learn [--week YYYY-Www] [--json] [--out FILE]  # the week's review-learning brief (read-only)
 switchboard github login|status|logout [--daemon-user USER] [--yes]  # the daemon's gh login (M3c; logout needs --yes)
 switchboard github issues status                    # GitHub issues intake (Phase 2b; off by default)
 switchboard pr watch PR | list [--all] | stop|rewatch|check WATCH_ID  # the PR watcher (Phase 2a; PR is a URL or owner/repo#12)

@@ -336,6 +336,15 @@ FULL_ACCESS = "full_access"
 # end fullaccess
 # skip permissions: the reason of every allow a skip-permissions run gets
 SKIP_PERMISSIONS = "skip_permissions"
+# 042 Task 3: the code graph's fence (addendum A6)
+GRAPH_PREFIX = "mcp__code_graph__"
+GRAPH_READ = "code_graph: the run's own worktree"
+DENY_GRAPH_TOOL = (
+    "code_graph: only the graph tools run here (query_graph, get_node, "
+    "get_neighbors, get_community, god_nodes, graph_stats, shortest_path)"
+)
+DENY_GRAPH_PATH = 'code_graph: pass project_path "{path}" (this checkout) on every call'
+# end 042 Task 3
 # end skip permissions
 # agents gh: every non-Pair run's publish is Core's (core/agent_gh.py); the
 # gh guard's answers (runtimes/gh_guard) and the token-read deny
@@ -837,6 +846,7 @@ def decide(
     # 049 Task 9: the tool ids of installed MCP servers the probe saw as
     # read-only (RunSpec.installed_mcp): they run without asking (D11)
     installed_read: frozenset[str] = frozenset(),
+    code_graph: Path | None = None,  # 042 Task 3: RunSpec.code_graph
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -919,6 +929,11 @@ def decide(
             if got.verdict == "allow":
                 return Decision("allow", GH_WRITE if got.write else GH_READ)
     # end agents gh
+    # 042 Task 3: the graph server runs outside the sandbox as the worker:
+    # only its graph tools, only on this run's worktree, before every allow
+    if code_graph is not None and tool_name.startswith(GRAPH_PREFIX):
+        return _graph_rule(tool_name, tool_input, code_graph)
+    # end 042 Task 3
     # skip permissions; agents gh (operator ruling, 2026-10-23): after 031's
     # publish deny, Core's publish deny, the token-read deny and the gh guard
     # above, which skip_permissions never widens
@@ -1201,3 +1216,23 @@ def _decide(
     if tool_name in READ_TOOLS and is_auto_allowed(tool_name, tool_input, cwd, ()):
         return Decision("allow")
     return Decision("ask")
+
+
+# 042 Task 3
+def _graph_rule(tool_name: str, tool_input: Any, worktree: Path) -> Decision:
+    from switchboard.core.code_graph import GRAPH_TOOLS
+
+    if tool_name.removeprefix(GRAPH_PREFIX) not in GRAPH_TOOLS:
+        return Decision("deny", DENY_GRAPH_TOOL)
+    path = tool_input.get("project_path") if isinstance(tool_input, dict) else None
+    if (
+        isinstance(path, str)
+        and os.path.isabs(path)
+        and ".." not in Path(path).parts
+        and os.path.normpath(path) == os.path.normpath(str(worktree))
+    ):
+        return Decision("allow", GRAPH_READ)
+    return Decision("deny", DENY_GRAPH_PATH.format(path=worktree))
+
+
+# end 042 Task 3

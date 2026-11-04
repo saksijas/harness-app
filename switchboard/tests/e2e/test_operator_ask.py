@@ -54,7 +54,9 @@ ASK = "file a Linear issue for the flaky test"
 GRANT_ASK = "let the builder run pnpm for an hour"
 SCOPE = {"repo": "app", "roles": ["builder"], "kinds": ["bash"]}
 GRANT = {"scope": SCOPE, "reason": "the operator asked"}
-SETTINGS = {"connectors": CONNECTORS, "compose": {"enabled": True}}
+# 057: task wakes are slim (no connectors) by default; these worlds test the
+# connector path, so they run with wake_slim off.
+SETTINGS = {"connectors": CONNECTORS, "compose": {"enabled": True, "wake_slim": False}}
 
 
 def acted(w: Any) -> list[dict[str, Any]]:

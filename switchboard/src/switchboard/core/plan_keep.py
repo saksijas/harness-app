@@ -235,6 +235,13 @@ def list_plans(state_dir: Path, task_id: str) -> list[SavedPlan]:
 def read_saved(state_dir: Path, task_id: str, name: str) -> str | None:
     """The saved copy's text, or None for an unknown name (a traversal
     attempt never matches SAVED_NAME)."""
+    raw = read_saved_bytes(state_dir, task_id, name)  # plan view
+    return None if raw is None else raw.decode("utf-8", errors="replace")
+
+
+# plan view: the bytes, for the dashboard's check against the recorded blob
+def read_saved_bytes(state_dir: Path, task_id: str, name: str) -> bytes | None:
+    """read_saved's bytes (no decoding), or None."""
     if not SAVED_NAME.fullmatch(name):
         return None
     try:
@@ -245,8 +252,10 @@ def read_saved(state_dir: Path, task_id: str, name: str) -> str | None:
     with os.fdopen(fd, "rb") as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             return None
-        raw = f.read(MAX_PLAN_BYTES + len(TRUNCATION_MARKER))
-    return raw.decode("utf-8", errors="replace")
+        return f.read(MAX_PLAN_BYTES + len(TRUNCATION_MARKER))
+
+
+# end plan view
 
 
 # Orchestrator control

@@ -9,6 +9,7 @@ import { AgentComposer } from "../components/agents/AgentComposer";
 import { AskThreads } from "../components/agents/AskThread";
 import { ErrorNotice } from "../components/Notice";
 import { SituationCard } from "../components/situation/SituationCard"; // 050 Task 3
+import { PlanGraph } from "../components/PlanGraph"; // 013 Task 4
 import { ListSkeleton } from "../components/Skeleton";
 import { StateDot } from "../components/workspace/StateDot";
 import { Transcript } from "../components/workspace/Transcript";
@@ -53,6 +54,8 @@ export function AgentView() {
       </header>
       {/* 050 Task 3: a run's task card, about this run */}
       {a.source === "run" && a.task_id && <SituationCard taskId={a.task_id} runId={a.run_id} />}
+      {/* 013 Task 4: a composed agent's plan, with this task among the rest */}
+      {a.source === "run" && a.task_id && <PlanGraph taskId={a.task_id} />}
       <div className="agent-transcript term-surface">
         <Transcript runId={a.id} task={a.task_id} via="agent" />
       </div>
