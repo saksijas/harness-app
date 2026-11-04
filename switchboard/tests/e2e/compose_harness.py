@@ -65,6 +65,7 @@ from switchboard.orchestrator.agent import (
     WakeEvent,  # 031 Task 4
 )
 from switchboard.orchestrator.policy import TASK_WAKE  # 031 Task 4
+from switchboard.orchestrator.policy import session_tools  # plan-approval wake tools
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes.base import RunSpec  # 031 Task 5
 from switchboard.runtimes.fake import FakeRuntime  # 031 Task 11
@@ -146,6 +147,11 @@ class ComposeBrain(ScriptedBrain):
     async def open(self, session_id: str | None) -> None:
         self._fresh = session_id is None
         self.w.brain_opens.append(session_id)  # 031 Task 9
+        # plan-approval wake tools
+        if self.session_kind is not None:
+            shown = list(session_tools(self.session_kind))
+            self.w.brain_sessions.append({"kind": self.session_kind, "shown": shown})
+        # end plan-approval wake tools
 
     # 031 Task 7: the fresh user session (F6), a twin as ClaudeBrain's: its
     # own state, the same world, tools and WakeContext
@@ -159,6 +165,17 @@ class ComposeBrain(ScriptedBrain):
         return self.session_kind in (None, TASK_WAKE)
 
     # end 031 Task 7
+
+    # plan-approval wake tools: a twin for one non-user wake, as
+    # ClaudeBrain.ephemeral makes one, so every wake runs in its own session
+    # of its own kind; `open` records the kind and the tools it is shown
+    # (policy.session_tools, the view ClaudeBrain._visible filters by)
+    def ephemeral(self, kind: str) -> "ComposeBrain":
+        twin = copy.copy(self)
+        twin._fresh, twin._made, twin.session_kind = False, [], kind
+        return twin
+
+    # end plan-approval wake tools
 
     def view(self, prompt: str) -> WakeView:
         event = prompt.removeprefix(RETRY_NOTE)
@@ -297,6 +314,10 @@ class ComposeWorld(M4RWorld):
         # first (it survives a restart, as compose_wakes does)
         self.brain_opens: list[str | None] = []
         # end 031 Task 9
+        # plan-approval wake tools: each non-user session's kind and the
+        # tools it was shown, oldest first
+        self.brain_sessions: list[dict[str, Any]] = []
+        # end plan-approval wake tools
 
     def add_ref(self, refs: str, ident: str) -> None:
         if ident not in self.compose_refs[refs]:

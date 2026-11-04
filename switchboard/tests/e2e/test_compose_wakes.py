@@ -37,6 +37,7 @@ import pytest
 from switchboard.compose import records
 from switchboard.compose.agents import PAUSED
 from switchboard.orchestrator.agent import SESSION_KEY, Orchestrator, WakeEvent
+from switchboard.orchestrator.policy import MCP_PREFIX  # plan-approval wake tools
 from switchboard.workflow import control
 from tests.e2e.compose_harness import (
     ComposeWorld,
@@ -435,3 +436,69 @@ def test_a_wake_the_orchestrator_cannot_run_yet_is_kept(w):
     assert len(met) == 1 and met[0]["task_ids"] == [t]
     assert met[0]["kind"] == "task_event"
     assert orch._kept == [] and kinds(w, t) == ["compose.wait_met"]
+
+
+# --- plan-approval wake tools (task t_db4bad6d4f62) ----------------------------------
+
+
+def test_plan_approval_wake_tools_from_the_first_turn(w):
+    """The Approve tap wakes the orchestrator in a task-event session that is
+    shown every composed-task tool, and that wake's first turn calls
+    message_agent, note and wait_for, all of which run (the jo-loans
+    incident: each got `No such tool available`). Writes
+    `compose_plan_approval_tools.e2e.json`, with the tools' real
+    (mcp__switchboard__) names."""
+    from tests.e2e.compose_harness import (
+        APPROVED_TEXT,
+        PLAN,
+        PLAN_PATH,
+        Rule,
+        WakeView,
+        settle_orchestrator,
+    )
+
+    a = w.agents
+    t, agent = w.composed_with_build_agent(a)
+    a.commit_plan(agent, PLAN_PATH, PLAN)
+    got = w.brain_user_wake(
+        f"plan of {t}",
+        calls=[("request_plan_approval", {"task": t, "plan_ref": f"{agent}:{PLAN_PATH}"})],
+    )
+    assert not got["is_error"], got
+
+    def answered(v: WakeView) -> bool:
+        return v.kind == "task_event" and "compose.answered" in v.text.split("\n", 1)[0]
+
+    calls = [
+        ("message_agent", {"agent_id": agent, "text": APPROVED_TEXT}),
+        ("note", {"task": t, "text": "Plan approved; the build agent builds it."}),
+        ("wait_for", {"task": t, "until": "all_idle"}),
+    ]
+    w.compose_script.append(Rule(answered, calls))
+    sessions, wakes, before = len(w.brain_sessions), len(w.brain_wakes()), len(w.brain_calls)
+    assert w.tap_label(t, "Approve") == "✓ Approve"
+    w.wait(lambda: len(w.brain_calls) >= before + len(calls), "the Approve wake's calls")
+    settle_orchestrator(w)
+
+    wake = w.brain_wakes()[wakes]
+    assert wake["kind"] == "task_event" and wake["reason"] == "compose.answered"
+    assert wake["task_ids"] == [t] and wake["fresh_session"] is True
+    session = w.brain_sessions[sessions]
+    assert session["kind"] == "task_event"  # its own session, as in production
+    composed = {
+        "spawn_agent", "message_agent", "stop_agent", "wait_for", "note",
+        "request_plan_approval", "ask_operator", "push_branch", "open_pr", "finish",
+        "status", "progress", "notebook_read", "github_read", "linear_read",
+    }  # fmt: skip
+    assert composed <= set(session["shown"]), composed - set(session["shown"])
+    made = w.brain_calls[before : before + len(calls)]
+    assert [c["tool"] for c in made] == ["message_agent", "note", "wait_for"]
+    assert [c["is_error"] for c in made] == [False, False, False], made
+    assert any(APPROVED_TEXT in x for x in w.sent_texts(agent))  # it got the message
+    w.record(
+        "1 the Approve wake: its session, the tools it is shown, its calls",
+        wake={"kind": wake["kind"], "reason": wake["reason"], "task_ids": wake["task_ids"]},
+        session={"kind": session["kind"], "shown": [MCP_PREFIX + n for n in session["shown"]]},
+        calls=[{"tool": MCP_PREFIX + c["tool"], "is_error": c["is_error"]} for c in made],
+    )
+    w.write_artifact("compose_plan_approval_tools")

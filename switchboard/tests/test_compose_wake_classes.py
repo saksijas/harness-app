@@ -19,15 +19,27 @@ Ways it could fail, written before the code:
 9. an operator_ask audit row written on a wake that is not the operator's
    message, without a stored message, or with words other than the stored
    message's; an Unread item for a row that names no task.
+Plan-approval wake tools (task t_db4bad6d4f62), the CLI being the external
+boundary:
+10. the task-event prompt names a tool that is not a real one, or never
+    gives the mcp__switchboard__ prefix (the model calls the bare name);
+11. the first prompt goes out before the switchboard server lists this
+    session's tools;
+12. a switchboard server that never loads still gets a turn.
 """
 
 import asyncio
+import re  # plan-approval wake tools
 from types import SimpleNamespace
+from typing import Any  # plan-approval wake tools
 
 import pytest
 
+from claude_agent_sdk import ResultMessage  # plan-approval wake tools
+
 from switchboard.attention import UNREAD_KINDS
 from switchboard.compose import admit, records
+from switchboard.compose.prompt import task_system_prompt  # plan-approval wake tools
 from switchboard.config import ConnectorsSettings, RepoConfig, SandboxConfig
 from switchboard.core.service import Core, NotFound
 from switchboard.orchestrator import operator_ask, policy
@@ -400,3 +412,98 @@ def test_operator_ask_asked_and_record_tx(core):
         (operator_ask.ACTED,),
     ).fetchall()
     assert [tuple(r) for r in items] == [(f"operator_ask:{second}", task.id, "unread")]
+
+
+# --- 10 to 12: plan-approval wake tools ----------------------------------------------
+
+
+def test_task_prompt_tool_names_resolve(tmp_path):
+    repos = [RepoConfig(alias="app", path=tmp_path)]
+    prompt = task_system_prompt(repos)
+    assert f"{MCP_PREFIX}<name>" in prompt  # the prefix, stated
+    assert f"call {MCP_PREFIX}message_agent, not message_agent" in prompt
+    shown = set(session_tools(TASK_WAKE))
+    operator_only = {"open_task", "read_task_notes", "pause_delivery", "resume_delivery"}
+    assert not operator_only & shown and operator_only <= set(TOOL_NAMES)
+    # every full name the prompt gives is a tool this session is shown
+    full = set(re.findall(rf"{re.escape(MCP_PREFIX)}([a-z_]+)\b", prompt))
+    assert full and full <= shown, full - shown
+    # every short name is one too, or operator-only; the rest are arguments
+    words = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", prompt)) - {"mcp__switchboard__"}
+    arguments = {"agent_id", "all_idle", "plan_ref"}
+    assert words - arguments <= shown | operator_only, words - arguments - shown
+    assert TASK_WAKE_TOOLS <= words  # each composed-task tool, by its name
+
+
+class _McpCli:
+    """The Claude CLI behind the brain: `get_mcp_status` plays `statuses`
+    (the last one repeats); `log` keeps the order of status reads and
+    queries."""
+
+    def __init__(self, options: Any, statuses: list[str]) -> None:
+        self.options = options
+        self.statuses = statuses
+        self.log: list[str] = []
+        self.closed = False
+
+    async def connect(self) -> None:
+        self.log.append("connect")
+
+    async def get_mcp_status(self) -> dict[str, Any]:
+        state = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+        self.log.append(f"status:{state}")
+        server: dict[str, Any] = {"name": "switchboard", "status": state}
+        if state == "connected":
+            names = [*self.options.allowed_tools, *self.options.disallowed_tools]
+            server["tools"] = [{"name": n.removeprefix(MCP_PREFIX)} for n in names]
+        return {"mcpServers": [server]}
+
+    async def query(self, prompt: str) -> None:
+        self.log.append("query")
+
+    async def receive_response(self) -> Any:
+        yield ResultMessage(
+            subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+            num_turns=1, session_id="s", result="ok",
+        )  # fmt: skip
+
+    async def interrupt(self) -> None:
+        return None
+
+    async def disconnect(self) -> None:
+        self.closed = True
+
+
+def _mcp_brain(tmp_path, statuses: list[str]) -> tuple[ClaudeBrain, list[_McpCli]]:
+    made: list[_McpCli] = []
+
+    def factory(options: Any) -> _McpCli:
+        made.append(_McpCli(options, list(statuses)))
+        return made[-1]
+
+    return brain(tmp_path, client_factory=factory).ephemeral(TASK_WAKE), made
+
+
+def test_open_waits_for_switchboard_tools(tmp_path):
+    b, made = _mcp_brain(tmp_path, ["pending", "pending", "connected"])
+
+    async def go() -> BrainReply:
+        await b.open(None)
+        return await b.ask("the Approve wake")
+
+    reply = asyncio.run(go())
+    assert not reply.is_error
+    assert made[0].log == [
+        "connect", "status:pending", "status:pending", "status:connected", "query"
+    ]  # fmt: skip
+
+
+def test_open_fails_when_switchboard_never_loads(tmp_path):
+    b, made = _mcp_brain(tmp_path, ["pending"])
+    b.mcp_ready_timeout = 0.3
+
+    with pytest.raises(RuntimeError, match="switchboard"):
+        asyncio.run(b.open(None))
+    cli = made[0]
+    assert cli.closed and b._client is None
+    assert "query" not in cli.log and cli.log.count("status:pending") >= 2
