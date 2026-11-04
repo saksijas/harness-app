@@ -7593,7 +7593,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "failed" | "stopped" | "stalled" | "paused";
+            kind: "failed" | "stopped" | "stalled" | "paused" | "limit";
             /** Text */
             text: string;
         };

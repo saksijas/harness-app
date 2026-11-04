@@ -592,7 +592,9 @@ def build(
     if orchestrator is not None and settings.compose.enabled:
         from switchboard.compose.wakes import ComposeWaker
 
-        compose_waker = ComposeWaker(core, orchestrator, core.clock)
+        compose_waker = ComposeWaker(
+            core, orchestrator, core.clock, settings.compose  # 057
+        )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
         engine.compose_waker = compose_waker

@@ -75,6 +75,7 @@ from switchboard.linear import records as lrecords
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.workflow import records
 from tests.e2e.browser_world import DIST, BrowserWorld  # 031 Task 14
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4_harness import ScriptedBrain
 from tests.e2e.m4l_harness import _UUID, KEY, LinearWorld
 
@@ -123,7 +124,8 @@ def make_app(state: Path) -> FastAPI:
     if not (DIST / "index.html").is_file():
         raise SystemExit(f"build the dashboard first (pnpm run build): {DIST}")
     w = LinearBrowserWorld(state, pytest.MonkeyPatch())
-    w.edit_settings(compose={"enabled": True})  # 031 Task 14: composed tasks
+    # 057: legacy wakes; 031 Task 14: composed tasks
+    w.edit_settings(compose={"enabled": True, **LEGACY_WAKES})
     app = w.make_app()
     control = APIRouter(prefix="/_test")
 

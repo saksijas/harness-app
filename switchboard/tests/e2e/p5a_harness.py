@@ -30,6 +30,7 @@ from typing import Any
 
 from switchboard.core.model_call import ModelResult  # P5a Task 4
 from switchboard.improve.ux import Capture, UxAnswer  # P5a Task 6
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4r_harness import M4RWorld
 
 
@@ -138,7 +139,7 @@ class ImproveWorld(M4RWorld):
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
         # 031 Task 14: Improve starts composed tasks (B replaced Deliver)
-        self.edit_settings(compose={"enabled": True})
+        self.edit_settings(compose={"enabled": True, **LEGACY_WAKES})
         self.transcripts_dir = tmp_path / "transcripts"
         self.transcripts_dir.mkdir()
         self.model = FakeImproveModel()

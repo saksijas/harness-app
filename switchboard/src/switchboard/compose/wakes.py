@@ -59,6 +59,11 @@ TASK_EVENT = "task_event"  # orchestrator.policy.TASK_WAKE
 WAKE_EVENT = "compose.wake"
 NOTE_KIND = "compose.note"  # attention: Unread, never a push
 HELD_KV = "compose.held_wake."
+# 057: a routine event that woke nothing (why: limit, routine, rewake, cap),
+# and one folded into another wake (spec 2026-11-04-057 D1-D4, D7)
+SKIPPED_EVENT = "compose.wake_skipped"
+COALESCED_EVENT = "compose.wake_coalesced"
+QUIET_HEAD = "Since your last wake (Core, no wake):"
 CHAT_LABEL = "chat_tail"
 # A named user wake's sections after the message (the harness splits on them).
 CHAT_HEAD = "Recent chat"
@@ -253,11 +258,21 @@ class ComposeWaker:
     `DeliveryEngine.compose_waker` hold it."""
 
     def __init__(
-        self, core: Core, orchestrator: Any, clock: Callable[[], datetime]
+        self,
+        core: Core,
+        orchestrator: Any,
+        clock: Callable[[], datetime],
+        settings: Any = None,  # 057: ComposeSettings (None: the defaults)
     ) -> None:
+        from switchboard.config import ComposeSettings
+
         self.core = core
         self.orchestrator = orchestrator
         self.clock = clock
+        self.settings = settings if settings is not None else ComposeSettings()
+        # 057 D3: per task, Core's lines since its last wake that woke nothing
+        # (a limit wait); the next real wake's prompt carries them
+        self._quiet: dict[str, list[str]] = {}
         self._in_flight: set[tuple[str, str]] = set()
         # 031 Task 8: the delivery engine (app.build), which notifies the
         # questions the end of a turn raises; None leaves them to the
@@ -442,6 +457,27 @@ class ComposeWaker:
         except Exception:
             log.exception("the %s of composed task %s was not routed", kind, task_id)
 
+    # 057 D3
+    def quiet(self, task_id: str, line: str) -> None:
+        """Core's line in the task's notebook, and kept for the task's next
+        real wake (its prompt's "Since your last wake" line): no wake, no
+        Feed item. Records `compose.wake_skipped` (why `limit`). Never
+        raises."""
+        try:
+            with self.core.tx():
+                entry = notebook.core_line_tx(self.core, task_id, line)
+                self.core._event(
+                    "task", task_id, SKIPPED_EVENT, why="limit", line=entry.text
+                )
+            self._quiet.setdefault(task_id, []).append(entry.text)
+        except Exception:
+            log.exception("the quiet line of composed task %s was lost", task_id)
+
+    def _take_quiet(self, task_ids: tuple[str, ...]) -> list[str]:
+        return [x for t in task_ids for x in self._quiet.pop(t, [])]
+
+    # end 057 D3
+
     # --- pause (B-R29) -------------------------------------------------------------
 
     def held(self, task_id: str) -> bool:
@@ -502,6 +538,9 @@ class ComposeWaker:
                 live.append(task_id)
         if not live:
             return
+        # 057 D3: the quiet lines since the task's last wake ride along
+        if quiet := self._take_quiet(tuple(live)):
+            line += "\n" + QUIET_HEAD + "\n" + "\n".join(f"- {q}" for q in quiet)
         for task_id in live:
             self._in_flight.add((task_id, kind))
             self.core.record_task_event(task_id, WAKE_EVENT, wake_kind=kind, line=line)

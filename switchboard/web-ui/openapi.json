@@ -14811,7 +14811,8 @@
               "failed",
               "stopped",
               "stalled",
-              "paused"
+              "paused",
+              "limit"
             ],
             "title": "Kind",
             "type": "string"

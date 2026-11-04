@@ -23,6 +23,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4r_harness import M4RWorld
 
 
@@ -31,7 +32,7 @@ class HelperWorld(M4RWorld):
         super().__init__(tmp_path, monkeypatch, **kw)
         self.helper_scripts: list[tuple[str, str]] = []
         # 031 Task 14: an `implement` proposal is a composed draft
-        self.edit_settings(compose={"enabled": True})
+        self.edit_settings(compose={"enabled": True, **LEGACY_WAKES})
 
     def new_parent(self, title: str = "parent") -> str:
         """A plain task row (the parent of helper requests); its id."""
