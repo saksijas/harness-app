@@ -52,7 +52,9 @@ def builds(log: Path) -> list[str]:
 def test_settings_defaults():
     s = CodeGraphSettings()
     assert s.enabled and s.build_timeout_s == 120 and s.rebuild_debounce_s == 30
-    assert s.server_path().name == "graphify-mcp" and s.builder_path().name == "graphify"
+    assert (
+        s.server_path().name == "graphify-mcp" and s.builder_path().name == "graphify"
+    )
     with pytest.raises(ValueError):
         CodeGraphSettings(server=Path("rel/graphify-mcp"))
 
@@ -87,7 +89,10 @@ def test_ensure_exclude_idempotent(tmp_path):
 def test_server_def():
     d = cg.server_def(CodeGraphSettings(server=Path("/opt/g/graphify-mcp")))
     assert (d.name, d.transport, d.command, d.args) == (
-        "code_graph", "stdio", "/opt/g/graphify-mcp", ()
+        "code_graph",
+        "stdio",
+        "/opt/g/graphify-mcp",
+        (),
     )
     assert d.env == {"GRAPHIFY_BACKEND": "none"}
 
@@ -144,13 +149,15 @@ def test_ensure_builds_once_then_fresh(tmp_path, builder, monkeypatch):
     assert cg.ensure(repo.path, repo.path, s, locks, last=last, now=101.0) == "fresh"
     # a change inside the debounce window waits; after it, one rebuild
     (repo.path / "a.py").write_text("x = 1\n")
-    assert cg.ensure(repo.path, repo.path, s, locks, last=last, now=110.0) == "debounced"
+    assert (
+        cg.ensure(repo.path, repo.path, s, locks, last=last, now=110.0) == "debounced"
+    )
     assert cg.ensure(repo.path, repo.path, s, locks, last=last, now=140.0) == "rebuilt"
     assert len(builds(log)) == 2
 
 
 def test_failed_build_keeps_last_graph(tmp_path, builder):
-    b, log, fail = builder
+    b, _, fail = builder
     repo = make_repo(tmp_path / "r")
     cg.ensure_exclude(repo.path)
     s, last, locks = settings(b, rebuild_debounce_s=0), {}, tmp_path / "locks"
@@ -166,7 +173,10 @@ def test_failed_build_keeps_last_graph(tmp_path, builder):
 def test_missing_builder(tmp_path):
     repo = make_repo(tmp_path / "r")
     s = settings(tmp_path / "nope")
-    assert cg.ensure(repo.path, repo.path, s, tmp_path / "l", last={}, now=1.0) == "missing"
+    assert (
+        cg.ensure(repo.path, repo.path, s, tmp_path / "l", last={}, now=1.0)
+        == "missing"
+    )
 
 
 def test_two_refreshes_build_once(tmp_path, builder):

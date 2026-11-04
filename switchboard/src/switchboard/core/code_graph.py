@@ -79,7 +79,9 @@ def ensure_exclude(repo_path: Path) -> bool:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as fh:
-        fh.write(("" if not text or text.endswith("\n") else "\n") + EXCLUDE_LINE + "\n")
+        fh.write(
+            ("" if not text or text.endswith("\n") else "\n") + EXCLUDE_LINE + "\n"
+        )
     return True
 
 

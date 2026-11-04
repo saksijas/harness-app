@@ -423,6 +423,29 @@ review:
 ```
 <!-- end 029 -->
 
+<!-- 042 -->**A code graph for builders and planners.** A repo with `code_graph: true` in
+`repos.yaml` (`add_repo` writes it) gives its Claude builders, planners and composed build
+and read agents graphify's MCP server (`code_graph`: `query_graph`, `get_node`,
+`get_neighbors`, `get_community`, `god_nodes`, `graph_stats`, `shortest_path`) over a
+structural graph of their own worktree, built with no model (`GRAPHIFY_BACKEND=none`) into
+`graphify-out/` (git-excluded). Core rebuilds it under a lock when the code changed, at
+most once per `rebuild_debounce_s` (a crew knob). Reviewers, helpers, Scout, jams, Codex
+and orchestrator wakes never get it. Install graphify once; without it a run just has no
+graph and `switchboard doctor`'s `code graph` line says why:
+
+```bash
+uv tool install --force 'graphifyy[mcp]==0.9.32'
+```
+
+```yaml
+code_graph:
+  enabled: true            # default
+  rebuild_debounce_s: 30   # 10..300
+```
+`runs.code_graph` (1 loaded, 0 offered but unavailable) lets Spend compare tokens per build
+with and without it.
+<!-- end 042 -->
+
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
 opens one button per account; Telegram: one button meaning the best other account). It

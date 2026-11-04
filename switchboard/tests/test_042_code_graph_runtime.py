@@ -14,9 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from switchboard.core import code_graph
+from switchboard.core import code_graph, mcp_pins
 from switchboard.core import mcp_installs as mi
-from switchboard.core import mcp_pins
 from switchboard.runtimes import policy
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import (
@@ -148,8 +147,12 @@ def test_hook_refreshes_before_graph_calls_only(tmp_path):
         hook({"tool_name": Q, "tool_input": {"project_path": str(WT)}}, "t", None)
     )
     assert out == {} and seen == [1]
-    asyncio.run(hook({"tool_name": "Read", "tool_input": {"file_path": "/x"}}, "t", None))
-    out = asyncio.run(hook({"tool_name": Q, "tool_input": {"project_path": "/x"}}, "t", None))
+    asyncio.run(
+        hook({"tool_name": "Read", "tool_input": {"file_path": "/x"}}, "t", None)
+    )
+    out = asyncio.run(
+        hook({"tool_name": Q, "tool_input": {"project_path": "/x"}}, "t", None)
+    )
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert seen == [1]
 

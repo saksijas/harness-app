@@ -115,7 +115,9 @@ def test_migration_41_and_the_measure(world):
     core = manager.core
     assert migrations.LATEST_VERSION >= 41
     r1, r2, r3 = (build_run(core) for _ in range(3))
-    asyncio.run(manager.record_runtime_event(r1.id, "run.runtime.code_graph_loaded", {}))
+    asyncio.run(
+        manager.record_runtime_event(r1.id, "run.runtime.code_graph_loaded", {})
+    )
     asyncio.run(
         manager.record_runtime_event(
             r2.id, "run.runtime.code_graph_unavailable", {"reason": "x"}
