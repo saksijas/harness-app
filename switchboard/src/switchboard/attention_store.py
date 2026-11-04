@@ -441,6 +441,7 @@ _COMPOSE_KINDS = {
     "ask": "compose.ask",
     "cap": "compose.cap",
     "idle": "compose.idle",
+    "wakes": "compose.wakes",  # 057 D4
 }
 # end 031 Task 3
 

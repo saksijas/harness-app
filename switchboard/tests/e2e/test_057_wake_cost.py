@@ -12,6 +12,7 @@ Ways it can fail, written down before the code:
 """
 
 from datetime import timedelta
+from itertools import pairwise
 
 import pytest
 
@@ -190,3 +191,89 @@ def test_until_timeout_waits_for_time_alone(w):
     w.tick(seconds=30)
     w.tick(seconds=10)  # the settle
     assert [e["wake_kind"] for e in w.wake_events(t)] == ["compose.wait_timeout"]
+
+
+# --- Task 5: loop guard (D4) -------------------------------------------------------
+
+
+def _rearms_all_idle(w: WakeCostWorld, t: str) -> None:
+    """Today's t_db4bad6d4f62: every wake about `t` arms all_idle again
+    while every agent is idle (the live loop)."""
+    from tests.e2e.compose_harness import Rule
+
+    w.compose_script.append(
+        Rule(
+            lambda v: v.kind == "task_event" and t in v.task_ids,
+            [("wait_for", {"task": t, "until": "all_idle"})],
+        )
+    )
+
+
+def _wake_times(w: WakeCostWorld, t: str) -> list[float]:
+    rows = w.rows(
+        "SELECT at FROM events WHERE subject_id = ? AND kind = 'compose.wake'"
+        " ORDER BY id",
+        t,
+    )
+    from datetime import datetime
+
+    return [datetime.fromisoformat(r["at"]).timestamp() for r in rows]
+
+
+def test_an_all_idle_flap_wakes_once_a_minute_at_most_then_asks_once(w):
+    t, (a1,) = task_with_n_agents(w, 1)
+    w.agents.idle(a1, "done")
+    _rearms_all_idle(w, t)
+    _arm(w, t, "all_idle")
+    for _ in range(12 * 6):  # 12 minutes in 10 s steps
+        w.tick(seconds=10)
+        w.settle_wakes()
+    times = _wake_times(w, t)
+    assert all(b - a >= 60 for a, b in pairwise(times)), times
+    assert len(times) == 6  # the cap
+    qs = w.rows(
+        "SELECT body_json FROM workflow_questions WHERE status = 'pending'"
+        " AND json_extract(body_json, '$.compose') = 'wakes'"
+    )
+    assert len(qs) == 1
+    assert "keeps waking the orchestrator" in qs[0]["body_json"]
+    held = len(w.events(kind="compose.wake_skipped"))
+    assert held >= 1
+    w.tick(seconds=300)
+    assert len(_wake_times(w, t)) == 6  # nothing until it is answered
+
+
+def test_continue_on_the_cap_question_delivers_the_held_once(w):
+    t, (a1,) = task_with_n_agents(w, 1)
+    w.agents.idle(a1, "done")
+    _rearms_all_idle(w, t)
+    _arm(w, t, "all_idle")
+    for _ in range(12 * 6):
+        w.tick(seconds=10)
+        w.settle_wakes()
+    w.compose_script.clear()
+    assert len(_wake_times(w, t)) == 6
+    w.tap_label(t, "Continue")
+    w.settle_wakes()
+    assert len(_wake_times(w, t)) == 7
+    assert w.events(kind="compose.wake_cap_cleared")
+
+
+def test_pause_on_the_cap_question_pauses_and_wakes_nothing(w):
+    from switchboard.workflow import control
+
+    t, (a1,) = task_with_n_agents(w, 1)
+    w.agents.idle(a1, "done")
+    _rearms_all_idle(w, t)
+    _arm(w, t, "all_idle")
+    for _ in range(12 * 6):
+        w.tick(seconds=10)
+        w.settle_wakes()
+    w.tap_label(t, "Pause")
+    w.settle()
+    wf = w.call(lambda: w.core.conn.execute(
+        "SELECT workflow_id FROM composed_tasks WHERE task_id = ?", (t,)
+    ).fetchone()[0])  # fmt: skip
+    assert w.call(control.is_paused, w.core, wf)
+    w.tick(seconds=300)
+    assert len(_wake_times(w, t)) == 6

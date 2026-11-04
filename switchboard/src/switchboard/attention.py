@@ -88,6 +88,7 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.plan_ready", "compose.ask"}
 # 031 Task 8: a composed task's turn cap and a task with nothing to move it
 # (its budget question is `budget.cap`, already an interrupt)
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.cap", "compose.idle"}
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.wakes"}  # 057 D4
 # end 031 Task 8
 # 031 Task 4: what the operator's own message allowed (orchestrator/
 # operator_ask.py), a quiet line on the task's Feed

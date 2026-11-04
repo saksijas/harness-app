@@ -76,6 +76,7 @@ RANK = (
     "compose.wait_met",
 )  # fmt: skip
 SETTLE_S = 5
+CAP_CLEARED_EVENT = "compose.wake_cap_cleared"  # 057 D4: Continue
 # 057 D2: what Core tells an agent whose wait says `continue`, and at most
 # how many times per wait before the orchestrator is woken instead
 CONTINUE_TEXT = (
@@ -309,6 +310,11 @@ class ComposeWaker:
         self._due: dict[str, datetime] = {}
         self._last: dict[str, datetime] = {}
         self._tasks: set[Any] = set()  # 057 D2: Core's continues in flight
+        # 057 D4: a met condition re-checked after the rewake guard, when
+        # each (task, until) last woke, and the tasks held at the hour's cap
+        self._recheck: dict[str, datetime] = {}
+        self._met_at: dict[tuple[str, str], datetime] = {}
+        self._blocked: set[str] = set()
         self._in_flight: set[tuple[str, str]] = set()
         # 031 Task 8: the delivery engine (app.build), which notifies the
         # questions the end of a turn raises; None leaves them to the
@@ -390,12 +396,15 @@ class ComposeWaker:
             ):
                 self._routine(wait, agent_id)
                 return False  # fired, but nothing woke
+            if self._too_soon(wait):  # 057 D4
+                return False
             if not self._fire(wait, "met"):
                 return False
             self.wake(
                 (task_id,), "compose.wait_met",
                 f"task {task_id}: the wait for {wait.until} is met",
             )  # fmt: skip
+            self._met_at[(task_id, wait.until)] = self.clock()  # 057 D4
             return True
         except Exception:
             log.exception("the wait of composed task %s was not checked", task_id)
@@ -405,6 +414,124 @@ class ComposeWaker:
         """An agent of the task went idle, or ended: the armed wait, if any,
         is checked. An idle with no wait armed does nothing more (B-R9)."""
         self.check(task_id, agent_id)
+
+    # 057 D4: the loop guard
+    def _too_soon(self, wait: Wait) -> bool:
+        """The same condition woke this task less than `wake_rewake_s` ago:
+        the wait stays armed and the tick checks it again then."""
+        rewake = self.settings.wake_rewake_s
+        last = self._met_at.get((wait.task_id, wait.until))
+        if not rewake or last is None:
+            return False
+        due = last + timedelta(seconds=rewake)
+        if self.clock() >= due:
+            return False
+        if wait.task_id not in self._recheck:
+            self.core.record_task_event(
+                wait.task_id, SKIPPED_EVENT, why="rewake", until=wait.until
+            )
+        self._recheck[wait.task_id] = due
+        return True
+
+    def _hour_count(self, task_id: str, now: datetime) -> int:
+        """The task's routine wakes in the last hour, from its last
+        `compose.wake_cap_cleared` on."""
+        since = iso(now - timedelta(hours=1))
+        row = self.core.conn.execute(
+            "SELECT MAX(at) FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = ?",
+            (task_id, CAP_CLEARED_EVENT),
+        ).fetchone()
+        if row[0] is not None and row[0] > since:
+            since = row[0]
+        marks = ", ".join("?" for _ in URGENT_KINDS)
+        got = self.core.conn.execute(
+            "SELECT COUNT(*) FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = ? AND at >= ?"
+            f" AND json_extract(data_json, '$.wake_kind') NOT IN ({marks})",
+            (task_id, WAKE_EVENT, since, *URGENT_KINDS),
+        ).fetchone()
+        return int(got[0])
+
+    def _capped(self, task_id: str, now: datetime) -> bool:
+        """At `max_wakes_per_hour` the task's routine wakes are held and the
+        operator is asked once (Continue / Pause): held while that question
+        is open; one that could not be raised (another question is open) is
+        tried again at the next routine wake."""
+        cap = self.settings.max_wakes_per_hour
+        if not cap:
+            return False
+        if self._wakes_question(task_id):
+            self._blocked.add(task_id)
+            return True
+        n = self._hour_count(task_id, now)
+        if n < cap:
+            self._blocked.discard(task_id)
+            return False
+        if task_id not in self._blocked:
+            self._blocked.add(task_id)
+            self.core.record_task_event(task_id, SKIPPED_EVENT, why="cap", wakes=n)
+        from switchboard.compose import questions
+
+        try:
+            with self.core.tx():
+                questions.raise_wakes_tx(self.core, task_id, n)
+                wf_id = records.get(self.core, task_id).workflow_id
+        except ValueError as exc:
+            log.info("the wakes question of %s was not raised: %s", task_id, exc)
+            return True
+        self._notify(wf_id)
+        return True
+
+    def _wakes_question(self, task_id: str) -> bool:
+        from switchboard.workflow import records as wrecords
+
+        try:
+            wf_id = records.get(self.core, task_id).workflow_id
+        except NotFound:
+            return False
+        q = wrecords.pending_question(self.core, wf_id) if wf_id else None
+        return q is not None and q.body.get("compose") == "wakes"
+
+    def _notify(self, wf_id: str | None) -> None:
+        import asyncio
+
+        if self.engine is None or wf_id is None:
+            return
+        task = asyncio.get_running_loop().create_task(
+            self.engine.notify_workflow_question(wf_id)
+        )
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _uncap(self, task_id: str, action: str) -> None:
+        """The operator answered the wakes question: Continue delivers the
+        held events as one wake (a fresh hour); Pause holds them for the
+        resume and pauses the task."""
+        import asyncio
+
+        self._blocked.discard(task_id)
+        if action == "continue":
+            if self._held.get(task_id):
+                self._deliver(task_id, self.clock())
+            return
+        self._due.pop(task_id, None)
+        for kind, line in self._held.pop(task_id, []):
+            self._hold(task_id, kind, line)
+        if self.engine is None:
+            return
+        from switchboard.workflow import control
+
+        task = asyncio.get_running_loop().create_task(
+            control.pause(
+                self.engine, task_id, by="operator", via="question",
+                message_id=None, reason="it kept waking the orchestrator",
+            )
+        )  # fmt: skip
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    # end 057 D4
 
     # 057 D2: the decision rule (spec 2026-11-04-057 D2)
     def _decision(self, task_id: str, wait: Wait, agent_id: str | None) -> bool:
@@ -521,6 +648,10 @@ class ComposeWaker:
         its task once (B-R16); a finished task's is cancelled, no wake.
         031 Task 14: then each wake asked for from outside the daemon."""
         now = self.clock()
+        for task_id, due in list(self._recheck.items()):  # 057 D4
+            if due <= now:
+                self._recheck.pop(task_id, None)
+                self.check(task_id)
         self.flush_due(now)  # 057 D1
         rows = self.core.conn.execute(
             "SELECT * FROM compose_waits WHERE fired_at IS NULL ORDER BY deadline, id"
@@ -582,6 +713,9 @@ class ComposeWaker:
 
             q = wq.get(self.core, question_id)
             action = (q.answer or {}).get("action", "answer")
+            if q.body.get("compose") == "wakes":  # 057 D4
+                self._uncap(task_id, str(action))
+                return
             plan = q.body.get("compose") == "plan"
             what = "the plan approval" if plan else "a question"
             # 031 Task 8: Resume on the idle question is a resume wake
@@ -699,10 +833,17 @@ class ComposeWaker:
                 live.append(task_id)
         if not live:
             return
-        if not self.settings.wake_coalesce_s:
-            self._submit(tuple(live), kind, [(kind, line)])
-            return
         now = self.clock()
+        if not self.settings.wake_coalesce_s:
+            # 057 D4: the hour's cap holds routine wakes here too
+            if kind not in URGENT_KINDS:
+                capped = [t for t in live if self._capped(t, now)]
+                for t in capped:
+                    self._held.setdefault(t, []).append((kind, line))
+                live = [t for t in live if t not in capped]
+            if live:
+                self._submit(tuple(live), kind, [(kind, line)])
+            return
         for task_id in live:
             held = self._held.setdefault(task_id, [])
             if (kind, line) not in held:
@@ -742,6 +883,8 @@ class ComposeWaker:
                         self._hold(task_id, kind, line)
                     continue
                 if self.pending_in_flight(task_id):
+                    continue
+                if self._capped(task_id, now):  # 057 D4
                     continue
                 sent += self._deliver(task_id, now)
             except Exception:
