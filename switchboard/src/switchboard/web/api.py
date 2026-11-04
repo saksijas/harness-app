@@ -952,6 +952,11 @@ def api_router(
 
     router.include_router(spend_router(manager))
     # end 056 Task 5
+    # review-outcome learning Task 3: the week's brief (Home's card)
+    from switchboard.web.review_learning_api import review_learning_router
+
+    router.include_router(review_learning_router(manager))
+    # end review-outcome learning Task 3
     # Pair Task 24: Chat's Decisions tab and Settings -> Integrations.
     from switchboard.web.decisions_api import decisions_router
     from switchboard.web.integrations_api import integrations_router
@@ -982,9 +987,7 @@ def api_router(
     # Pair Task 23: the Worktrees page (GET /api/worktrees, POST .../cleanup).
     from switchboard.web.worktrees_api import worktrees_router
 
-    router.include_router(
-        worktrees_router(manager, getattr(engine, "hooks", None))
-    )
+    router.include_router(worktrees_router(manager, getattr(engine, "hooks", None)))
     # end Pair Task 23
     # workspace Task 3: the workspace tree (GET /api/workspace/tree).
     from switchboard.web.workspace_api import workspace_router

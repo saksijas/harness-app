@@ -1918,6 +1918,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/review/learning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Learning */
+        get: operations["read_learning_api_review_learning_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -6209,6 +6226,68 @@ export interface components {
             /** Roles */
             roles: components["schemas"]["RoleMapOut"][];
             setup: components["schemas"]["RepoSetupOut"];
+        };
+        /** ReviewExampleOut */
+        ReviewExampleOut: {
+            /** N */
+            n: number;
+            /** Number */
+            number: number;
+            /** Path */
+            path: string | null;
+            /** Pr Url */
+            pr_url: string;
+            /** Runtime */
+            runtime: string;
+            /** Text */
+            text: string;
+        };
+        /** ReviewLearningOut */
+        ReviewLearningOut: {
+            /** Conversations */
+            conversations: number;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** End */
+            end: string;
+            /** Late */
+            late: components["schemas"]["ReviewPatternOut"][];
+            /** Note */
+            note: string;
+            /** Runtimes */
+            runtimes: {
+                [key: string]: components["schemas"]["ReviewRuntimeOut"];
+            };
+            /** Start */
+            start: string;
+            /** Week */
+            week: string;
+            /** Withdrawn */
+            withdrawn: components["schemas"]["ReviewPatternOut"][];
+        };
+        /** ReviewPatternOut */
+        ReviewPatternOut: {
+            /** Count */
+            count: number;
+            /** Examples */
+            examples: components["schemas"]["ReviewExampleOut"][];
+            /** Pattern */
+            pattern: string;
+        };
+        /** ReviewRuntimeOut */
+        ReviewRuntimeOut: {
+            /** Findings */
+            findings: number;
+            /** Fp Rate */
+            fp_rate: number | null;
+            /** Miss Rate */
+            miss_rate: number | null;
+            /** Rounds Per Pr */
+            rounds_per_pr: number | null;
+            /** Tokens Per Merged Pr */
+            tokens_per_merged_pr: number | null;
         };
         /** RoleMapOut */
         RoleMapOut: {
@@ -12054,6 +12133,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepoSetupReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_learning_api_review_learning_get: {
+        parameters: {
+            query?: {
+                week?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewLearningOut"];
                 };
             };
             /** @description Validation Error */

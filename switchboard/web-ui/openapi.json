@@ -10161,6 +10161,203 @@
         "title": "RepoSetupReport",
         "type": "object"
       },
+      "ReviewExampleOut": {
+        "properties": {
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "pr_url": {
+            "title": "Pr Url",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pr_url",
+          "number",
+          "n",
+          "text",
+          "runtime",
+          "path"
+        ],
+        "title": "ReviewExampleOut",
+        "type": "object"
+      },
+      "ReviewLearningOut": {
+        "properties": {
+          "conversations": {
+            "title": "Conversations",
+            "type": "integer"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "late": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPatternOut"
+            },
+            "title": "Late",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "runtimes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReviewRuntimeOut"
+            },
+            "title": "Runtimes",
+            "type": "object"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "week": {
+            "title": "Week",
+            "type": "string"
+          },
+          "withdrawn": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPatternOut"
+            },
+            "title": "Withdrawn",
+            "type": "array"
+          }
+        },
+        "required": [
+          "week",
+          "start",
+          "end",
+          "counts",
+          "conversations",
+          "runtimes",
+          "withdrawn",
+          "late",
+          "note"
+        ],
+        "title": "ReviewLearningOut",
+        "type": "object"
+      },
+      "ReviewPatternOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewExampleOut"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "pattern": {
+            "title": "Pattern",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern",
+          "count",
+          "examples"
+        ],
+        "title": "ReviewPatternOut",
+        "type": "object"
+      },
+      "ReviewRuntimeOut": {
+        "properties": {
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "fp_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fp Rate"
+          },
+          "miss_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Miss Rate"
+          },
+          "rounds_per_pr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounds Per Pr"
+          },
+          "tokens_per_merged_pr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Per Merged Pr"
+          }
+        },
+        "required": [
+          "findings",
+          "fp_rate",
+          "miss_rate",
+          "rounds_per_pr",
+          "tokens_per_merged_pr"
+        ],
+        "title": "ReviewRuntimeOut",
+        "type": "object"
+      },
       "RoleMapOut": {
         "properties": {
           "found_claude": {
@@ -22098,6 +22295,68 @@
           }
         },
         "summary": "Repo Setup"
+      }
+    },
+    "/api/review/learning": {
+      "get": {
+        "operationId": "read_learning_api_review_learning_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "week",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Week"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewLearningOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Learning"
       }
     },
     "/api/runs/{run_id}": {
