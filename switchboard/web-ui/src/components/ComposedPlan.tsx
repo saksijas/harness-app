@@ -165,8 +165,8 @@ export function PlanCard({ taskId }: { taskId: string }) {
   const count = data.versions.length;
   const shown = data.versions[data.version - 1];
   return (
-    <section className="card plan-card" aria-labelledby={`plan-card-${taskId}`}>
-      <h2 id={`plan-card-${taskId}`} className="row">
+    <section className="card plan-card" aria-label="Plan">
+      <h2 className="row">
         Plan
         {shown && <span className={pillClass(shown.state)}>{stateLabel(shown, count)}</span>}
       </h2>
