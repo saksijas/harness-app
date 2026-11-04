@@ -1934,6 +1934,10 @@ class RunManager:
         task = self.core.get_task(task_id)
         # 031 Task 6: a composed agent (never a step)
         agent = self._compose_agent(task_id) if launch is None else None
+        # 038: a queued review whose runtime is out moves to Claude first
+        if agent is not None and account is None and resume_from is None:
+            agent = self._review_fallback(agent)
+        # end 038
         # 047 Task 2: a jam's task (never a step or a composed agent)
         jam = self._jam_of(task_id) if launch is None and agent is None else None
         # end 047 Task 2
@@ -2024,6 +2028,14 @@ class RunManager:
                 if fallback and launch is not None
                 else frozenset()
             )
+            # 038 D4: an unpinned review prefers an account no build used
+            if agent is not None and agent.capability == "review" and not excluded:
+                from switchboard.compose import review_fallback
+
+                avoid = frozenset(
+                    review_fallback.author_accounts(self.core, agent.task_id)
+                )
+            # end 038
             choice = capacity.choose_account(
                 self.core,
                 runtimes,
@@ -2040,7 +2052,13 @@ class RunManager:
             account = selection.alias
             full = not self.global_slot_free()  # gate: the shared slot rule
             if account is None or full:
-                self._record_no_capacity(task_id, runtime, selection, not full)
+                wrote = self._record_no_capacity(
+                    task_id, runtime, selection, not full
+                )
+                # 038 D7: one plain line per distinct wait of a review
+                if wrote and agent is not None and agent.capability == "review":
+                    self._review_wait_line(agent, selection)
+                # end 038
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
                 # P2c Task 3: a helper child is never queued (the tick retries)
                 helper = launch is not None and launch.helper
@@ -2414,7 +2432,7 @@ class RunManager:
 
     def _record_no_capacity(
         self, task_id: str, provider: str, selection: capacity.Selection, slot: bool
-    ) -> None:
+    ) -> bool:
         """One `task.no_capacity` event per distinct wait (M3c Task 5): the
         pump retries every tick, so an unchanged (reasons, global_slot) since
         the task's last wait is not written again. A wait after the task's
@@ -2435,7 +2453,7 @@ class RunManager:
             old = json.loads(last["data_json"])
             same = old.get("reasons") == reasons and old.get("global_slot") == slot
             if same and (started is None or started < last["id"]):
-                return
+                return False
         self.core.record_event(
             "task",
             task_id,
@@ -2444,6 +2462,41 @@ class RunManager:
             reasons=reasons,
             global_slot=slot,
         )
+        return True  # 038: written (a new wait)
+
+    # 038 (spec 2026-11-04-038)
+    def _review_fallback(self, agent: Any) -> Any:
+        """The composed agent, moved to Claude first when it is a queued
+        review whose runtime's accounts are out (compose/review_fallback)."""
+        from switchboard.compose import records as compose_records
+        from switchboard.compose import review_fallback
+
+        if agent.capability != "review":
+            return agent
+        if self.unavailable_reason(review_fallback.FALLBACK):
+            return agent
+        route = review_fallback.decide(
+            self.core, self.config, agent, now=self.core.clock()
+        )
+        if not route.move:
+            return agent
+        with self.core.tx():
+            review_fallback.apply_tx(self.core, self.config, agent, route)
+        log.info("review %s moves to claude: %s", agent.agent_id, route.cause)
+        return compose_records.agent(self.core, agent.agent_id)
+
+    def _review_wait_line(self, agent: Any, selection: capacity.Selection) -> None:
+        from switchboard.compose import notebook as compose_notebook
+        from switchboard.compose import review_fallback
+
+        try:
+            line = review_fallback.wait_line(self.core, self.config, agent, selection)
+            with self.core.tx():
+                compose_notebook.core_line_tx(self.core, agent.task_id, line)
+        except Exception:
+            log.exception("the wait line of review %s was not written", agent.agent_id)
+
+    # end 038
 
     def unavailable_reason(self, runtime: str) -> str | None:
         """Why tasks for `runtime` can never start with this config, or None."""
