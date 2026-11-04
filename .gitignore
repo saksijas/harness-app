@@ -22,3 +22,6 @@ build/
 # only accepted tasks (switchboard/evals/tasks/) and set.yaml are committed.
 /switchboard/evals/candidates/
 # end 031 Task 12
+
+# 035: sb-test full writes its junit report here
+.sb-test/
