@@ -5114,3 +5114,34 @@ def run_checks(  # the checks above, the GitHub rows promoted while composing
 
 
 # end 031 Task 10
+
+
+# 038: one `review fallback` line per shared account (spec 2026-11-04-038 D5)
+_run_checks_before_review_fallback = run_checks
+
+
+def review_fallback_checks(config: Config) -> list[Check]:
+    """Why a review passes over a shared account (or waits for it, with
+    `review.fallback: wait`); [] when no account is shared."""
+    claude = any(a.provider == "claude" for a in config.accounts)
+    if config.settings.review.fallback == "wait":
+        tail = "reviews wait for it (review.fallback: wait)"
+    elif not claude:
+        tail = "reviews wait for it (no Claude account to fall back to)"
+    else:
+        tail = "reviews prefer Claude"
+    return [
+        Check("review fallback", True, f"{a.alias}: {a.shared_label}; {tail}")
+        for a in config.accounts
+        if a.shared
+    ]
+
+
+def run_checks(  # the checks above, then the shared accounts (038)
+    config: Config, environ: Mapping[str, str], runner: Runner, **kwargs: Any
+) -> list[Check]:
+    checks = _run_checks_before_review_fallback(config, environ, runner, **kwargs)
+    return checks + review_fallback_checks(config)
+
+
+# end 038

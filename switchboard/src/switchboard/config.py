@@ -91,6 +91,9 @@ PROVIDER_CREDENTIAL_ENVS = {
 # end M4S Task 19
 
 
+SHARED_TEXT = "shared with another tool"  # 038
+
+
 class AccountConfig(BaseModel):
     alias: str
     provider: Literal["claude", "codex"]
@@ -99,6 +102,17 @@ class AccountConfig(BaseModel):
     # M4S Task 19: the one model-credential env name this account's runs may
     # inherit from the daemon (None: the account dir's login only).
     model_key_env: str | None = None
+    # 038: an account another tool also drains (e.g. a PR-review bot on the
+    # same ChatGPT login); reviews prefer another runtime while one can run.
+    shared: bool = False
+    shared_reason: str | None = Field(default=None, max_length=200)
+
+    @property
+    def shared_label(self) -> str:
+        why = (self.shared_reason or "").strip()
+        return f"{SHARED_TEXT} ({why})" if why else SHARED_TEXT
+
+    # end 038
 
     @model_validator(mode="after")
     def _own_provider_key(self) -> Self:
@@ -1256,6 +1270,13 @@ class ReviewSettings(BaseModel):
     # `changes` verdicts the builder is asked to fix; the next goes to the
     # operator as one question (D10). Also a 054 knob [1..5].
     github_rounds: int = Field(default=3, ge=1, le=5)
+    # 038 (spec 2026-11-04-038): a review whose runtime's accounts are all
+    # out runs on Claude, on an account the build did not use (`wait`: it
+    # waits, as before); one waiting longer than `fallback_after_min` moves
+    # too (compose/review_fallback.py).
+    fallback: Literal["claude", "wait"] = "claude"
+    fallback_after_min: int = Field(default=10, ge=0, le=10080)
+    # end 038
 
 
 # end 055 Task 1
