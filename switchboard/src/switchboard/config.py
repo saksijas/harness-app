@@ -1282,6 +1282,20 @@ class ReviewSettings(BaseModel):
 # end 055 Task 1
 
 
+# CC8: a build or plan turn that ends asking permission gets one Core
+# message in the same session (spec 2026-11-04-cc8, core/turn_nudge.py).
+class TurnEndSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nudge: bool = True
+    max_nudges_per_run: int = Field(default=3, ge=0, le=20)
+    # the operator is away (no dashboard open): the stronger text, more nudges
+    max_nudges_away: int = Field(default=5, ge=0, le=20)
+
+
+# end CC8
+
+
 # 052 Task 1: Switchboard runs under crew (spec 2026-11-03-052). Off by
 # default: with it off nothing calls crew and nothing changes.
 class CrewSettings(BaseModel):
@@ -1338,6 +1352,7 @@ class Settings(BaseModel):
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
     crew: CrewSettings = Field(default_factory=CrewSettings)  # 052 Task 1
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
+    turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
