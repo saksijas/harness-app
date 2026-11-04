@@ -1260,6 +1260,9 @@ class ComposeSettings(BaseModel):
     # D5: a routine wake's status is its task's, with no connectors
     wake_slim: bool = True
     # end 057
+    # 013 (spec 2026-11-04-013 D3): at most this many plan builders of one
+    # task at once (also bounded by capacity and crew); a 054 knob [1..4]
+    max_parallel_builders: int = Field(default=2, ge=1, le=4)
 
 
 # end 031 Task 1

@@ -159,6 +159,8 @@ KNOBS: dict[str, Knob] = {
                max=5),  # 055 Task 1
         define("code_graph.rebuild_debounce_s", "Code graph rebuild debounce (s)",
                min=10, max=300),  # 042 Task 1
+        define("compose.max_parallel_builders", "Plan builders at once", min=1,
+               max=4),  # 013
     )
 }  # fmt: skip
 

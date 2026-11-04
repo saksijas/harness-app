@@ -40,6 +40,10 @@ class ScorecardOut(BaseModel):
     tokens_per_merged_pr: int | None
     time_to_merge_min: float | None
     reported_day: str | None
+    # 013 Task 5: plans finished that day (None: none)
+    plan_wall_min: float | None = None
+    plan_serial_min: float | None = None
+    plan_tokens_per_pr: int | None = None
 
 
 class TrialNumbersOut(BaseModel):

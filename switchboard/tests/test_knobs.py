@@ -43,6 +43,7 @@ def test_the_054_knobs_and_their_bounds(config):
         "helpers.max_per_task", "helpers.max_open_per_task",
         "review.github_rounds",  # 055 Task 1
         "code_graph.rebuild_debounce_s",  # 042 Task 1
+        "compose.max_parallel_builders",  # 013
     }  # fmt: skip
     k = knobs.KNOBS
     assert (k["agents.ask_per_day"].min, k["agents.ask_per_day"].max) == (10, 100)

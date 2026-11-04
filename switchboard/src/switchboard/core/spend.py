@@ -261,7 +261,15 @@ def summary(
             :top
         ],
         "trend": trend,
+        # 013 Task 5: plan runs with a task started in the period
+        "plans": [s.out() for s in _plans(core, start, end)],
     }
+
+
+def _plans(core: Core, start: datetime, end: datetime) -> list[Any]:
+    from switchboard.core import plan_stats
+
+    return plan_stats.started_between(core, iso(start), iso(end))
 
 
 def _family(core: Core, task_id: str) -> list[str]:

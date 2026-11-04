@@ -256,6 +256,14 @@ def _end_tx(
     armed = records.armed_wait(core, task_id)
     # 031 Task 8 fix: only busy agents keep the task moving
     busy = [a for a in live if a.state in BUSY_STATES]
+    # 013 D7: Core's plan builders are Core's; a running plan is moving
+    from switchboard.compose import plan_graph
+
+    if plan := plan_graph.agent_ids(core, task_id):
+        busy = [a for a in busy if a.agent_id not in plan]
+    if not busy and armed is None and plan_graph.active(core, task_id):
+        return None
+    # end 013 D7
     if busy:
         if armed is None:
             waker.arm_tx(task_id, IMPLICIT_UNTIL, WAIT_DEFAULT_SECONDS, by="core")
