@@ -1862,6 +1862,56 @@
         "title": "CommitOut",
         "type": "object"
       },
+      "ComposedPlanVersionOut": {
+        "properties": {
+          "blob": {
+            "title": "Blob",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "saved_at": {
+            "title": "Saved At",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "path",
+          "commit",
+          "blob",
+          "bytes",
+          "saved_at",
+          "state"
+        ],
+        "title": "ComposedPlanVersionOut",
+        "type": "object"
+      },
       "ConnectorAnswerOut": {
         "properties": {
           "id": {
@@ -8830,6 +8880,17 @@
             "title": "Approved",
             "type": "boolean"
           },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
           "asks": {
             "items": {
               "additionalProperties": true,
@@ -8838,17 +8899,54 @@
             "title": "Asks",
             "type": "array"
           },
-          "commit": {
-            "title": "Commit",
+          "blob": {
+            "title": "Blob",
             "type": "string"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
           },
           "path": {
             "title": "Path",
             "type": "string"
           },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ComposedPlanVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
           }
         },
         "required": [
@@ -8856,7 +8954,13 @@
           "commit",
           "text",
           "approved",
-          "asks"
+          "asks",
+          "blob",
+          "approved_by",
+          "question_id",
+          "version",
+          "verified",
+          "versions"
         ],
         "title": "PlanOut",
         "type": "object"
@@ -24605,6 +24709,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
             "in": "header",
             "name": "tailscale-user-login",
             "required": false,
@@ -24633,7 +24753,7 @@
             "description": "Successful Response"
           },
           "404": {
-            "description": "not a composed task, or no plan"
+            "description": "not a composed task, no plan, or no such version"
           },
           "422": {
             "content": {

@@ -1,0 +1,132 @@
+[
+  {
+    "plan": {
+      "approved": false,
+      "approved_by": null,
+      "asking": true,
+      "verified": true,
+      "version": 1,
+      "versions": [
+        {
+          "blob": "sha2",
+          "bytes": 53,
+          "commit": "sha1",
+          "path": "docs/plans/login.md",
+          "state": "asked",
+          "version": 1
+        }
+      ]
+    },
+    "step": "1 v1 asked"
+  },
+  {
+    "buttons": [
+      "Approve",
+      "Comment",
+      "Read the plan",
+      "Stop"
+    ],
+    "step": "2 the Telegram plan question"
+  },
+  {
+    "plan": {
+      "approved": true,
+      "approved_by": "operator",
+      "asking": false,
+      "verified": true,
+      "version": 1,
+      "versions": [
+        {
+          "blob": "sha2",
+          "bytes": 53,
+          "commit": "sha1",
+          "path": "docs/plans/login.md",
+          "state": "approved",
+          "version": 1
+        }
+      ]
+    },
+    "step": "3 v1 approved"
+  },
+  {
+    "plan": {
+      "approved": false,
+      "approved_by": null,
+      "asking": true,
+      "verified": true,
+      "version": 2,
+      "versions": [
+        {
+          "blob": "sha2",
+          "bytes": 53,
+          "commit": "sha1",
+          "path": "docs/plans/login.md",
+          "state": "replaced",
+          "version": 1
+        },
+        {
+          "blob": "sha4",
+          "bytes": 106,
+          "commit": "sha3",
+          "path": "docs/plans/login.md",
+          "state": "asked",
+          "version": 2
+        }
+      ]
+    },
+    "step": "4 v2 asked, v1 replaced",
+    "v1": {
+      "approved": false,
+      "approved_by": null,
+      "asking": true,
+      "verified": true,
+      "version": 1,
+      "versions": [
+        {
+          "blob": "sha2",
+          "bytes": 53,
+          "commit": "sha1",
+          "path": "docs/plans/login.md",
+          "state": "replaced",
+          "version": 1
+        },
+        {
+          "blob": "sha4",
+          "bytes": 106,
+          "commit": "sha3",
+          "path": "docs/plans/login.md",
+          "state": "asked",
+          "version": 2
+        }
+      ]
+    }
+  },
+  {
+    "plan": {
+      "approved": true,
+      "approved_by": "operator",
+      "asking": false,
+      "verified": true,
+      "version": 2,
+      "versions": [
+        {
+          "blob": "sha2",
+          "bytes": 53,
+          "commit": "sha1",
+          "path": "docs/plans/login.md",
+          "state": "replaced",
+          "version": 1
+        },
+        {
+          "blob": "sha4",
+          "bytes": 106,
+          "commit": "sha3",
+          "path": "docs/plans/login.md",
+          "state": "approved",
+          "version": 2
+        }
+      ]
+    },
+    "step": "5 v2 approved, the worktree gone"
+  }
+]
