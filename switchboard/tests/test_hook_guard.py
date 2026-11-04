@@ -555,6 +555,8 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # Orchestrator control: they hold, move or read deliveries and notes;
         # none writes configuration
         "pause_delivery", "resume_delivery",
+        # 050 Task 9, a deliberate change: Core's recovery; no configuration
+        "retry_task", "resume_task", "start_over_task",
         "read_task_notes", "progress",
         # Orchestrator push_branch: a push of committed sb/ work; writes no
         # configuration (it refuses agent and CI configuration)
@@ -601,6 +603,17 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # agent configuration); the orchestrator writes no configuration
         "fetch_ref", "gh_api", "place_file",
         # end orchestrator first
+        # 049 Task 7, a deliberate change: Core writes an install draft (a
+        # row) and, on the operator's approve, an MCP pin; the orchestrator
+        # writes no configuration and no file
+        "install_mcp", "remove_mcp",
+        # end 049 Task 7
+        # 034 Task 5, a deliberate change: a gate_results row; no configuration
+        "record_gate_result",
+        # end 034 Task 5
+        # 052 Task 5, a deliberate change: crew's CLI; no configuration
+        "crew_drain", "crew_undrain", "crew_stop_all",
+        # end 052 Task 5
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

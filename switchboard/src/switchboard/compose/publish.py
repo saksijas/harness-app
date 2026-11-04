@@ -68,6 +68,29 @@ _LOCKS: "weakref.WeakKeyDictionary[Core, dict[str, asyncio.Lock]]" = (
 )
 
 
+# workspace Task 7
+def publishing(core: Core, task_id: str) -> bool:
+    """Core is pushing the task's branch (or a `<branch>-<name>` of it) or
+    opening its PR right now: the dashboard's Take over waits for that."""
+    pr = _LOCKS.get(core, {}).get(task_id)
+    if pr is not None and pr.locked():
+        return True
+    try:
+        branch = records.get(core, task_id).branch
+    except NotFound:
+        return False
+    if not branch:
+        return False
+    mine = branch.casefold()
+    return any(
+        lock.locked() and (target == mine or target.startswith(mine + "-"))
+        for (_, target), lock in push_branch._LOCKS.get(core, {}).items()
+    )
+
+
+# end workspace Task 7
+
+
 def open_task(core: Core, task_id: str) -> records.ComposedTask:
     """The composed task, still open and not finished; else Refused."""
     c = records.get(core, task_id)  # NotFound: not a composed task
@@ -185,6 +208,11 @@ async def push_composed(
         # end 031 Task 12
     except push_branch.Asked as exc:
         return {"status": "asked", "question": exc.ask_id, "message": str(exc)}
+    # 055 Task 5: a push may be the builder's fixes (a conversation pass)
+    from switchboard.review_gh import flow as review_flow
+
+    await review_flow.advance(core, task_id)
+    # end 055 Task 5
     return {**got, "status": "pushed", "warnings": got["findings"]}
 
 
@@ -287,6 +315,74 @@ def _write_body(body: str) -> Path:
     return Path(f.name)
 
 
+def pushed_by(core: Core, task_id: str, branch: str) -> bool:
+    """`push_branch` pushed `branch` for this task (its `task.branch_pushed`)."""
+    return any(
+        e["kind"] == push_branch.PUSHED_EVENT and e.get("target") == branch
+        for e in core.events_for("task", task_id)
+    )
+
+
+def _head_of(
+    core: Core, c: records.ComposedTask, repo: RepoConfig, branch: str | None
+) -> str:
+    """open_pr's head: the task's branch, or an `sb/<task>-<name>` branch this
+    task pushed (stacked PRs); never the default branch. Else Refused."""
+    task_id, own = c.task_id, str(c.branch)
+    head = (branch or "").strip() or own
+    if head == own:
+        return head
+    if not head.startswith(f"{push_branch.PREFIX}{task_id}-"):
+        raise Refused(
+            f"no PR opened: task {task_id} opens PRs only from its branch {own} or "
+            f"{push_branch.PREFIX}{task_id}-<name>, not {head[:80]!r}"
+        )
+    head = push_branch.check_target(head, repo)  # a plain name, never main
+    if not pushed_by(core, task_id, head):
+        raise Refused(
+            f"no PR opened: task {task_id} has not pushed {head}; call push_branch "
+            "with that target_branch first"
+        )
+    return head
+
+
+def _base_of(
+    stack: list[records.StackPr], repo: RepoConfig, head: str, base: str | None
+) -> str:
+    """open_pr's base: the default branch for the first PR, else the head of
+    the stack's top PR (a linear stack, built bottom-up). Else Refused."""
+    for p in stack:
+        if p.head == head:
+            raise Refused(
+                f"no PR opened: {head} already has PR #{p.number} in the stack"
+            )
+    if len(stack) >= records.STACK_MAX:
+        raise Refused(f"no PR opened: a stack holds at most {records.STACK_MAX} PRs")
+    expected = stack[-1].head if stack else repo.default_branch
+    want = (base or "").strip() or expected
+    if want != expected:
+        below = f"the head of PR #{stack[-1].number}" if stack else "the default branch"
+        raise Refused(
+            f"no PR opened: the base must be {expected} ({below}): the first PR "
+            "targets the default branch and each next one the PR below it, not "
+            f"{want[:80]!r}"
+        )
+    return want
+
+
+def _stacked_on(
+    remote: Any, repo: RepoConfig, slug: str, base: str, tip: str
+) -> str | None:
+    """None when `base`'s GitHub tip is an ancestor of `tip`; else why.
+    Blocking."""
+    under = _tip(remote, repo, slug, base)
+    if under is None:
+        return f"{base} is not on GitHub"
+    if not gitops.is_ancestor(repo, under, tip):
+        return f"{base} is at {under[:12]}, which {tip[:12]} does not contain"
+    return None
+
+
 async def open_pr(
     core: Core,
     config: Config,
@@ -297,15 +393,21 @@ async def open_pr(
     title: str,
     body: str,
     draft: bool = False,
+    branch: str | None = None,  # stacked PRs
+    base: str | None = None,  # stacked PRs
 ) -> dict[str, Any]:
-    """Open the task's one PR, its branch into the default branch, once the
-    plan check passes at the branch's GitHub tip. `{"number", "url"}`;
-    Refused when the task already has a PR (B-R28) or the branch is not
-    pushed."""
+    """Open the next PR of the task's stack: `branch` (the task's branch by
+    default, or an `sb/<task>-<name>` branch it pushed) into `base` (the
+    default branch for the first PR, then the head of the PR below), once
+    the plan check passes at the head's GitHub tip. `{"number", "url",
+    "position", "branch", "base"}`; Refused when the task continues an
+    adopted PR (B-R28), the head is not pushed or already has a PR, the base
+    is not the stack's top or the head is not on it."""
     lock = _LOCKS.setdefault(core, {}).setdefault(task_id, asyncio.Lock())
     async with lock:
         c = open_task(core, task_id)
-        if c.pr_number is not None:
+        stack = records.pr_stack(core, task_id)
+        if stack and not stack[0].recorded:  # adopted, or opened before 29
             raise Refused(
                 f"this task continues PR #{c.pr_number} ({c.pr_url or 'adopted'}): "
                 "no second PR; finish with that PR"
@@ -313,15 +415,24 @@ async def open_pr(
         # 031 Task 12: a captured PR has no number; its URL is the record
         if capture_for(core) is not None and c.pr_url is not None:
             raise Refused(
-                f"this task continues PR {c.pr_url}: no second PR; finish with "
-                "that PR"
+                f"this task continues PR {c.pr_url}: no second PR; finish with that PR"
             )
         # end 031 Task 12
         repo = _repo(config, core, task_id)
-        branch, slug = str(c.branch), str(repo.github)
+        slug = str(repo.github)
+        head = _head_of(core, c, repo, branch)
+        want = _base_of(stack, repo, head, base)
+        # stacked PRs: the eval capture records one PR per task
+        if capture_for(core) is not None and (head != c.branch or stack):
+            raise Refused("no PR opened: stacked PRs are not captured in an eval")
         auth, tip = await checked_tip(
-            core, config, wake, task_id, repo, branch, action="open_pr"
+            core, config, wake, task_id, repo, head, action="open_pr"
         )
+        if stack:
+            why = await _checked_stack(core, config, auth, repo, want, tip)
+            if why:
+                raise Refused(f"no PR opened: {head} is not stacked on {want}: {why}")
+        # end stacked PRs
         # 031 Task 12: an eval instance records the PR request (F21)
         if (cap := capture_for(core)) is not None:
             return await _open_captured_pr(
@@ -331,14 +442,14 @@ async def open_pr(
         path = await asyncio.to_thread(_write_body, body)
         try:
             # fullaccess fixes: a restart waits for it (core/restart.in_flight)
-            with restart.in_flight(f"Core opening a PR from {branch}"):
+            with restart.in_flight(f"Core opening a PR from {head}"):
                 url = await github_pr.create_pr(
-                    auth, slug=slug, base=repo.default_branch, head=branch,
+                    auth, slug=slug, base=want, head=head,
                     title=title, body_file=path, draft=draft, runner=runner,
                 )  # fmt: skip
             # end fullaccess fixes
         except GitHubError as exc:
-            found = await push_branch.open_pr(auth, repo, branch, runner)
+            found = await push_branch.open_pr(auth, repo, head, runner, base=want)
             if found is None:
                 raise Refused(
                     f"no PR opened: GitHub refused it ({str(exc)[:300]})"
@@ -348,12 +459,54 @@ async def open_pr(
             path.unlink(missing_ok=True)
         _, number = gh_reads.parse_pr_url(url)
         with core.tx():
-            records.update_tx(core, task_id, pr_url=url, pr_number=number)
-            core._event(
-                "task", task_id, "compose.pr_opened", number=number, url=url,
+            row = records.add_pr_tx(
+                core, task_id, head=head, base=want, number=number, url=url,
                 head_sha=tip, draft=draft,
             )  # fmt: skip
-        return {"number": number, "url": url}
+            core._event(
+                "task", task_id, "compose.pr_opened", number=number, url=url,
+                head_sha=tip, draft=draft, position=row.position, head=head,
+                base=want,
+            )  # fmt: skip
+        got: dict[str, Any] = {
+            "number": number, "url": url, "position": row.position,
+            "branch": head, "base": want,
+        }  # fmt: skip
+        # 052 Task 3: crew hears the PR is ready (fail open: a note only)
+        from switchboard.core import crew_link
+
+        if (link := crew_link.for_config(core, config)) is not None:
+            from switchboard.review_gh import flow as review_flow  # 055 Task 5
+
+            got["crew"] = await link.ready(
+                task_id, number, slug, head, captain=not review_flow.on(config)
+            )
+        # end 052 Task 3
+        return got
+
+
+async def _checked_stack(
+    core: Core,
+    config: Config,
+    auth: GitHubAuth,
+    repo: RepoConfig,
+    base: str,
+    tip: str,
+) -> str | None:
+    """`_stacked_on` under the repo's .git/config guard, as `checked_tip`."""
+    remote = await asyncio.to_thread(
+        gitops.remote_auth, auth, config.settings.db_path.parent
+    )
+    with worktrees.guard_scope():
+        try:
+            worktrees.hold(repo, await worktrees.guard_git_config(core, repo, config))
+            return await asyncio.to_thread(
+                _stacked_on, remote, repo, str(repo.github), base, tip
+            )
+        except worktrees.GitConfigRefused as exc:
+            raise Refused(str(exc)[:600]) from None
+        except (WorktreeError, ValueError, OSError) as exc:
+            return f"GitHub's {base} could not be read ({str(exc)[:200]})"
 
 
 # 031 Task 12: the eval capture seam (F21; see the module docstring)
@@ -552,11 +705,11 @@ async def _push_captured(
     own = f"{push_branch.PREFIX}{task.id}"
     if allowed_target is not None and target_arg == allowed_target:
         if allowed_target.casefold() in {
-            repo.default_branch.casefold(), *push_branch.NEVER
+            repo.default_branch.casefold(),
+            *push_branch.NEVER,
         }:
             raise Refused(
-                f"{allowed_target[:80]} is {repo.alias}'s default branch: "
-                "never pushed"
+                f"{allowed_target[:80]} is {repo.alias}'s default branch: never pushed"
             )
         try:
             target = gitops._branch(allowed_target)
@@ -570,9 +723,10 @@ async def _push_captured(
             f"not pushed: from this wake push_branch pushes task {task.id}'s "
             f"agents only to its branch {branch} or {own}-<name>, not {target}"
         )
-    if target != own and (
-        wf := push_branch.open_delivery_of(core, target, task.id)
-    ) is not None:
+    if (
+        target != own
+        and (wf := push_branch.open_delivery_of(core, target, task.id)) is not None
+    ):
         raise Refused(
             f"{target} belongs to delivery {wf.task_id}, which is still open "
             f"({wf.status}); its publish step owns that branch"

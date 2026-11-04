@@ -83,9 +83,12 @@ DIGEST_WINDOW = timedelta(hours=24)
 # yolo mode: both name /grants (channels/grants_telegram.py).
 HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
-    "/stop <run_id>, /grants, /watch <PR>, /watches. Answer a question with its "
-    "buttons or by replying to it."
+    "/stop <run_id>, /grants, /watch <PR>, /watches, /new (a new chat session), "
+    "/gate (the 034 checklist), /drain [reason], /undrain, /stopall, "
+    "/stopall off (crew, when it is on). "
+    "Answer a question with its buttons or by replying to it."
 )
+NEW_SESSION_TEXT = "New session started. Earlier sessions are in the web chat."  # 051
 ORCHESTRATOR_OFF = (
     "The orchestrator is off. Use /status, /inbox, /stop <run_id>, /grants or the "
     "web page."
@@ -224,6 +227,9 @@ class TelegramChannel:
         self.chat_id = chat_id
         self.base_url = base_url.rstrip("/")
         self.on_user_text = on_user_text
+        # 051 Task 3: /new (app.py: Orchestrator.new_session); None: the
+        # data only (the orchestrator is off)
+        self.on_new_session: Callable[[], Awaitable[Any]] | None = None
         self.min_interval = min_interval
         self._sleep = sleep
         self._monotonic = monotonic
@@ -1403,9 +1409,84 @@ class TelegramChannel:
         elif name == "/digest":
             reply = self._digest_text(self._now() - DIGEST_WINDOW)
         # end P1 Task 10
+        # 051 Task 3: a new chat session (spec §5)
+        elif name == "/new":
+            if self.on_new_session is not None:
+                await self.on_new_session()
+            else:
+                from switchboard.core import chat_sessions
+
+                chat_sessions.new(self.core)
+            reply = NEW_SESSION_TEXT
+        # end 051 Task 3
+        # 034 Task 4: the gate checklist; `/gate <id> pass|fail [link] [note]`
+        elif name == "/gate":
+            reply = self._gate(arg)
+        # end 034 Task 4
+        # 052 Task 4: crew's drain and stop-all, as the operator via Telegram
+        elif name in ("/drain", "/undrain", "/stopall"):
+            reply = await self._crew(name, arg)
+        # end 052 Task 4
         else:
             reply = HELP
         self._reply(reply)  # Pair Task 3
+
+    # 052 Task 4
+    async def _crew(self, name: str, arg: str) -> str:
+        """`/drain [reason]`, `/undrain`, `/stopall` (interrupts every running
+        run) and `/stopall off`: crew's line, or why not."""
+        from switchboard.core.crew_link import CrewControlError
+
+        link = self.manager.crew
+        if link is None:
+            return "crew is off (crew.enabled: false)."
+        if name == "/drain":
+            action, reason = "drain", arg or None
+        elif name == "/undrain":
+            action, reason = "undrain", None
+        elif arg.lower() == "off":
+            action, reason = "stop_all_off", None
+        elif arg:
+            return "Use /stopall (interrupts every run) or /stopall off."
+        else:
+            action, reason = "stop_all", None
+        try:
+            text = await link.control(
+                action, by="operator", via="telegram", reason=reason,
+                manager=self.manager,
+            )  # fmt: skip
+        except CrewControlError as exc:
+            return f"Not done: {exc}."
+        return text
+
+    # end 052 Task 4
+
+    # 034 Task 4
+    def _gate(self, arg: str) -> str:
+        """`/gate`: the checklist (`gate.text`, the CLI's form). With an id
+        and pass or fail, a result recorded as the operator via Telegram:
+        an http(s) word after the result is the evidence link, the rest the
+        note."""
+        from switchboard.core import gate
+
+        if not arg:
+            return f"{gate.text(self.core)}\n{gate.RECORD_HINT}"
+        check, _, rest = arg.partition(" ")
+        result, _, rest = rest.strip().partition(" ")
+        link, note = None, rest.strip()
+        first, _, after = note.partition(" ")
+        if first.lower().startswith(("http://", "https://")):
+            link, note = first, after.strip()
+        try:
+            r = gate.record(
+                self.core, check, result, note=note, evidence_url=link,
+                by="operator", via="telegram",
+            )  # fmt: skip
+        except gate.GateError as exc:
+            return f"Not recorded: {exc}.\n{gate.RECORD_HINT}"
+        return f"Recorded {r.check_id}: {r.result}.\n{gate.text(self.core)}"
+
+    # end 034 Task 4
 
     # P2c Task 5
     def _post_proposal(self, helper_id: str) -> None:
@@ -1557,7 +1638,7 @@ class TelegramChannel:
         if before.status in ("done", "stopped"):
             return f"Run {run_id} is already stopped."
         try:
-            run = await self.manager.stop(run_id)
+            run = await self.manager.stop(run_id, by="operator")
         except NotFound:
             return f"No run {run_id}."
         except Exception:

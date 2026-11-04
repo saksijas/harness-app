@@ -1,0 +1,72 @@
+{
+  "worlds": {
+    "cap": [
+      {
+        "options": [
+          "Fix it on GitHub myself",
+          "Merge with the open threads",
+          "Stop the task"
+        ],
+        "question": "Review rounds on PR #1 are used up with 1 open thread(s) (https://github.com/octo/app/pull/1): #1 app/login.py:2. What now?",
+        "step": "7 the round cap gives one operator question"
+      }
+    ],
+    "conversation": [
+      {
+        "inline": [
+          "app/login.py:2",
+          "app/login.py:1"
+        ],
+        "step": "1 two findings posted inline",
+        "verdict": "verdict: changes at sha1"
+      },
+      {
+        "reviews": 1,
+        "step": "2 re-posting at the same SHA posts nothing"
+      },
+      {
+        "reviewer_is_same": true,
+        "step": "3 two deltas, one recheck to the same reviewer"
+      },
+      {
+        "step": "4 one thread resolved, one follow-up",
+        "threads": [
+          true,
+          false
+        ],
+        "verdict": "verdict: changes at sha2"
+      },
+      {
+        "rounds": [
+          [
+            1,
+            "changes",
+            "done"
+          ],
+          [
+            2,
+            "changes",
+            "done"
+          ],
+          [
+            3,
+            "approve",
+            "approved"
+          ]
+        ],
+        "step": "5 approve at the new head",
+        "verdict": "verdict: approve at sha3"
+      },
+      {
+        "finish": "not finished: 1 review finding(s) are open on PR #1 (round 3, builder): wait for the builder's answers and the recheck",
+        "step": "6 the operator's comment is finding #3; finish waits"
+      }
+    ],
+    "off": [
+      {
+        "said": "reported to the orchestrator",
+        "step": "8 flag off: nothing posted or stored"
+      }
+    ]
+  }
+}

@@ -3,7 +3,7 @@
 // connect flow), MCP servers and a link to Accounts. Every name, slug and
 // detail comes from the server and is shown as React text.
 import { Link } from "react-router";
-import { useIntegrations, useQuestionRouting } from "../../api/queries";
+import { useIntegrations, useMcpInstalls, useQuestionRouting } from "../../api/queries";
 import type { Integrations as IntegrationsData } from "../../api/types";
 import { GitHubIssuesCard } from "../../components/GitHubIssuesCard"; // P2b Task 10
 import { GithubLogin } from "../../components/GithubLogin"; // M3c github login
@@ -123,6 +123,44 @@ function ConnectorsTable({ rows }: { rows: IntegrationsData["connectors"] | unde
 }
 // end Connectors Task 8
 
+// 049 Task 10: MCP servers installed from chat, per scope.
+function InstalledMcp() {
+  const q = useMcpInstalls("active");
+  const rows = q.data?.installs ?? [];
+  return (
+    <section aria-labelledby="installed-mcp-heading" className="mcp-status">
+      <h2 id="installed-mcp-heading">Installed from chat</h2>
+      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Installed servers could not be read: " />}
+      {rows.length === 0 ? (
+        <p className="muted">No MCP server is installed from chat. Ask the orchestrator to install one.</p>
+      ) : (
+        <table className="integrations-table small" aria-label="Servers installed from chat">
+          <thead>
+            <tr>
+              <th scope="col">Server</th>
+              <th scope="col">Loads in</th>
+              <th scope="col">Tools</th>
+              <th scope="col">Since</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td data-label="Server">{r.name}</td>
+                <td data-label="Loads in">{r.scope_label}</td>
+                <td data-label="Tools">{r.tools?.length ?? 0}</td>
+                <td data-label="Since">{ago(r.created_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="muted small">To remove one, ask the orchestrator in chat; you approve it on the card.</p>
+    </section>
+  );
+}
+// end 049 Task 10
+
 // orchestrator first: workers' questions the orchestrator answered versus
 // the ones that reached the operator.
 function QuestionRouting() {
@@ -175,6 +213,7 @@ export function Integrations() {
         <h2 id="mcp-heading">MCP servers</h2>
         {data && <McpTable rows={data.mcp} />}
       </section>
+      <InstalledMcp /> {/* 049 Task 10 */}
       {/* Connectors Task 8 */}
       <section aria-labelledby="connectors-heading" className="connectors-status">
         <h2 id="connectors-heading">Subscription connectors</h2>

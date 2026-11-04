@@ -3,6 +3,7 @@ from typing import Any, Literal
 
 from switchboard.runtimes import worker_tools  # Pair Task 6
 from switchboard.runtimes.base import (  # M4R Task 1: UsageSample
+    ContextUse,  # 030
     RunSpec,
     RuntimeCallbacks,
     UsageSample,
@@ -115,6 +116,18 @@ class FakeRuntime:
         assert self.callbacks
         await self.callbacks.activity(run_id)
         await self.callbacks.usage(run_id, sample)
+
+    # 030
+    async def report_context(
+        self, run_id: str, used_tokens: int, window_tokens: int
+    ) -> None:
+        """A model call's context use (Claude AssistantMessage usage, Codex
+        tokenUsage `last`)."""
+        assert self.callbacks
+        await self.callbacks.activity(run_id)
+        await self.callbacks.context_use(run_id, ContextUse(used_tokens, window_tokens))
+
+    # end 030
 
     # Pair Task 6: a pair tool call as the real runtimes make it: the same
     # checks (`worker_tools.pair_body`), then Core's answer.

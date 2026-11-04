@@ -9,7 +9,8 @@ Ways it could pass a bad PR, written before the code:
 2. a second open PR on the same head branch is not noticed;
 3. a PR whose head is behind the local HEAD (not pushed) is accepted;
 4. a PR URL of another repository is accepted;
-5. a failed read counts as success.
+5. a failed read counts as success;
+6. (stacked PRs) a stack PR on another base than the one recorded.
 """
 
 import re
@@ -50,6 +51,7 @@ async def verify_pr(
     head_sha: str,
     pr_url: str,
     draft: bool | None = None,
+    base: str | None = None,  # stacked PRs: the recorded base, when given
 ) -> PrCheck:
     m = _URL.match(pr_url)
     if not m or m.group(1).lower() != repo_slug.lower():
@@ -64,6 +66,8 @@ async def verify_pr(
         return _bad(f"could not read the PR at {pr_url} ({exc.kind}); try again")
     if pr.head_ref != branch:
         return _bad(f"head is {pr.head_ref}, not {branch}")
+    if base is not None and pr.base_ref != base:  # stacked PRs
+        return _bad(f"base is {pr.base_ref}, not {base}")
     if pr.is_cross_repository is None:
         return _bad("could not tell whether the PR head is on a fork")
     if pr.is_cross_repository:

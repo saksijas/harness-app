@@ -86,3 +86,30 @@ test("no connectors: a plain line, also from a server without the field", async 
   renderPage(<Integrations />);
   expect(await screen.findByText(/No subscription connectors are listed/)).toBeInTheDocument();
 });
+
+// 049 Task 10: ways the installed list can fail, written first: 1. a name
+// rendered as HTML; 2. the scope missing; 3. no hint to remove in chat.
+test("servers installed from chat are listed per scope", async () => {
+  mockApi({
+    "GET /api/integrations": () => json(DATA),
+    "GET /api/github": () => json({ configured: true, signed_in: true, login: "octo", fix: null }),
+    "GET /api/mcp-installs": () =>
+      json({
+        installs: [
+          {
+            id: "mi_1", scope: "@jam:app", scope_label: "jams on app", name: `sentry${HOSTILE}`,
+            action: "install", transport: "http", command: null, args: [], url: "https://mcp.sentry.dev/mcp",
+            env_keys: [], header_keys: ["Authorization"], filled_keys: ["Authorization"], package: null,
+            state: "active", tools: [{ name: "search", read_only: true }], error: null, diff: null,
+            created_at: "2026-11-03T10:00:00+00:00",
+          },
+        ],
+      }),
+  });
+  renderPage(<Integrations />);
+  const table = await screen.findByRole("table", { name: "Servers installed from chat" });
+  expect(table.querySelector("img")).toBeNull();
+  expect(table).toHaveTextContent(`sentry${HOSTILE}`);
+  expect(table).toHaveTextContent("jams on app");
+  expect(screen.getByText(/ask the orchestrator in chat/)).toBeInTheDocument();
+});

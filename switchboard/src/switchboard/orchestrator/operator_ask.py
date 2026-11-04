@@ -5,6 +5,7 @@ a publish, without the plan approval). Each is audited by `record_tx` with
 the operator's exact stored message beside it. Any other wake keeps its tap.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from switchboard import attention_store
@@ -26,6 +27,7 @@ def record_tx(
     action: str,
     task_id: str | None,
     detail: dict[str, Any],
+    redact: Sequence[str] = (),
 ) -> str:
     """Inside core.tx(): one `operator_ask.acted` event with the action, its
     task (None: the orchestrator's own), `detail`, the message id and the
@@ -40,10 +42,15 @@ def record_tx(
             f"not the operator's message (this wake: {wake.kind or 'none'})"
         )
     message = core.get_message(wake.message_id)  # NotFound: not stored
+    text = message.text
+    # 049 Task 7: a value the operator pasted (an MCP snippet's env) never
+    # reaches the event log, even through the audit's verbatim copy.
+    for value in sorted({v for v in redact if v and len(v) >= 4}, key=len)[::-1]:
+        text = text.replace(value, "[redacted]")
     subject = ("task", task_id) if task_id else ("orchestrator", "orchestrator")
     core._event(
         *subject, ACTED, action=action, task_id=task_id, detail=detail,
-        message_id=message.id, message_text=message.text,
+        message_id=message.id, message_text=text,
     )  # fmt: skip
     event_id = str(core.conn.execute("SELECT last_insert_rowid()").fetchone()[0])
     if task_id:
@@ -60,7 +67,10 @@ def record(
     action: str,
     task_id: str | None,
     detail: dict[str, Any],
+    redact: Sequence[str] = (),
 ) -> str:
     """`record_tx` in its own transaction (callers outside Core's writers)."""
     with core.tx():
-        return record_tx(core, wake, action=action, task_id=task_id, detail=detail)
+        return record_tx(
+            core, wake, action=action, task_id=task_id, detail=detail, redact=redact
+        )

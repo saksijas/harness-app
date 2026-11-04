@@ -267,6 +267,23 @@ servers you pinned with `switchboard repo mcp-pin <alias>` load, after a check o
 definition and command file at every start (see [Security](#security)). MCP tool calls
 are never auto-allowed.
 
+<!-- 049 Task 12 -->
+**Install an MCP server from chat (049).** Ask the orchestrator ("install the Sentry MCP
+for the jam on app"): its `install_mcp` tool drafts the server from a URL, an absolute
+command, a pasted `.mcp.json` snippet (its values are dropped; rotate a secret you pasted)
+or an npm/PyPI package (an `npx`/`uvx` line becomes one: Core installs it with
+`--ignore-scripts` / wheels only under `<state_dir>/mcp-packages/` at an exact version and
+pins the binary). Only your own message starts one, and it must name the server, its host or
+its package. A card in Chat shows what will run, one password field per env or header key and
+the tools Core's probe listed; **Approve** pins it (`mcp_pins`, under `@orchestrator`,
+`@jam:<alias>` or `@builders:<alias>`) and the scope's next Claude session loads it, checked
+against the pin at every open. Read-only tools (`readOnlyHint`) run unasked, every other tool
+asks. Values live in a 0600 file per install, never in chat, the database, events or the API.
+`remove_mcp` drafts a removal on the same card; Settings → Integrations lists what is
+installed and `switchboard doctor` checks it (`mcp installs`). Claude only (a Codex run gets a
+note); OAuth servers are not supported yet. Migration 33.
+<!-- end 049 Task 12 -->
+
 **Plugins** come only from the operator-owned `plugin_dir` (`switchboard.yaml`; Claude
 only, loaded with `--plugin-dir`). A plugin is rejected if it has `hooks/`, `.mcp.json`
 or a root `settings.json`, if its `plugin.json` declares `hooks`, `mcpServers` or
@@ -1119,6 +1136,7 @@ them first.
 compose:
   enabled: null    # null: on for a laptop, off for a server; true is refused when worker_user is set
   intake: true     # with enabled: Linear, GitHub issues and Improve start composed tasks
+  context_handoff_percent: 60  # 030: a build agent past this share of its window hands off; 0 off, at most 95
 ```
 <!-- end 031 Task 1 -->
 <!-- 031 Task 10 -->
@@ -1224,6 +1242,23 @@ only the Linear notices that need you (see [Linear intake](#linear-intake-m4l), 
 reaches Telegram"). M4b adds one message when a stack review finishes ("ready" or
 "stale") and the stack questions that block it (see [Stack review](#stack-review-m4b)).
 
+034 adds `/gate`: the gate checklist (k/n, each check's newest result, the interrupts of the
+last 7 days). `/gate <id> pass|fail [link] [note]` records a result as you (a pass needs
+the link). The same checklist is Home's Gate tab and `switchboard gate`; see
+HOW-IT-WORKS §5f.
+
+052 adds crew's controls, when `crew.enabled` is on: `/drain [reason]` (nothing new starts),
+`/undrain`, `/stopall` (every running run is interrupted; nothing starts) and `/stopall off`.
+The same controls and crew's captain queue are Home's Fleet section; see HOW-IT-WORKS §5g.
+
+054 (with `crew.enabled` on) adds Home's Scorecard tile (the day's gate k/n, fix rounds,
+findings, restacks, stops, interrupts, tokens per merged PR, time to merge), sent to crew each
+night at 22:30 UTC, and Settings → Advanced → Knobs, which lists the defaults crew may tune
+within bounds, with crew's latest trial and a Pin (crew's own pin) to keep one fixed. At start
+Switchboard registers `docs/protocol/protocol.yaml` with crew, so crew's learner can propose
+edits to those rule files. Its PRs (label `crew:proposal`) are labelled `protocol` and get one
+eval comment. Switchboard never merges them. It needs crew 0.1.2 or later. See HOW-IT-WORKS §5h.
+
 ## Dashboard
 
 The dashboard (`/app/`; `/` redirects there once it is built) follows the device's light or
@@ -1264,6 +1299,41 @@ Nothing puts a raw id in primary text; ids live under **Details**.
   - **Done** waits out a 5-second **Undo** before it closes the task (leaving the page sends it
     at once); a delivery already closed when its PR opened moves to *Done* at once, with Undo.
   - By touch, swipe a row right to open it and left to snooze it for an hour.
+<!-- 056 -->
+- **Agents > Spend** (`/app/agents/spend`): who burned what today or this week (UTC): totals,
+  the top spenders with their agent and task links, by role, by account and the last 7 days.
+  Home's **Spend** card shows today and the week against `budget.daily_usd` /
+  `budget.weekly_usd` (off by default; crossing one drains crew, or holds new starts with crew
+  off, until you **Lift** it) and the **Budget mode** switch (frugal, normal, wild). API:
+  `GET /api/spend`, `GET /api/spend/controls`, `POST /api/spend/mode`, `POST /api/spend/lift`.
+<!-- end 056 -->
+<!-- 048 -->
+- **Agents > All agents** (`/app/agents`): every agent Switchboard started. That means runs, and
+  the agent sessions that are not runs: orchestrator turns, asks, and (folded under *Short runs*)
+  the PR judge and the labeller. Live agents come first, and role, repo and state filters are kept
+  in the URL. `/app/agents/<id>` shows one agent's transcript, the asks about it and a composer.
+  **Ask** (the default) answers a side question in its own session and never interrupts the
+  agent. **Steer** messages a live run, after a confirm. API: `GET /api/agents`,
+  `GET /api/agents/{id}`, `GET /api/agents/{id}/transcript` (+ `/stream`, `/{seq}/body`),
+  `POST /api/agents/{id}/ask`, `GET /api/agents/{id}/asks`. In `switchboard.yaml`,
+  `agents.ask_model` (default `claude-sonnet-5-5`) is the Ask model and `agents.ask_per_day`
+  (default 40) caps asks across all agents per UTC day. Settings > General > **Chat look** picks
+  Auto (terminal on a desktop, hybrid on a phone), Terminal or Hybrid for this device. See
+  [HOW-IT-WORKS §5d](../HOW-IT-WORKS.md#5d-agents-every-agent-ask-and-the-terminal-look).
+<!-- end 048 -->
+<!-- 050 -->
+- **The task card**: every task page (and the agent view of a run) opens with what is going on,
+  in Core's words: doing now, done so far, and why it stopped (the error in plain words, the
+  failing command and its exit code, who stopped or paused it). **Explain** adds a model summary.
+  **Retry** reruns the failed part on the same branch (a composed task's failed agent is
+  respawned), at most `tasks.retry_limit` (default 3) times per task. **Resume** continues a
+  stopped or paused task. **Start over** makes a new attempt from fresh main, keeping the approved
+  plan by default, cancels the old task and closes its open PRs with a link to the new one. API:
+  `GET /api/tasks/{id}/situation`, `POST /api/tasks/{id}/retry`, `/resume`, `/start-over`,
+  `POST /api/agents/{id}/explain`; orchestrator tools `retry_task`, `resume_task`,
+  `start_over_task` (on your own message only). See
+  [HOW-IT-WORKS §5e](../HOW-IT-WORKS.md#5e-every-task-explains-itself-retry-resume-start-over).
+<!-- end 050 -->
 - **Chat** (`/app/chat`): the orchestrator conversation, Telegram and dashboard messages alike;
   "Load older" pages back.
   - A **crew row** (phones) or **crew panel** (laptop) shows every agent as an avatar with a
@@ -1429,7 +1499,7 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`) and `hooks.events` (operator event hooks); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`; 056: `daily_usd`, `weekly_usd`, `frugal_model`; and top-level `budget_mode`) and `hooks.events` (operator event hooks); 055: `review:` (`github_conversation`, off by default, and `github_rounds`, 3); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
 | `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
@@ -1496,6 +1566,9 @@ switchboard workflow executor WF_ID python          # move a LangGraph workflow 
 switchboard grants list [--json]                    # permission grants in force and waiting proposals (yolo mode; as the daemon user)
 switchboard grants add --repo ALIAS|* [--roles *|LIST] [--kinds *|LIST] [--minutes N] [--reason TEXT]  # run without asking
 switchboard grants revoke GRANT_ID                  # ask again
+switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
+switchboard scorecard [--day YYYY-MM-DD] [--json]   # 054: one UTC day's scorecard and the metrics crew gets (read-only)
+switchboard spend [--day|--week] [--json]           # 056: token spend by agent, role, task and account (read-only)
 switchboard github login|status|logout [--daemon-user USER] [--yes]  # the daemon's gh login (M3c; logout needs --yes)
 switchboard github issues status                    # GitHub issues intake (Phase 2b; off by default)
 switchboard pr watch PR | list [--all] | stop|rewatch|check WATCH_ID  # the PR watcher (Phase 2a; PR is a URL or owner/repo#12)

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router"; // workspace Task 6: file links keep the app's base path
 import { fileHref, findFileRefs } from "./fileLinks";
 
 /** A text-only Markdown renderer for agent, operator and plan text
@@ -17,7 +18,8 @@ import { fileHref, findFileRefs } from "./fileLinks";
  * from `path:line` references to the worktree's file view (lib/fileLinks).
  *
  * `headings`: "page" (default) renders `#` as h3 and down, under the page's
- * own headings; "real" (the transcript) keeps the levels from h2 down. */
+ * own headings; "real" (the transcript) keeps the outline one level down
+ * (`#` is h2, `##` h3). */
 export function Markdown({
   text,
   headings = "page",
@@ -240,7 +242,9 @@ function render(blocks: Block[], ctx: Ctx): ReactNode[] {
   return blocks.map((b, n) => {
     switch (b.kind) {
       case "heading": {
-        const level = ctx.headings === "real" ? Math.max(2, b.level) : Math.min(6, b.level + 2);
+        // 053: "real" moves every level down one (under the page's h1), so
+        // `#` and `##` stay two levels, not both h2
+        const level = Math.min(6, b.level + (ctx.headings === "real" ? 1 : 2));
         const Tag = `h${level}` as "h2" | "h3" | "h4" | "h5" | "h6";
         return <Tag key={n}>{inline(b.text, ctx)}</Tag>;
       }
@@ -254,7 +258,9 @@ function render(blocks: Block[], ctx: Ctx): ReactNode[] {
         );
       case "diagram":
         return (
-          <pre key={n} className="md-diagram">
+          // 053: a block that scrolls sideways takes focus, so a keyboard can
+          // scroll it (axe scrollable-region-focusable)
+          <pre key={n} className="md-diagram" tabIndex={0} role="region" aria-label="Diagram">
             {b.lines.join("\n")}
           </pre>
         );
@@ -264,7 +270,7 @@ function render(blocks: Block[], ctx: Ctx): ReactNode[] {
         return <blockquote key={n}>{render(b.blocks, ctx)}</blockquote>;
       case "table":
         return (
-          <div key={n} className="md-table">
+          <div key={n} className="md-table" tabIndex={0} role="region" aria-label="Table">
             <table>
               <thead>
                 <tr>
@@ -339,9 +345,9 @@ function inline(text: string, ctx: Ctx): ReactNode[] {
       const whole = ref.length === 1 && ref[0]!.start === 0 && ref[0]!.end === code.length;
       out.push(
         whole ? (
-          <a key={n++} href={fileHref(ctx.task!, ref[0]!)}>
+          <Link key={n++} to={fileHref(ctx.task!, ref[0]!)}>
             <code>{code}</code>
-          </a>
+          </Link>
         ) : (
           <code key={n++}>{code}</code>
         ),
@@ -377,9 +383,9 @@ function plain(text: string, ctx: Ctx, key: string): ReactNode[] {
   refs.forEach((ref, k) => {
     if (ref.start > last) out.push(text.slice(last, ref.start));
     out.push(
-      <a key={`${key}-${k}`} href={fileHref(ctx.task!, ref)}>
+      <Link key={`${key}-${k}`} to={fileHref(ctx.task!, ref)}>
         {text.slice(ref.start, ref.end)}
-      </a>,
+      </Link>,
     );
     last = ref.end;
   });

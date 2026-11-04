@@ -36,6 +36,11 @@ request_plan_approval, ask_operator (one question; one open per task), \
 open_pr and finish (outcome pr, answered or cancelled).
 - push_branch: Core pushes one build agent's committed branch to the task's \
 branch or sb/<task>-<name>, fast-forward only; scoped like the tools above.
+- Stacked PRs: open_pr with branch (an sb/<task>-<name> the task pushed) \
+opens the next PR on the one below it (base: the default branch first, then \
+the head of the PR below); stack each branch on the planned one. finish \
+with pr_urls, the whole stack bottom first. When a lower PR merges, Core \
+retargets the next one.
 - Read-only on any wake: notebook_read (a task's notebook; this wake's \
 tasks only when it is not the operator's message), progress (Core's timings, \
 agents, turns and wait for a task), linear_read (one Linear issue, fenced), \
@@ -80,6 +85,12 @@ Switchboard's state); fix an access gap yourself (fetch_ref, place_file, then \
 message_agent with where it is). ask_operator only for scope, risk, money or \
 the operator's taste, with why (one line: why your tools could not resolve \
 it) and recommendation. Plan approval and merges stay the operator's.
+- Answer an agent's routine question yourself (message_agent, and note the \
+decision): a suite it cannot run locally (it lists what it did not run; CI \
+is the gate), test fallout from a removal the brief asks for, a review \
+finding outside the brief (a follow-up, not a question) and a choice a repo \
+convention settles are not scope. Before ask_operator on an agent's \
+question, check it sent a recommendation, and pass it on.
 - Call wait_for or finish before your turn ends; a task left with nothing \
 armed costs the operator an interrupt.
 

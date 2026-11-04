@@ -1,0 +1,32 @@
+// 056 Task 6: Spend (`/agents/spend`) is the second tab.
+// nav reorganize: Agents is one place with tabs. 048 Task 5 (plan P1): All
+// agents is the first tab (`/agents`, and an agent's view `/agents/:id`). Every task, run, stack
+// review, session, worktree and issue page renders inside this layout, so
+// old links keep working and the tabs stay in reach.
+import { Outlet, useLocation } from "react-router";
+import { SectionTabs } from "../components/SectionTabs";
+
+export function AgentsLayout() {
+  const { pathname } = useLocation();
+  const workspace = /^\/workspace(\/|$)/.test(pathname);
+  const worktrees = /^\/worktrees(\/|$)/.test(pathname);
+  const issues = /^\/issues(\/|$)/.test(pathname);
+  const spend = /^\/agents\/spend(\/|$)/.test(pathname); // 056 Task 6
+  const all = !spend && /^\/agents(\/|$)/.test(pathname); // 048 Task 5
+  return (
+    <>
+      <SectionTabs
+        label="Agents sections"
+        tabs={[
+          { to: "/agents", label: "All agents", active: all }, // 048 Task 5
+          { to: "/agents/spend", label: "Spend", active: spend }, // 056 Task 6
+          { to: "/tasks", label: "Tasks", active: !all && !spend && !workspace && !worktrees && !issues },
+          { to: "/workspace", label: "Sessions", active: workspace },
+          { to: "/worktrees", label: "Worktrees", active: worktrees },
+          { to: "/issues", label: "Issues", active: issues },
+        ]}
+      />
+      <Outlet />
+    </>
+  );
+}

@@ -30,7 +30,10 @@ from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
 from switchboard.config import Config
 from switchboard.core import account_state as st
-from switchboard.core import capacity  # 031 Task 6 fix
+from switchboard.core import (
+    capacity,  # 031 Task 6 fix
+    knobs,  # 054 Task 2
+)
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Run  # 031 Task 6 fix
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
@@ -97,6 +100,16 @@ RULES = (
     ".switchboard/fetched/ in your checkout."
     # end orchestrator first
 )
+# builders decide (spec 2026-11-02): which choices are the agent's own
+DECIDE = (
+    "Decide routine choices yourself (tests you cannot run, test fallout "
+    "from a change the brief asks for, findings outside the brief, repo "
+    "conventions) and record each under Decisions in your report. Ask the "
+    "orchestrator only for scope, risk, money or taste, with your "
+    "recommendation and what you will do meanwhile."
+)
+RULES = f"{RULES} {DECIDE}"
+# end builders decide
 
 
 def scratch_dir(config: Config, agent_id: str) -> Path:
@@ -199,6 +212,71 @@ async def spawn(
     return records.agent(core, child)
 
 
+# 050 Task 4 (spec §6 Retry, plan Q6): a failed agent's Retry.
+RESPAWN_NOTE = "[Core] The previous agent ({id}) failed: {why}"
+
+
+def _limited(core: Core, alias: str) -> bool:
+    """The account is disabled, unusable or cooling down now."""
+    try:
+        state = st.get_state(core, alias)
+    except Exception:
+        return True
+    if state.disabled or not state.usable:
+        return True
+    now = st.utc_iso(core.clock())
+    return bool(state.cooldown_until and state.cooldown_until > now)
+
+
+def _branch_ref(repo: Any, agent: Agent) -> str | None:
+    """`sb/<agent id>` when that branch exists in `repo` (blocking git: run
+    it in a thread), else the agent's own start (`checkout_ref`)."""
+    from switchboard.core import worktrees
+
+    if agent.branch and repo is not None:
+        try:
+            if worktrees.branch_head(repo, agent.branch):
+                return agent.branch
+        except Exception:
+            log.info("agent %s: branch %s not read", agent.agent_id, agent.branch)
+    return agent.checkout_ref
+
+
+async def respawn(
+    manager: Any, core: Core, config: Config, agent_id: str, *, why: str
+) -> Agent:
+    """A new agent in place of the ended agent `agent_id`: the same
+    capability, runtime and brief, the brief followed by Core's note of why
+    the previous one failed (RESPAWN_NOTE; the old brief is cut so the whole
+    fits BRIEF_MAX). Its account is the old one unless that one is limited
+    (capacity picks then); its checkout is the old agent's branch when it
+    exists, else its start. ValueError: a live agent, or `spawn`'s own."""
+    import asyncio
+
+    old = records.agent(core, agent_id)  # NotFound
+    if old.state not in records.ENDED_STATES:
+        raise ValueError(f"agent {agent_id} is still {old.state}")
+    note = RESPAWN_NOTE.format(id=agent_id, why=" ".join(why.split()))[:1000]
+    room = BRIEF_MAX - len(note) - 2
+    brief = (core.get_task(agent_id).body or "")[:room].rstrip()
+    brief = f"{brief}\n\n{note}" if brief else note
+    account = old.account if old.account and not _limited(core, old.account) else None
+    ref = None
+    if old.capability != "research":
+        try:
+            repo = config.repo(core.get_task(old.task_id).repo)
+        except KeyError:
+            repo = None
+        ref = await asyncio.to_thread(_branch_ref, repo, old)
+    return await spawn(
+        manager, core, config, old.task_id, brief=brief, runtime=old.runtime,
+        capability=old.capability, account=account, checkout_ref=ref,
+    )  # fmt: skip
+
+
+# end 050 Task 4
+
+
 def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
@@ -228,13 +306,19 @@ async def message(
     agent_id: str,
     text: str,
     mode: Literal["queue", "interrupt"] = "queue",
+    *,
+    # workspace Task 7: the dashboard's composer sends as the operator
+    source: Literal["orchestrator", "operator"] = "orchestrator",
 ) -> None:
     """The orchestrator's message to the agent's current run (source
     "orchestrator", fenced as `orchestrator_note`); `interrupt` stops its
     turn first. A queued agent gets it as its first prompt's postscript; one
     whose run is opening its session right now gets it held, then in that
     first prompt or right after the session opens (RunManager.
-    hold_agent_note). ValueError for an agent that has stopped."""
+    hold_agent_note). ValueError for an agent that has stopped.
+    workspace Task 7: `source="operator"` (the dashboard's composer) goes to
+    an open run as the operator's own message, unfenced; queued or held, it
+    is a note as the orchestrator's are."""
     agent = records.agent(core, agent_id)  # NotFound
     if agent.state in records.ENDED_STATES:
         raise ValueError(AGENT_STOPPED.format(id=agent_id))
@@ -252,26 +336,35 @@ async def message(
     if mode == "interrupt":
         with contextlib.suppress(RunClosed):  # an idle run has no turn to stop
             await manager.interrupt(agent.run_id)
+    # workspace Task 7: the operator's message is their own, not a note
+    if source == "operator":
+        await manager.send(agent.run_id, text, mode, source="operator")
+        return
+    # end workspace Task 7
     await manager.send(
         agent.run_id, fence(NOTE_LABEL, text), mode, source="orchestrator"
     )
 
 
-async def stop(manager: Any, core: Core, agent_id: str) -> None:
+async def stop(
+    manager: Any, core: Core, agent_id: str, *, by: str = "core"
+) -> None:
     """Stop the agent's run, or take it off the queue; its child closes
     (its workspace released) and its state is `stopped`, with a Core line.
-    An agent that has ended already is left as it is."""
+    An agent that has ended already is left as it is. 050 Task 1: `by` is
+    recorded on the run's stop."""
     agent = records.agent(core, agent_id)  # NotFound
     if agent.state in records.ENDED_STATES:
         return
-    await _end(manager, core, manager.config, agent, "Stopped")
+    await _end(manager, core, manager.config, agent, "Stopped", by=by)
 
 
 async def _end(
-    manager: Any, core: Core, config: Config, agent: Agent, why: str
-) -> None:
+    manager: Any, core: Core, config: Config, agent: Agent, why: str,
+    *, by: str = "core",
+) -> None:  # fmt: skip
     if core.get_task(agent.agent_id).status not in publish.CLOSED:
-        await manager.close_task(agent.agent_id, "cancelled")
+        await manager.close_task(agent.agent_id, "cancelled", by=by)
     shutil.rmtree(scratch_dir(config, agent.agent_id), ignore_errors=True)
     line = (
         f"Stopped {agent.agent_id}"
@@ -331,6 +424,12 @@ class ComposeAgentHandler:
                     )
             else:
                 notebook.summary_tx(core, agent.task_id, agent.agent_id, body["text"])
+        # 055 Task 5: with the review conversation on, Core posts it on the PR
+        if name == worker_tools.VERDICT_TOOL:
+            from switchboard.review_gh import flow as review_flow
+
+            return REPORTED + await review_flow.on_verdict(core, agent, body)
+        # end 055 Task 5
         return REPORTED
 
     async def on_idle(self, run_id: str) -> bool:
@@ -362,6 +461,12 @@ class ComposeAgentHandler:
         if (waker := getattr(self.manager, "compose_waker", None)) is not None:
             waker.agent_state_changed(agent.task_id, agent.agent_id)
         # end 031 Task 7
+        # 055 Task 5: a builder's turn ended, maybe with its answers on GitHub
+        if agent.capability == "build":
+            from switchboard.review_gh import flow as review_flow
+
+            await review_flow.advance(core, agent.task_id)
+        # end 055 Task 5
         return False
 
     # 031 Task 7 (B-R11, F11, F15): RunManager.failed (a second crash, or any
@@ -432,7 +537,8 @@ class Held:
 def room_for(core: Core, config: Config, run: Run) -> bool:
     """A turn of `run` may start now: a free run slot (max_concurrent_runs)
     and its account under its max_runs, by capacity's own count."""
-    if not capacity.has_global_slot(core, config.settings.max_concurrent_runs):
+    slots = knobs.value(core, config.settings, "max_concurrent_runs")  # 054 Task 2
+    if not capacity.has_global_slot(core, slots):
         return False
     account = next((a for a in config.accounts if a.alias == run.account), None)
     if account is None:

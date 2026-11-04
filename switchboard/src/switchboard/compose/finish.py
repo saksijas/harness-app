@@ -5,7 +5,10 @@ B-R30). Three outcomes:
   GitHub tip, then `verify_pr` (that branch, that head, not a draft, not a
   fork, no second PR; the task's own PR when it has one). One `pr.ready`
   interrupt with Core's notice; the task closes `done` and the PR watch
-  starts, which later raises `pr.merged`;
+  starts, which later raises `pr.merged`. A task with a stack of PRs
+  (stacked PRs) finishes with `pr_urls`, exactly its stack bottom first:
+  each PR checked so at its own head and recorded base, one notice listing
+  them, one watch each;
 - `answered`: a task that needed no PR. Refused while an agent is live (stop
   them first); one Unread `compose.answered_done`; the task closes `done`;
 - `cancelled`: the task closes `cancelled`. A pending question of the task
@@ -65,6 +68,7 @@ async def finish(
     task_id: str,
     outcome: str,
     pr_url: str | None,
+    pr_urls: list[str] | None = None,  # stacked PRs
 ) -> str:
     """End the task with `outcome` (see the module docstring); the plain
     result. Refused; ValueError for a bad outcome or a missing pr_url."""
@@ -100,7 +104,7 @@ async def finish(
             core._event("task", task_id, "compose.finished", outcome="cancelled")
         await complete(engine, task_id)
         return "finished: cancelled"
-    return await _finish_pr(engine, core, config, runner, wake, c, pr_url)
+    return await _finish_pr(engine, core, config, runner, wake, c, pr_url, pr_urls)
 
 
 async def _finish_pr(
@@ -111,14 +115,37 @@ async def _finish_pr(
     wake: Any,
     c: records.ComposedTask,
     pr_url: str | None,
+    pr_urls: list[str] | None = None,
 ) -> str:
     task_id = c.task_id
-    if not pr_url:
-        raise ValueError("pr_url is required with outcome pr")
+    # 055 Task 5 (D11): the review conversation's open findings first
+    from switchboard.review_gh import flow as review_flow
+
+    if (block := review_flow.finish_block(core, config, task_id)) is not None:
+        raise Refused(block)
+    # end 055 Task 5
+    # stacked PRs: `pr_urls`, bottom first, is the whole recorded stack
+    urls = list(pr_urls) if pr_urls else [pr_url] if pr_url else []
+    if not urls:
+        raise ValueError(
+            "pr_url (or pr_urls, bottom first) is required with outcome pr"
+        )
+    pr_url = urls[0]
+    stack = [p for p in records.pr_stack(core, task_id) if p.recorded]
+    if len(stack) > 1 and urls != [p.url for p in stack]:
+        listed = ", ".join(p.url for p in stack)
+        raise Refused(
+            f"not finished: task {task_id} has a stack of {len(stack)} PRs; finish "
+            f"with pr_urls, bottom first: [{listed}]"
+        )
+    if len(urls) > 1 and len(stack) <= 1:
+        raise Refused(f"not finished: task {task_id} has one PR; finish with it")
+    # end stacked PRs
     # 031 Task 12: an eval instance's PR is its capture's (F21): the same
     # checks against it, no GitHub read
     if publish.capture_for(core) is not None:
         tip, check = await publish.captured_pr(core, config, wake, c, pr_url)
+        checks = [(pr_url, tip, check)]
     else:
         try:
             _, number = gh_reads.parse_pr_url(pr_url)
@@ -129,19 +156,35 @@ async def _finish_pr(
                 f"not finished: task {task_id}'s PR is #{c.pr_number}; finish with it"
             )
         repo = publish._repo(config, core, task_id)
-        branch = str(c.branch)
-        auth, tip = await publish.checked_tip(
-            core, config, wake, task_id, repo, branch, action="finish"
-        )
-        check = await pr_verify.verify_pr(
-            gh_reads.GhReads(auth, runner), repo_slug=str(repo.github),
-            branch=branch, head_sha=tip, pr_url=pr_url, draft=False,
-        )  # fmt: skip
+        # stacked PRs: each PR at its own head and base (one PR: the branch)
+        heads = [(p.head, p.base) for p in stack] or [(str(c.branch), None)]
+        checks = []
+        for url, (branch, base) in zip(urls, heads, strict=True):
+            auth, tip = await publish.checked_tip(
+                core, config, wake, task_id, repo, branch, action="finish"
+            )
+            check = await pr_verify.verify_pr(
+                gh_reads.GhReads(auth, runner), repo_slug=str(repo.github),
+                branch=branch, head_sha=tip, pr_url=url, draft=False, base=base,
+            )  # fmt: skip
+            if not check.ok:
+                where = f" (PR {url})" if len(urls) > 1 else ""
+                raise Refused(f"not finished: {check.problem}{where}")
+            checks.append((url, tip, check))
+        # end stacked PRs
     # end 031 Task 12
+    _, tip, check = checks[0]
     if not check.ok:
         raise Refused(f"not finished: {check.problem}")
     task = core.get_task(task_id)
     text = f"PR ready for review: {task.title}\n{pr_url}"
+    extra: dict[str, Any] = {}
+    if len(checks) > 1:  # stacked PRs: one notice lists the stack in order
+        lines = "\n".join(f"{i}. {u}" for i, (u, _, _) in enumerate(checks, 1))
+        text = f"PRs ready for review, a stack (bottom first): {task.title}\n{lines}"
+        extra["stack"] = [
+            {"url": u, "number": k.number, "head_sha": s} for u, s, k in checks
+        ]
     with core.tx():
         # one PR per task: finish's own write wins against a parallel one
         if records.get(core, task_id).finished_outcome:
@@ -158,7 +201,7 @@ async def _finish_pr(
         )
         core._event(
             "task", task_id, "compose.finished", outcome="pr", url=pr_url,
-            number=check.number, head_sha=tip, notice_message_id=mid,
+            number=check.number, head_sha=tip, notice_message_id=mid, **extra,
         )  # fmt: skip
     notices.post(core, mid)
     await complete(engine, task_id)
@@ -205,8 +248,22 @@ async def complete(engine: Any, task_id: str, *, wait: bool = True) -> None:
                 log.exception("the delivered hooks of composed task %s failed", task_id)
                 return  # no watch: recover() replays it at the next start
         # end 031 Task 13
-        if outcome == "pr" and c.pr_url:
-            engine.watch_pr_of(task, c.pr_url)
+        # stacked PRs: every PR of the stack is watched
+        if outcome == "pr":
+            for url in pr_urls_of(core, c):
+                engine.watch_pr_of(task, url)
+
+
+def pr_urls_of(core: Core, c: records.ComposedTask) -> list[str]:
+    """The finished task's PRs to watch: its stack, bottom first (one PR:
+    composed_tasks.pr_url)."""
+    urls = [p.url for p in records.pr_stack(core, c.task_id) if p.recorded]
+    if not urls and c.pr_url:
+        urls = [c.pr_url]
+    return urls
+
+
+# end stacked PRs
 
 
 # 031 Task 5 correction 1 (vd_2751d66eeae0/p1)
@@ -225,6 +282,10 @@ def unfinished(core: Core) -> list[str]:
         f"     AND (a.state IN ({live}) OR k.status NOT IN ('done', 'cancelled')))"
         "   OR (c.finished_outcome = 'pr' AND c.pr_url IS NOT NULL"
         "     AND NOT EXISTS (SELECT 1 FROM pr_watches w WHERE w.task_id = c.task_id))"
+        # stacked PRs: a PR of the stack with no watch
+        "   OR (c.finished_outcome = 'pr' AND EXISTS (SELECT 1 FROM compose_prs p"
+        "     WHERE p.task_id = c.task_id AND NOT EXISTS (SELECT 1 FROM pr_watches w"
+        "     WHERE w.task_id = c.task_id AND w.number = p.number)))"
         ") ORDER BY c.task_id",
         (*OUTCOMES, *records.LIVE_STATES),
     ).fetchall()

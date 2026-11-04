@@ -34,7 +34,7 @@ not be listed) and Settings -> Integrations (the app repo reads `github:
 octo/app` through a fake gh that finds it unprotected; two MCP servers, one
 with a hostile name, pinned or committed; the default branch defines `db`).
 Pair Task 22: `POST /_test/issues_world` -> `{linked: task id}`: the Issues
-page's sources (see `seed_issues`): GitHub o/app#12 (mine), #13 (a PR), #14
+page's sources (see `seed_issues`): GitHub octo/app#12 (mine), #13 (a PR), #14
 (a hostile title), #15 (already a task) and Linear ENG-1 (mine).
 Pair Task 23: `POST /_test/worktrees_world` -> `{phone|desktop: {live, idle,
 leftover, clean}}`: per browser project, four tasks with real git worktrees
@@ -70,6 +70,59 @@ per browser project, one composed task whose build agent asked for approval
 twice (two kept plan versions, as `request_plan_approval` records them) and
 whose second plan question is pending. The v2 plan has headings, a wide
 table, a code block and hostile markup (`PLAN_V2`).
+workspace Task 5: `POST /_test/workspace_world` -> `{phone|desktop: {running,
+waiting, idle, failed, flip, <name>Run, <name>Title}}`: per browser project,
+five tasks with real git worktrees of the world's repo and one session each:
+one running (skip permissions on), one waiting on a question with an ended
+run before it, one idle whose last message is hostile, one failed, and one
+running that the spec turns idle through `POST /_test/workspace_flip
+{run_id}` (Core.set_run_status: a run.status event, as a turn end writes).
+workspace Task 6: `POST /_test/workspace_transcript_world` -> `{phone|desktop:
+{task, run, longTask, longRun}}`: per browser project, a resting task whose
+run's transcript holds a step prompt, a 300-line recap (headings, a list, a
+box diagram, file references), a Read, an Edit, a Bash call with 20 KB of
+output (served as a preview) and a closing line; and one whose run said 2000
+messages. `POST /_test/workspace_say {run_id, text}` appends an assistant
+row, as the runtime's message callback writes it.
+051 Task 4: `POST /_test/chat_sessions_world` -> `{phone|desktop: {past,
+pastTitle, older, olderTitle}}`: two past chat sessions each; cs_legacy stays
+current.
+047 Task 8: `POST /_test/jam_world` -> `{phone|desktop: {jam, jamTitle,
+jamRun, archived, archivedTitle, archivedRun, output}}`: per browser project,
+an idle jam with a few turns (hostile text in one), a published spec at v2 and
+a note, and an archived jam (rows only).
+050 Task 3: `POST /_test/situation_world` -> `{phone|desktop: {task, run,
+title}}`: per browser project, a manual task whose run failed after its
+Bash call `uv run pytest -q` exited 1, its failure question waiting.
+049 Task 12: `POST /_test/mcp_install_world` -> `{phone|desktop: {id,
+name}}`: per browser project, an orchestrator install of an https MCP
+server waiting for its `Authorization` header; the daemon's probe is a
+fake that lists `search` (read-only) and `create_issue`.
+052 Task 7: `POST /_test/crew_world` turns crew on with the fake crew
+(drained, a two-PR captain queue); `POST /_test/crew_off` turns it off.
+056 Task 7: `POST /_test/spend_world` seeds today's usage, a daily cap with
+its hold and frugal mode for Agents → Spend and Home's Spend card;
+`POST /_test/spend_off` lifts the hold, the cap and the mode.
+054 Task 7: `POST /_test/protocol_world` turns crew on with the fake crew
+for the Scorecard tile and the Knobs card; `POST /_test/protocol_off` turns
+it off.
+034 Task 7: `POST /_test/gate_world` -> `{gate: {passed, total}}`: one
+gate for both projects (the checklist is global): G1 and G2 passed, G3
+failed with a note, and interrupts on earlier days (one day over the target).
+048 Task 6: `POST /_test/agents_world` -> `{phone|desktop: {run, title, ask,
+judge}}`: per browser project, an idle build run with a transcript, an
+answered ask about it and a short PR-judge session (rows only).
+workspace Task 7: `POST /_test/workspace_control_world` -> `{phone|desktop:
+{composed, agent, agentRun, agentTitle}}`: per browser project, a composed
+task (admitted as the dashboard admits one, with the slug read stubbed:
+the world's repo has no GitHub remote) with one idle build agent: its
+child task, a real git worktree, its `compose_agents` row and an idle run
+with a session, so the session view offers Take over and Hand back.
+workspace Task 8: `POST /_test/workspace_panel_world` -> `{phone|desktop:
+{task, run, title}}`: per browser project, a task whose real worktree has
+two commits, an uncommitted change with one very long line and an untracked
+file, an idle run, and a PR watch with a passing and a failing check: the
+worktree panel's Changes, Commits and PR, and a diff wider than a phone.
 """
 
 import argparse
@@ -373,7 +426,10 @@ def seed_settings(app: FastAPI, state: Path) -> dict[str, str]:
 
 
 # Pair Task 22
-ISSUES_SLUG = "o/app"
+# 053: the repo's one slug, shared with seed_settings (which set it to
+# octo/app after this world set o/app: the Issues page lost its GitHub rows
+# once its cache refreshed, whenever settings_world was seeded in between)
+ISSUES_SLUG = "octo/app"
 ISSUES_KEY = "lin_api_" + "L" * 40
 HOSTILE_ISSUE = "<img src=x onerror=alert(1)> Use **bold** and `code`"
 
@@ -407,7 +463,7 @@ def seed_issues(app: FastAPI) -> dict[str, str]:
     team; GitHub is the fake gh (the real `IssuesApi` and `run_cmd` against
     tests/fakes/fake_gh.py and a state file), Linear is the fake Linear behind
     the real `LinearClient`. `app.state.issues_sources` (the API's test seam)
-    hands them out. o/app#12 and ENG-1 are mine and free to start; #13 is a
+    hands them out. octo/app#12 and ENG-1 are mine and free to start; #13 is a
     PR; #14's title is hostile; #15 already has a task."""
     core: Core = app.state.core
     config = app.state.engine.config
@@ -524,6 +580,598 @@ def seed_worktrees(
 
 
 # end Pair Task 23
+
+
+# workspace Task 5
+WS_NAMES = ("running", "waiting", "idle", "failed", "flip")
+
+
+def seed_workspace(core: Core, state: Path, fake: Any) -> dict[str, dict[str, str]]:
+    """{who: {<name>, <name>Run, <name>Title}} (see the module doc). The
+    running runs keep a session (an id, and one in the fake runtime) and fresh
+    activity, so the heartbeat reads them as live (as seed_worktrees)."""
+    repo = RepoConfig(alias="app", path=state / "repo")
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    status = {
+        "running": "running",
+        "waiting": "waiting",
+        "idle": "idle",
+        "failed": "failed",
+        "flip": "running",
+    }
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        for name in WS_NAMES:
+            title = f"{name.capitalize()} work for {who}"
+            tid = core.create_task(title, "app").id
+            path, branch = worktrees.ensure_worktree(repo, state / "worktrees", tid)
+            core.set_task_worktree(tid, str(path), branch)
+            now = core.now()
+            runs = [(f"r_look_ws_{name}_{who}", status[name])]
+            if name == "waiting":
+                runs.insert(0, (f"r_look_ws_{name}_old_{who}", "done"))
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE tasks SET status = 'active' WHERE id = ?", (tid,)
+                )
+                for rid, st in runs:
+                    core.conn.execute(
+                        "INSERT INTO runs (id, task_id, runtime, role, account,"
+                        " worktree, branch, status, session_id, last_activity_at,"
+                        " created_at) VALUES (?, ?, 'claude', 'build', 'claude-a',"
+                        " NULL, ?, ?, ?, ?, ?)",
+                        (rid, tid, branch, st, f"sess-{rid}", now, now),
+                    )
+            rid = runs[-1][0]
+            if status[name] == "running":
+                fake._live.add(rid)
+            ids.update({name: tid, f"{name}Run": rid, f"{name}Title": title})
+        core.record_event(
+            "run", ids["runningRun"], "run.runtime.skip_permissions", on=True
+        )
+        core.record_run_message(ids["runningRun"], "Writing the failing test now.")
+        core.record_run_message(ids["idleRun"], HOSTILE)
+        core.raise_question(ids["waitingRun"], "free_text", {"text": "Which table?"})
+        out[who] = ids
+    return out
+
+
+# end workspace Task 5
+
+
+# workspace Task 6
+DIAGRAM = (
+    "┌──────────┐     ┌──────────┐",
+    "│  daemon  │ ──▶ │  sqlite  │",
+    "└──────────┘     └──────────┘",
+)
+RECAP_LINES = 280
+
+
+def recap_text() -> str:
+    """The seeded recap: what look-workspace.spec.ts checks line by line."""
+    lines = ["# Recap", "", "## Plan", "", "- write the test", "- make it pass", ""]
+    lines += [*DIAGRAM, ""]
+    lines += ["See src/app.py:12 and /etc/passwd:1.", ""]
+    lines += [f"Line {n} of the recap." for n in range(1, RECAP_LINES + 1)]
+    return "\n".join(lines)
+
+
+def seed_transcripts(core: Core, state: Path) -> dict[str, dict[str, str]]:
+    """{who: {task, run, longTask, longRun}} (see the module doc)."""
+    from switchboard.core import transcript
+
+    repo = RepoConfig(alias="app", path=state / "repo")
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        for name, title in (("task", "Transcript"), ("longTask", "Long transcript")):
+            tid = core.create_task(f"{title} work for {who}", "app").id
+            path, branch = worktrees.ensure_worktree(repo, state / "worktrees", tid)
+            core.set_task_worktree(tid, str(path), branch)
+            rid = f"r_look_tr_{name}_{who}"
+            now = core.now()
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE tasks SET status = 'active' WHERE id = ?", (tid,)
+                )
+                core.conn.execute(
+                    "INSERT INTO runs (id, task_id, runtime, role, account,"
+                    " worktree, branch, status, session_id, last_activity_at,"
+                    " created_at) VALUES (?, ?, 'claude', 'build', 'claude-a',"
+                    " NULL, ?, 'idle', ?, ?, ?)",
+                    (rid, tid, branch, f"sess-{rid}", now, now),
+                )
+            ids[name] = tid
+            ids[name.replace("Task", "Run").replace("task", "run")] = rid
+        run = ids["run"]
+        # workspace Task 9: the recap's `src/app.py:12` is a real file
+        app_py = Path(core.get_task(ids["task"]).worktree or "") / "src" / "app.py"
+        app_py.parent.mkdir(parents=True, exist_ok=True)
+        app_py.write_text("".join(f"line {n}\n" for n in range(1, 41)))
+        # end workspace Task 9
+
+        def add(kind: str, body: Any, **kw: Any) -> None:
+            text = kind in ("user", "assistant", "system")
+            made = transcript.text_body(body) if text else transcript.tool_body(body)
+            transcript.append(core, run, kind, made, **kw)  # noqa: B023
+
+        add("user", "Build the login page.", source="step")
+        add("assistant", recap_text())
+        add("tool_use", {"file_path": "src/app.py"}, tool="Read", tool_id="t1")
+        add("tool_result", "1: import os", tool_id="t1", is_error=False)
+        edit = {"file_path": "src/app.py", "old_string": "x = 1", "new_string": "x = 2"}
+        add("tool_use", edit, tool="Edit", tool_id="t2")
+        add("tool_result", "The file was updated.", tool_id="t2", is_error=False)
+        add("tool_use", {"command": "pytest -q"}, tool="Bash", tool_id="t3")
+        output = "".join(f"test_{n} passed\n" for n in range(1300)) + "END OF OUTPUT"
+        add("tool_result", output, tool_id="t3", is_error=False)
+        add("assistant", "Done. The tests pass.")
+        for n in range(1, 2001):
+            transcript.append(
+                core, ids["longRun"], "assistant", transcript.text_body(f"Entry {n}")
+            )
+        out[who] = ids
+    return out
+
+
+# end workspace Task 6
+
+
+# 047 Task 8: the Jam place (web-ui/e2e/look-jam.spec.ts)
+JAM_HOSTILE = "<script>alert(1)</script> [click](javascript:alert(1))"
+
+
+# 051 Task 4
+def seed_chat_sessions(core: Core) -> dict[str, dict[str, str]]:
+    """{who: {past, pastTitle, older, olderTitle}}: per browser project, two
+    past chat sessions (one from yesterday with a hostile reply, one from
+    three days ago), then the current session is cs_legacy again, so every
+    other Look spec still reads the chat it seeded. Rows only."""
+    from datetime import timedelta
+
+    from switchboard.core import chat_sessions as cs
+
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        for name, title, days in (
+            ("past", f"Release plan {who}", 1),
+            ("older", f"Queue cleanup {who}", 3),
+        ):
+            s = cs.new(core)
+            core.record_message("user_to_orch", "web", title)
+            core.record_message(
+                "orch_to_user", "web", "Two tasks are open. <script>alert(1)</script>"
+            )
+            at = core.clock() - timedelta(days=days)
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE chat_sessions SET started_at = ?, last_at = ? WHERE id = ?",
+                    (at.isoformat(timespec="seconds"),) * 2 + (s.id,),
+                )
+            ids[name], ids[f"{name}Title"] = s.id, title
+        out[who] = ids
+    cs.switch(core, cs.LEGACY_ID)
+    return out
+
+
+# end 051 Task 4
+
+
+# 034 Task 7
+def seed_gate(core: Core) -> dict[str, dict[str, str]]:
+    """The gate's rows for the Look: three results and a week of interrupts
+    (raw attention rows on earlier days; no task, so no open-interrupt
+    clash with the other worlds)."""
+    from datetime import timedelta
+
+    from switchboard.core import gate
+
+    pr = "https://github.com/octo/app/pull/34"
+    gate.record(core, "G1", "pass", note="PR opened, jam resumed",
+                evidence_url=pr, by="operator", via="web")  # fmt: skip
+    gate.record(core, "G2", "pass", evidence_url=pr, by="orchestrator",
+                via="chat", message_id="m_look")  # fmt: skip
+    gate.record(core, "G3", "fail", note="Ask on a live builder never answered",
+                by="operator", via="telegram")  # fmt: skip
+    now = core.clock()
+    with core.tx():
+        for back, count in ((1, 4), (2, 7), (4, 1)):
+            for n in range(count):
+                at = (now - timedelta(days=back)).isoformat(timespec="seconds")
+                core.conn.execute(
+                    "INSERT INTO attention_items(id, task_id, event_kind, key,"
+                    " decision, blocking, seeded, silent, closed_at, created_at)"
+                    " VALUES (?, NULL, 'core.notice', ?, 'interrupt', 0, 0, 0,"
+                    " ?, ?)",
+                    (f"at_look_{back}_{n}", f"look:gate:{back}:{n}", at, at),
+                )
+    v = gate.view(core)
+    return {"gate": {"passed": str(v.passed), "total": str(v.total)}}
+
+
+# end 034 Task 7
+
+
+# 048 Task 6
+# 050 Task 3
+def seed_situation(core: Core) -> dict[str, dict[str, str]]:
+    """{who: {task, run, title}}: per browser project, a manual task whose
+    run failed (`crash`) after its Bash call `uv run pytest -q` exited 1,
+    with the failure question waiting. Rows only."""
+    from switchboard.core import transcript
+
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        title = f"Fix the login test {who}"
+        task = core.create_task(title, "app", body="Make tests/test_login.py pass.")
+        rid = f"r_look_failed_{who}"
+        now = core.now()
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, session_id, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, ?,"
+                " 'running', ?, ?, ?)",
+                (rid, task.id, f"sb/{task.id}", f"sess-{rid}", now, now),
+            )
+            core.conn.execute(
+                "UPDATE tasks SET status = 'active' WHERE id = ?", (task.id,)
+            )
+        transcript.append(
+            core, rid, "tool_use",
+            transcript.tool_body({"command": "uv run pytest -q"}), tool="Bash",
+            tool_id=f"tu_{who}",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "tool_result",
+            transcript.tool_body("FAILED tests/test_login.py::test_ok\nExit code 1"),
+            tool_id=f"tu_{who}", is_error=True,
+        )  # fmt: skip
+        core.set_run_status(rid, "failed", error_kind="crash")
+        core.raise_question(
+            rid, "failure",
+            {"error_kind": "crash", "detail": "the CLI exited with 1",
+             "actions": ["retry", "requeue", "stop"]},
+        )  # fmt: skip
+        out[who] = {"task": task.id, "run": rid, "title": title}
+    return out
+
+
+# end 050 Task 3
+
+
+# 049 Task 12
+def seed_mcp_installs(installer: Any) -> dict[str, dict[str, str]]:
+    """{who: {id, name}}: per browser project, a drafted orchestrator
+    install of an https server that needs its Authorization header. The
+    probe is a fake (no network): it lists one read-only and one write tool."""
+    from switchboard.core import mcp_pins
+    from switchboard.core.mcp_install_draft import Draft
+
+    async def probe(d: Any) -> list[dict[str, Any]]:
+        return [
+            {"name": "search", "read_only": True},
+            {"name": "create_issue", "read_only": False},
+        ]
+
+    installer._prober = probe
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        name = f"sentry-{who}"
+        d = mcp_pins.ServerDef(
+            name, "http", None, (), "https://mcp.sentry.dev/mcp", {}, None,
+            {"Authorization": ""},
+        )  # fmt: skip
+        draft = Draft(name, "@orchestrator", mcp_pins.canonical(d), None, False)
+        row = installer.start(draft, "m_look")
+        out[who] = {"id": row.id, "name": name}
+    return out
+
+
+# end 049 Task 12
+
+
+# 056 Task 7: Agents → Spend and Home's Spend card
+def seed_spend(core: Core) -> None:
+    """Today's usage: three priced build runs, an unpriced Codex review and
+    an orchestrator chat turn (rows only; their runs ended)."""
+    import itertools
+
+    from switchboard.core import agent_sessions
+
+    n = itertools.count()
+    for title, cost, runtime, account in (
+        ("Add login with a very long title that wraps on a phone", 4.2, "claude",
+         "claude-a"),
+        ("Tidy the queue", 1.1, "claude", "claude-a"),
+        ("Fix the flaky test", 0.6, "claude", "claude-b"),
+        ("Review the login", None, "codex", "codex-a"),
+    ):  # fmt: skip
+        task = core.create_task(title, "app")
+        run = core.create_run(task.id, runtime, "build", account, "/w", "b")
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO run_usage(id, run_id, task_id, runtime, account,"
+                " segment, seq, input_tokens, output_tokens, cache_read_tokens,"
+                " cache_write_tokens, reasoning_tokens, cost_usd, cost_source,"
+                " raw_json, recorded_at) VALUES (?,?,?,?,?,'s',?,?,?,?,?,0,?,?,"
+                " '{}',?)",
+                (f"u_look_spend_{next(n)}", run.id, task.id, runtime, account,
+                 next(n), 40_000, 9_000, 1_200_000, 3_000, cost,
+                 "none" if cost is None else "reported", core.now()),
+            )  # fmt: skip
+            core.conn.execute("UPDATE runs SET status = 'done' WHERE id = ?", (run.id,))
+    chat = agent_sessions.start(
+        core, kind="orchestrator", label="Orchestrator chat", account="claude-b"
+    )
+    agent_sessions.add_usage(
+        core, chat, agent_sessions.Usage(20_000, 2_000, 400_000, 0), 1.9
+    )
+
+
+# end 056 Task 7
+
+
+def seed_agents(core: Core) -> dict[str, dict[str, str]]:
+    """{who: {run, title, ask, judge}}: per browser project, an idle build run
+    whose transcript holds a step prompt, a tool call and a closing line; an
+    answered ask about it; and a short PR-judge session. Rows only."""
+    from switchboard.core import agent_sessions, transcript
+
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        title = f"Tidy the queue module {who}"
+        task = core.create_task(title, "app")
+        rid = f"r_look_agent_{who}"
+        now = core.now()
+        with core.tx():
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, session_id, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, '', 'idle',"
+                " ?, ?, ?)",
+                (rid, task.id, f"sess-{rid}", now, now),
+            )
+        transcript.append(
+            core, rid, "user", transcript.text_body("Tidy core/queue.py."),
+            source="step",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "tool_use",
+            transcript.tool_body({"file_path": "core/queue.py"}), tool="Read",
+            tool_id=f"tu_{who}",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "tool_result", transcript.tool_body("def push(): ..."),
+            tool_id=f"tu_{who}",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "assistant",
+            transcript.text_body("Split `push` in two and added a test."),
+        )  # fmt: skip
+        ask = agent_sessions.start(
+            core, kind="ask", label="Ask: What did you change?", parent_id=rid,
+            task_id=task.id, repo="app", account="claude-a",
+        )  # fmt: skip
+        agent_sessions.append(
+            core, ask, "user", transcript.text_body("What did you change?"),
+            source="operator",
+        )  # fmt: skip
+        agent_sessions.append(
+            core, ask, "assistant",
+            transcript.text_body("It split `push` into `enqueue` and `notify`."),
+        )  # fmt: skip
+        agent_sessions.finish(core, ask, status="done")
+        judge = agent_sessions.start(
+            core, kind="judge", label=f"PR judge octo/app#{7 if who == 'phone' else 8}",
+            short=True,
+        )  # fmt: skip
+        agent_sessions.finish(core, judge, status="done")
+        out[who] = {"run": rid, "title": title, "ask": ask, "judge": judge}
+    return out
+
+
+# end 048 Task 6
+
+
+def seed_jams(core: Core) -> dict[str, dict[str, str]]:
+    """{who: {jam, title, run, archived, archivedTitle, output}}: per browser
+    project, an idle jam whose run said a few turns (one with hostile text)
+    and has a spec at v2 (published, with a PR link) and a note at v1; and an
+    archived jam. Rows only: no checkout, no runtime."""
+    from switchboard.core import transcript
+    from switchboard.jams import store as jam_store
+
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        ids: dict[str, str] = {}
+        named = (("jam", f"Queue priorities {who}"), ("archived", f"Old idea {who}"))
+        for name, title in named:
+            task = core.create_task(title, "app", mode="plan", origin="jam")
+            with core.tx():
+                jam = jam_store.insert_jam_tx(
+                    core, jam_id=None, task_id=task.id, repo="app", title=title,
+                    base_sha="9f3c2b1a77d04e5f8a6b1c2d3e4f5a6b7c8d9e0f",
+                )  # fmt: skip
+            ids[name] = jam.jam_id
+            ids[f"{name}Title"] = title
+            rid = f"r_look_jam_{name}_{who}"
+            now = core.now()
+            with core.tx():
+                core.conn.execute(
+                    "INSERT INTO runs (id, task_id, runtime, role, account,"
+                    " worktree, branch, status, session_id, last_activity_at,"
+                    " created_at) VALUES (?, ?, 'claude', 'plan', 'claude-a',"
+                    " NULL, '', 'idle', ?, ?, ?)",
+                    (rid, task.id, f"sess-{rid}", now, now),
+                )
+            ids[f"{name}Run"] = rid
+            for kind, body, source in (
+                ("user", "Should the queue have priorities?", "operator"),
+                ("assistant", "Two levels would do. " + JAM_HOSTILE, None),
+                ("user", "Write it up.", "operator"),
+                ("assistant", "| level | use |\n|---|---|\n| high | deploys |", None),
+            ):
+                made = transcript.text_body(body)
+                transcript.append(core, rid, kind, made, source=source)
+            if name == "archived":
+                with core.tx():
+                    jam_store.archive_tx(core, jam.jam_id)
+                continue
+            with core.tx():
+                v1 = jam_store.add_output_tx(
+                    core, jam_id=jam.jam_id, kind="spec", title="Queue priorities",
+                    slug="queue-priorities",
+                    markdown="# Queue priorities\n\n## 1. Intent\n\nTwo levels.\n",
+                )  # fmt: skip
+                jam_store.add_output_tx(
+                    core, jam_id=jam.jam_id, kind="spec", title="Queue priorities",
+                    slug="queue-priorities", output_id=v1.output_id,
+                    markdown=(
+                        "# Queue priorities\n\n## 1. Intent\n\nTwo levels, high "
+                        "and normal.\n\n<img src=x onerror=alert(2)>\n"
+                    ),
+                )  # fmt: skip
+                jam_store.set_published_tx(
+                    core, v1.output_id, 2, pr_url="https://github.com/octo/app/pull/7",
+                    branch=f"sb/jam-{jam.jam_id}-{v1.output_id}",
+                    path="docs/superpowers/specs/2026-11-03-queue-priorities-design.md",
+                )  # fmt: skip
+                jam_store.add_output_tx(
+                    core, jam_id=jam.jam_id, kind="note", title="Why priorities",
+                    slug="why-priorities", markdown="# Why\n\nDeploys first.\n",
+                )  # fmt: skip
+            ids["output"] = v1.output_id
+        out[who] = ids
+    return out
+
+
+# end 047 Task 8
+
+
+# workspace Task 7
+def seed_control(app: FastAPI, state: Path) -> dict[str, dict[str, str]]:
+    """{who: {composed, agent, agentRun, agentTitle}} (see the module doc)."""
+    from switchboard.compose import admit
+    from switchboard.workflow import intake
+
+    core: Core = app.state.core
+    config = app.state.manager.config
+    repo = RepoConfig(alias="app", path=state / "repo")
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        # the world's repo has no GitHub slug; admission only records it
+        slug_for, intake.slug_for = intake.slug_for, lambda _repo: "octo/app"
+        try:
+            got = admit.admit_composed(
+                core, config, title=f"Composed work for {who}", repo="app",
+                goal="Build it, tested", started_by="operator", origin="dashboard",
+            )  # fmt: skip
+        finally:
+            intake.slug_for = slug_for
+        assert got.error is None and got.task is not None, got.error
+        parent = got.task.id
+        title = f"Agent work for {who}"
+        child = core.create_task(title, "app").id
+        path, branch = worktrees.ensure_worktree(repo, state / "worktrees", child)
+        core.set_task_worktree(child, str(path), branch)
+        rid = f"r_look_ctl_{who}"
+        now = core.now()
+        with core.tx():
+            core.conn.execute(
+                "UPDATE tasks SET status = 'active', parent_id = ? WHERE id = ?",
+                (parent, child),
+            )
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, session_id, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, ?, 'idle',"
+                " ?, ?, ?)",
+                (rid, child, branch, f"sess-{rid}", now, now),
+            )
+            core.conn.execute(
+                "INSERT INTO compose_agents (agent_id, task_id, run_id, ordinal,"
+                " capability, runtime, state, brief_digest, created_at)"
+                " VALUES (?, ?, ?, 1, 'build', 'claude', 'idle', 'd', ?)",
+                (child, parent, rid, now),
+            )
+        # a session in the fake runtime: a sent message starts a turn there,
+        # and the heartbeat reads the run as live (as seed_worktrees)
+        app.state.manager.runtimes["claude"]._live.add(rid)
+        core.record_run_message(rid, "Waiting for the next step.")
+        out[who] = {
+            "composed": parent, "agent": child, "agentRun": rid, "agentTitle": title,
+        }  # fmt: skip
+    return out
+
+
+# end workspace Task 7
+
+
+# workspace Task 8
+PANEL_LONG = "x = " + "1234567890" * 30  # one line wider than any phone
+
+
+def seed_panel(app: FastAPI, state: Path) -> dict[str, dict[str, str]]:
+    """{who: {task, run, title}} (see the module doc)."""
+    from types import SimpleNamespace
+
+    from tests.e2e.m4_harness import commit_files
+
+    core: Core = app.state.core
+    # commit_files dates commits by a harness Clock: Core's clock, as one
+    clock: Any = SimpleNamespace(
+        git_date=lambda: core.clock().strftime("%Y-%m-%dT%H:%M:%S+0000")
+    )
+    repo = RepoConfig(alias="app", path=state / "repo")
+    core.set_kv("jobs.workspace_sweep.last_run", core.clock().isoformat())
+    out: dict[str, dict[str, str]] = {}
+    for who in WHOS:
+        title = f"Panel work for {who}"
+        tid = core.create_task(title, "app").id
+        path, branch = worktrees.ensure_worktree(repo, state / "worktrees", tid)
+        core.set_task_worktree(tid, str(path), branch)
+        commit_files(path, {"src/app.py": "x = 1\n"}, "Add the app", clock)
+        commit_files(path, {"src/app.py": "x = 2\n", "README.md": "# App\n"},
+                     "Change the app", clock)  # fmt: skip
+        (path / "src" / "app.py").write_text(f"x = 3\n{PANEL_LONG}\n")
+        (path / "notes.txt").write_text("a new file\n")
+        rid = f"r_look_panel_{who}"
+        now = core.now()
+        with core.tx():
+            core.conn.execute("UPDATE tasks SET status = 'active' WHERE id = ?", (tid,))
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+                " branch, status, session_id, last_activity_at, created_at)"
+                " VALUES (?, ?, 'claude', 'build', 'claude-a', NULL, ?, 'idle',"
+                " ?, ?, ?)",
+                (rid, tid, branch, f"sess-{rid}", now, now),
+            )
+            # 053: PRs 90 and 91 (80 and 81 took seed_cli_ready's octo/app#81
+            # when cli_chat_world was seeded first: a UNIQUE error, a 500)
+            core.conn.execute(
+                "INSERT INTO pr_watches (id, url, slug, number, task_id, origin,"
+                " state, pr_state, checks, checks_json, next_poll_at, deadline_at,"
+                " created_at, updated_at) VALUES (?, ?, 'octo/app', ?, ?, 'manual',"
+                " 'watching', 'OPEN', 'failing', ?, ?, ?, ?, ?)",
+                (
+                    f"pw_look_panel_{who}",
+                    f"https://example.com/octo/app/pull/{90 + len(out)}",
+                    90 + len(out), tid,
+                    '[["test", "pass"], ["lint", "fail"]]', now, now, now, now,
+                ),
+            )  # fmt: skip
+        core.record_run_message(rid, "Changed the app; tests next.")
+        out[who] = {"task": tid, "run": rid, "title": title}
+    return out
+
+
+# end workspace Task 8
 
 
 # Pair Task 21
@@ -794,9 +1442,12 @@ def seed_cli_chat(core: Core, fake: Any = None) -> dict[str, Any]:
         _cli_run(core, "r_cli_text", text, now)
     out["decisions"] = {
         "plan": "q_cli_plan",
+        # 053: a "command" request, so it never joins seed_chat's manual "run"
+        # request in one group (that hid "Run the long script" from Chat
+        # whenever this world was seeded before look-chat ran)
         "permission": core.raise_question(
             "r_cli_permission", "permission",
-            {"tool": "Bash", "input": {"command": "pnpm run build"}},
+            {"tool": "Bash", "input": {"command": 'sh -c "pnpm run build"'}},
         ).id,
         "text": core.raise_question(
             "r_cli_text", "routine", {"question": "Which branch should the docs go to?"}
@@ -988,6 +1639,15 @@ def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
     control = APIRouter(prefix="/_test")
+    # 053: the seeds leave many runs running, past max_concurrent_runs and
+    # each account's max_runs, so a composed agent's idle run had no room and
+    # the operator's message to it was held (look-workspace's composer).
+    # Room for every turn, from start-up, whatever was seeded first; nothing
+    # else starts (every account is cooling down, p2e_tasks.cool_all).
+    room = app.state.manager.config
+    room.settings.max_concurrent_runs = 1000
+    for account in room.accounts:
+        account.max_runs = 1000
 
     # Pair Task 17
     board_ids: dict[str, dict[str, str]] = {}
@@ -1088,6 +1748,232 @@ def make_app(port: int, state: Path) -> FastAPI:
         return feeds
 
     # end Pair Task 21
+    # workspace Task 5
+    spaces: dict[str, dict[str, str]] = {}
+
+    @control.post("/workspace_world")
+    async def workspace_world() -> dict[str, dict[str, str]]:
+        if not spaces:
+            fake = app.state.manager.runtimes["claude"]
+            spaces.update(seed_workspace(core, state, fake))
+        return spaces
+
+    @control.post("/workspace_flip")
+    async def workspace_flip(body: dict[str, Any]) -> dict[str, str]:
+        app.state.manager.runtimes["claude"]._live.discard(body["run_id"])
+        return {"status": core.set_run_status(body["run_id"], "idle").status}
+
+    # end workspace Task 5
+    # workspace Task 6
+    transcripts: dict[str, dict[str, str]] = {}
+
+    @control.post("/workspace_transcript_world")
+    async def workspace_transcript_world() -> dict[str, dict[str, str]]:
+        if not transcripts:
+            transcripts.update(seed_transcripts(core, state))
+        return transcripts
+
+    # 047 Task 8
+    jam_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/jam_world")
+    async def jam_world() -> dict[str, dict[str, str]]:
+        if not jam_rows:
+            jam_rows.update(seed_jams(core))
+        return jam_rows
+
+    # end 047 Task 8
+    # 051 Task 4
+    chat_session_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/chat_sessions_world")
+    async def chat_sessions_world() -> dict[str, dict[str, str]]:
+        if not chat_session_rows:
+            chat_session_rows.update(seed_chat_sessions(core))
+        return chat_session_rows
+
+    # end 051 Task 4
+
+    # 048 Task 6
+    agent_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/agents_world")
+    async def agents_world() -> dict[str, dict[str, str]]:
+        if not agent_rows:
+            agent_rows.update(seed_agents(core))
+        return agent_rows
+
+    # end 048 Task 6
+    # 050 Task 3
+    situation_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/situation_world")
+    async def situation_world() -> dict[str, dict[str, str]]:
+        if not situation_rows:
+            situation_rows.update(seed_situation(core))
+        return situation_rows
+
+    # end 050 Task 3
+    # 049 Task 12
+    mcp_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/mcp_install_world")
+    async def mcp_install_world() -> dict[str, dict[str, str]]:
+        if not mcp_rows:
+            mcp_rows.update(seed_mcp_installs(app.state.manager.mcp_installer))
+        return mcp_rows
+
+    # end 049 Task 12
+    # 052 Task 7: crew on with the fake crew (tests/fakes/fake_crew.py, its
+    # CREW_HOME under the state dir), drained, with a two-PR captain queue;
+    # `/_test/crew_off` turns it off again so later specs see Home as before.
+    @control.post("/crew_world")
+    async def crew_world() -> dict[str, str]:
+        from switchboard.core.crew_link import CrewLink
+        from tests.crew_fixtures import FakeCrew
+
+        fake = FakeCrew(state / "crew")
+        fake.set(
+            drain={"by": "saksijas", "at": "2026-11-03T20:00:00+00:00",
+                   "reason": "night"},
+            stop_all=None,
+            captain=[
+                {"number": 45, "repo": "octo/app",
+                 "reason": "migration: switchboard/src/switchboard/core/migrations.py"},
+                {"number": 47, "repo": "octo/app", "reason": "stacked on crew/12"},
+            ],
+        )  # fmt: skip
+        app.state.manager.crew = CrewLink(core, fake.settings)
+        return {"bin": str(fake.bin)}
+
+    @control.post("/crew_off")
+    async def crew_off() -> dict[str, bool]:
+        app.state.manager.crew = None
+        return {"off": True}
+
+    # end 052 Task 7
+    # 054 Task 7: crew on (the fake crew, its own CREW_HOME) for Home's
+    # Scorecard and Settings -> Advanced -> Knobs: one knob moved by crew (a
+    # kept trial, 054 v1.2), one on trial, one pinned, the rest at their
+    # defaults. `/_test/protocol_off` turns crew off
+    # and puts the crew settings back, so later specs see Home as before.
+    protocol_saved: dict[str, Any] = {}
+
+    @control.post("/protocol_world")
+    async def protocol_world() -> dict[str, str]:
+        from switchboard.core import knobs
+        from switchboard.core.crew_link import CrewLink
+        from tests.crew_fixtures import FakeCrew
+
+        fake = FakeCrew(state / "protocol-crew")
+        manager = app.state.manager
+        protocol_saved.setdefault("crew", manager.config.settings.crew)
+        manager.config.settings.crew = fake.settings
+        manager.crew = CrewLink(core, fake.settings)
+        def trial(old: Any, new: Any, **over: Any) -> dict[str, Any]:
+            return {"outcome": "running", "old_value": old, "new_value": new,
+                    "signal": None, "started_at": "2026-11-03T23:00:00+00:00",
+                    "trial_until": "2026-11-04T23:00:00+00:00", "ended_at": None,
+                    "numbers": None, "reason": None, **over}  # fmt: skip
+
+        kept = {"day": "2026-11-04", "trial": {"tokens_per_merged_pr": 700},
+                "baseline": {"tokens_per_merged_pr": 1000}}  # fmt: skip
+        trials = {
+            "tasks.retry_limit": trial(3, 2, outcome="kept", numbers=kept,
+                                       ended_at="2026-11-04T23:00:00+00:00"),
+        }  # fmt: skip
+        for key in knobs.KNOBS:
+            v = knobs.config_value(manager.config.settings, key)
+            got = 2 if key == "tasks.retry_limit" else v
+            if key == "helpers.max_per_task" and isinstance(v, int) and v > 1:
+                got, trials[key] = v - 1, trial(v, v - 1)
+            at = "2026-11-03T22:40:00+00:00"
+            core.set_kv(knobs.CACHE + key, json.dumps(
+                {"value": got, "at": at, "trial": trials.get(key)}))  # fmt: skip
+        core.set_kv(knobs.PIN + "pr_watch.judge_model", "1")
+        return {"bin": str(fake.bin)}
+
+    @control.post("/protocol_off")
+    async def protocol_off() -> dict[str, bool]:
+        manager = app.state.manager
+        manager.crew = None
+        if "crew" in protocol_saved:
+            manager.config.settings.crew = protocol_saved.pop("crew")
+        return {"off": True}
+
+    # end 054 Task 7
+    # 056 Task 7: `POST /_test/spend_world` seeds today's usage once, sets a
+    # daily cap of $5 with its hold (Core's own: crew is off here) and the
+    # frugal mode from Home; `POST /_test/spend_off` lifts all three, so the
+    # specs after it see no hold and no cap.
+    spend_seeded: dict[str, bool] = {}
+
+    @control.post("/spend_world")
+    async def spend_world() -> dict[str, bool]:
+        from switchboard.core import spend, spend_watch
+
+        if not spend_seeded:
+            seed_spend(core)
+            spend_seeded["done"] = True
+        app.state.manager.config.settings.budget.daily_usd = 5.0
+        used = spend.period_usd(core, "day", core.clock())
+        core.set_kv(spend_watch.STATE_KEY, json.dumps({
+            "kind": "daily", "period": spend_watch.period_of("daily", core.clock()),
+            "used": round(used, 2), "cap": 5.0, "at": core.now(), "drained": False,
+        }))  # fmt: skip
+        spend.set_mode(core, "frugal", by="operator", via="web")
+        return {"seeded": True}
+
+    @control.post("/spend_off")
+    async def spend_off() -> dict[str, bool]:
+        from switchboard.core import spend, spend_watch
+
+        app.state.manager.config.settings.budget.daily_usd = 0.0
+        core.set_kv(spend_watch.STATE_KEY, None)
+        spend.set_mode(core, None, by="operator", via="web")
+        return {"off": True}
+
+    # end 056 Task 7
+
+    # 034 Task 7
+    gate_rows: dict[str, dict[str, str]] = {}
+
+    @control.post("/gate_world")
+    async def gate_world() -> dict[str, dict[str, str]]:
+        if not gate_rows:
+            gate_rows.update(seed_gate(core))
+        return gate_rows
+
+    # end 034 Task 7
+
+    @control.post("/workspace_say")
+    async def workspace_say(body: dict[str, Any]) -> dict[str, int]:
+        from switchboard.core import transcript
+
+        made = transcript.text_body(str(body["text"]))
+        return {"seq": transcript.append(core, body["run_id"], "assistant", made)}
+
+    # end workspace Task 6
+    # workspace Task 7
+    controls: dict[str, dict[str, str]] = {}
+
+    @control.post("/workspace_control_world")
+    async def workspace_control_world() -> dict[str, dict[str, str]]:
+        if not controls:
+            controls.update(seed_control(app, state))
+        return controls
+
+    # end workspace Task 7
+    # workspace Task 8
+    panels: dict[str, dict[str, str]] = {}
+
+    @control.post("/workspace_panel_world")
+    async def workspace_panel_world() -> dict[str, dict[str, str]]:
+        if not panels:
+            panels.update(seed_panel(app, state))
+        return panels
+
+    # end workspace Task 8
     # Pair Task 25
     navs: dict[str, dict[str, str]] = {}
 

@@ -454,6 +454,25 @@ sandbox:
 #   # tokens) to count Codex cost toward the cap; without it a task's cost is
 #   # marked incomplete. Off by default:
 #   # codex_usd_per_mtok: {input: 1.25, cached_input: 0.125, output: 10.0}
+#   # 056: fleet spend caps per UTC day and week (Monday on), all agents
+#   # together. Crossing one drains crew (crew off: Core holds new starts);
+#   # work in flight goes on; lift it on Home. 0 is off.
+#   daily_usd: 0
+#   weekly_usd: 0
+#   # The model frugal mode gives helpers, the PR judge, the labeller and Ask.
+#   frugal_model: claude-haiku-5-5
+# # 056: frugal | normal | wild. Frugal: the cheaper model above and no
+# # spare-quota jobs; wild: spare-quota jobs may use the whole weekly window.
+# # The Home switch overrides it until you pick "Use config".
+# budget_mode: normal
+# review:
+#   # 055: Core posts a composed task's review verdict on its PR (inline
+#   # findings, a `verdict: approve|changes at <sha>` line, as your gh login),
+#   # the builder answers in the threads and the same reviewer rechecks the
+#   # deltas. Off by default.
+#   github_conversation: false
+#   # `changes` verdicts the builder fixes before you are asked (1 to 5).
+#   github_rounds: 3
 # hooks:
 #   # Event hooks run your script when something happens. The command is an
 #   # absolute path to a regular file owned by root or the daemon user, not
@@ -473,6 +492,15 @@ sandbox:
 #       # fatal: false
 # Workspace hooks (after_create, before_run, after_run, before_publish,
 # before_remove) are per repo, in repos.yaml.
+#
+# --- Composed tasks: context hand-off (030) -------------------------------------
+# A composed build agent whose session passes this share of its context window
+# is asked to commit, end its turn with a RESUME NOTE and continue in a fresh
+# session of itself (same run, worktree and caps). 0 turns it off; at most 95.
+# Claude reports the window on every model call; Codex only when its app-server
+# sends `modelContextWindow` (HOW-IT-WORKS §3b).
+# compose:
+#   context_handoff_percent: 60
 #
 # --- Improve (Phase 5a) --------------------------------------------------------
 # Switchboard working on itself with your leftover quota (HOW-IT-WORKS §4d).

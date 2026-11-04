@@ -2,12 +2,28 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { keys, prWatchKeys, stackKeys } from "../api/queries";
+import { situationKeys } from "../api/situation"; // 050 Task 3
 import type { ActivityPage, ApiEvent } from "../api/types";
 import { event } from "../test/fixtures";
 import { FakeEventSource, latestSource } from "../test/utils";
 import { LiveEventsProvider, appendActivity, keysFor, useLiveEvents, useLiveStatus } from "./LiveEvents";
 
 describe("keysFor", () => {
+  // 050 Task 3 (plan Q13): the task card follows a run's status, a step, a
+  // pause or resume, any question and any task event; not a tool call
+  test("refreshes the task card on what can change it", () => {
+    for (const e of [
+      event({ kind: "run.status" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "step.state" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "workflow.paused" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "workflow.resumed" }),
+      event({ subject_type: "question", subject_id: "q_1", kind: "question.raised" }),
+      event({ subject_type: "task", subject_id: "t_1", kind: "task.restarted_as" }),
+    ])
+      expect(keysFor(e)).toContainEqual(situationKeys.all);
+    expect(keysFor(event({ kind: "run.tool" }))).not.toContainEqual(situationKeys.all);
+  });
+
   test("maps each event to the views it changes", () => {
     expect(keysFor(event({ kind: "run.tool" }))).toEqual([
       keys.overview,
@@ -27,24 +43,47 @@ describe("keysFor", () => {
     // Pair Task 21: a run's status moves the Feed; a tool call does not
     expect(keysFor(event({ kind: "run.status" }))).toContainEqual(keys.feed);
     expect(keysFor(event({ subject_type: "task", subject_id: "t_1", kind: "task.acknowledged" }))).toContainEqual(keys.feed);
+    // workspace Task 5: the tree follows a run's status, any task event and a
+    // pause or resume (run.message refreshes it through its own 2 s throttle,
+    // useWorkspaceTree); a tool call, a plain message or a step does not
+    for (const e of [
+      event({ kind: "run.status" }),
+      event({ subject_type: "task", subject_id: "t_1", kind: "task.created" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "workflow.paused" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "workflow.resumed" }),
+    ])
+      expect(keysFor(e)).toContainEqual(keys.workspaceTree);
+    for (const e of [
+      event({ kind: "run.tool" }),
+      event({ kind: "run.message" }),
+      event({ subject_type: "workflow", subject_id: "wf_1", kind: "step.state" }),
+    ])
+      expect(keysFor(e)).not.toContainEqual(keys.workspaceTree);
+    // end workspace Task 5
     // A raised question names its run: that run view refreshes.
     expect(
       keysFor(
         event({ subject_type: "question", subject_id: "q_1", kind: "question.raised", data: { run_id: "r_9" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.run("r_9"), keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards, situationKeys.all]); // Pair Task 21: feed; Pair Task 17: boards; 050 Task 3: the card
     // An answer does not name its run: every open run view refreshes.
     // chat approvals: and the chat's approval cards (a card collapses).
     expect(
       keysFor(event({ subject_type: "question", subject_id: "q_1", kind: "question.answered", data: {} })),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_1"), keys.runs, keys.approvals, keys.home, keys.taskList, keys.feed, keys.boards, situationKeys.all]); // Pair Task 21: feed; Pair Task 17: boards; 050 Task 3: the card
     // chat approvals: an "Always allow" grant's confirmation line.
     expect(keysFor(event({ subject_type: "grant", subject_id: "gr_1", kind: "approval.always" }))).toEqual([
       keys.approvals,
     ]);
+    // 051 Task 4: a message also moves its session's count and title
     expect(keysFor(event({ subject_type: "message", subject_id: "m_1" }))).toEqual([
       keys.conversation,
+      keys.chatSessions,
     ]);
+    expect(
+      keysFor(event({ subject_type: "chat_session", subject_id: "cs_1", kind: "chat.session_switched" })),
+    ).toEqual([keys.conversation, keys.chatSessions]);
+    // end 051 Task 4
     expect(keysFor(event({ subject_type: "auth", subject_id: "me@example.com" }))).toEqual([]);
     // M4 Task 19: a workflow event refreshes task views (the timeline), the
     // inbox and that workflow's own queries; a workflow question also
@@ -59,12 +98,13 @@ describe("keysFor", () => {
       keys.taskList,
       keys.feed, // Pair Task 21
       keys.boards, // Pair Task 17: the board follows Home
+      situationKeys.all, // 050 Task 3: the task card
     ]);
     expect(
       keysFor(
         event({ subject_type: "question", subject_id: "q_2", kind: "question.raised", data: { workflow_id: "wf_1" } }),
       ),
-    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList, keys.feed, keys.boards]); // Pair Task 21: feed; Pair Task 17: boards
+    ).toEqual([keys.inbox, keys.overview, keys.question("q_2"), keys.runs, keys.tasks, keys.workflow("wf_1"), keys.home, keys.taskList, keys.feed, keys.boards, situationKeys.all]); // Pair Task 21: feed; Pair Task 17: boards; 050 Task 3: the card
     // M3c: a repo add refreshes the repo list, the picker and its status.
     expect(keysFor(event({ subject_type: "repo", subject_id: "app", kind: "repo.added" }))).toEqual([
       keys.repos,

@@ -19,7 +19,7 @@ test("the feed: pinned running threads; opening a thread acknowledges it", async
   const unreadBefore = (await (await request.get("/api/feed/unread")).json()).unread as number;
   for (const scheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto("/app/feed");
+    await page.goto("/app/?view=activity");
     await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     // 1. the running thread is pinned above the stream
     const running = page.getByRole("region", { name: "Running" });

@@ -471,6 +471,10 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # Orchestrator control, a deliberate change: refused too.
         "pause_delivery": {"task_id": task_id},
         "resume_delivery": {"task_id": task_id},
+        # 050 Task 9, a deliberate change: refused too.
+        "retry_task": {"task_id": task_id},
+        "resume_task": {"task_id": task_id},
+        "start_over_task": {"task_id": task_id},
         "read_task_notes": {"task_id": task_id},
         "progress": {},
         # end Orchestrator control
@@ -509,6 +513,18 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # 041, a deliberate change: add_repo is refused too.
         "add_repo": {"github_url": "octo/other"},
         # end 041
+        # 049 Task 7, a deliberate change: both are refused too.
+        "install_mcp": {"name": "x", "url": "https://x.example.com/mcp"},
+        "remove_mcp": {"name": "x"},
+        # end 049 Task 7
+        # 034 Task 5, a deliberate change: refused too.
+        "record_gate_result": {"check_id": "G1", "result": "fail"},
+        # end 034 Task 5
+        # 052 Task 5, a deliberate change: refused too.
+        "crew_drain": {"reason": "x"},
+        "crew_undrain": {},
+        "crew_stop_all": {},
+        # end 052 Task 5
     }
 
 

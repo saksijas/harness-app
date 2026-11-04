@@ -295,3 +295,55 @@ async def view_pr(
         raise GhUncertain("gh returned a pull request without isCrossRepository")
     return dataclasses.replace(pr, head_ref=head, base_ref=base, cross_repo=cross)
     # end Orchestrator control
+
+
+# stacked PRs Task 4: Core's retarget of a stack's next PR once the PR below
+# it merged. One fixed argv shape; a non-zero exit is GhFailed (the caller
+# re-reads the PR before it says anything).
+async def edit_pr_base(
+    auth: GitHubAuth,
+    *,
+    slug: str,
+    number: int,
+    base: str,
+    runner: Runner = run_cmd,
+) -> None:
+    from switchboard.workflow.gitops import BRANCH_RE
+
+    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        raise ValueError("bad pull request number")
+    if not BRANCH_RE.fullmatch(base) or base.startswith("-") or ".." in base:
+        raise ValueError("bad base branch")
+    args = ["pr", "edit", str(number), f"--repo={slug}", f"--base={base}"]
+    await _gh(auth, args, 30.0, runner)
+
+
+# end stacked PRs Task 4
+
+
+# 050 Task 8 (spec §6 Start over): Core closes a started-over task's open PR
+# with a comment that links the new attempt. One fixed argv shape, built like
+# edit_pr_base; a non-zero exit is GhFailed (the start over stands).
+COMMENT_MAX = 1000
+
+
+async def close_pr(
+    auth: GitHubAuth,
+    *,
+    slug: str,
+    number: int,
+    comment: str,
+    runner: Runner = run_cmd,
+) -> None:
+    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        raise ValueError("bad pull request number")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", slug):
+        raise ValueError("bad repository slug")
+    text = " ".join(comment.split())[:COMMENT_MAX]
+    if not text:
+        raise ValueError("the comment is empty")
+    args = ["pr", "close", str(number), f"--repo={slug}", f"--comment={text}"]
+    await _gh(auth, args, 30.0, runner)
+
+
+# end 050 Task 8

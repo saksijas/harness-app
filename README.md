@@ -117,6 +117,9 @@ milestone has a spec, a plan and an execution record (see the
 - **Orchestrator account failover:** the orchestrator moves to a ready Claude account when
   its own is at its limit.
 - **Kept plans:** a plan-mode run's `plan.md` survives its worktree.
+- **Jam:** a chat about one repo with a read-only agent, kept apart from the orchestrator; turn it into a spec, a note or a roadmap item, published as a draft PR or sent as a brief. Stored jams sit on the side and resume their session ([how it works](HOW-IT-WORKS.md#5c-jam-thinking-out-loud-about-one-repo)).
+- **Context hand-off (030):** a composed build agent near its context limit (60% by default) commits, writes a resume note and continues in a fresh session of itself, before the model's auto-compact ([how it works](HOW-IT-WORKS.md#3b-composed-tasks-design-b)).
+- **Chat sessions:** New session (or `/new` on Telegram) gives the orchestrator chat a clean thread; past threads sit on the side and continue their own Claude session when you send in them ([how it works](HOW-IT-WORKS.md#5-questions-gates-and-the-orchestrator)).
 - **The dashboard:** rebuilt phone-first (the repolish, then the Phase 2e overhaul): Home,
   Tasks, Chat and Settings, every task with its pipeline and one next action, light and dark
   themes, an agents panel with live activity in plain English. It now builds with pnpm.
@@ -124,8 +127,12 @@ milestone has a spec, a plan and an execution record (see the
   capacity view with auto-move on a limit, a spare-quota backlog, the work report and digest.
 - **The PR watcher (Phase 2a):** Core watches every delivery PR in code, with one notice per
   condition and Send to builder as a fix delivery on the PR's branch.
+- <!-- 055 -->**The review conversation on GitHub (055, off by default):** Core posts a composed
+  task's review verdict on its PR (inline findings, a `verdict: … at <sha>` line), the builder
+  answers in the threads, and the same reviewer rechecks the deltas, up to
+  `review.github_rounds` ([HOW-IT-WORKS §5j](HOW-IT-WORKS.md#5j-the-review-conversation-on-github)).<!-- end 055 -->
 - **GitHub issues intake (Phase 2b, off by default),** **helper agents** a worker can ask for
-  (Phase 2c), **evals** on frozen tasks (Phase 3) and the **learning loop** on spare quota
+  (Phase 2c; a `test` helper's failed checks are classified against the base commit, 028), **evals** on frozen tasks (Phase 3) and the **learning loop** on spare quota
   (Phase 5a).
 
 **Next:** the [phased follow-up plan](docs/superpowers/followups/README.md). Phase 0 is

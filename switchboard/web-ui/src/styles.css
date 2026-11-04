@@ -93,6 +93,9 @@
 @media (min-width: 1024px) { :root { --gutter: var(--s5); } }
 @media (pointer: coarse) { :root { --fs-chat: var(--fs-md); } }
 /* end CLI Chat Task 1 */
+/* 048 Task 8: the terminal look's text size, 14px on a phone, 13px from 1024px */
+:root { --fs-term: 14px; }
+@media (min-width: 1024px) { :root { --fs-term: 13px; } }
 /* end tokens */
 
 /* repolish Task 1 */
@@ -383,6 +386,17 @@ pre.input {
   flex-direction: column;
   padding: 0;
   overflow: hidden;
+}
+
+/* 053: the connector and MCP install cards above the thread scroll in their
+   own box: two MCP cards with their secret forms took the whole column on a
+   phone, the thread shrank to nothing and the composer went off screen.
+   Short (a card's head and its first lines), so the thread keeps its rows. */
+.chat > .connector-approvals {
+  flex: none;
+  max-height: min(25dvh, 9rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .chat-body {
@@ -2865,6 +2879,12 @@ label.preset-choice { display: block; padding-block: 11px; }
     position: sticky; top: var(--s4); max-height: calc(100dvh - var(--s6)); overflow-y: auto;
     padding-left: var(--s4); border-left: 1px solid var(--border);
   }
+  /* 053: under the Agents section tabs (nav reorganize) the panel rests lower
+     by the strip's height (a tap-tall link, its border and margin), so at the
+     top of the page it would run past the screen's bottom edge */
+  main:has(> .section-tabs) .details-panel:not(.in-sheet) {
+    max-height: calc(100dvh - var(--s6) - var(--tap) - 1px - var(--s2));
+  }
 }
 .details-panel { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; overflow-wrap: anywhere; }
 .details-panel > h2 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin: 0; }
@@ -3114,7 +3134,7 @@ table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { 
 .board[data-layout="columns"][data-idle] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .board-column { min-width: 0; }
 .board-column > h2 { margin: 0 0 var(--s2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
-.board[data-layout="columns"] .board-column { padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2, var(--surface-1)); }
+.board[data-layout="columns"] .board-column { padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); }
 .board-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .board-cards > li { min-width: 0; }
 .board-cards .task-card { margin: 0; }
@@ -3436,3 +3456,491 @@ main { overflow-wrap: anywhere; }
 .read-plan { display: inline-flex; align-items: center; min-height: var(--tap); }
 .plan-card h2 { gap: var(--s2); align-items: center; }
 /* end plan view */
+/* workspace Task 5 (spec 2026-10-28-workspace-ui §5): the Workspace place.
+   A desktop has the tree (280px) beside the open session or worktree; a
+   phone shows one screen. One dot per state (StateDot): its own glyph, never
+   colour alone. Long titles and lines end in "…" or wrap; the page never
+   scrolls sideways. */
+.workspace-page[data-wide="true"] { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.workspace-page[data-wide="true"] .ws-list { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; border-right: 1px solid var(--border); padding-right: var(--s2); }
+.ws-list-head { display: grid; gap: var(--s2); margin-bottom: var(--s2); }
+.ws-list-head :is(h1, h2) { margin: 0; font-size: var(--fs-lg); }
+.ws-filters { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.ws-filters button { border-radius: var(--r-pill); padding-inline: var(--s3); }
+.ws-filters button[aria-pressed="true"] { background: var(--accent-bubble); border-color: var(--accent); }
+.shell-phone .ws-filters button { min-height: var(--tap); }
+
+.ws-tree, .ws-tree ul, .ws-sessions { list-style: none; margin: 0; padding: 0; }
+.ws-tree [role="treeitem"]:focus-visible { outline: none; }
+.ws-tree [role="treeitem"]:focus-visible > .ws-row,
+.ws-tree a[role="treeitem"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ws-row { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 32px; padding: var(--s1) var(--s2); border-radius: var(--r-md); cursor: pointer; color: var(--text); text-decoration: none; }
+.ws-row:hover { background: var(--surface-2); }
+.ws-tree [aria-selected="true"] > .ws-row, .ws-tree a[aria-selected="true"] { background: var(--surface-3); }
+.ws-repo-row { font-weight: 600; }
+.shell-phone .ws-repo-row { position: sticky; top: 0; z-index: 1; background: var(--bg); min-height: var(--tap); }
+.ws-worktree-row { padding-left: var(--s3); }
+.shell-phone .ws-worktree-row { min-height: 56px; }
+.ws-tree [aria-level="3"] > .ws-row, .ws-tree a[aria-level="3"] { padding-left: calc(var(--s3) + 22px); }
+.ws-tree a[aria-level="4"] { padding-left: calc(var(--s3) + 38px); }
+.shell-phone .ws-session-row, .shell-phone .ws-earlier-row { min-height: var(--tap); }
+.ws-chevron { flex: none; display: inline-flex; width: 14px; transition: transform var(--dur-fast, 0ms); }
+.ws-chevron[data-open="true"] { transform: rotate(90deg); }
+.ws-dot-gap { flex: none; width: 14px; }
+.ws-worktree-text, .ws-session-text { display: grid; min-width: 0; flex: 1; }
+.ws-worktree-title, .ws-worktree-meta, .ws-session-role, .ws-session-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.ws-session { display: flex; align-items: center; gap: var(--s2); min-width: 0; flex: 1; }
+.ws-session-line { font-size: var(--fs-xs); color: var(--text-2, var(--text-3)); }
+.ws-age { flex: none; }
+
+.ws-dot { flex: none; position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--dot-tone, var(--text-3)); color: var(--bg); font: 700 10px/1 var(--mono); }
+.ws-dot.dot-attention { --dot-tone: var(--attention); }
+.ws-dot.dot-working { --dot-tone: var(--working); }
+.ws-dot.dot-success { --dot-tone: var(--success); }
+.ws-dot.dot-danger { --dot-tone: var(--danger); }
+.ws-dot.dot-neutral { --dot-tone: var(--text-3); }
+.ws-dot[data-glyph="spin"] { background: none; border: 2px solid var(--dot-tone); border-top-color: transparent; animation: status-spin 1s linear infinite; }
+.ws-dot[data-glyph="ring"] { background: none; border: 2px solid var(--dot-tone); }
+.ws-dot[data-glyph="dash"] { background: none; border: 2px dashed var(--dot-tone); }
+@media (prefers-reduced-motion: reduce) { .ws-dot[data-glyph="spin"] { animation: none; } }
+
+.ws-screen { display: grid; gap: var(--s3); min-width: 0; }
+.ws-session-head { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.ws-session-head h1 { margin: 0; font-size: var(--fs-lg); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.ws-session-head p { margin: 0; }
+.ws-head-text { display: grid; min-width: 0; flex: 1; }
+.ws-back { flex: none; display: inline-grid; place-items: center; min-width: var(--tap); min-height: var(--tap); color: var(--text); }
+.ws-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+.ws-chip { padding: 2px var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-xs); }
+.ws-last-line, .ws-path { margin: 0; overflow-wrap: anywhere; }
+.ws-links { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
+.ws-tree [aria-selected="true"] .muted { color: var(--text-2); }
+/* end workspace Task 5 */
+
+/* workspace Task 6 (spec §4, §5): the session view. The transcript is its own
+   scroll box filling the screen (a virtual list: rows are placed absolutely
+   and measured); code, diffs and tool bodies scroll sideways inside their
+   block, the page never does. Tool cards are one line until opened (44px on
+   touch); the "Jump to latest" pill floats at the bottom of the box. */
+.workspace-page[data-wide="true"] .ws-session-screen { height: calc(100dvh - 24px); }
+.shell-phone .shell-main:has(.ws-session-screen) { height: 100dvh; }
+.shell-phone .shell-main:has(.ws-session-screen) > main { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+.shell-phone .workspace-page:has(.ws-session-screen) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.shell-phone .ws-session-screen { flex: 1; min-height: 0; }
+.ws-session-screen { display: flex; flex-direction: column; gap: var(--s2); min-height: 0; }
+.ws-transcript-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s1); }
+.ws-find-row { display: flex; justify-content: flex-end; }
+.ws-find { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.ws-find input { min-width: 0; width: 16rem; max-width: 100%; }
+.ws-transcript { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  border-top: 1px solid var(--border); }
+.ws-transcript-inner { position: relative; width: 100%; }
+.ws-transcript-row { position: absolute; top: 0; left: 0; width: 100%; padding: var(--s1) 0; min-width: 0; }
+.ws-transcript-row[data-hit="true"] { outline: 2px solid var(--attention); outline-offset: -2px; border-radius: var(--r-sm); }
+.ws-entry { margin: 0; min-width: 0; padding: var(--s1) var(--s2); }
+.ws-entry .markdown { min-width: 0; }
+.ws-entry pre { overflow-x: auto; max-width: 100%; }
+.ws-user { border-left: 2px solid var(--accent); background: var(--surface-1); border-radius: var(--r-sm); }
+.ws-user summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); }
+.ws-who { margin: 0 0 var(--s1); color: var(--text-2); }
+.ws-system { font-family: var(--mono); }
+.ws-legacy, .ws-empty { margin: var(--s2); }
+
+.ws-tool { margin: 0 var(--s2); border: 1px solid var(--border); border-radius: var(--r-sm); min-width: 0; }
+.ws-tool-head { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 32px; padding: var(--s1) var(--s2);
+  border: 0; background: none; color: var(--text); text-align: left; font-family: var(--mono); font-size: var(--fs-xs); }
+.shell-phone .ws-tool-head { min-height: var(--tap); }
+.ws-tool-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.ws-tool[data-outcome="failed"] .ws-tool-outcome { color: var(--danger); }
+.ws-tool-detail { display: grid; gap: var(--s2); padding: 0 var(--s2) var(--s2); min-width: 0; }
+.ws-tool-part { display: grid; gap: var(--s1); min-width: 0; }
+.ws-tool-label { margin: 0; }
+.ws-tool-body, .ws-diff { margin: 0; max-height: 24rem; overflow: auto; padding: var(--s2); background: var(--surface-2);
+  border-radius: var(--r-sm); font-family: var(--mono); font-size: var(--fs-xs); white-space: pre; overflow-wrap: normal; }
+.ws-edits { display: grid; gap: var(--s2); min-width: 0; }
+.ws-edit { margin: 0; min-width: 0; }
+.ws-edit-head { font-family: var(--mono); font-size: var(--fs-xs); margin-bottom: var(--s1); overflow-wrap: anywhere; }
+.ws-diff-line { display: block; }
+.ws-diff-no { display: inline-block; min-width: 4ch; margin-right: var(--s1); text-align: right; color: var(--text-3); user-select: none; }
+.ws-diff-op { display: inline-block; width: 2ch; user-select: none; }
+.ws-diff-line[data-op="+"] { background: color-mix(in srgb, var(--success) 16%, transparent); }
+.ws-diff-line[data-op="-"] { background: color-mix(in srgb, var(--danger) 16%, transparent); }
+.ws-diff-line[data-op="@"] { color: var(--text-2); }
+.ws-jump { position: absolute; bottom: var(--s3); left: 50%; transform: translateX(-50%); z-index: 2;
+  border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+/* end workspace Task 6 */
+
+/* workspace Task 7 (spec §5): the composer at the bottom of the session
+   screen. It clears the home indicator (safe-area inset) and, on a phone,
+   the keyboard (--kb-inset, from visualViewport); the box grows to six
+   lines, then scrolls. Send is a 44px target on touch. The chips that ask
+   nobody (skips, full access) are tinted. */
+.ws-composer { flex: none; display: grid; gap: var(--s1); padding: var(--s2) 0 max(env(safe-area-inset-bottom), var(--kb-inset, 0px));
+  border-top: 1px solid var(--border); background: var(--bg); }
+.ws-composer > p { margin: 0; }
+.ws-compose-row { display: flex; gap: var(--s2); align-items: flex-end; min-width: 0; }
+.ws-compose-row textarea { flex: 1; min-width: 0; resize: none; max-height: calc(6 * 1.45em + 2 * var(--s2)); overflow-y: auto;
+  padding: var(--s2); line-height: 1.45; font: inherit; }
+.ws-send { flex: none; }
+.shell-phone .ws-send, .shell-phone .ws-compose-actions button { min-height: var(--tap); min-width: var(--tap); }
+.ws-compose-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.ws-paused { padding: var(--s1) var(--s2); border-left: 2px solid var(--attention); background: var(--surface-1); border-radius: var(--r-sm); }
+.ws-chip[data-mode="skips"], .ws-chip[data-mode="full_access"] { border-color: var(--attention); color: var(--attention); }
+/* end workspace Task 7 */
+
+/* workspace Task 8 (spec §5): the worktree panel. From 1280px it stands
+   beside the open session (360px); between 1024 and 1279px it is a toggle
+   that overlays from the right. Tabs, files, commits and checks are plain
+   rows; a diff scrolls sideways inside itself until "Wrap lines" is on. */
+.workspace-page[data-side="fixed"] { grid-template-columns: 280px minmax(0, 1fr) 360px; }
+.ws-side { min-width: 0; display: grid; align-content: start; gap: var(--s2); max-height: 100dvh; overflow-y: auto;
+  border-left: 1px solid var(--border); padding-left: var(--s3); }
+.workspace-page[data-side="fixed"] .ws-side { position: sticky; top: 0; }
+.workspace-page[data-side="overlay"] .ws-side { position: fixed; top: 0; right: 0; bottom: 0; z-index: 20; width: min(360px, 90vw);
+  padding: var(--s3); background: var(--surface-1); }
+.ws-side-title { margin: 0; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.ws-main { position: relative; min-width: 0; }
+.ws-side-toggle { position: absolute; top: 0; right: 0; z-index: 3; }
+.ws-panel { display: grid; gap: var(--s2); min-width: 0; }
+.ws-panel-branch { margin: 0; overflow-wrap: anywhere; }
+.ws-tabs { display: flex; gap: var(--s1); border-bottom: 1px solid var(--border); }
+.ws-tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--text-2); padding-inline: var(--s2); }
+.ws-tabs [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.shell-phone .ws-tabs [role="tab"] { min-height: var(--tap); }
+.ws-tab-count { color: var(--text-3); }
+.ws-tabpanel { min-width: 0; }
+.ws-files, .ws-commits, .ws-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ws-file { display: flex; justify-content: space-between; gap: var(--s2); width: 100%; min-height: 32px; text-align: left;
+  border: 0; background: none; color: var(--text); font-family: var(--mono); font-size: var(--fs-xs); padding: var(--s1) var(--s2); border-radius: var(--r-sm); }
+.ws-file:hover { background: var(--surface-2); }
+.shell-phone .ws-file { min-height: var(--tap); }
+.ws-file-path { min-width: 0; overflow-wrap: anywhere; }
+.ws-file-counts { flex: none; }
+.ws-plus { color: var(--success); }
+.ws-minus { color: var(--danger); }
+.ws-commits li { display: grid; padding: var(--s1) var(--s2); min-width: 0; }
+.ws-commit-subject { overflow-wrap: anywhere; }
+.ws-checks li { display: flex; gap: var(--s2); padding: 2px var(--s2); min-width: 0; }
+.ws-check-state { flex: none; width: 7ch; font-size: var(--fs-xs); }
+.ws-checks li[data-state="fail"] .ws-check-state, .ws-checks li[data-state="cancel"] .ws-check-state, .ws-failing { color: var(--danger); }
+.ws-checks li[data-state="pass"] .ws-check-state { color: var(--success); }
+.ws-check-name { min-width: 0; overflow-wrap: anywhere; }
+.ws-pr p { margin: 0 0 var(--s1); }
+.ws-file-diff { margin: 0; display: grid; gap: var(--s1); min-width: 0; }
+.ws-file-diff-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-family: var(--mono); font-size: var(--fs-xs); }
+.ws-diff-file { max-height: none; }
+.ws-diff[data-wrap="true"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-panel-diff { display: grid; gap: var(--s2); min-width: 0; }
+.ws-panel-back { justify-self: start; }
+.ws-sub { margin: var(--s2) 0 0; font-size: var(--fs-md); }
+/* end workspace Task 8 */
+
+/* workspace Task 10 (spec §5): phone polish. The session header clears the
+   notch (safe-area inset) and stays at the top; a segmented Transcript |
+   Worktree switch sits under it (44px targets); the worktree view scrolls
+   inside the session screen, which keeps the screen's height. */
+.shell-phone .ws-session-head { position: sticky; top: 0; z-index: 2; min-height: var(--tap);
+  padding-top: env(safe-area-inset-top); background: var(--bg); }
+.ws-segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border: 1px solid var(--border);
+  border-radius: var(--r-pill); background: var(--surface-1); }
+.ws-segmented [role="tab"] { min-height: var(--tap); border: 0; border-radius: var(--r-pill); background: none; color: var(--text-2); }
+.ws-segmented [role="tab"][aria-selected="true"] { background: var(--surface-3); color: var(--text); }
+.ws-phone-worktree { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
+/* end workspace Task 10 */
+/* workspace Task 10 review fix: the session body keeps the screen's flex
+   column while shown; hidden (on a phone's Worktree view) it stays mounted */
+.ws-session-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.ws-session-body[hidden], .ws-phone-worktree[hidden] { display: none; }
+/* end workspace Task 10 review fix */
+
+/* 047 Task 8 (spec 2026-11-03-jam-design §8): Jam, two panes. The stored
+   jams on the side (280px), the new jam or a stored one on the right; the
+   Outputs panel beside the chat from 1280px (JamView's matchMedia, as the
+   Workspace's), below it narrower; on a phone
+   the sidebar is a drawer and Chat | Outputs are tabs. The composer is a
+   `❯` prompt in the CLI look; agent text only through Markdown. */
+.jam-page[data-wide="true"] { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.jam-page[data-wide="true"] > .ss-side { position: sticky; top: 0; max-height: 100dvh; overflow-y: auto; border-right: 1px solid var(--border); padding-right: var(--s2); }
+.ss-side { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
+.ss-new { justify-self: start; }
+.ss-search { width: 100%; min-width: 0; }
+.ss-group-head { margin: var(--s2) 0 var(--s1); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.ss-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ss-row { display: flex; gap: var(--s2); align-items: flex-start; min-width: 0; padding: var(--s1) var(--s2); border-radius: var(--r-md); color: var(--text); text-decoration: none; }
+.ss-row:hover { background: var(--surface-2); }
+.ss-row[aria-current="page"] { background: var(--accent-bubble); }
+.ss-row-text { display: grid; gap: 2px; min-width: 0; }
+.ss-row-title, .ss-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jam-chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.jam-chip { font-family: var(--mono); font-size: var(--fs-xs); padding: 0 var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-2); }
+.jam-chip[data-unformatted] { border-color: var(--attention-edge); color: var(--attention); }
+.ss-archived summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); padding: var(--s1) 0; }
+.jam-main { display: grid; gap: var(--s3); min-width: 0; }
+.jam-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.jam-head h1 { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.jam-head-text { flex: 1 1 12rem; min-width: 0; }
+.jam-head-text p { margin: 0; }
+.jam-head-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.jam-repo { display: grid; gap: 2px; }
+.jam-empty { max-width: var(--measure); }
+.jam-body { display: grid; gap: var(--s4); min-width: 0; }
+.jam-body[data-beside="true"] { grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); align-items: start; }
+.jam-chat { display: grid; gap: var(--s2); min-width: 0; }
+.jam-earlier summary { cursor: pointer; padding: var(--s1) 0; }
+.jam-composer { display: grid; gap: var(--s1); position: sticky; bottom: 0; background: var(--bg); padding: var(--s2) 0 calc(var(--s2) + var(--safe-b)); }
+.jam-prompt { display: flex; align-items: flex-end; gap: var(--s2); border: 1px solid var(--control-border); border-radius: var(--r-md); padding: var(--s2); background: var(--surface-1); }
+.jam-caret { font-family: var(--mono); color: var(--accent); line-height: 1.6; }
+.jam-prompt textarea { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; font-family: var(--mono); font-size: var(--fs-mono); line-height: 1.6; color: var(--text); }
+.jam-prompt textarea:focus { outline: none; }
+.jam-prompt:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.jam-revising { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--info); }
+.jam-revising button { min-height: 0; padding: 0 var(--s1); }
+.jam-outputs { display: grid; gap: var(--s3); min-width: 0; }
+.jam-outputs-head { margin: 0; font-size: var(--fs-md); }
+.jam-distil { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.jam-draft { display: grid; gap: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s3); background: var(--surface-1); min-width: 0; }
+.jam-draft-head { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: baseline; }
+.jam-draft-head h3 { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.jam-draft-tools, .jam-draft-actions { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.jam-draft-body { max-height: 60vh; overflow-y: auto; overflow-wrap: anywhere; }
+.jam-diff { margin: 0; max-height: 60vh; overflow: auto; font-family: var(--mono); font-size: var(--fs-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.jam-diff-add { color: var(--success); background: var(--success-surface); }
+.jam-diff-del { color: var(--danger); background: var(--danger-surface); }
+.jam-drawer-open { justify-self: start; margin-bottom: var(--s2); }
+.jam-page[data-wide="false"] { display: grid; gap: var(--s2); padding-inline: 0; }
+.shell-phone .jam-distil button, .shell-phone .jam-draft-actions button { min-height: var(--tap); }
+/* end 047 Task 8 */
+
+/* nav reorganize: the tab strip inside Home and Agents */
+.section-tabs { flex: none; display: flex; gap: var(--s1); margin-bottom: var(--s2); border-bottom: 1px solid var(--border); overflow-x: auto; }
+.section-tabs a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s4); border-bottom: 2px solid transparent; color: var(--text-2); font-size: var(--fs-md); text-decoration: none; white-space: nowrap; }
+.section-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+/* 051 Task 4 (spec 2026-11-03-051 §8): Chat with its sessions on the side
+   (desktop: two panes; a phone: the Sessions drawer). The sidebar is the
+   generic .ss-side (047's, made generic); the dot marks the current session,
+   the one Telegram talks to. */
+/* main is one screen tall (the CLI Chat block): the panes fill it, the
+   sidebar and the thread scroll inside, the document never does */
+.chat-sessions { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
+.chat-sessions > .chat-shell { min-height: 0; }
+.chat-sessions > .ss-side { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); padding: var(--s2) var(--s2) var(--s2) var(--s2); }
+.ss-dot-gap { flex: none; width: 8px; }
+.session-dot { flex: none; display: inline-block; width: 8px; height: 8px; margin-top: .45em; border-radius: 50%; background: var(--accent); }
+.session-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); padding-bottom: var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
+.session-title { margin: 0; font-size: var(--fs-md); min-width: 0; }
+.session-title-button { background: transparent; border: 0; padding: 0; min-height: 0; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: text; overflow-wrap: anywhere; }
+.session-title-button:hover { text-decoration: underline dotted; }
+.session-rename { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; min-width: 0; }
+.session-rename input { min-width: 0; flex: 1 1 12rem; }
+.session-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.session-meta button.ghost { min-height: 0; padding: 0 var(--s1); }
+.shell-phone .session-meta button.ghost { min-height: var(--tap); }
+.session-current { display: inline-flex; align-items: center; gap: var(--s1); }
+.session-current .session-dot { margin-top: 0; }
+.session-error { flex-basis: 100%; margin: 0; color: var(--danger); }
+/* end 051 Task 4 */
+
+/* 048 Task 5: All agents (spec 2026-11-03-048-050 §3.6) */
+.agents-page { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.agent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.agent-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "dot role label" ". meta meta" ". line line"; align-items: center; gap: 2px var(--s2); min-height: var(--tap); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; min-width: 0; }
+.agent-row:hover, .agent-row:focus-visible { background: var(--surface-2); }
+.agent-row > .ws-dot { grid-area: dot; }
+.agent-role { grid-area: role; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
+.agent-label { grid-area: label; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-meta { grid-area: meta; }
+.agent-line { grid-area: line; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-short > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--text-2); }
+@media (min-width: 1024px) {
+  .agent-row { grid-template-columns: auto 9rem minmax(0, 1fr) minmax(0, 14rem); grid-template-areas: "dot role label meta" ". . line line"; }
+  .agent-meta { text-align: right; }
+}
+/* end 048 Task 5 */
+
+/* 048 Task 6: one agent's view (spec §3.6) */
+.agent-view { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.agent-head h1 { margin: 0; overflow-wrap: anywhere; }
+.agent-head-meta, .agent-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin: var(--s1) 0 0; }
+.agent-links a { min-height: var(--tap); display: inline-flex; align-items: center; }
+.agent-transcript { display: flex; flex-direction: column; height: min(60vh, 40rem); min-height: 16rem; }
+.ask-threads { display: flex; flex-direction: column; gap: var(--s2); }
+.ask-threads h2 { margin: 0; }
+.ask-thread { border: 1px solid var(--border); border-radius: var(--r-sm); }
+.ask-thread > summary { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s2); cursor: pointer; min-width: 0; }
+.ask-thread-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-thread-body { display: flex; flex-direction: column; height: 18rem; padding: 0 var(--s2) var(--s2); }
+.agent-composer { display: flex; flex-direction: column; gap: var(--s1); }
+.agent-modes { display: inline-flex; gap: var(--s1); }
+.agent-modes button { min-height: var(--tap); }
+.agent-modes button[aria-pressed="true"] { background: var(--surface-3); font-weight: 600; }
+.agent-mode-note { margin: 0; }
+/* end 048 Task 6 */
+
+/* 048 Task 8: the terminal look (spec 2026-11-03-048-050 §4). Under
+   <html data-look="terminal"> (lib/look.ts), the Chat thread and composer,
+   the Workspace transcript and composer, the Agents view and any
+   .term-surface (the Jam view) read like a terminal: the monospace stack,
+   13px desktop / 14px phone, line-height 1.5; ● the agent's lines, ❯ (dim)
+   yours, ● before a tool call with its results under ⎿; tables ruled on
+   every cell, headings bold at text size, code blocks with a left rule and
+   no background; a bordered composer with a ❯ prompt. Hybrid is look B,
+   unchanged. */
+:root { --term-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.term-prompt { display: none; }
+[data-look="terminal"] :is(.chat .messages, .chat .composer, .ws-transcript-wrap, .ws-composer, .agent-view, .term-surface) {
+  font-family: var(--term-font); font-size: var(--fs-term); line-height: 1.5; }
+[data-look="terminal"] :is(.chat .messages, .chat .composer, .ws-transcript-wrap, .ws-composer, .agent-view, .term-surface) :is(textarea, input, button, pre, code, .markdown, .markdown *) {
+  font-family: var(--term-font); }
+/* the markers */
+[data-look="terminal"] .ws-entry[data-role] { position: relative; padding-left: 2ch; }
+[data-look="terminal"] .ws-entry[data-role]::before { position: absolute; left: 0; top: 0; }
+[data-look="terminal"] .ws-entry[data-role] :is(.markdown, .markdown > :first-child, p, summary) { margin-top: 0; }
+[data-look="terminal"] .ws-entry[data-role="agent"]::before { content: "●"; color: var(--text); }
+[data-look="terminal"] .ws-entry[data-role="you"]::before { content: "❯"; color: var(--text-3); }
+[data-look="terminal"] .ws-entry[data-role="you"] { background: none; border-left: 0; }
+[data-look="terminal"] .msg.first[data-role="you"] .msg-mark { position: relative; color: transparent; }
+[data-look="terminal"] .msg.first[data-role="you"] .msg-mark::before { content: "❯"; position: absolute; left: 0; color: var(--text-3); }
+[data-look="terminal"] .msg[data-role="you"] .msg-text { color: var(--text-2); }
+[data-look="terminal"] [data-role="tool"] .ws-chevron { display: none; }
+[data-look="terminal"] [data-role="tool"] .ws-tool-head::before { content: "●"; margin-right: 1ch; color: var(--text-2); }
+[data-look="terminal"] [data-role="tool"] { border: 0; background: none; }
+[data-look="terminal"] [data-role="tool"] .ws-tool-part { position: relative; padding-left: 3ch; color: var(--text-2); }
+[data-look="terminal"] [data-role="tool"] .ws-tool-part::before { content: "⎿"; position: absolute; left: 1ch; top: 0; color: var(--text-3); }
+/* Markdown */
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown table { border-collapse: collapse; }
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown :is(th, td) { border: 1px solid var(--border); padding: 0 1ch; }
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown :is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 700; line-height: 1.5; margin: var(--s2) 0 0; }
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown pre { background: none; border: 0; border-left: 2px solid var(--border); border-radius: 0; padding: 0 0 0 1ch; }
+/* the composer: a bordered box with the prompt glyph */
+[data-look="terminal"] :is(.ws-composer, .agent-composer) .ws-compose-row { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0 var(--s1); align-items: flex-start; }
+[data-look="terminal"] .term-prompt { display: inline-flex; flex: none; padding-block: 10px; color: var(--text-3); }
+[data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea { border: 0; background: none; }
+[data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea::placeholder { color: var(--text-3); }
+/* end 048 Task 8 */
+
+/* 050 Task 3: the "what is going on" card (spec §5) */
+.situation-card { display: grid; gap: var(--s1); padding: var(--s2); margin-bottom: var(--s2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-1); overflow-wrap: anywhere; }
+.situation-card[data-kind="failed"], .situation-card[data-kind="stalled"] { border-color: var(--danger-edge); }
+.situation-now { margin: 0; font-weight: 600; }
+.situation-why { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: baseline; }
+.situation-chip { font-size: var(--fs-xs); padding: 0 var(--s1); border-radius: var(--r-sm); color: var(--text-2); border: 1px solid var(--border); }
+.situation-chip[data-tone="bad"] { color: var(--danger); background: var(--danger-surface); border-color: var(--danger-edge); }
+.situation-chip[data-tone="warn"] { color: var(--attention); }
+.situation-command { flex-basis: 100%; margin: 0; }
+.situation-command code { font-family: var(--term-font, ui-monospace, monospace); }
+.situation-done { margin: 0; padding-left: 2ch; color: var(--text-2); }
+.situation-actions { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.situation-explain { border-left: 2px solid var(--border); padding-left: var(--s1); }
+.situation-explain-text { margin: 0; white-space: pre-wrap; }
+.situation-error { color: var(--danger); margin: 0; }
+/* end 050 Task 3 */
+/* 050 Task 10 */
+.situation-keep-plan { display: flex; gap: var(--s1); align-items: center; margin-top: var(--s2); }
+
+/* 049 Task 10: the MCP install card's key fields and tool list */
+.mcp-secrets { display: grid; gap: var(--s2); margin: var(--s2) 0; }
+.mcp-secret { display: grid; gap: var(--s1); }
+.mcp-secret input { width: 100%; max-width: 32rem; }
+.mcp-secrets button { justify-self: start; }
+.mcp-tools { margin: var(--s2) 0; padding-left: 1.2em; }
+.mcp-error { color: var(--danger, inherit); }
+.mcp-diff ul { margin: var(--s1) 0; padding-left: 1.2em; }
+/* end 049 Task 10 */
+
+/* 034 Task 6: the Gate tile on Home and the Gate tab */
+.gate-tile-body { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.gate-score { margin: 0; font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gate-score[data-passes] { color: var(--success); }
+.gate-interrupts { margin: 0; }
+.gate-interrupts[data-over] strong { color: var(--danger); }
+.gate-week { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s1); font-variant-numeric: tabular-nums; }
+.gate-week li { min-width: 2ch; padding: 0 var(--s1); border-radius: var(--r-sm); background: var(--surface-2); text-align: center; color: var(--text-2); }
+.gate-week li:last-child { color: var(--text); font-weight: 600; }
+.gate-week li[data-over] { color: var(--danger); font-weight: 600; }
+.gate-page > p { margin: 0; }
+.gate-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); min-width: 0; }
+.gate-check { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.gate-check p { margin: 0; }
+.gate-check-title { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.gate-id { font-family: var(--mono); color: var(--text-2); }
+.gate-result { font-weight: 600; }
+.gate-result.gate-pass { color: var(--success); }
+.gate-result.gate-fail { color: var(--danger); }
+.gate-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); margin-top: var(--s1); min-width: 0; }
+.gate-choice { display: flex; gap: var(--s3); margin: 0; padding: 0; border: 0; min-height: var(--tap); align-items: center; }
+.gate-choice label { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); }
+.gate-field { display: grid; gap: 2px; flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.gate-field input { min-height: var(--tap); min-width: 0; width: 100%; }
+.gate-form button { min-height: var(--tap); }
+/* end 034 Task 6 */
+
+/* 052 Task 6: Home's Fleet section (crew) */
+.fleet-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.fleet-flags { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0; }
+.fleet-flags > div { display: flex; gap: var(--s1); align-items: baseline; min-width: 0; }
+.fleet-flags dt { flex: none; font-weight: 600; }
+.fleet-flags dd { margin: 0; min-width: 0; color: var(--text-2); }
+.fleet-flags > div[data-on] dd { color: var(--danger); font-weight: 600; }
+.fleet-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); min-width: 0; }
+.fleet-actions button { min-height: var(--tap); }
+.fleet-field { display: grid; gap: 2px; flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.fleet-field input { min-height: var(--tap); min-width: 0; width: 100%; }
+.fleet-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.fleet-error { margin: 0; color: var(--danger); }
+.fleet-captain-head { margin: var(--s1) 0 0; font-size: var(--fs-md); }
+/* 054 Task 6: Home's Scorecard and Settings → Advanced → Knobs */
+.scorecard-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.scorecard-body p { margin: 0; }
+.scorecard-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--s1) var(--s4); margin: 0; }
+.scorecard-rows > div { display: flex; justify-content: space-between; gap: var(--s2); min-width: 0; }
+.scorecard-rows dt { flex: none; color: var(--text-2); }
+.scorecard-rows dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.knobs-card { display: grid; gap: var(--s2); margin-bottom: var(--s4); min-width: 0; }
+.knobs-card > p { margin: 0; }
+.knobs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.knob-row { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.knob-row[data-state="moved by crew"], .knob-row[data-state="on trial"] { border-color: var(--accent); }
+.knob-trial { margin: 0; color: var(--text-2); }
+.knob-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
+.knob-facts > div { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: baseline; min-width: 0; }
+.knob-facts dt { flex: none; color: var(--text-2); }
+.knob-facts dd { margin: 0; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.knob-pin { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); width: fit-content; }
+/* end 054 Task 6 */
+.fleet-captain { margin: 0; padding-left: var(--s4); display: grid; gap: var(--s1); font-variant-numeric: tabular-nums; }
+.fleet-captain li { min-width: 0; }
+.fleet-reason { display: block; color: var(--text-2); font-size: var(--fs-sm); }
+.fleet-body p { margin: 0; }
+/* end 052 Task 6 */
+
+/* 056 Task 6: Agents → Spend and Home's Spend card */
+.spend-section { display: grid; gap: var(--s2); min-width: 0; }
+.spend-section > h2 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+.spend-totals > p { margin: 0; }
+.spend-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: var(--s1) var(--s4); margin: 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.spend-rows > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s2); min-width: 0; }
+.spend-rows dt { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.spend-rows dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spend-rows dd .small { font-weight: 400; }
+.spend-agents { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.spend-agent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "role label cost" "meta meta meta"; align-items: center; gap: 2px var(--s2); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
+.spend-agent .agent-role { grid-area: role; }
+.spend-agent-label { grid-area: label; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: var(--tap); display: inline-flex; align-items: center; }
+.spend-agent-cost { grid-area: cost; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spend-agent-meta { grid-area: meta; min-width: 0; overflow-wrap: anywhere; }
+.spend-agent-meta a { display: inline-block; min-height: var(--tap); line-height: var(--tap); }
+.spend-trend { list-style: none; margin: 0; padding: var(--s3); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s1); align-items: end; block-size: 10rem; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); }
+.spend-trend li { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; block-size: 100%; min-width: 0; }
+.spend-bar { align-self: end; inline-size: 70%; min-block-size: 2px; border-radius: var(--r-sm) var(--r-sm) 0 0; background: var(--accent); }
+.spend-bar-value, .spend-bar-day { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
+.spend-card-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.spend-card-body p { margin: 0; }
+.spend-hold { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2); border: 1px solid var(--danger); border-radius: var(--r-md); }
+.spend-hold p { flex: 1 1 14rem; min-width: 0; color: var(--danger); font-weight: 600; }
+.spend-hold button, .spend-mode button { min-height: var(--tap); }
+.spend-mode { margin: 0; padding: 0; border: 0; display: grid; gap: var(--s1); min-width: 0; }
+.spend-mode legend { padding: 0; font-weight: 600; }
+.spend-mode-choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+.spend-mode-choices label { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); }
+/* end 056 Task 6 */

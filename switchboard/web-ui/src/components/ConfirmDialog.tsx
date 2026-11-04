@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "
 
 // P2e Task 2 (U3): for what cannot be undone. It names the consequence and the
 // button says the verb ("Cancel delivery", not "OK"). Radix traps Tab inside and
-// closes on Escape; focus starts on the safe button.
+// closes on Escape; focus starts on the safe button. Nothing outside closes it.
 
 export function ConfirmDialog({
   open,
@@ -43,6 +43,9 @@ export function ConfirmDialog({
             event.preventDefault();
             returnTo.current?.focus();
           }}
+          // 053: as Radix's own AlertDialog, only its buttons and Escape
+          // answer it: a click or a focus change outside does not
+          onInteractOutside={(event) => event.preventDefault()}
         >
           <AlertDialog.Title>{title}</AlertDialog.Title>
           <AlertDialog.Description>{consequence}</AlertDialog.Description>

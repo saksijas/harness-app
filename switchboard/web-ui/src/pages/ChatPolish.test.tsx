@@ -174,7 +174,7 @@ test("the Tasks page (once Agents) has no chat and no tabs, and a / d answer not
     "GET /api/approvals": () => json({ cards: [approvalCard()], groups: [], notices: [] }),
     "GET /api/task-list": () => json({ rows: [], done_count: 0 }), // P2e Task 5
   });
-  renderPage(<App />, { path: "/agents", route: "/*" }); // repolish Task 4; P2e Task 5: redirects to Tasks
+  renderPage(<App />, { path: "/tasks", route: "/*" }); // repolish Task 4; 048 Task 5: the Tasks tab is /tasks
   expect(await screen.findByRole("heading", { level: 1, name: "Tasks" })).toBeInTheDocument();
   expect(screen.queryByRole("tab")).toBeNull();
   expect(screen.queryByPlaceholderText("Message the orchestrator…")).toBeNull();

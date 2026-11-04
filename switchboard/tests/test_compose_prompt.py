@@ -48,7 +48,11 @@ REPOS = [
 # orchestrator first, a deliberate change: decision and failure questions come
 # to it first; the routine bullet's verify-and-fix rule; fetch_ref, gh_api and
 # place_file in the GitHub bullet.
-CHAT_PROMPT_SHA256 = "80696bef3fe448bb66ec8e6774faa11e3bdcb0c4791f14478241b62672603efc"
+# 034 Task 5, a deliberate change: record_gate_result in the tool list and the
+# gate rule after the MCP rule.
+# 052 Task 5, a deliberate change: the crew tools in the list and the crew
+# rule after the gate rule.
+CHAT_PROMPT_SHA256 = "6317bb8451cd240f149adf64cbfbea093de3a00f880002618406a8c9cc53e0e4"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip
@@ -89,6 +93,25 @@ def test_prompt_states_every_rule() -> None:
     for step in ("request_plan_approval", "spawn_agent", "push_branch", "open_pr"):
         assert step in example, step
     assert "finish" in example and "not a recipe" in example
+
+
+# builders decide: routine agent questions stay off the operator
+def test_prompt_keeps_routine_agent_questions_off_the_operator() -> None:
+    text = " ".join(COMPOSE_RULES.split()).lower()
+    for rule in (
+        "answer an agent's routine question yourself (message_agent, and note "
+        "the decision)",
+        "a suite it cannot run locally",
+        "test fallout from a removal the brief asks for",
+        "a review finding outside the brief (a follow-up, not a question)",
+        "a choice a repo convention settles",
+        "are not scope",
+        "check it sent a recommendation, and pass it on",
+    ):
+        assert rule in text, rule
+
+
+# end builders decide
 
 
 def test_the_chat_prompt_is_unchanged_while_compose_is_off() -> None:

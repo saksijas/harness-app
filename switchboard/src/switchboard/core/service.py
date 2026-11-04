@@ -1046,10 +1046,24 @@ class Core:
         if direction not in MESSAGE_DIRECTIONS:
             raise ValueError(f"unknown message direction {direction!r}")
         message_id = new_id("m")
+        # 051 Task 1: a chat row is filed under the current session
+        from switchboard.core import chat_sessions
+
+        session_id = chat_sessions.file_tx(self, direction, text)
+        # end 051 Task 1
         self.conn.execute(
             "INSERT INTO messages (id, direction, channel, text, question_id,"
-            " created_at, kind) VALUES (?,?,?,?,?,?,?)",  # repolish Task 18
-            (message_id, direction, channel, text, question_id, self.now(), kind),
+            " created_at, kind, chat_session_id) VALUES (?,?,?,?,?,?,?,?)",
+            (
+                message_id,
+                direction,
+                channel,
+                text,
+                question_id,
+                self.now(),
+                kind,  # repolish Task 18
+                session_id,  # 051 Task 1
+            ),
         )
         self._claim_attachments(message_id, attachment_ids)  # attachments Task 1
         # Not a state transition: this row only tells the live stream that
@@ -1248,15 +1262,22 @@ class Core:
         return [Message.from_row(r) for r in rows]
 
     def conversation(
-        self, *, before: str | None = None, limit: int = 50
+        self,
+        *,
+        before: str | None = None,
+        limit: int = 50,
+        session: str | None = None,  # 051 Task 1
     ) -> list[Message]:
         """User <-> orchestrator messages, oldest first; `before` is a message id
-        and pages backwards."""
+        and pages backwards. 051 Task 1: `session` keeps one chat session's."""
         cursor = MAX_ROWID if before is None else self.message_rowid(before)
+        where, args = "", [cursor, _clamp(limit)]
+        if session is not None:  # 051 Task 1
+            where, args = " AND chat_session_id = ?", [session, *args]
         rows = self.conn.execute(
             "SELECT * FROM messages WHERE direction IN ('user_to_orch', "
-            "'orch_to_user') AND rowid < ? ORDER BY rowid DESC LIMIT ?",
-            (cursor, _clamp(limit)),
+            f"'orch_to_user'){where} AND rowid < ? ORDER BY rowid DESC LIMIT ?",
+            args,
         ).fetchall()
         return [Message.from_row(r) for r in reversed(rows)]
 

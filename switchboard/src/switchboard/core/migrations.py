@@ -15,6 +15,43 @@ from collections.abc import Sequence
 Migration = tuple[int, tuple[str, ...]]
 
 # (version, single statements).
+# 034 Task 1: the gate's checks (followups README, 034 "Gate (operator,
+# 2026-11-03)", and 030's live items L1 and L3), seeded by migration 35.
+_GATE_CHECKS = (
+    ("G1", "Jam round trip on a real repo",
+     "Chat, distil a spec, revise, Publish: a real PR opens. Reopening the "
+     "jam resumes its stored session.", "034"),
+    ("G2", "Chat sessions",
+     "New session, then switch back to yesterday's session: the brain "
+     "resumes that session. Telegram /new works.", "034"),
+    ("G3", "Agents",
+     "Every agent of a real composed delivery shows up within a second. Ask "
+     "on a live builder answers and leaves the builder's transcript "
+     "untouched.", "034"),
+    ("G4", "Recovery",
+     "A real failed task shows its card with the failing command. Retry, "
+     "Resume and Start over each work once.", "034"),
+    ("G5", "Accounts",
+     "All three subscriptions are healthy in Capacity, with readings less "
+     "than 1 hour old.", "034"),
+    ("G6", "Eval baseline",
+     "The L-P3 eval baseline and an A/A run are recorded.", "034"),
+    ("L1-030", "Mid-turn message reaches a real model",
+     "Queue a message while a real build turn runs: the model sees it before "
+     "the turn ends.", "030"),
+    ("L3-030", "Long build without auto-compact",
+     "A real long build finishes with no auto-compact (030's hand-off "
+     "happens instead).", "030"),
+)  # fmt: skip
+
+
+def _sql(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
+
+
+# end 034 Task 1
+
+
 MIGRATIONS: list[Migration] = [
     (
         1,
@@ -844,6 +881,266 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end workspace Task 1
+    # stacked PRs Task 1: a composed task's PRs in stack order (compose/records
+    # .pr_stack); no backfill: a task without rows reads its composed_tasks PR.
+    (
+        29,
+        (
+            "CREATE TABLE compose_prs("
+            " task_id TEXT NOT NULL REFERENCES tasks(id),"
+            " position INTEGER NOT NULL CHECK(position >= 1),"
+            " head TEXT NOT NULL, base TEXT NOT NULL,"
+            " number INTEGER, url TEXT NOT NULL,"
+            " head_sha TEXT NOT NULL, draft INTEGER NOT NULL DEFAULT 0,"
+            " created_at TEXT NOT NULL, retargeted_at TEXT,"
+            " PRIMARY KEY(task_id, position), UNIQUE(task_id, head))",
+        ),
+    ),
+    # end stacked PRs Task 1
+    # 047 Task 1: the jam tables (spec 2026-11-03-jam-design §3, plan D2)
+    (
+        30,
+        (
+            "CREATE TABLE jams("
+            " jam_id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id),"
+            " repo TEXT NOT NULL, title TEXT NOT NULL, base_sha TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, last_active_at TEXT NOT NULL,"
+            " archived_at TEXT)",
+            "CREATE TABLE jam_messages("
+            " id TEXT PRIMARY KEY, jam_id TEXT NOT NULL REFERENCES jams(jam_id),"
+            " kind TEXT NOT NULL"
+            " CHECK(kind IN ('operator', 'distil', 'revise', 'retry')),"
+            " text TEXT NOT NULL, created_at TEXT NOT NULL, run_id TEXT)",
+            "CREATE INDEX jam_messages_jam ON jam_messages(jam_id, run_id)",
+            "CREATE TABLE jam_outputs("
+            " output_id TEXT NOT NULL, jam_id TEXT NOT NULL REFERENCES jams(jam_id),"
+            " kind TEXT NOT NULL CHECK(kind IN ('spec', 'note', 'roadmap')),"
+            " version INTEGER NOT NULL CHECK(version >= 1),"
+            " title TEXT NOT NULL, slug TEXT NOT NULL, markdown TEXT NOT NULL,"
+            " status TEXT NOT NULL DEFAULT 'draft'"
+            " CHECK(status IN ('draft', 'published', 'sent')),"
+            " unformatted INTEGER NOT NULL DEFAULT 0,"
+            " pr_url TEXT, branch TEXT, path TEXT, created_at TEXT NOT NULL,"
+            " PRIMARY KEY(output_id, version))",
+            "CREATE INDEX jam_outputs_jam ON jam_outputs(jam_id)",
+            "CREATE TABLE jam_distils("
+            " id TEXT PRIMARY KEY, jam_id TEXT NOT NULL REFERENCES jams(jam_id),"
+            " kind TEXT NOT NULL CHECK(kind IN ('spec', 'note', 'roadmap')),"
+            " output_id TEXT, message_id TEXT,"
+            " state TEXT NOT NULL CHECK(state IN ('requested', 'done', 'failed')),"
+            " attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX one_open_distil_per_jam"
+            " ON jam_distils(jam_id) WHERE state = 'requested'",
+        ),
+    ),
+    # end 047 Task 1
+    # 051 Task 1: chat sessions (spec 2026-11-03-051 §3). The existing chat
+    # becomes `cs_legacy` ("Before sessions"), which keeps the brain's stored
+    # session and is current (D4); an empty database gets it too (§9).
+    (
+        31,
+        (
+            "CREATE TABLE chat_sessions("
+            " id TEXT PRIMARY KEY, title TEXT NOT NULL,"
+            " title_set INTEGER NOT NULL DEFAULT 0,"
+            " runtime_session_id TEXT, account TEXT,"
+            " started_at TEXT NOT NULL, last_at TEXT NOT NULL,"
+            " archived_at TEXT)",
+            "ALTER TABLE messages ADD COLUMN chat_session_id TEXT",
+            # SQLite cannot name rowid in an index; every index carries it
+            "CREATE INDEX messages_chat_session ON messages(chat_session_id)",
+            "INSERT INTO chat_sessions (id, title, title_set, runtime_session_id,"
+            " account, started_at, last_at) SELECT 'cs_legacy', 'Before sessions', 1,"
+            " (SELECT value FROM kv WHERE key = 'orchestrator.session_id'),"
+            " (SELECT value FROM kv WHERE key = 'orchestrator.session_account'),"
+            " COALESCE(MIN(created_at), strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')),"
+            " COALESCE(MAX(created_at), strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'))"
+            " FROM messages WHERE direction IN ('user_to_orch', 'orch_to_user')",
+            "UPDATE messages SET chat_session_id = 'cs_legacy'"
+            " WHERE direction IN ('user_to_orch', 'orch_to_user')",
+            "INSERT INTO kv (key, value, updated_at) VALUES ('chat.current_session',"
+            " 'cs_legacy', strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now'))"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ),
+    ),
+    # end 051 Task 1
+    # 048 Task 1: the agent registry (spec 2026-11-03-048-050 §3.2). Every
+    # model session that is not a run: orchestrator turns, the PR judge, the
+    # labeller, asks. 31 is 051's (chat sessions).
+    (
+        32,
+        (
+            "CREATE TABLE agent_sessions(id TEXT PRIMARY KEY,"
+            " kind TEXT NOT NULL, label TEXT NOT NULL, parent_id TEXT,"
+            " task_id TEXT, repo TEXT, account TEXT, model TEXT,"
+            " status TEXT NOT NULL CHECK(status IN ('running', 'done', 'failed')),"
+            " short INTEGER NOT NULL DEFAULT 0, cost_usd REAL, error TEXT,"
+            " started_at TEXT NOT NULL, ended_at TEXT,"
+            " last_line TEXT NOT NULL DEFAULT '')",
+            "CREATE INDEX agent_sessions_started ON agent_sessions(started_at)",
+            "CREATE INDEX agent_sessions_parent ON agent_sessions(parent_id)"
+            " WHERE parent_id IS NOT NULL",
+            "CREATE TABLE agent_transcript("
+            " agent_id TEXT NOT NULL REFERENCES agent_sessions(id),"
+            " seq INTEGER NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL"
+            " CHECK(kind IN ('user','assistant','tool_use','tool_result','system')),"
+            " source TEXT, tool TEXT, tool_id TEXT, is_error INTEGER,"
+            " body TEXT NOT NULL, body_bytes INTEGER NOT NULL,"
+            " PRIMARY KEY(agent_id, seq))",
+        ),
+    ),
+    # end 048 Task 1
+    # 049 Task 1: MCP servers installed from chat (spec 2026-11-03-049 §4).
+    # The plan said 30; 30 to 32 went to 047, 051 and 048, so 33. Secret
+    # values are never stored here (a 0600 file per install); at most one
+    # open row per (scope, name).
+    (
+        33,
+        (
+            "CREATE TABLE mcp_installs (id TEXT PRIMARY KEY,"
+            " scope TEXT NOT NULL, name TEXT NOT NULL,"
+            " action TEXT NOT NULL CHECK(action IN ('install', 'remove')),"
+            " definition_json TEXT NOT NULL, package_json TEXT,"
+            " state TEXT NOT NULL CHECK(state IN ('needs_secrets', 'installing',"
+            " 'probing', 'ready', 'failed', 'active', 'denied', 'discarded',"
+            " 'superseded', 'removed')),"
+            " tools_json TEXT, probe_error TEXT, hashes_json TEXT, pin_id TEXT,"
+            " previous_id TEXT, message_id TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, answered_at TEXT, answered_by TEXT)",
+            "CREATE UNIQUE INDEX mcp_installs_open ON mcp_installs(scope, name)"
+            " WHERE state IN ('needs_secrets', 'installing', 'probing', 'ready',"
+            " 'failed')",
+            "CREATE INDEX mcp_installs_scope ON mcp_installs(scope, state)",
+        ),
+    ),
+    # end 049 Task 1
+    # 028 Task 2: failures classified against the base commit (spec
+    # 2026-11-03-028 §7). 33 is 049's (open PRs #156-#160).
+    (
+        34,
+        (
+            "CREATE TABLE base_checks(repo TEXT NOT NULL, base_sha TEXT NOT NULL,"
+            " cmd_digest TEXT NOT NULL, name TEXT NOT NULL,"
+            " status TEXT NOT NULL CHECK(status IN ('ran','broken')),"
+            " exit_code INTEGER, timed_out INTEGER NOT NULL DEFAULT 0,"
+            " env_cause TEXT, failing_ids_json TEXT, output_sha256 TEXT,"
+            " duration_ms INTEGER, at TEXT NOT NULL,"
+            " PRIMARY KEY(repo, base_sha, cmd_digest))",
+            "CREATE TABLE check_classes("
+            " helper_id TEXT NOT NULL REFERENCES helper_requests(id),"
+            " seq INTEGER NOT NULL, name TEXT NOT NULL, head_sha TEXT NOT NULL,"
+            " base_sha TEXT, class TEXT NOT NULL CHECK(class IN"
+            " ('regression','inherited','flaky','broken','unclassified')),"
+            " head_exit INTEGER, head_timed_out INTEGER NOT NULL DEFAULT 0,"
+            " base_exit INTEGER, confirm_exit INTEGER,"
+            " new_ids_json TEXT, shared_ids_json TEXT, created_at TEXT NOT NULL,"
+            " PRIMARY KEY(helper_id, seq))",
+        ),
+    ),
+    # end 028 Task 2
+    # 034 Task 1: the gate checklist (spec 2026-11-03-034 Data): the eight
+    # live checks, seeded, and their append-only results. 054 adds rows
+    # with a later migration.
+    (
+        35,
+        (
+            "CREATE TABLE gate_checks(id TEXT PRIMARY KEY,"
+            " position INTEGER NOT NULL UNIQUE, title TEXT NOT NULL,"
+            " how TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL)",
+            "CREATE TABLE gate_results(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " check_id TEXT NOT NULL REFERENCES gate_checks(id),"
+            " result TEXT NOT NULL CHECK(result IN ('pass','fail')),"
+            " note TEXT NOT NULL DEFAULT '', evidence_url TEXT,"
+            " by TEXT NOT NULL CHECK(by IN ('operator','orchestrator')),"
+            " via TEXT NOT NULL CHECK(via IN ('web','telegram','chat')),"
+            " message_id TEXT, recorded_at TEXT NOT NULL)",
+            "CREATE INDEX gate_results_check ON gate_results(check_id, id)",
+            *(
+                "INSERT INTO gate_checks(id, position, title, how, source,"
+                f" created_at) VALUES ({_sql(i)}, {n}, {_sql(t)}, {_sql(h)},"
+                f" {_sql(src)}, '2026-11-03T00:00:00+00:00')"
+                for n, (i, t, h, src) in enumerate(_GATE_CHECKS, 1)
+            ),
+        ),
+    ),
+    # end 034 Task 1
+    # 052 Task 2: the crew session each run joined (spec 2026-11-03-052), and
+    # the reason-coded stop Core sent when the run ended (NULL until sent).
+    (
+        36,
+        (
+            "CREATE TABLE crew_sessions(run_id TEXT PRIMARY KEY REFERENCES runs(id),"
+            " session_id TEXT NOT NULL, role TEXT NOT NULL, account TEXT NOT NULL,"
+            " joined_at TEXT NOT NULL, stop_code TEXT, stop_note TEXT,"
+            " stopped_at TEXT)",
+            "CREATE INDEX crew_sessions_live ON crew_sessions(stopped_at)",
+        ),
+    ),
+    # end 052 Task 2
+    # 054 Task 4: crew's rule-proposal PRs Switchboard judged (spec
+    # 2026-11-03-054 §3): one row per PR head; `commented` is the last state
+    # a PR comment was posted for.
+    (
+        37,
+        (
+            "CREATE TABLE protocol_reviews(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " repo TEXT NOT NULL, number INTEGER NOT NULL, head_sha TEXT NOT NULL,"
+            " url TEXT NOT NULL, state TEXT NOT NULL"
+            " CHECK(state IN ('labelled','pending','done','no_rule','error')),"
+            " result_json TEXT NOT NULL DEFAULT '{}', commented TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+            " UNIQUE(repo, number, head_sha))",
+        ),
+    ),
+    # end 054 Task 4
+    # 056 Task 1: the usage of agent sessions (spec 2026-11-03-056 D1): one
+    # row per model call or turn, from the SDK's own result; the session's
+    # kind, label, task and account copied in so spend outlives a prune.
+    (
+        38,
+        (
+            "CREATE TABLE agent_usage(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " agent_id TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL,"
+            " task_id TEXT, repo TEXT, account TEXT, model TEXT,"
+            " input_tokens INTEGER, output_tokens INTEGER,"
+            " cache_read_tokens INTEGER, cache_write_tokens INTEGER,"
+            " cost_usd REAL, source TEXT NOT NULL, at TEXT NOT NULL)",
+            "CREATE INDEX agent_usage_at ON agent_usage(at)",
+            "CREATE INDEX agent_usage_agent ON agent_usage(agent_id)",
+        ),
+    ),
+    # end 056 Task 1
+    # 055 Task 1: the review conversation on GitHub (spec 2026-11-03-055 D3):
+    # one row per posted verdict (unique per PR and reviewed SHA), one per
+    # finding (numbered per PR), and the PR items already read.
+    (
+        39,
+        (
+            "CREATE TABLE gh_review_rounds(id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL, slug TEXT NOT NULL, number INTEGER NOT NULL,"
+            " round INTEGER NOT NULL, reviewed_sha TEXT NOT NULL,"
+            " verdict TEXT NOT NULL CHECK (verdict IN ('approve', 'changes')),"
+            " review_id INTEGER, reviewer_agent TEXT, state TEXT NOT NULL CHECK"
+            " (state IN ('builder', 'recheck', 'approved', 'capped', 'done')),"
+            " recheck_head TEXT, posted_at TEXT NOT NULL,"
+            " UNIQUE(slug, number, reviewed_sha))",
+            "CREATE INDEX gh_review_rounds_task ON gh_review_rounds(task_id)",
+            "CREATE TABLE gh_review_findings(slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, n INTEGER NOT NULL CHECK (n >= 1),"
+            " task_id TEXT NOT NULL, source TEXT NOT NULL CHECK"
+            " (source IN ('reviewer', 'operator')), severity TEXT NOT NULL,"
+            " path TEXT, line INTEGER, text TEXT NOT NULL, comment_id INTEGER,"
+            " state TEXT NOT NULL DEFAULT 'open' CHECK"
+            " (state IN ('open', 'answered', 'accepted')),"
+            " answer_kind TEXT, answer_sha TEXT, answer_text TEXT,"
+            " round INTEGER NOT NULL, PRIMARY KEY(slug, number, n))",
+            "CREATE TABLE gh_review_seen(slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, item TEXT NOT NULL,"
+            " PRIMARY KEY(slug, number, item))",
+        ),
+    ),
+    # end 055 Task 1
 ]
 
 

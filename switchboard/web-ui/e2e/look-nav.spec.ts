@@ -1,9 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { checkPage, needChromium, seed, shoot } from "./look";
 
-// Pair Task 25: the navigation. A rail of seven places on a desktop; a bar of
-// Home, Feed, Chat and More on a phone (More holds Tasks, Issues, Worktrees
-// and Settings). Each project acts on its own two tasks
+// Pair Task 25: the navigation. A rail of five places (nav reorganize) on a desktop; a bar of
+// Home, Agents, Chat and More on a phone (More holds Jam and Settings). Each project acts on its own two tasks
 // (tests/e2e/look_server.py, /_test/nav_world).
 //
 // Ways it can fail, written first:
@@ -16,16 +15,16 @@ needChromium();
 
 type Ids = Record<"running" | "runningTitle" | "unread" | "unreadTitle", string>;
 
+// nav reorganize: five places; 048 Task 5: Agents opens its All agents tab
 const PLACES = [
   { label: "Home", path: "/app/", h1: "Home" },
-  { label: "Feed", path: "/app/feed", h1: "Feed" },
-  { label: "Tasks", path: "/app/tasks", h1: "Tasks" },
-  { label: "Issues", path: "/app/issues", h1: "Issues" },
-  { label: "Worktrees", path: "/app/worktrees", h1: "Worktrees" },
+  { label: "Agents", path: "/app/agents", h1: "All agents" }, // 048 Task 5
   { label: "Chat", path: "/app/chat", h1: "Orchestrator" },
+  { label: "Jam", path: "/app/jam", h1: "New jam" },
   { label: "Settings", path: "/app/settings", h1: /^(Settings|General)$/ },
 ] as const;
-const PHONE_BAR = ["Home", "Feed", "Chat", "More"];
+const PHONE_BAR = ["Home", "Agents", "Chat", "More"];
+const BEHIND_MORE = ["Jam", "Settings"];
 
 const main = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
@@ -56,7 +55,7 @@ test("every place opens its page, is current alone, and the bar never covers con
     } else {
       await expect(items).toHaveText(PLACES.map((p) => new RegExp(`^${p.label}`)));
     }
-    // the badges: Feed's unread count is up, Tasks (or More) pulses while a run is live
+    // the badges: Home carries the unread count, Agents pulses while a run is live
     await expect(main(page).getByLabel(/\d+ unread/)).toBeVisible();
     await expect(main(page).getByLabel("Tasks moving")).toBeVisible();
     await checkPage(page, `nav-${scheme}`);
@@ -65,12 +64,12 @@ test("every place opens its page, is current alone, and the bar never covers con
 
   // every place: its page's h1 names it, and only it is current (2)
   for (const place of PLACES) {
-    if (phone && ["Tasks", "Issues", "Worktrees", "Settings"].includes(place.label)) {
+    if (phone && BEHIND_MORE.includes(place.label)) {
       await page.goto("/app/");
       await main(page).getByRole("button", { name: /^More/ }).click();
       const sheet = page.getByRole("dialog", { name: "More" });
       await expect(sheet).toBeVisible();
-      if (place.label === "Tasks") {
+      if (place.label === "Jam") {
         await checkPage(page, "more-sheet");
         await shoot(page, "t25-more", "light", "phone");
         for (const h of await sheet.getByRole("link").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height)))
@@ -85,7 +84,7 @@ test("every place opens its page, is current alone, and the bar never covers con
     expect(new URL(page.url()).pathname.replace(/\/$/, "")).toMatch(new RegExp(`^${place.path.replace(/\/$/, "")}`));
     if (phone) {
       // More is current on the pages it holds, and the bar's own items are not
-      const behindMore = ["Tasks", "Issues", "Worktrees", "Settings"].includes(place.label);
+      const behindMore = BEHIND_MORE.includes(place.label);
       const labels = await current(page);
       expect(labels, place.label).toHaveLength(1);
       expect(labels[0]).toMatch(new RegExp(behindMore ? "^More" : `^${place.label}`));
@@ -96,7 +95,7 @@ test("every place opens its page, is current alone, and the bar never covers con
 
   // 4. at the bottom of a page the bar leaves the last block clear
   if (phone) {
-    await page.goto("/app/feed");
+    await page.goto("/app/?view=activity");
     await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const gap = await page.evaluate(() => {
@@ -107,7 +106,7 @@ test("every place opens its page, is current alone, and the bar never covers con
   }
 
   // 3. opening an unread thread takes it off the badge
-  await page.goto("/app/feed");
+  await page.goto("/app/?view=activity");
   const badge = main(page).getByLabel(/\d+ unread/);
   await expect(badge).toBeVisible();
   const before = Number(((await badge.getAttribute("aria-label")) ?? "").split(" ")[0]);

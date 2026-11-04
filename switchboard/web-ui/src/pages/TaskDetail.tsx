@@ -32,10 +32,12 @@ import { Timeline } from "../components/Timeline";
 import { HelperOfLine, HelpersList } from "../components/HelpersList"; // P2c Task 7
 import { NotebookPanel } from "../components/NotebookPanel"; // 031 Task 10
 import { PlanCard } from "../components/ComposedPlan"; // plan view
+import { PrStackPanel } from "../components/PrStackPanel"; // stacked PRs Task 5
 // Pair Task 16: the shared card heads the page; opening the page is a look
 import { useAckOnOpen, useTaskCard } from "../api/queries";
 import { TaskCard, type CardHandlers } from "../components/TaskCard";
 // end Pair Task 16
+import { SituationCard } from "../components/situation/SituationCard"; // 050 Task 3
 
 /** A task: a header that says where it is and what to do next (one sentence,
  * one action), its pipeline as a stepper and one card per stage (the current
@@ -185,6 +187,7 @@ export function TaskDetail() {
           tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
         />
         {header /* Pair Task 16 */}
+        <SituationCard taskId={t.id} /* 050 Task 3 */ />
         {task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />}
         {/* P2c Task 7: whose helper this task is */}
         {t.helper_of && <HelperOfLine of={t.helper_of} />}
@@ -210,6 +213,8 @@ export function TaskDetail() {
         {/* P2c Task 7: the helpers this task asked for */}
         <HelpersList helpers={t.helpers ?? []} />
         {/* 031 Task 10: a composed task's notebook, read-only */}
+        {/* stacked PRs Task 5: a composed task's PRs, bottom first */}
+        {t.workflow === "composed" && <PrStackPanel stack={t.pr_stack} />}
         {t.workflow === "composed" && <NotebookPanel taskId={t.id} />}
         {/* plan view */}
         {t.workflow === "composed" && <PlanCard taskId={t.id} />}

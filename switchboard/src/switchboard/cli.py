@@ -220,6 +220,21 @@ def main(argv: list[str] | None = None) -> int:
 
     grants_cli.add_parsers(sub)
     # end yolo mode
+    # 034 Task 4: gate [--json] (gate_cli.py).
+    from switchboard import gate_cli
+
+    gate_cli.add_parsers(sub)
+    # end 034 Task 4
+    # 054 Task 1: scorecard [--day] [--json] (scorecard_cli.py).
+    from switchboard import scorecard_cli
+
+    scorecard_cli.add_parsers(sub)
+    # end 054 Task 1
+    # 056 Task 5: spend [--day|--week] [--json] (spend_cli.py).
+    from switchboard import spend_cli
+
+    spend_cli.add_parsers(sub)
+    # end 056 Task 5
     # P1 Task 7: backlog add|list|move|rm (jobs/backlog.py).
     from switchboard.jobs import backlog as backlog_module
 
@@ -537,6 +552,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "grants":
         return grants_cli.run(args, config)
     # end yolo mode
+    # 034 Task 4
+    if args.command == "gate":
+        return gate_cli.run(args, config)
+    # end 034 Task 4
+    # 054 Task 1
+    if args.command == "scorecard":
+        return scorecard_cli.run(args, config)
+    # end 054 Task 1
+    # 056 Task 5
+    if args.command == "spend":
+        return spend_cli.run(args, config)
+    # end 056 Task 5
     # P2 Task 4
     if args.command == "pr":
         return pr_cli.run(args, config)

@@ -10,9 +10,12 @@
       "pr.ready",
       "pr.merged"
     ],
-    "open_pr_again": "this task continues PR #1 (https://github.com/octo/app/pull/1): no second PR; finish with that PR",
+    "open_pr_again": "no PR opened: sb/t2 already has PR #1 in the stack",
     "opened": {
+      "base": "main",
+      "branch": "sb/t2",
       "number": 1,
+      "position": 1,
       "url": "https://github.com/octo/app/pull/1"
     },
     "plan": {

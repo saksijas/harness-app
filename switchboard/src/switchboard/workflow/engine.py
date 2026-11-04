@@ -42,6 +42,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     caps,  # M4R Task 12
     cooldowns,  # M4R Task 9
     hook_guard,
+    knobs,  # 054 Task 2
     persona_store,
     plan_keep,
     stalls,  # M4R Task 9
@@ -1405,8 +1406,42 @@ class DeliveryEngine:
 
     # 031 Task 5: a composed task's finish(pr) watches its PR as a delivery
     # does (origin "delivery", the same settings gates, once per task).
+    # stacked PRs: once per PR of the task (a stack has a watch for each of
+    # its PRs; one this task had, even stopped, is never made again). Review
+    # M2: a live watch of the PR that the operator started by hand (no task)
+    # becomes the task's, so the task is not left unfinished.
     def watch_pr_of(self, task: Task, url: str) -> None:
-        self._watch_delivery(task, {"url": url})
+        settings = self.config.settings.pr_watch
+        if not (settings.enabled and settings.auto_watch_deliveries and url):
+            return
+        from switchboard.prwatch import gh_reads
+
+        core = self.core
+        try:
+            slug, number = gh_reads.parse_pr_url(url)
+            own = core.conn.execute(
+                "SELECT 1 FROM pr_watches WHERE task_id = ? AND slug = ?"
+                " AND number = ?",
+                (task.id, slug, number),
+            ).fetchone()
+            if own is not None:
+                return
+            watch, created = core.start_watch(
+                slug=slug, number=number, url=url, task_id=task.id,
+                origin="delivery", settings=settings,
+            )  # fmt: skip
+            if not created and watch.task_id is None:
+                with core.tx():
+                    core.conn.execute(
+                        "UPDATE pr_watches SET task_id = ?, updated_at = ?"
+                        " WHERE id = ? AND task_id IS NULL",
+                        (task.id, core.now(), watch.id),
+                    )
+                    core._event(
+                        "pr_watch", watch.id, "pr_watch.adopted", task_id=task.id
+                    )
+        except Exception:
+            log.exception("watching the PR %s of %s failed", url, task.id)
 
     # end 031 Task 5
 
@@ -2700,7 +2735,8 @@ class DeliveryEngine:
         ]
         # end fullaccess accounts
         if not self.manager.global_slot_free():  # final review I2
-            parts.append(f"every run slot is taken ({settings.max_concurrent_runs})")
+            slots = knobs.value(self.core, settings, "max_concurrent_runs")  # 054
+            parts.append(f"every run slot is taken ({slots})")
         elif sel.alias is not None:
             parts.append(
                 f"{sel.alias} is free now; the step starts on the next queue pass"

@@ -692,11 +692,11 @@ class ComposeWorld(M4RWorld):
         real = manager.close_task
         armed = [True]
 
-        async def close_task(tid: str, status: Any) -> Any:
+        async def close_task(tid: str, status: Any, **kw: Any) -> Any:
             if tid == task_id and armed[0]:
                 armed[0] = False
                 raise RuntimeError(f"close failed for {tid}")
-            return await real(tid, status)
+            return await real(tid, status, **kw)
 
         manager.close_task = close_task
 
@@ -1264,13 +1264,14 @@ def at_work(w: ComposeWorld, agent: str) -> None:
 # end 031 Task 8 fix
 
 
-def open_ask(w: ComposeWorld, t: str) -> str:
-    """An open ask_operator question on the task; its id."""
-    got = w.brain_user_wake(
-        f"ask about {t}",
-        calls=[("ask_operator", {"task": t, "question": "OAuth or magic link?",
-                                 "options": ["OAuth", "Magic link"]})],
-    )  # fmt: skip
+def open_ask(w: ComposeWorld, t: str, agent: str | None = None) -> str:
+    """An open ask_operator question on the task (for `agent`, when given);
+    its id."""
+    args = {"task": t, "question": "OAuth or magic link?",
+            "options": ["OAuth", "Magic link"]}  # fmt: skip
+    if agent is not None:  # builders decide
+        args["agent"] = agent
+    got = w.brain_user_wake(f"ask about {t}", calls=[("ask_operator", args)])
     assert not got["is_error"], got
     return got["result"].removeprefix("asked: ")
 

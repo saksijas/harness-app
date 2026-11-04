@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
+import { watchLook } from "./lib/look"; // 048 Task 7
 import { LiveEventsProvider } from "./live/LiveEvents";
 import "./styles.css";
 
@@ -16,6 +17,8 @@ const client = new QueryClient({
     },
   },
 });
+
+watchLook(); // 048 Task 7: data-look follows the choice and the width
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>

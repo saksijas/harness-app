@@ -101,6 +101,9 @@ class _Session:
     # once when the session ends; None: no group of ours to end.
     pgid: int | None = None
     # end M4R final fix S-B
+    # 030: the one background `get_context_usage` of the connection
+    window: asyncio.Task[None] | None = None
+    # end 030
 
 
 # M4R final fix S-B (finding 3): on the laptop there is no PID namespace per
@@ -117,6 +120,28 @@ SESSION_LEADER = (
     "import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])",
 )
 GROUP_GRACE = 3.0
+
+
+# 030: one `get_context_usage` per connection, in the background (030 spec
+# §3.1): its `rawMaxTokens` is the model's window until a result names one.
+# Bounded; any error (a client without the call, a CLI that never answers)
+# leaves the window to the fallback.
+WINDOW_CALL_TIMEOUT = 10.0
+
+
+async def _learn_window(client: Any, signals: ConnectionSignals) -> None:
+    try:
+        usage = await asyncio.wait_for(client.get_context_usage(), WINDOW_CALL_TIMEOUT)
+        raw = usage.get("rawMaxTokens") if isinstance(usage, Mapping) else None
+        if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+            signals.set_window(raw)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.debug("no context window from the CLI for %s", signals.run_id)
+
+
+# end 030
 
 
 class _SessionLeaderTransport(SubprocessCLITransport):
@@ -284,6 +309,7 @@ def _capability_hooks(
             skip_permissions=spec.skip_permissions,  # skip permissions
             gh=spec.gh,  # agents gh
             pair_role=spec.pair_role,  # agents gh: no Pair run's verdict changes
+            installed_read=_installed_read(spec),  # 049 Task 9
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -497,6 +523,8 @@ class ClaudeRuntime:
             # would abort the failure handling mid-way.
             if session.pump is not asyncio.current_task():
                 session.pump.cancel()
+            if session.window is not None:  # 030
+                session.window.cancel()
             await self._end_group(session)  # M4R final fix S-B
 
     def _drop(self, run_id: str, client: Any) -> "_Session | None":
@@ -684,6 +712,13 @@ class ClaudeRuntime:
             pinned = await asyncio.to_thread(mcp_pins.claude_servers, spec.cwd, pins)
             extra["mcp_servers"] = {**pinned, **extra.get("mcp_servers", {})}
         # end M4S Task 12
+        # 049 Task 9: the scope's installs, each verified against its live
+        # pin now; a mismatch skips that one server with a run note. A name
+        # Switchboard or the repo already serves keeps theirs.
+        if spec.installed_mcp:
+            loaded = await self._installed_servers(spec)
+            extra["mcp_servers"] = {**loaded, **extra.get("mcp_servers", {})}
+        # end 049 Task 9
         # M4S Task 5: the role's closed list of built-in tools (`--tools`),
         # from the persona snapshot: WebFetch, WebSearch and Task do not exist
         # in the session, whatever the repo's settings allow. MCP tools are
@@ -816,13 +851,18 @@ class ClaudeRuntime:
                     "start the run again; if it repeats, turn connectors off",
                 ) from exc
         # end Connectors Task 5
-        pump = asyncio.create_task(self._pump(spec.run_id, client))
-        self._sessions[spec.run_id] = _Session(client=client, pump=pump, pgid=pgid)
+        # M4R Task 2: one per connection. 030: made here, so the background
+        # window call reaches it too.
+        signals = ConnectionSignals(spec.run_id)
+        pump = asyncio.create_task(self._pump(spec.run_id, client, signals))
+        window = asyncio.create_task(_learn_window(client, signals))  # 030
+        self._sessions[spec.run_id] = _Session(
+            client=client, pump=pump, pgid=pgid, window=window
+        )
 
-    async def _pump(self, run_id: str, client: Any) -> None:
+    async def _pump(self, run_id: str, client: Any, signals: ConnectionSignals) -> None:
         assert self.callbacks
         cb = self.callbacks
-        signals = ConnectionSignals(run_id)  # M4R Task 2: one per connection
         try:
             async for msg in client.receive_messages():
                 # Tool-only turns carry no text; any message proves liveness.
@@ -1022,6 +1062,29 @@ class ClaudeRuntime:
 
     # end agents gh
 
+    # 049 Task 9
+    async def _installed_servers(self, spec: RunSpec) -> dict[str, dict[str, Any]]:
+        from switchboard.core import mcp_installs
+
+        ok, refused = await asyncio.to_thread(
+            mcp_installs._check_loads,
+            spec.installed_pins,
+            [(x.server, x) for x in spec.installed_mcp],
+        )
+        for x, what in refused:
+            try:
+                assert self.callbacks is not None
+                await self.callbacks.record_runtime_event(
+                    spec.run_id, "run.runtime.mcp_install_refused",
+                    {"name": x.server.name, "reason": what,
+                     "fix": mcp_installs.FIX},
+                )  # fmt: skip
+            except Exception:
+                log.exception("could not note the refused install of %s", spec.run_id)
+        return {d.name: mcp_pins.to_sdk(d) for d, _ in ok}
+
+    # end 049 Task 9
+
     async def _can_use_tool(
         self,
         spec: RunSpec,
@@ -1084,6 +1147,7 @@ class ClaudeRuntime:
             skip_permissions=spec.skip_permissions,  # skip permissions
             gh=spec.gh,  # agents gh
             pair_role=spec.pair_role,  # agents gh: no Pair run's verdict changes
+            installed_read=_installed_read(spec),  # 049 Task 9
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (
@@ -1126,3 +1190,13 @@ class ClaudeRuntime:
         if answer.get("allow"):
             return PermissionResultAllow()
         return PermissionResultDeny(message=answer.get("message", "Denied by operator"))
+
+
+# 049 Task 9
+def _installed_read(spec: RunSpec) -> frozenset[str]:
+    return frozenset(
+        f"mcp__{x.server.name}__{t}" for x in spec.installed_mcp for t in x.read_only
+    )
+
+
+# end 049 Task 9

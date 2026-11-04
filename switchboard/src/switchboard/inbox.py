@@ -104,6 +104,9 @@ _GATE_TITLES = {"plan": "A plan is ready for your approval"}
 _COMPOSE_TITLES = {
     "plan": "A plan is ready for your approval",
     "ask": "The orchestrator has a question",
+    # compose limit questions fix (the budget is a failure: "Over its budget")
+    "cap": "A task reached its turn limit",
+    "idle": "A task is idle",
 }
 _FAILURE_TITLES = {"stalled": "Delivery stalled", "budget": "Over its budget"}
 
@@ -208,10 +211,13 @@ def _plan_ready_at(core: Core, task_id: str | None) -> datetime | None:
 
 
 def _pr_state(core: Core, task_id: str | None) -> str | None:
+    # stacked PRs: a task's PRs have ended only once none is still watched
     row = core.conn.execute(
         "SELECT stop_reason FROM pr_watches WHERE task_id = ? AND state = 'stopped'"
-        " AND stop_reason IN ('merged', 'closed') LIMIT 1",
-        (task_id,),
+        " AND stop_reason IN ('merged', 'closed') AND NOT EXISTS (SELECT 1"
+        " FROM pr_watches l WHERE l.task_id = ? AND l.state != 'stopped')"
+        " ORDER BY updated_at DESC, rowid DESC LIMIT 1",
+        (task_id, task_id),
     ).fetchone()
     return None if row is None else str(row["stop_reason"]).upper()
 

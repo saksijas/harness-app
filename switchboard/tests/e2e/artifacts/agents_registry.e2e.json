@@ -1,0 +1,42 @@
+{
+  "worlds": {
+    "every_agent": [
+      {
+        "agents": [
+          [
+            "agent \u00b7 build",
+            "login build",
+            "run"
+          ],
+          [
+            "agent \u00b7 review",
+            "login review",
+            "run"
+          ],
+          [
+            "helper \u00b7 test",
+            "check the tests",
+            "run"
+          ],
+          [
+            "orchestrator",
+            "Orchestrator chat",
+            "session"
+          ]
+        ],
+        "judge_transcript": [
+          "user",
+          "assistant"
+        ],
+        "short": [
+          [
+            "judge",
+            "PR judge octo/app#7",
+            "ended"
+          ]
+        ],
+        "step": "1 every agent listed with its role; the judge folded under short"
+      }
+    ]
+  }
+}

@@ -468,7 +468,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(
       await Promise.all(
-        ["Home", "Feed", "Chat"].map( // gate: the phone's bottom bar (Pair Task 25); the rest is behind More
+        ["Home", "Agents", "Chat"].map( // gate: the phone's bottom bar (Pair Task 25); the rest is behind More
           async (name) => [name, await onScreen(new RegExp(`^${name}`))],
         ),
       ),

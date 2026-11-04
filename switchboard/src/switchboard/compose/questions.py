@@ -13,7 +13,7 @@ from typing import Any, Literal  # 031 Task 8: Literal
 from switchboard.compose import notebook, records
 from switchboard.compose.admit import _UNSAFE
 from switchboard.core import mockups
-from switchboard.core.models import Question
+from switchboard.core.models import Question, agent_title
 from switchboard.core.service import Core
 from switchboard.workflow import questions as wq
 from switchboard.workflow import records as wrecords
@@ -35,6 +35,7 @@ NEEDS_WHY = (
 # end orchestrator first
 SUMMARY_LINE_MAX = 200
 ONE_OPEN = "one open question per task: wait for the answer"
+NOT_AN_AGENT = "{agent} is not an agent of {task}"  # builders decide
 COMPOSE_KINDS = ("plan", "ask")  # Task 8 adds cap and idle
 # 031 Task 8: the limits' questions (compose/caps.py): the turn cap and a
 # task left with nothing to move it (approvals), and the task's budget (a
@@ -94,6 +95,7 @@ def _raise_tx(
     """One approval question for the task's workflow; ValueError(ONE_OPEN)
     while one is pending, ValueError when the workflow is not active."""
     wf_id = askable(core, task_id)
+    body = {**body, **_task_keys(core, task_id)}  # compose limit questions fix
     try:
         return wq.raise_tx(
             core, wf_id=wf_id, step_id=None, kind=kind, body=body  # 031 Task 8
@@ -145,10 +147,13 @@ def raise_ask_tx(
     why: str | None = None,
     recommendation: str | None = None,
     require_why: bool = False,  # outside the operator's message
+    agent: str | None = None,  # builders decide
 ) -> str:
     """`ask_operator`: the question (cleaned, at most QUESTION_MAX) with 1 to
     ASK_MAX_OPTIONS options (one line each, at most OPTION_MAX, distinct),
-    and an open point in the notebook that its answer closes. ValueError,
+    and an open point in the notebook that its answer closes. With `agent`
+    (builders decide), an agent of this task whose question it is: Core
+    stores its id and capability (the asks check counts by it). ValueError,
     with nothing written, for anything else."""
     text = notebook._clean(question) if isinstance(question, str) else ""
     if not text:
@@ -173,6 +178,16 @@ def raise_ask_tx(
             raise ValueError(ONE_OPEN)
         raise ValueError(NEEDS_WHY)
     # end orchestrator first
+    # builders decide: the asking agent, Core's own record of it
+    asker = None
+    if agent is not None:
+        try:
+            asker = records.agent(core, agent)
+        except records.NotFound:
+            asker = None
+        if asker is None or asker.task_id != task_id:
+            raise ValueError(NOT_AN_AGENT.format(agent=agent, task=task_id))
+    # end builders decide
     point = notebook.open_point_tx(core, task_id, text)
     body = {
         "compose": "ask",
@@ -180,6 +195,7 @@ def raise_ask_tx(
         "options": cleaned,
         "open_point": point.id,
         "actions": list(ASK_ACTIONS),
+        "summary_plain": text,  # compose limit questions fix
     }
     # orchestrator first
     if why and _one_line(why):
@@ -187,7 +203,25 @@ def raise_ask_tx(
     if recommendation and _one_line(recommendation):
         body["recommendation"] = _one_line(recommendation)[:RECOMMENDATION_MAX]
     # end orchestrator first
+    if asker is not None:  # builders decide
+        body["agent"], body["capability"] = asker.agent_id, asker.capability
     return _raise_tx(core, task_id, body)
+
+
+# compose limit questions fix: every compose body names its task, and says
+# in one plain sentence what waits (`summary_plain`), so no card is blank.
+def _task_keys(core: Core, task_id: str) -> dict[str, str]:
+    return {"task_id": task_id, "task_title": _title(core, task_id)}
+
+
+def _title(core: Core, task_id: str) -> str:
+    """The title the dashboard shows (`agent_title`: never a Linear or
+    GitHub issue's own title), one line."""
+    title = agent_title(core.get_task(task_id))
+    return _one_line(title)[:SUMMARY_LINE_MAX] or task_id
+
+
+# end compose limit questions fix
 
 
 # 031 Task 8
@@ -199,13 +233,27 @@ def raise_cap_tx(core: Core, task_id: str) -> str:
         "turns": c.turns,
         "turn_cap": c.turn_cap,
         "actions": list(CAP_ACTIONS),
+        # compose limit questions fix
+        "summary_plain": (
+            f"{_title(core, task_id)} used {c.turns} of its {c.turn_cap}"
+            " orchestrator turns. Extend the turn limit or stop the task?"
+        ),
     }
     return _raise_tx(core, task_id, body)
 
 
 def raise_idle_tx(core: Core, task_id: str) -> str:
     """Nothing runs, waits or asks on the task (B-R15): Resume or Stop."""
-    return _raise_tx(core, task_id, {"compose": "idle", "actions": list(IDLE_ACTIONS)})
+    body = {
+        "compose": "idle",
+        "actions": list(IDLE_ACTIONS),
+        # compose limit questions fix
+        "summary_plain": (
+            f"Every agent on {_title(core, task_id)} is idle and nothing is"
+            " waiting. Resume the task or stop it?"
+        ),
+    }
+    return _raise_tx(core, task_id, body)
 
 
 def raise_budget_tx(
@@ -233,6 +281,12 @@ def raise_budget_tx(
                 f"Extend {caps.raises(hit.kind, amount, percent)};"
                 " Stop cancels the task and stops its agents."
             ),
+        ),
+        # compose limit questions fix
+        "summary_plain": (
+            f"{_title(core, task_id)} spent {caps.fmt(hit.kind, hit.used)} of its"
+            f" {caps.fmt(hit.kind, hit.cap)} {caps.CAP_WORDS[hit.kind]}."
+            " Extend the budget or stop the task?"
         ),
     }
     qid = _raise_tx(core, task_id, body, kind="failure")

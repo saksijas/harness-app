@@ -53,6 +53,11 @@ TOOL_NAMES = (
     # amend_delivery went with Deliver), a task's notes, Core's timings.
     "pause_delivery",
     "resume_delivery",
+    # 050 Task 9: the task card's Retry, Resume and Start over
+    "retry_task",
+    "resume_task",
+    "start_over_task",
+    # end 050 Task 9
     "read_task_notes",
     "progress",
     # end Orchestrator control
@@ -130,6 +135,11 @@ USER_WAKE_TOOLS: frozenset[str] = frozenset(
         "resume_delivery",
         "read_task_notes",
         # end Orchestrator control
+        # 050 Task 9 (D12): they rerun, continue or replace work
+        "retry_task",
+        "resume_task",
+        "start_over_task",
+        # end 050 Task 9
     }
 )
 # 031 Task 1: design B's third class. Allowed on the operator's message; on
@@ -181,6 +191,24 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"add_repo"}
 # handles a worker's question gets them.
 TOOL_NAMES = (*TOOL_NAMES, "fetch_ref", "gh_api", "place_file")
 # end orchestrator first
+# 049 Task 7: Core drafts an MCP server install or removal from the
+# operator's own message (the operator approves it on the card; Core
+# installs, never the orchestrator).
+TOOL_NAMES = (*TOOL_NAMES, "install_mcp", "remove_mcp")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"install_mcp", "remove_mcp"}
+# end 049 Task 7
+# 034 Task 5: a gate check's result, recorded from the operator's own message
+# (who said it passed is the operator, never a worker or a document).
+TOOL_NAMES = (*TOOL_NAMES, "record_gate_result")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"record_gate_result"}
+# end 034 Task 5
+# 052 Task 5: crew's drain and stop-all, on the operator's own message only
+# (a worker's text must never drain or stop the fleet). Lifting stop-all is
+# the operator's alone (Home, Telegram, their shell), never a tool.
+CREW_TOOLS = ("crew_drain", "crew_undrain", "crew_stop_all")
+TOOL_NAMES = (*TOOL_NAMES, *CREW_TOOLS)
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | set(CREW_TOOLS)
+# end 052 Task 5
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

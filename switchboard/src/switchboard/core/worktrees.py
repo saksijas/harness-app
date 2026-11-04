@@ -774,6 +774,222 @@ def ahead_behind(repo: RepoConfig, branch: str) -> tuple[int, int]:
 # end workspace Task 3
 
 
+# workspace Task 8: the worktree panel's reads (spec 2026-10-28-workspace-ui
+# §3). Read-only, pinned and bounded like changed_files; blocking (call them
+# with asyncio.to_thread). The diff endpoint only ever asks for a path that
+# is in changed_files' list: these never take a free path from a request.
+MAX_COMMITS = 100
+DIFF_CAP = 1024 * 1024  # bytes of diff text sent; the rest is cut
+_SEP, _END = "\x1f", "\x1e"
+
+
+@dataclass(frozen=True)
+class Commit:
+    sha: str
+    subject: str
+    author: str
+    at: str  # ISO 8601, the author date
+
+
+@dataclass(frozen=True)
+class FileDiff:
+    path: str
+    diff: str  # unified diff text, at most DIFF_CAP bytes; "" for binary
+    binary: bool
+    bytes: int  # the diff's whole size (an untracked file: the file's)
+    truncated: bool
+
+
+def commits(
+    repo: RepoConfig,
+    branch: str,
+    *,
+    since_default: bool = True,
+    limit: int = MAX_COMMITS,
+) -> list[Commit]:
+    """`branch`'s commits the default branch lacks, newest first (or, with
+    `since_default=False`, its latest `limit` commits)."""
+    span = f"{repo.default_branch}..{branch}" if since_default else branch
+    fmt = _SEP.join(("%H", "%s", "%an", "%aI")) + _END
+    out = _no_global(
+        repo.path,
+        ["log", f"--max-count={limit}", f"--format={fmt}", span, "--"],
+        GIT_TIMEOUT_SECONDS,
+    )
+    found = []
+    for record in out.split(_END):
+        parts = record.strip("\n").split(_SEP)
+        if len(parts) == 4:
+            found.append(Commit(*parts))
+    return found
+
+
+def _cut(text: str) -> tuple[str, int, bool]:
+    data = text.encode("utf-8", "replace")
+    if len(data) <= DIFF_CAP:
+        return text, len(data), False
+    cut = data[:DIFF_CAP].rfind(b"\n")
+    kept = data[: cut if cut > 0 else DIFF_CAP].decode("utf-8", "ignore")
+    return kept, len(data), True
+
+
+def _untracked(worktree: Path, path: str) -> FileDiff:
+    """An untracked file as all added. Never follows a symlink: no part of
+    the path may be one, and a symlink itself shows as its target's name
+    (as git shows one), never its target's content."""
+    import stat
+
+    rel = Path(path)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise WorktreeError(f"not a worktree path: {path}")
+    head = f"--- /dev/null\n+++ b/{path}\n"
+    # review fix: opened from the worktree down with O_NOFOLLOW (directory by
+    # directory, then the file), so a part swapped for a symlink after the
+    # changed-file listing is refused, never followed
+    fds: list[int] = []
+    try:
+        try:
+            fds.append(os.open(worktree, os.O_RDONLY | os.O_DIRECTORY))
+            for part in rel.parts[:-1]:
+                flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                fds.append(os.open(part, flags, dir_fd=fds[-1]))
+            st = os.stat(rel.name, dir_fd=fds[-1], follow_symlinks=False)
+            if stat.S_ISLNK(st.st_mode):
+                line = f"+{os.readlink(rel.name, dir_fd=fds[-1])}"
+                body = f"{head}@@ -0,0 +1 @@\n{line}"
+                return FileDiff(path, body, False, len(line), False)
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            fds.append(os.open(rel.name, flags, dir_fd=fds[-1]))
+        except OSError as exc:  # ELOOP (a symlink), ENOTDIR, ENOENT, ...
+            raise WorktreeError(f"not a worktree file: {path}") from exc
+        st = os.fstat(fds[-1])
+        if not stat.S_ISREG(st.st_mode):
+            raise WorktreeError(f"not a file: {path}")
+        size = st.st_size
+        data = os.read(fds[-1], DIFF_CAP + 1)
+    finally:
+        for fd in reversed(fds):
+            os.close(fd)
+    if b"\0" in data[:8192]:
+        return FileDiff(path, "", True, size, False)
+    lines = data.decode("utf-8", "replace").splitlines()
+    body = "\n".join(f"+{line}" for line in lines)
+    kept, whole, cut = _cut(f"{head}@@ -0,0 +1,{len(lines)} @@\n{body}")
+    return FileDiff(path, kept, False, max(whole, size), cut or size > DIFF_CAP)
+
+
+def file_diff(
+    repo: RepoConfig,
+    worktree: Path | None,
+    branch: str,
+    path: str,
+    *,
+    untracked: bool,
+) -> FileDiff:
+    """One changed file's diff against the merge base of the default branch
+    and `branch` (an uncommitted change included while the worktree lives);
+    an untracked file as all added."""
+    t = GIT_TIMEOUT_SECONDS
+    base = _no_global(repo.path, ["merge-base", repo.default_branch, branch], t)
+    admin = None
+    if worktree is not None and worktree.is_dir():
+        admin = repo.path.absolute() / ".git" / "worktrees" / worktree.name
+    live = admin is not None and admin.is_dir()
+    if untracked:
+        if not live or worktree is None:
+            raise WorktreeError("the worktree is gone")
+        return _untracked(worktree, path)
+    args = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"]
+    spec = f":(literal){path}"  # review fix: a file name, never a pattern
+    if live:
+        pin = {"admin_dir": admin, "work_tree": worktree, "timeout": t}
+        out = _run_git(repo.path, [*args, base, "--", spec], **pin)
+    else:
+        out = _no_global(repo.path, [*args, base, branch, "--", spec], t)
+    if any(line.startswith("Binary files ") for line in out.splitlines()[:6]):
+        return FileDiff(path, "", True, len(out.encode()), False)
+    kept, whole, cut = _cut(out)
+    return FileDiff(path, kept, False, whole, cut)
+
+
+# end workspace Task 8
+
+
+# workspace Task 9: a file in a worktree, for file:line links (spec §3). The
+# same safe walk as plan_keep.read_plan: every directory opened with
+# O_NOFOLLOW from the worktree down, the file with O_NOFOLLOW, then refused
+# unless it is a regular file with one link. Never a path outside the
+# worktree, never under .git. Blocking: call it with asyncio.to_thread.
+FILE_READ_CAP = 8 * 1024 * 1024
+
+
+class FileRefused(WorktreeError):
+    """The file is there but not shown (a symlink, a hard link, binary...)."""
+
+
+def worktree_relpath(path: str) -> tuple[str, ...] | None:
+    """The parts of a relative path inside a worktree; None for anything
+    else (absolute, empty parts, `.`/`..`, or any `.git` in any case: a
+    case-insensitive file system opens `.GIT` as `.git`, and a nested one is
+    a submodule's)."""
+    if not path or path.startswith("/") or "\\" in path or "\0" in path:
+        return None
+    parts = tuple(path.split("/"))
+    if any(p in ("", ".", "..") or p.casefold() == ".git" for p in parts):
+        return None
+    return parts
+
+
+def read_worktree_file(worktree: Path, parts: tuple[str, ...]) -> bytes:
+    """The file at `parts` under `worktree`, at most FILE_READ_CAP bytes.
+    FileNotFoundError when it is not there; FileRefused for a symlink on the
+    way or at the end, a non-regular file, a hard-linked or a bigger one."""
+    import stat
+
+    fds: list[int] = []
+    try:
+        try:
+            fds.append(os.open(worktree, os.O_RDONLY | os.O_DIRECTORY))
+            for part in parts[:-1]:
+                fds.append(
+                    os.open(
+                        part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                        dir_fd=fds[-1],
+                    )
+                )  # fmt: skip
+            fd = os.open(
+                parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1]
+            )
+            fds.append(fd)
+        except FileNotFoundError:
+            raise
+        except OSError as exc:  # ELOOP (a symlink), ENOTDIR, ...
+            raise FileRefused("a symlink or not a plain path: not shown") from exc
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise FileRefused("not a regular file")
+        if st.st_nlink > 1:
+            raise FileRefused("a hard-linked file: not shown")
+        if st.st_size > FILE_READ_CAP:
+            raise FileRefused("too large to show (over 8 MB)")
+        chunks, left = [], FILE_READ_CAP + 1
+        while left > 0 and (chunk := os.read(fd, min(left, 1 << 16))):
+            chunks.append(chunk)
+            left -= len(chunk)
+        data = b"".join(chunks)
+        if len(data) > FILE_READ_CAP:
+            raise FileRefused("too large to show (over 8 MB)")
+        if b"\0" in data[:8192]:
+            raise FileRefused("a binary file: not shown")
+        return data
+    finally:
+        for f in reversed(fds):
+            os.close(f)
+
+
+# end workspace Task 9
+
+
 def ensure_worktree(
     repo: RepoConfig,
     root: Path,

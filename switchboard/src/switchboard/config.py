@@ -390,6 +390,13 @@ class BudgetSettings(BaseModel):
     max_task_cost_usd: float = Field(default=60.0, ge=0)
     extend_percent: int = Field(default=50, ge=10, le=500)
     codex_usd_per_mtok: CodexPrices | None = None  # None: Codex cost unknown
+    # 056 Task 3: fleet spend caps per UTC day and week (0 is off): crossing
+    # one drains crew (or holds new starts); and budget_mode frugal's model
+    # for helpers, judges and asks (spec 2026-11-03-056 D10, D12)
+    daily_usd: float = Field(default=0.0, ge=0)
+    weekly_usd: float = Field(default=0.0, ge=0)
+    frugal_model: str = Field(default="claude-haiku-5-5", min_length=1)
+    # end 056 Task 3
 
 
 HookPhase = Literal[
@@ -1169,6 +1176,31 @@ class MockupSettings(BaseModel):
 # end mockups Task 4
 
 
+# 048 Task 4: Ask, a side question about an agent (spec 2026-11-03-048-050
+# §3.5): a tool-less call on the account the capacity scheduler picks.
+class AgentsSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ask_model: str = "claude-sonnet-5-5"
+    # asks and explains across all agents per UTC day; past it a 429
+    ask_per_day: int = Field(default=40, ge=0)
+
+
+# end 048 Task 4
+
+
+# 050 Task 4: Retry, Resume, Start over on the task card (spec §6, D8)
+class TasksSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Retries per task (the card's Retry and the retry_task tool); past it
+    # the button is disabled: start over or ask in Chat
+    retry_limit: int = Field(default=3, ge=0)
+
+
+# end 050 Task 4
+
+
 # 031 Task 14: Pair mode (Pair Task 1, dormant) is retired with B (B-R21):
 # its `pair:` block is accepted and ignored for one release, so a
 # switchboard.yaml that has one still loads; doctor WARNs (`pair`).
@@ -1190,9 +1222,64 @@ class ComposeSettings(BaseModel):
     # task. 031 Task 14: on by default; off, those sources admit nothing.
     intake: bool = True
     # end 031 Task 13
+    # 030: a composed build agent past this share of its context window is
+    # asked to commit, write a resume note and hand off to a fresh session
+    # of itself. 0 turns the hand-off off; at most 95 (below auto-compact).
+    context_handoff_percent: int = Field(default=60, ge=0, le=95)
+    # end 030
 
 
 # end 031 Task 1
+
+
+# 055 Task 1: the review conversation on GitHub (spec 2026-11-03-055). Off
+# by default: off, no verdict is posted and nothing changes.
+class ReviewSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    github_conversation: bool = False
+    # `changes` verdicts the builder is asked to fix; the next goes to the
+    # operator as one question (D10). Also a 054 knob [1..5].
+    github_rounds: int = Field(default=3, ge=1, le=5)
+
+
+# end 055 Task 1
+
+
+# 052 Task 1: Switchboard runs under crew (spec 2026-11-03-052). Off by
+# default: with it off nothing calls crew and nothing changes.
+class CrewSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    bin: Path | None = None  # the `crew` executable, absolute
+    timeout_s: float = Field(default=5.0, ge=0.5, le=60)
+    home: Path | None = None  # CREW_HOME for crew; None: crew's own (~/.crew)
+    # 054 Task 4: crew's rule proposals judged by 008's evals (spec 054 §3).
+    # The runner adds a worktree of the PR head and runs `eval run --split
+    # dev` on the set the manifest names, capped at protocol_eval_max_usd.
+    protocol_eval: bool = True
+    protocol_eval_max_usd: float = Field(default=5.0, ge=0.5, le=50)
+    protocol_eval_sets: dict[str, Path] = Field(default_factory=dict)  # name: dir
+    # end 054 Task 4
+
+    @model_validator(mode="after")
+    def _bin_when_enabled(self) -> Self:
+        if self.bin is not None and not self.bin.is_absolute():
+            raise ValueError(f"crew.bin must be an absolute path, not {self.bin}")
+        if self.enabled and self.bin is None:
+            raise ValueError("crew.enabled needs crew.bin (the absolute path of crew)")
+        if self.home is not None and not self.home.is_absolute():
+            raise ValueError(f"crew.home must be an absolute path, not {self.home}")
+        for name, path in self.protocol_eval_sets.items():  # 054 Task 4
+            if not path.is_absolute():
+                raise ValueError(
+                    f"crew.protocol_eval_sets.{name} must be an absolute path"
+                )
+        return self
+
+
+# end 052 Task 1
 
 
 class Settings(BaseModel):
@@ -1213,8 +1300,14 @@ class Settings(BaseModel):
     pair: Any = None  # 031 Task 14: retired, ignored (PAIR_RETIRED)
     # 031 Task 1
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
+    crew: CrewSettings = Field(default_factory=CrewSettings)  # 052 Task 1
+    review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
+    agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
+    tasks: TasksSettings = Field(default_factory=TasksSettings)  # 050 Task 4
+    # 056 Task 3 (043): frugal | normal | wild; Home can override it
+    budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its
     # repos.yaml entry sets `yolo` (config.repo_yolo).
     yolo: bool = True
@@ -1557,6 +1650,19 @@ class Settings(BaseModel):
         return self.db_path.parent / "mockups"
 
     # end mockups Task 4
+
+    # 049 Task 1: an installed MCP server's secret values (one 0600 file per
+    # install) and the packages Core installs instead of a launcher. Both in
+    # the state dir, outside every agent-writable root.
+    @property
+    def mcp_secrets_dir(self) -> Path:
+        return self.db_path.parent / "mcp-secrets"
+
+    @property
+    def mcp_packages_dir(self) -> Path:
+        return self.db_path.parent / "mcp-packages"
+
+    # end 049 Task 1
 
     @property
     def base_url(self) -> str:
