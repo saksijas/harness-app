@@ -2808,7 +2808,7 @@ export interface components {
              * Plans
              * @default []
              */
-            plans: components["schemas"]["PlanVersionOut"][];
+            plans: components["schemas"]["switchboard__web__models__PlanVersionOut"][];
             pr: components["schemas"]["PrOut"] | null;
             /** Question Id */
             question_id: string | null;
@@ -4338,42 +4338,28 @@ export interface components {
         PlanOut: {
             /** Approved */
             approved: boolean;
+            /** Approved By */
+            approved_by: string | null;
             /** Asks */
             asks: {
                 [key: string]: unknown;
             }[];
+            /** Blob */
+            blob: string;
             /** Commit */
-            commit: string;
+            commit: string | null;
             /** Path */
             path: string;
+            /** Question Id */
+            question_id: string | null;
             /** Text */
             text: string;
-        };
-        /**
-         * PlanVersionOut
-         * @description One accepted plan version (agent or operator); the text is at
-         *     GET /workflows/{wf}/outputs/{id}.
-         */
-        PlanVersionOut: {
-            /** Author */
-            author: string;
-            /** Created At */
-            created_at: string;
-            /** Id */
-            id: string;
-            /**
-             * Mockups
-             * @default []
-             */
-            mockups: components["schemas"]["MockupOut"][];
-            /** Sha256 */
-            sha256: string;
-            /** Step Id */
-            step_id: string;
-            /** Summary Plain */
-            summary_plain: string;
+            /** Verified */
+            verified: boolean;
             /** Version */
-            version: number | null;
+            version: number;
+            /** Versions */
+            versions: components["schemas"]["switchboard__web__compose_api__PlanVersionOut"][];
         };
         /** PluginOut */
         PluginOut: {
@@ -5850,6 +5836,23 @@ export interface components {
             /** Total Bytes */
             total_bytes: number;
         };
+        /** PlanVersionOut */
+        switchboard__web__compose_api__PlanVersionOut: {
+            /** Blob */
+            blob: string;
+            /** Bytes */
+            bytes: number;
+            /** Commit */
+            commit: string | null;
+            /** Path */
+            path: string;
+            /** Saved At */
+            saved_at: string;
+            /** State */
+            state: string;
+            /** Version */
+            version: number;
+        };
         /** StartIn */
         switchboard__web__improve_api__StartIn: {
             /**
@@ -5862,6 +5865,32 @@ export interface components {
         switchboard__web__issues_api__StartIn: {
             /** Ref */
             ref: string;
+        };
+        /**
+         * PlanVersionOut
+         * @description One accepted plan version (agent or operator); the text is at
+         *     GET /workflows/{wf}/outputs/{id}.
+         */
+        switchboard__web__models__PlanVersionOut: {
+            /** Author */
+            author: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Mockups
+             * @default []
+             */
+            mockups: components["schemas"]["MockupOut"][];
+            /** Sha256 */
+            sha256: string;
+            /** Step Id */
+            step_id: string;
+            /** Summary Plain */
+            summary_plain: string;
+            /** Version */
+            version: number | null;
         };
     };
     responses: never;
@@ -10163,7 +10192,9 @@ export interface operations {
     };
     task_plan_api_tasks__task_id__plan_get: {
         parameters: {
-            query?: never;
+            query?: {
+                version?: number | null;
+            };
             header?: {
                 "tailscale-user-login"?: string | null;
             };
@@ -10183,7 +10214,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlanOut"];
                 };
             };
-            /** @description not a composed task, or no plan */
+            /** @description not a composed task, no plan, or no such version */
             404: {
                 headers: {
                     [name: string]: unknown;
