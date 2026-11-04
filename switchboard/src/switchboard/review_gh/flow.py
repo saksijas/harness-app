@@ -210,9 +210,12 @@ async def _post(
     if fresh and verdict == "approve":
         verdict = "changes"  # an approve that adds findings is not one
     open_now = store.findings(conn, slug, number, open_only=True)
+    from switchboard.compose import review_fallback  # 038 D8
+
     review = text.review_body(
-        str(body.get("text") or ""), open_now, accepted, verdict, sha, round_
-    )
+        str(body.get("text") or ""), open_now, accepted, verdict, sha, round_,
+        note=review_fallback.note(core, agent.agent_id),
+    )  # fmt: skip
     inline = [
         {"path": f.path, "line": f.line, "body": text.inline_body(f)}
         for f in fresh

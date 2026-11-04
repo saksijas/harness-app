@@ -56,8 +56,11 @@ def review_body(
     verdict: str,
     sha: str,
     round_: int,
+    note: str | None = None,  # 038: "same-vendor review: …"
 ) -> str:
     parts = [f"**Switchboard review, round {round_}**"]
+    if note:
+        parts.append(one_line(note))
     said = neutral(summary).strip()[:SUMMARY_MAX]
     if said:
         parts.append(said)

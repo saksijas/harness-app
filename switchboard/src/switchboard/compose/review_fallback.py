@@ -180,6 +180,20 @@ def mark(core: Core, agent_id: str) -> dict[str, Any] | None:
     return None
 
 
+def note(core: Core, agent_id: str) -> str | None:
+    """D8: the review's same-vendor line (055's GitHub body, the situation
+    card), or None when it is not a fallback."""
+    m = mark(core, agent_id)
+    if m is None:
+        return None
+    run = core.conn.execute(
+        "SELECT account FROM runs WHERE task_id = ? ORDER BY rowid DESC LIMIT 1",
+        (agent_id,),
+    ).fetchone()
+    on = f" ({run['account']})" if run is not None and run["account"] else ""
+    return f"{MARK}: reviewed on Claude{on}; {m.get('words') or m.get('cause')}"
+
+
 def wait_line(
     core: Core, config: Config, agent: records.Agent, selection: Any
 ) -> str:
@@ -214,6 +228,15 @@ def due_waiting(core: Core, config: Config, run: Any) -> records.Agent | None:
         return None
     if not eligible(agent, config):
         return None
+    # a paused or finished task starts no agent: the wait stays as it is
+    from switchboard.compose import publish
+    from switchboard.workflow import control
+
+    c = records.get(core, agent.task_id)
+    if c.finished_outcome or core.get_task(agent.task_id).status in publish.CLOSED:
+        return None
+    if c.workflow_id is not None and control.is_paused(core, c.workflow_id):
+        return None
     since = _wait_started(core, run.id)
     after = timedelta(minutes=config.settings.review.fallback_after_min)
     if since is None or core.clock() - since < after:
@@ -242,10 +265,21 @@ async def move_waiting(manager: Any, agent: records.Agent, run: Any) -> records.
         manager, core, config, agent,
         f"moved to the review fallback on Claude ({words})",
     )  # fmt: skip
-    new = await compose_agents.spawn(
-        manager, core, config, agent.task_id, brief=brief, runtime=FALLBACK,
-        capability="review", account=None, checkout_ref=agent.checkout_ref,
-    )  # fmt: skip
+    try:
+        new = await compose_agents.spawn(
+            manager, core, config, agent.task_id, brief=brief, runtime=FALLBACK,
+            capability="review", account=None, checkout_ref=agent.checkout_ref,
+        )  # fmt: skip
+    except ValueError as exc:
+        # the old review has ended: the orchestrator decides (a real wake)
+        log.warning("review fallback of %s did not spawn: %s", agent.agent_id, exc)
+        if (waker := getattr(manager, "compose_waker", None)) is not None:
+            waker.invariant(
+                agent.task_id, "compose.agent_failed",
+                f"Agent {agent.agent_id} (review) {words}; its Claude review "
+                f"could not start ({exc}): spawn another",
+            )  # fmt: skip
+        raise
     route = Route(True, "limit", f"{run.account}: usage limit")
     with core.tx():
         _mark_tx(core, new, agent.runtime, route, minutes)

@@ -20,7 +20,8 @@ import pytest
 import yaml
 
 from switchboard.compose import records, review_fallback
-from switchboard.core import account_state
+from switchboard.core import account_state, spend
+from switchboard.review_gh import text as gh_text
 from tests.e2e.wakecost_harness import WakeCostWorld
 
 WEEK = timedelta(days=7)
@@ -103,6 +104,22 @@ def test_codex_cooling_review_runs_on_claude_off_the_author(
     assert mark["cause"] == "out" and mark["from_runtime"] == "codex"
     assert "same-vendor review" in w.notebook(t)
     assert "codex-a: weekly cooldown until" in w.notebook(t)
+    # the situation card says so first
+    card = w.api("GET", f"/api/tasks/{t}/situation").json()
+    said = f"Agent {review} (review): same-vendor review: reviewed on Claude"
+    assert card["done_so_far"][0].startswith(f"{said} ({run.account})"), card
+    # 055's GitHub body carries the same line
+    note = w.call(review_fallback.note, w.core, review)
+    body = gh_text.review_body("ok", [], [], "approve", "a" * 40, 1, note=note)
+    assert "same-vendor review: reviewed on Claude" in body.splitlines()[2]
+    # 056's Spend: the review's Claude account, Claude's reported cost
+    w.agents.spend(review, usd=0.42)
+    day = spend.bounds("day", w.clock.now)
+    rows = {r.agent_id: r for r in w.call(spend.rows, w.core, *day)}
+    row = rows[run.id]
+    assert row.account == run.account and row.cost_source == "reported"
+    assert row.cost_usd == pytest.approx(0.42)
+    assert row.label.endswith("(same-vendor review)")
 
 
 def test_fallback_wait_keeps_the_review_waiting(tmp_path, monkeypatch, worlds):
@@ -171,3 +188,34 @@ def test_every_account_out_is_one_quiet_line(tmp_path, monkeypatch, worlds):
     assert "claude-a: weekly cooldown" in lines[0]
     assert len(w.wake_events(t)) == wakes
     assert w.events(kind="crash.first") == []
+
+
+def test_a_review_waiting_for_codex_reset_moves_after_the_wait(
+    tmp_path, monkeypatch, worlds
+):
+    w = _world(tmp_path, monkeypatch)
+    worlds.append(w)
+    t, _, author = _build(w)
+    review = w.spawn(t, "review", "codex")
+    run_id = w.hit_limit(review, timedelta(days=3))  # codex-a's weekly reset
+    assert w.agent(review).state == "waiting"
+    assert w.events(kind="crash.first") == []
+    w.tick(minutes=8)
+    assert w.agent(review).state == "waiting", "not before fallback_after_min"
+    w.tick(minutes=3)
+    old = w.agent(review)
+    assert old.state == "stopped"
+    [new] = [
+        a for a in w.call(records.agents, w.core, t)
+        if a.capability == "review" and a.agent_id != review
+    ]  # fmt: skip
+    run = _run_of(w, new.agent_id)
+    assert new.runtime == "claude" and run.runtime == "claude"
+    assert run.account != author
+    assert new.checkout_ref == old.checkout_ref
+    assert "same-vendor review" in w.task(new.agent_id)["title"]
+    assert w.call(review_fallback.mark, w.core, new.agent_id)["cause"] == "limit"
+    assert "its review moved to" in w.notebook(t)
+    ended = [e for e in w.events(kind="run.limit_wait_ended")
+             if e["subject_id"] == run_id]  # fmt: skip
+    assert [e["how"] for e in ended] == ["fallback"]
