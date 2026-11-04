@@ -64,8 +64,10 @@ from switchboard.orchestrator.agent import (
     BrainReply,
     WakeEvent,  # 031 Task 4
 )
-from switchboard.orchestrator.policy import TASK_WAKE  # 031 Task 4
-from switchboard.orchestrator.policy import session_tools  # plan-approval wake tools
+from switchboard.orchestrator.policy import (
+    TASK_WAKE,  # 031 Task 4
+    session_tools,  # plan-approval wake tools
+)
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes.base import RunSpec  # 031 Task 5
 from switchboard.runtimes.fake import FakeRuntime  # 031 Task 11

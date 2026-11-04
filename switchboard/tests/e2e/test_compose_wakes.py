@@ -462,7 +462,9 @@ def test_plan_approval_wake_tools_from_the_first_turn(w):
     a.commit_plan(agent, PLAN_PATH, PLAN)
     got = w.brain_user_wake(
         f"plan of {t}",
-        calls=[("request_plan_approval", {"task": t, "plan_ref": f"{agent}:{PLAN_PATH}"})],
+        calls=[
+            ("request_plan_approval", {"task": t, "plan_ref": f"{agent}:{PLAN_PATH}"})
+        ],
     )
     assert not got["is_error"], got
 
@@ -475,9 +477,10 @@ def test_plan_approval_wake_tools_from_the_first_turn(w):
         ("wait_for", {"task": t, "until": "all_idle"}),
     ]
     w.compose_script.append(Rule(answered, calls))
-    sessions, wakes, before = len(w.brain_sessions), len(w.brain_wakes()), len(w.brain_calls)
+    sessions, wakes = len(w.brain_sessions), len(w.brain_wakes())
+    before = len(w.brain_calls)
     assert w.tap_label(t, "Approve") == "✓ Approve"
-    w.wait(lambda: len(w.brain_calls) >= before + len(calls), "the Approve wake's calls")
+    w.wait(lambda: len(w.brain_calls) >= before + len(calls), "the Approve calls")
     settle_orchestrator(w)
 
     wake = w.brain_wakes()[wakes]
@@ -497,8 +500,13 @@ def test_plan_approval_wake_tools_from_the_first_turn(w):
     assert any(APPROVED_TEXT in x for x in w.sent_texts(agent))  # it got the message
     w.record(
         "1 the Approve wake: its session, the tools it is shown, its calls",
-        wake={"kind": wake["kind"], "reason": wake["reason"], "task_ids": wake["task_ids"]},
-        session={"kind": session["kind"], "shown": [MCP_PREFIX + n for n in session["shown"]]},
-        calls=[{"tool": MCP_PREFIX + c["tool"], "is_error": c["is_error"]} for c in made],
+        wake={k: wake[k] for k in ("kind", "reason", "task_ids")},
+        session={
+            "kind": session["kind"],
+            "shown": [MCP_PREFIX + n for n in session["shown"]],
+        },
+        calls=[
+            {"tool": MCP_PREFIX + c["tool"], "is_error": c["is_error"]} for c in made
+        ],
     )
     w.write_artifact("compose_plan_approval_tools")

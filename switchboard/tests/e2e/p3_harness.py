@@ -464,6 +464,7 @@ class EvalBrainWorld:
         self.brain_calls: list[dict[str, Any]] = []
         self.wake_task_ids: list[tuple[str, ...]] = []
         self.brain_opens: list[str | None] = []
+        self.brain_sessions: list[dict[str, Any]] = []  # plan-approval wake tools
 
     def add_ref(self, refs: str, ident: str) -> None:
         if ident not in self.compose_refs[refs]:

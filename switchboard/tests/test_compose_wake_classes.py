@@ -34,7 +34,6 @@ from types import SimpleNamespace
 from typing import Any  # plan-approval wake tools
 
 import pytest
-
 from claude_agent_sdk import ResultMessage  # plan-approval wake tools
 
 from switchboard.attention import UNREAD_KINDS
@@ -423,16 +422,19 @@ def test_task_prompt_tool_names_resolve(tmp_path):
     assert f"{MCP_PREFIX}<name>" in prompt  # the prefix, stated
     assert f"call {MCP_PREFIX}message_agent, not message_agent" in prompt
     shown = set(session_tools(TASK_WAKE))
-    operator_only = {"open_task", "read_task_notes", "pause_delivery", "resume_delivery"}
+    operator_only = {
+        "open_task", "read_task_notes", "pause_delivery", "resume_delivery"
+    }  # fmt: skip
     assert not operator_only & shown and operator_only <= set(TOOL_NAMES)
     # every full name the prompt gives is a tool this session is shown
     full = set(re.findall(rf"{re.escape(MCP_PREFIX)}([a-z_]+)\b", prompt))
     assert full and full <= shown, full - shown
     # every short name is one too, or operator-only; the rest are arguments
-    words = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", prompt)) - {"mcp__switchboard__"}
+    words = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", prompt))
     arguments = {"agent_id", "all_idle", "plan_ref"}
     assert words - arguments <= shown | operator_only, words - arguments - shown
-    assert TASK_WAKE_TOOLS <= words  # each composed-task tool, by its name
+    named = set(re.findall(r"\b[a-z_]+\b", prompt))
+    assert named >= TASK_WAKE_TOOLS  # each composed-task tool, by its name
 
 
 class _McpCli:

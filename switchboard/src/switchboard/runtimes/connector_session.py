@@ -90,15 +90,22 @@ def _shown(names: Sequence[str]) -> str:
 
 
 async def check_servers(
-    client: Any, *, own: Collection[str], connectors: Sequence[str]
+    client: Any,
+    *,
+    own: Collection[str],
+    connectors: Sequence[str],
+    status: Any = None,
 ) -> list[str]:
     """Check what a connector session loaded; returns the unlisted claude.ai
     connectors it switched off. Raises ConnectorsRefused (the caller closes
-    the session) for anything else."""
+    the session) for anything else. `status`: a `get_mcp_status()` the
+    caller already read (None: read it here)."""
     allowed = {claude_server(n).casefold() for n in connectors}
     off: list[str] = []
     extra: list[str] = []
-    for server in _servers(await client.get_mcp_status()):
+    if status is None:
+        status = await client.get_mcp_status()
+    for server in _servers(status):
         name = server.get("name")
         if not isinstance(name, str):
             extra.append(repr(name))
