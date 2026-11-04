@@ -3740,6 +3740,12 @@ class RunManager:
         if await turn_nudge.maybe_nudge(self, run_id, summary):
             return
         # end CC8
+        # 029 D7: a builder's "tests pass" next to an admitted failure, once
+        from switchboard.compose import admission_check
+
+        if await admission_check.maybe_bounce_builder(self, run_id, summary):
+            return
+        # end 029
         self.core.set_run_status(run_id, "idle", summary=summary[:2000])
         # 031 Task 6: a composed agent's idle is its notebook's (B-R9, F15):
         # no plan notice and no run_idle wake; the queue goes on.

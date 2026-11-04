@@ -118,10 +118,14 @@ def cap(core: Core, config: Config) -> int:
 # --- the verdict ----------------------------------------------------------------
 
 
-async def on_verdict(core: Core, agent: records.Agent, body: dict[str, Any]) -> str:
+async def on_verdict(
+    core: Core, agent: records.Agent, body: dict[str, Any],
+    admits: list[str] | None = None,
+) -> str:  # fmt: skip
     """Post the review agent's verdict (see the module docstring); the note
     Core adds to the agent's tool answer ("" with the flow off). Never
-    raises."""
+    raises. 029 D5: an approve with `admits` is posted flagged, with no
+    `verdict:` line: no captain, no builder wake (round state `done`)."""
     bound = _bound(core)
     if bound is None:
         return ""
@@ -133,7 +137,7 @@ async def on_verdict(core: Core, agent: records.Agent, body: dict[str, Any]) -> 
             _line(core, agent.task_id, f"{agent.agent_id} {why}")
             return " Not posted on GitHub: the task has no PR yet."
         async with _lock(b, agent.task_id):
-            return await _post(b, auth, core, agent, body, pr)
+            return await _post(b, auth, core, agent, body, pr, admits or [])
     except Exception:
         log.exception("the review of %s was not posted", agent.agent_id)
         return " Core could not post it on GitHub."
@@ -141,7 +145,7 @@ async def on_verdict(core: Core, agent: records.Agent, body: dict[str, Any]) -> 
 
 async def _post(
     b: _Binding, auth: GitHubAuth, core: Core, agent: records.Agent,
-    body: dict[str, Any], pr: _Pr,
+    body: dict[str, Any], pr: _Pr, admits: list[str],
 ) -> str:  # fmt: skip
     conn, slug, number = core.conn, pr.slug, pr.number
     last = store.latest_round(conn, slug, number)
@@ -215,6 +219,7 @@ async def _post(
     review = text.review_body(
         str(body.get("text") or ""), open_now, accepted, verdict, sha, round_,
         note=review_fallback.note(core, agent.agent_id),
+        admits=admits if verdict == "approve" else None,
     )  # fmt: skip
     inline = [
         {"path": f.path, "line": f.line, "body": text.inline_body(f)}
@@ -240,6 +245,9 @@ async def _post(
     changes = store.changes_rounds(conn, slug, number) + (verdict == "changes")
     capped = verdict == "changes" and changes > cap(core, b.config)
     state = "approved" if verdict == "approve" else "capped" if capped else "builder"
+    flagged = bool(admits) and verdict == "approve"
+    if flagged:
+        state = "done"  # 029 D5: not a clean approve: no captain
     with core.tx():
         if last is not None:
             store.set_round_tx(core, last.id, state="done")
@@ -259,7 +267,8 @@ async def _post(
                 store.mark_seen_tx(core, slug, number, f"{it.kind}:{it.gh_id}")
         notebook.core_line_tx(
             core, agent.task_id,
-            f"PR #{number} review round {round_}: verdict {verdict} at {sha[:7]},"
+            f"PR #{number} review round {round_}: verdict {verdict}"
+            f"{' (admits a failure)' if flagged else ''} at {sha[:7]},"
             f" {len(open_now)} open finding(s), {len(accepted)} accepted",
         )  # fmt: skip
     await _after(b, auth, core, rnd, pr)
