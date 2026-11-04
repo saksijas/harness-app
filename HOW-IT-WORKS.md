@@ -1423,6 +1423,19 @@ Builders in an unfamiliar repo spend many tokens mapping it by grep. A structura
 
 <!-- end 042 -->
 
+## 5p. Review-outcome learning
+
+Spec: `docs/superpowers/specs/2026-11-04-review-outcome-learning-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-review-outcome-learning.md`, `2026-11-04-review-outcome-learning-execution.md`.
+
+What each 055 re-review says about the review before it is evidence of how good that review was. Switchboard records it, reports it to crew, and shows it to you; it never changes an instruction itself.
+
+- **An outcome per finding.** When a review conversation ends (the round is approved, capped or a flagged 029 approve), and again when the PR watcher sees the merge, `review_gh/learn.record` writes one `review_outcomes` row per finding (migration 42): `fixed` (accepted, the builder's last answer a `delta`), `withdrawn` (accepted after a `disagree`, or swept by an approve with no answer: a likely false positive), `stood` (still open), or `late` (first raised in round 2 or later on a file `git diff --name-only` shows unchanged since round 1: missed earlier). Withdrawn beats late; `resolution` keeps the underlying fixed/withdrawn/stood. Each row has the severity, the file kind (code, test, docs, config, none) and the reviewer of the round that raised it: runtime, account, and whether 038 moved it to Claude. `review_conversations` keeps rounds and the review agents' tokens per PR. Late detection is local git only; a SHA git does not have gives `late_basis = unknown`, never late.
+- **Metrics.** 054's nightly batch adds `switchboard.review.findings`, `.fp_rate` (withdrawn / all), `.miss_rate` (late / all), `.rounds_per_pr`, `.tokens_per_merged_pr`, each also per reviewer runtime (`.codex`, `.claude`), and 029's `review.admission.bounced.<role>` and `review.admission.outcome.<role>.<outcome>` (also per runtime), from that UTC day's rows. A rate with nothing to divide is left out.
+- **The weekly brief.** `switchboard review learn [--week YYYY-Www] [--json] [--out PATH]`, `GET /api/review/learning` and Home's Review learning card: counts per outcome, per runtime the false-positive and miss rate, rounds and tokens per PR, and the top five withdrawn and late patterns (severity on file kind) with examples linking their PRs. It is an artifact, not a Core PR: `--out docs/protocol/learning/<week>.md` in your checkout writes it where you can commit it if you want it kept.
+- **No automatic instruction change.** The module writes only its two tables. Instruction changes still come only as crew rule proposals (054) that you approve and merge; the E2E world checks the protocol manifest's rule files are unchanged.
+
+<!-- end review-outcome learning -->
+
 ## 6. Safety: the Rule of Two
 
 Agents read untrusted text: issues, PR descriptions, the repo itself. A prompt injection is only dangerous if the agent can also reach something valuable *and* get it out. So no role holds all three:
