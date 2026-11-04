@@ -244,6 +244,10 @@ def _entry(repo: RepoConfig) -> dict[str, Any]:
         _empty_validation(repo)
         entry["validation"] = {"commands": []}
     # end 041
+    # 042 Task 1: Core sets graph mode on add (addendum A4)
+    if repo.code_graph:
+        entry["code_graph"] = True
+    # end 042 Task 1
     return entry
 
 
@@ -322,6 +326,8 @@ def _appended_text(path: Path, text: str, repo: RepoConfig) -> str:
         _empty_validation(repo)
         new += f"{indent}  validation:\n{indent}    commands: []\n"
     # end 041
+    if repo.code_graph:  # 042 Task 1
+        new += f"{indent}  code_graph: true\n"
     try:
         check = yaml.safe_load(new)
     except yaml.YAMLError:
@@ -795,6 +801,13 @@ async def add_repo(
                 detail = _clean("\n".join(lines)) or f"exit {res.code}"
                 raise failed(f"clone failed for {full}: {detail}")
             branch = await asyncio.to_thread(_branch, staging, default_branch)
+            # 042 Task 1: graph mode, and its output never committed (A4)
+            graph = config.settings.code_graph.enabled
+            if graph:
+                from switchboard.core import code_graph
+
+                await asyncio.to_thread(code_graph.ensure_exclude, staging)
+            # end 042 Task 1
             # M3c Task 9 fixes: harden the staging dir, then rename, then
             # append: the alias path only ever holds a hardened clone.
             steps: list[str] = []
@@ -815,6 +828,7 @@ async def add_repo(
                 linear_team=linear_team,
                 validation=ValidationConfig() if empty_validation else None,
                 # end 041
+                code_graph=True if graph else None,  # 042 Task 1
             )
             # end M4 Task 12
             # Not in a thread: a cancellation must not land while the file is

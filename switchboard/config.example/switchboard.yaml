@@ -538,3 +538,18 @@ sandbox:
 #   asks_every_days: 1   # how often the check runs
 #   asks_days: 14        # the window it reads, 1..90
 #   asks_min_count: 3    # times a pattern must repeat, 2 or more
+#
+# --- Code graph (042) -----------------------------------------------------------
+# Claude builders and planners of a repo with `code_graph: true` (repos.yaml;
+# add_repo writes it) get graphify's MCP server over a structural graph of
+# their worktree, built with no model (GRAPHIFY_BACKEND=none) and rebuilt by
+# Core when the code changed. Install once (doctor's `code graph` line checks):
+#   uv tool install --force 'graphifyy[mcp]==0.9.32'
+# Without it every run just has no graph. Paths must be absolute and outside
+# every agent-writable directory (the server is pinned at daemon start).
+# code_graph:
+#   enabled: true
+#   server: /Users/you/.local/bin/graphify-mcp   # default
+#   builder: /Users/you/.local/bin/graphify      # default
+#   build_timeout_s: 120
+#   rebuild_debounce_s: 30   # a crew knob (054), 10..300

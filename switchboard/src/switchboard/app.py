@@ -275,6 +275,15 @@ def build(
     mcp_installer.expire_on_start()
     manager.mcp_installer = mcp_installer
     # end 049 Task 6
+    # 042 Task 1: each graph-mode repo's code_graph server pinned (a repo
+    # that cannot be is noted and runs without the graph; doctor says why)
+    from switchboard.core import code_graph
+
+    try:
+        code_graph.pin_repos(core, config)
+    except Exception:
+        log.exception("code graph pins could not be written")
+    # end 042 Task 1
     # M4R Task 5: the heartbeat (check_stalls in the tick) measures process
     # CPU with the host's probe unless one is injected.
     manager.heartbeat.probe = (

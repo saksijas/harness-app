@@ -53,6 +53,9 @@ repos: []
 #     # Accepted risk, WARNed by doctor: they can read your connected
 #     # workspaces and copy what they read into a commit; a write asks you.
 #     # connectors: false
+    # # 042: a code graph for this repo's Claude builders and planners
+    # # (switchboard.yaml `code_graph:`). add_repo writes true.
+    # code_graph: false
 #     # --- Yolo mode ------------------------------------------------------------
 #     # Unset: the repo inherits switchboard.yaml's `yolo` (default true; Pair
 #     # Task 20). yolo: false turns it off for this repo.
