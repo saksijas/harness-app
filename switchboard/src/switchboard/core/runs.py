@@ -598,6 +598,8 @@ class RunManager:
         # Pair Task 11: runs waiting quietly for a usage limit's reset (run
         # id -> the reset); runs Core is moving to another account itself.
         self._limit_waits: dict[str, datetime] = {}
+        # 057 D3: runs whose session run_recovery._wait is closing
+        self._limit_closing: set[str] = set()
         self._core_moves: set[str] = set()
         # end Pair Task 11
         self.notify_operator: Callable[[str], None] | None = None
@@ -3759,6 +3761,15 @@ class RunManager:
             log.info("run %s failed (%s) while its stall stop ran", run_id, error_kind)
             return
         # end M4R Task 9
+        # 057 D3: the run waits for a limit's reset (or its session is being
+        # closed for that wait): a failure now is that close (the SDK's
+        # ClosedResourceError), never a crash to retry on the limited account
+        from switchboard.core import run_recovery
+
+        if run_id in self._limit_closing or run_recovery.waiting(self, run_id):
+            log.info("run %s waits for a limit reset; %s ignored", run_id, error_kind)
+            return
+        # end 057 D3
         limit: cooldowns.Limit | None = None
         until: datetime | None = None
         kind: str | None = None
@@ -3925,7 +3936,16 @@ class RunManager:
                 return
             with self.core.tx():
                 compose_records.set_agent_state_tx(self.core, agent.agent_id, "waiting")
-            if self.compose_waker is not None:
+            # 057 D3: quiet by default: a notebook line, read at the next real
+            # wake; Core resumes it at the reset (run_recovery.tick)
+            quiet = self.config.settings.compose.limit_quiet
+            if self.compose_waker is not None and quiet:
+                self.compose_waker.quiet(
+                    agent.task_id,
+                    f"Agent {agent.agent_id} hit its account's usage limit: Core"
+                    " resumes it when the limit resets (no wake)",
+                )
+            elif self.compose_waker is not None:
                 self.compose_waker.invariant(
                     agent.task_id, "compose.agent_waiting",
                     f"Agent {agent.agent_id} hit its account's usage limit and could "

@@ -246,6 +246,9 @@ class ClaudeBrain:
         # 048 Task 2: set by the Orchestrator around one turn (an
         # agent_sessions.Recorder); None records nothing.
         self.recorder: Any = None
+        # 057 D5: a routine task wake's session: no connectors, no
+        # `@orchestrator` installs, the read-only egress (`ephemeral`)
+        self.slim = False
 
     # fullaccess
     def _operator_roots(self) -> tuple[Path, ...]:
@@ -261,7 +264,9 @@ class ClaudeBrain:
         self.keep_env = tuple(keep_env)
 
     # M4S final fix C
-    def ephemeral(self, kind: str) -> "ClaudeBrain":
+    def ephemeral(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> "ClaudeBrain":
         """A brain for one non-user wake of `kind`: the same account,
         sandbox, egress and repos, its own client (the user's stays
         connected; the conversation is never shared), shown only
@@ -272,6 +277,9 @@ class ClaudeBrain:
         twin._client = None
         twin._installed = []  # 049 Task 8: its own open loads them
         twin.session_kind = kind
+        # 057 D5, D6: a routine task wake's model and slim session
+        twin.model = model or self.model
+        twin.slim = slim
         # Connectors Task 4: no connector, and the read-only egress
         # 031 Task 4: but an agent (task-event) wake loads them, so it keeps
         # the user egress (sb-mcp on a server reaches the connector hosts).
@@ -294,6 +302,7 @@ class ClaudeBrain:
         twin._client = None
         twin._installed = []  # 049 Task 8
         twin.session_kind = None
+        twin.slim = False  # 057: a user session is never slim
         twin.egress = self.egress
         return twin
 
@@ -305,7 +314,8 @@ class ClaudeBrain:
         agent wake's, F7), with a connector listed and a way to ask the
         operator about writes."""
         return (
-            self.session_kind in (None, *_CONNECTOR_WAKES)  # 031 Task 4
+            not self.slim  # 057 D5
+            and self.session_kind in (None, *_CONNECTOR_WAKES)  # 031 Task 4
             and self.connectors is not None
             and self.connectors.on("claude")
             and self.approvals is not None
@@ -396,7 +406,7 @@ class ClaudeBrain:
         # 049 Task 8: the operator's own session and the connector wakes load
         # the `@orchestrator` installs, each verified against its pin now.
         self._installed = []
-        if self.installed is not None and self.session_kind in (
+        if self.installed is not None and not self.slim and self.session_kind in (
             None, *_CONNECTOR_WAKES,
         ):  # fmt: skip
             try:

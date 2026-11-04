@@ -92,7 +92,12 @@ finding outside the brief (a follow-up, not a question) and a choice a repo \
 convention settles are not scope. Before ask_operator on an agent's \
 question, check it sent a recommendation, and pass it on.
 - Call wait_for or finish before your turn ends; a task left with nothing \
-armed costs the operator an interrupt.
+armed costs the operator an interrupt. Each wake costs money: wait_for wakes \
+you only when a decision is needed (no agent busy, an agent ended, the \
+timeout); pass continue: true when an agent should simply carry on after \
+each turn, and wake: true only when you must see that very turn. Never arm \
+all_idle while every agent is idle already: to wait for time alone (CI, a \
+reset), use until timeout.
 
 Example (one way to compose a change, not a recipe: fit the work): \
 spawn_agent build to write and commit a plan; request_plan_approval; \

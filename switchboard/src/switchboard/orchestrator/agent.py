@@ -201,6 +201,10 @@ class WakeContext:
     wake_id: str | None = None
     touched: dict[str, set[str]] = dataclasses.field(default_factory=dict)
     # end 031 Task 8
+    # 057 D5, D6: a routine task wake's slim session and its model (None:
+    # the orchestrator's); `status` answers a slim wake with its task only
+    slim: bool = False
+    model: str | None = None
 
 
 # end M4 Task 16
@@ -340,6 +344,9 @@ class Orchestrator:
         # which keeps every wake exactly as it was.
         self.compose: Any = None
         # end 031 Task 7
+        # 057 D5, D6: (model, slim) of a non-user wake's fresh session
+        # (compose.wakes.wake_choice, app.build); None: as before
+        self.wake_choice: Callable[[WakeEvent], tuple[str | None, bool]] | None = None
         # 051 Task 2: one turn at a time (`handle`); New session and a switch
         # wait for it. `_lead` heads the next user prompt (a new session);
         # `_switched` is the session switched into until its first good turn,
@@ -1123,7 +1130,9 @@ class Orchestrator:
     # end 051 Task 2
 
     # M4S final fix C
-    async def _session_for(self, kind: str) -> OrchestratorBrain:
+    async def _session_for(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> OrchestratorBrain:
         """A brain for one non-user wake of `kind`, its session not yet
         opened. A brain that cannot make one (no `ephemeral`) is reused, and
         the user's session closed first: the next user wake reopens and
@@ -1133,7 +1142,9 @@ class Orchestrator:
             if self._open:
                 await self._close_brain()
             return self.brain
-        return make(kind)
+        if model is None and not slim:
+            return make(kind)
+        return make(kind, model=model, slim=slim)  # 057 D5, D6
 
     async def _attempt_fresh(
         self, event: WakeEvent, *, retry: bool, timeout: float | None
@@ -1146,10 +1157,14 @@ class Orchestrator:
         rec: agent_sessions.Recorder | None = None  # 048 Task 2
         try:
             prompt = self._prompt(event, retry=retry, reset=False)
+            model, slim = self._choice(event)  # 057 D5, D6
             async with asyncio.timeout(timeout or self.wake_timeout):
-                brain = self._live = await self._session_for(event.kind)
+                brain = self._live = await self._session_for(
+                    event.kind, model=model, slim=slim
+                )
                 await brain.open(None)
                 self.wake.kind = event.kind
+                self.wake.slim, self.wake.model = slim, model  # 057
                 self.wake.message_id = None
                 self.wake.question_ids = event.question_ids
                 self.wake.about_question = event.about_question  # chat approvals
@@ -1162,6 +1177,7 @@ class Orchestrator:
                     self.wake.question_ids = ()
                     self.wake.about_question = None  # chat approvals
                     self.wake.task_ids = ()  # 031 Task 4
+                    self.wake.slim, self.wake.model = False, None  # 057
         except BaseException as exc:
             self._agent_wake_end(rec, reply, exc)  # 048 Task 2
             if not isinstance(exc, Exception):
@@ -1179,6 +1195,17 @@ class Orchestrator:
             self._note_limit(reply)  # limit failover
             return False
         return True
+
+    def _choice(self, event: WakeEvent) -> tuple[str | None, bool]:
+        """057 D5, D6: the session's (model, slim); (None, False) on any
+        error, the session as before."""
+        if self.wake_choice is None:
+            return None, False
+        try:
+            return self.wake_choice(event)
+        except Exception:
+            log.exception("the session of a %s wake was not chosen", event.kind)
+            return None, False
 
     # 031 Task 7
     async def _user_session(self) -> OrchestratorBrain:

@@ -46,6 +46,11 @@ CAP_ACTIONS = ("extend", "stop")
 IDLE_ACTIONS = ("resume", "stop")
 BUDGET_ACTIONS = ("extend", "stop")
 # end 031 Task 8
+# 057 D4: a task that keeps waking the orchestrator (compose/wakes.py)
+WAKES_ACTIONS = ("continue", "pause")
+LIMIT_KINDS = (*LIMIT_KINDS, "wakes")
+COMPOSE_KINDS = (*COMPOSE_KINDS, "wakes")
+# end 057 D4
 
 
 def _one_line(text: str) -> str:
@@ -254,6 +259,25 @@ def raise_idle_tx(core: Core, task_id: str) -> str:
         ),
     }
     return _raise_tx(core, task_id, body)
+
+
+# 057 D4
+def raise_wakes_tx(core: Core, task_id: str, wakes: int) -> str:
+    """The task woke the orchestrator `wakes` times in the last hour
+    (`compose.max_wakes_per_hour`): Continue (a fresh hour) or Pause."""
+    body = {
+        "compose": "wakes",
+        "wakes": wakes,
+        "actions": list(WAKES_ACTIONS),
+        "summary_plain": (
+            f"{_title(core, task_id)} keeps waking the orchestrator ({wakes}"
+            " wakes in the last hour): pause it, or let it continue?"
+        ),
+    }
+    return _raise_tx(core, task_id, body)
+
+
+# end 057 D4
 
 
 def raise_budget_tx(

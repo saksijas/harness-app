@@ -944,6 +944,7 @@ const COMPOSE_TITLES: Record<string, string> = {
   idle: "Task idle",
   cap: "Turn limit reached",
   budget: "Budget reached",
+  wakes: "Waking the orchestrator often", // 057 D4
 };
 
 /** Telegram's words (channels/render.py COMPOSE_LABELS, LIMIT_LABELS). */
@@ -953,6 +954,8 @@ const COMPOSE_LABELS: Record<string, string> = {
   stop: "Stop",
   extend: "Extend", // compose limit questions fix
   resume: "Resume",
+  continue: "Continue", // 057 D4
+  pause: "Pause",
 };
 
 const COMPOSE_CONFIRM: Record<string, string> = {

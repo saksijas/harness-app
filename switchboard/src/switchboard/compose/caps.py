@@ -323,6 +323,16 @@ def answer_tx(engine: Any, task_id: str, q: Any, action: str, by: str) -> None:
         renew_tx(core, task_id, why="the operator extended it", question_id=q.id)
     elif compose == "idle" and action == "resume":
         notebook.core_line_tx(core, task_id, "The operator resumed the task.")
+    # 057 D4: Continue starts a fresh hour (ComposeWaker.answered delivers
+    # the held wakes); Pause is carried out by the waker after the commit
+    elif compose == "wakes" and action == "continue":
+        notebook.core_line_tx(core, task_id, "The operator let it continue.")
+        core._event("task", task_id, "compose.wake_cap_cleared", question_id=q.id)
+    elif compose == "wakes" and action == "pause":
+        notebook.core_line_tx(
+            core, task_id, "The operator paused it: it kept waking the orchestrator."
+        )
+    # end 057 D4
     elif compose == "budget" and action == "extend":
         core_caps.extend_tx(
             core, task_id=task_id, extend=q.body.get("extend"), question_id=q.id,

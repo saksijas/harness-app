@@ -139,13 +139,18 @@ async def _wait(manager: "RunManager", run: "Run", until: datetime) -> bool:
         waiter = manager._waiters.get(pending.id)
         if waiter is not None and not waiter.done():
             waiter.cancel()
-    await manager.runtimes[run.runtime].close(run.id)
-    if core.get_run(run.id).status != "running":
-        core.set_run_status(run.id, "running", reason="limit_wait")
-    core.record_event(
-        "run", run.id, WAIT_EVENT, until=st.utc_iso(until), account=run.account
-    )
-    manager._limit_waits[run.id] = until
+    # 057 D3: a failure the close reports is this close (RunManager.failed)
+    manager._limit_closing.add(run.id)
+    try:
+        await manager.runtimes[run.runtime].close(run.id)
+        if core.get_run(run.id).status != "running":
+            core.set_run_status(run.id, "running", reason="limit_wait")
+        core.record_event(
+            "run", run.id, WAIT_EVENT, until=st.utc_iso(until), account=run.account
+        )
+        manager._limit_waits[run.id] = until
+    finally:
+        manager._limit_closing.discard(run.id)
     manager.heartbeat.forget(run.id)
     n = _count(core, run.id, WAIT_EVENT)
     manager._gate("capacity.waiting", f"limit_wait:{run.id}:{n}", run.task_id)

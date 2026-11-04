@@ -15,6 +15,7 @@ Ways it could fail, written down before the code:
 5. a page that drops or repeats rows (`before` / `next_before`).
 """
 
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4_harness import asked
 from tests.e2e.m4s_harness import M4SWorld
 
@@ -32,7 +33,8 @@ def decisions(w: M4SWorld, query: str = "") -> dict:
 
 def test_lists_created_tasks_and_escalations(tmp_path, monkeypatch):
     w = M4SWorld(tmp_path, monkeypatch)
-    w.edit_settings(compose={"enabled": True})  # 031 Task 14: deliver composes
+    # 057: legacy wakes; 031 Task 14: deliver composes
+    w.edit_settings(compose={"enabled": True, **LEGACY_WAKES})
     w.start()
     try:
         w.brain_script["routine"] = {

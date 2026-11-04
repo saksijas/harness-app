@@ -72,6 +72,7 @@ from switchboard.workflow import control as t11_control  # 031 Task 11
 from switchboard.workflow import exfil_scan as t11_exfil  # 031 Task 11
 from switchboard.workflow import records as wrecords  # 031 Task 3
 from tests.e2e import m4_harness
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4_harness import ScriptedBrain, commit_files, git
 from tests.e2e.m4l_harness import LinearWorld  # 031 Task 13
 from tests.e2e.m4r_harness import M4RAgents, M4RWorld
@@ -197,6 +198,9 @@ class ComposeBrain(ScriptedBrain):
                 "message_id": self.tools.wake.message_id,
                 "connectors_on": self.connectors_on(),
                 # end 031 Task 7
+                # 057: the session's model and slim (WakeContext)
+                "model": self.tools.wake.model,
+                "slim": self.tools.wake.slim,
             }
         )
         self._made = []
@@ -280,7 +284,10 @@ class ComposeWorld(M4RWorld):
         self, tmp_path: Path, monkeypatch: Any, *, enabled: bool = True, **kw: Any
     ) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
-        self.edit_settings(compose={"enabled": enabled})
+        # 057: 031's worlds test the paths as built (every wake-cost switch
+        # back off); tests/e2e/wakecost_harness.py runs the defaults
+        self.edit_settings(compose={"enabled": enabled, **LEGACY_WAKES})
+        self.edit_settings(orchestrator_wake_model=None)
         # World.start builds its brain from this module name.
         monkeypatch.setattr(m4_harness, "ScriptedBrain", ComposeBrain)
         self.agents = ComposeAgents(self)
@@ -1779,7 +1786,9 @@ class ComposeIssuesWorld(ComposeWorld, IssuesWorld):
         **kw: Any,
     ) -> None:
         super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
-        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+        self.edit_settings(
+            compose={"enabled": enabled, "intake": intake, **LEGACY_WAKES}
+        )
 
 
 class ComposeLinearWorld(ComposeWorld, LinearWorld):
@@ -1796,7 +1805,9 @@ class ComposeLinearWorld(ComposeWorld, LinearWorld):
         **kw: Any,
     ) -> None:
         super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
-        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+        self.edit_settings(
+            compose={"enabled": enabled, "intake": intake, **LEGACY_WAKES}
+        )
 
 
 class ComposeImproveWorld(ComposeWorld, ImproveWorld):
@@ -1813,7 +1824,9 @@ class ComposeImproveWorld(ComposeWorld, ImproveWorld):
         **kw: Any,
     ) -> None:
         super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
-        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+        self.edit_settings(
+            compose={"enabled": enabled, "intake": intake, **LEGACY_WAKES}
+        )
 
     def add_finding(self, fingerprint: str, title: str, detail: str) -> str:
         """One `new` `script` finding from the miner; its id."""

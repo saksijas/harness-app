@@ -11467,6 +11467,16 @@
             "title": "Today Usd",
             "type": "number"
           },
+          "wakes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WakesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "week_usd": {
             "title": "Week Usd",
             "type": "number"
@@ -14864,6 +14874,41 @@
         "title": "WaitingOnOut",
         "type": "object"
       },
+      "WakesOut": {
+        "properties": {
+          "avg_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Usd"
+          },
+          "coalesced": {
+            "title": "Coalesced",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "avg_usd",
+          "coalesced",
+          "skipped"
+        ],
+        "title": "WakesOut",
+        "type": "object"
+      },
       "WhyStoppedOut": {
         "properties": {
           "at": {
@@ -14915,7 +14960,8 @@
               "failed",
               "stopped",
               "stalled",
-              "paused"
+              "paused",
+              "limit"
             ],
             "title": "Kind",
             "type": "string"

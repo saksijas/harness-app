@@ -27,6 +27,19 @@ describe("SpendCard", () => {
     expect(within(card).queryByRole("button", { name: "Lift" })).toBeNull();
   });
 
+  // 057 D7: the orchestrator's task wakes today
+  it("counts the orchestrator's wakes, their average and the ones saved", async () => {
+    renderApp(<SpendCard />, { routes: { "GET /api/spend/controls": () => json(spendControls()) } });
+    const card = await screen.findByRole("region", { name: "Spend" });
+    expect(row(card, "Orchestrator wakes")).toBe("12 · $0.12 each · 9 coalesced, 31 skipped");
+  });
+
+  it("leaves the wakes out when the server sends none", async () => {
+    renderApp(<SpendCard />, { routes: { "GET /api/spend/controls": () => json(spendControls({ wakes: null })) } });
+    const card = await screen.findByRole("region", { name: "Spend" });
+    expect(within(card).queryByText("Orchestrator wakes")).toBeNull();
+  });
+
   it("switches the mode and goes back to config", async () => {
     const { calls } = renderApp(<SpendCard />, {
       routes: {

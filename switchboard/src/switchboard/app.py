@@ -592,13 +592,20 @@ def build(
     if orchestrator is not None and settings.compose.enabled:
         from switchboard.compose.wakes import ComposeWaker
 
-        compose_waker = ComposeWaker(core, orchestrator, core.clock)
+        compose_waker = ComposeWaker(
+            core, orchestrator, core.clock, settings.compose  # 057
+        )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
         engine.compose_waker = compose_waker
         # 031 Task 8: it notifies the questions a turn's end raises
         compose_waker.engine = engine
         # end 031 Task 8
+        # 057 D5, D6: a routine task wake's session (model, slim)
+        from switchboard.compose.wakes import wake_choice
+
+        orchestrator.wake_choice = lambda event: wake_choice(core, settings, event)
+        compose_waker.repos = config.repos
     # end 031 Task 7
 
     # M4 Task 11b: after the orchestrator's listener (never awaits advance).
