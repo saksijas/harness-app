@@ -525,6 +525,9 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "crew_undrain": {},
         "crew_stop_all": {},
         # end 052 Task 5
+        # direct mode, a deliberate change: refused too.
+        "waive_plan": {"task": "t_000000000000"},
+        # end direct mode
     }
 
 

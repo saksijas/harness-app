@@ -517,7 +517,12 @@ async def start_over(
     plan_kept = False
     if old.workflow == "composed":
         c = records.get(core, old.id)
-        keep = keep_plan if keep_plan is not None else bool(c.plan_approved_at)
+        # direct mode: a waiver is no plan to keep
+        keep = (
+            keep_plan
+            if keep_plan is not None
+            else bool(c.plan_approved_at and c.plan_ref)
+        )
         got = admit.admit_composed(
             core, config, title=title, repo=old.repo, goal=old.body or old.title,
             started_by="operator", origin=old.origin or "dashboard",

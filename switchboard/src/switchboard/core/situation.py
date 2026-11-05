@@ -376,7 +376,9 @@ def _done_so_far(core: Core, task: Task, kind: str) -> list[str]:
             if flagged := admission_check.flag_line(core, a):
                 lines.append(flagged)
         # end 029
-        if c.plan_approved_at:
+        if c.plan_approved_at and c.plan_approved_by == "operator_message":
+            lines.append("Plan waived on the operator's message")  # direct mode
+        elif c.plan_approved_at:
             lines.append(f"Plan approved by {c.plan_approved_by or 'the operator'}")
         for a in records.agents(core, task.id):
             if a.state == "done":

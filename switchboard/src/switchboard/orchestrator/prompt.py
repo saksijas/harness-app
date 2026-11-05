@@ -52,7 +52,7 @@ answer_question, escalate_question, create_stack_review, rerun_stack_review, \
 watch_pr, pr_watch_status, sync_repo, github_read, pause_delivery, \
 resume_delivery, retry_task, resume_task, start_over_task, read_task_notes, \
 progress, push_branch, install_mcp, remove_mcp, record_gate_result, crew_drain, \
-crew_undrain, crew_stop_all. You may also use Read, \
+crew_undrain, crew_stop_all, waive_plan. You may also use Read, \
 Glob and Grep with absolute paths inside the repositories listed below, and Read \
 on the operator's attachments.
 

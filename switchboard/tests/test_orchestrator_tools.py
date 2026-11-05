@@ -114,6 +114,10 @@ TOOL_NAMES = [
     # 052 Task 5, a deliberate change: crew's controls on the operator's message
     "crew_drain", "crew_undrain", "crew_stop_all",
     # end 052 Task 5
+    # direct mode, a deliberate change: a composed task's plan waived on the
+    # operator's message
+    "waive_plan",
+    # end direct mode
 ]  # fmt: skip
 
 

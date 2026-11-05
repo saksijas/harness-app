@@ -53,7 +53,7 @@ Switchboard runs Claude and Codex coding agents for one operator, from a phone. 
 Three ideas carry the whole design:
 
 - **Core decides; agents only propose.** A plain-Python Core with no LLM owns every piece of state in one SQLite file. Agents write files and answer in text. Core checks those outputs and records what happened, so an agent's claim that it "ran the tests" counts for nothing until Core has measured the result itself.
-- **You stay in control at the points that matter.** Every plan waits for you<!-- 031 Task 14 --> (unless a repo turns on `auto_approve_plan`)<!-- end 031 Task 14 -->. So does any change to agent or CI configuration, anything that looks like a leaked secret, and every second stall. All other questions are routine, and only those may be answered by the orchestrator.
+- **You stay in control at the points that matter.** Every plan waits for you<!-- 031 Task 14 --> (unless a repo turns on `auto_approve_plan`)<!-- end 031 Task 14 --><!-- direct mode --> (or your own message points at the work: direct mode, below)<!-- end direct mode -->. So does any change to agent or CI configuration, anything that looks like a leaked secret, and every second stall. All other questions are routine, and only those may be answered by the orchestrator.
 - **No role can be turned against you.** Under the Rule of Two, no agent holds untrusted input, sensitive access and a way out at the same time (section 6).
 
 ---
@@ -642,6 +642,26 @@ and no per-role persona picker on New task. Retired with Deliver: Pair, review e
 `amend` of `send_to_run` and `interrupt_run`, and Deliver's noise fixes 1 and 3 (below,
 kept as history).
 <!-- end 031 Task 14 -->
+
+<!-- direct mode -->
+**Direct mode: no plan when you point at the work.** When your own message holds a GitHub
+PR or issue link, or says "look at this", "just fix", "no plan" or "go", the orchestrator
+opens the task with `open_task(plan: skip)` (a PR: on that PR's branch) or calls
+`waive_plan(task)` on an existing one. Core accepts the waiver only while the
+orchestrator handles your own stored message: from an agent's or task event's wake,
+Linear, a GitHub issue's intake or the PR watcher it is refused with a plain reason. The
+waiver is recorded as `plan_approved_by: operator_message` with a `compose.plan_waived`
+event naming your message id and a Core line in the notebook; the publish gate then
+passes that task's pushes with no plan check, and its adopted PR branch can be pushed
+from a later task-event wake. The orchestrator gathers the context itself (the PR's
+description, diff, review comments, CI status, linked issue; one read agent for a big
+PR), notes the change, the files and what done means, spawns build agents (several in
+parallel when independent) with a review agent, and pushes to the PR's branch rather
+than opening a new PR. Without the trigger it plans as before. Nothing else is relaxed:
+the secrets scan, no force-push, never main or the default branch, and the CI-config
+question. A plan recorded later clears the waiver, and start-over does not carry it.
+Spec: `docs/superpowers/specs/2026-11-05-direct-mode-design.md`.
+<!-- end direct mode -->
 
 <!-- 030 -->
 **Context hand-off.** A long build turn would otherwise reach the model's auto-compact,

@@ -209,6 +209,11 @@ CREW_TOOLS = ("crew_drain", "crew_undrain", "crew_stop_all")
 TOOL_NAMES = (*TOOL_NAMES, *CREW_TOOLS)
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | set(CREW_TOOLS)
 # end 052 Task 5
+# direct mode: a composed task's plan waived on the operator's own message
+# (an agent's or an issue's text must never waive it).
+TOOL_NAMES = (*TOOL_NAMES, "waive_plan")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"waive_plan"}
+# end direct mode
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

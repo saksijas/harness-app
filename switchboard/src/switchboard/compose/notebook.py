@@ -225,6 +225,8 @@ def _history(folded: Sequence[Entry]) -> str:
 
 
 def _plan_line(ct: ComposedTask) -> str:
+    if ct.plan_approved_by == "operator_message" and ct.plan_approved_at:
+        return f"waived on the operator's message at {ct.plan_approved_at}"  # direct
     if ct.plan_ref is None:
         return "none yet"
     at = f"{ct.plan_ref} at {(ct.plan_commit or '-')[:12]}"
