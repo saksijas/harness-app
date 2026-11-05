@@ -351,6 +351,7 @@ class ComposeTools:
         from switchboard.workflow import targets
         from switchboard.workflow.intake import AdmissionRefused
 
+        plan = args.get("plan", "ask")  # direct mode (checked by open_task)
         # 031 Task 14 (review finding): the same task of one message once
         opened = {"message_id": msg, "repo": repo, "title": title,
                   "target": args.get("target")}  # fmt: skip
@@ -363,7 +364,6 @@ class ComposeTools:
             return self._waive_opened(got) if plan == "skip" else got
         # end 031 Task 14
         target = None
-        plan = args.get("plan", "ask")  # direct mode (checked by open_task)
         if args.get("target") is not None:
             # Checked against GitHub now; nothing is written on a refusal.
             try:

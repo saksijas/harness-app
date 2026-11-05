@@ -128,8 +128,13 @@ def test_admit_brief_from_intake_refuses_skip(core, cfg):
     with pytest.raises(intake.AdmissionRefused) as exc:
         asyncio.run(
             admit.admit_brief(
-                engine, brief, started_by="core", origin="github_issue", via="t",
-                start=True, plan="skip",
+                engine,
+                brief,
+                started_by="core",
+                origin="github_issue",
+                via="t",
+                start=True,
+                plan="skip",
             )
         )
     assert "operator's own message only" in exc.value.reason

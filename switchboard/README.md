@@ -1997,6 +1997,21 @@ SENSITIVE and doctor WARNs `auto_approve_plan <alias>` per repo. With
 <!-- end 031 Task 14 -->
 <!-- end 041 -->
 
+<!-- direct mode -->
+### Direct mode (no plan when you point at the work)
+
+Send the orchestrator a GitHub PR or issue link, or say "look at this", "just fix", "no
+plan" or "go", and it skips the plan: `open_task` with `plan: skip` (on the PR's branch
+for a PR link) or `waive_plan {task}` for an existing task. Only your own message can
+waive a plan; Core records `plan_approved_by: operator_message` and a
+`compose.plan_waived` event with your message id, and refuses `skip` from any other wake
+(agents, task events, Linear, GitHub issue intake, the PR watcher). The orchestrator then
+reads the PR (description, diff, review comments, CI, linked issue), notes what done
+means, spawns build agents and a reviewer, and pushes to the existing PR's branch. The
+secrets scan, no force-push, no main or default branch and the CI-config question all
+still hold.
+<!-- end direct mode -->
+
 ### Yolo mode
 
 Yolo is **on by default** (Pair Task 20). The `yolo` key in `switchboard.yaml`

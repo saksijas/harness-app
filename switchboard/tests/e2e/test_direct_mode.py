@@ -38,8 +38,8 @@ def w(tmp_path, monkeypatch):
 
 def direct_on_a_pr(w: ComposeWorld) -> tuple[str, str, object, str]:
     """The operator's message with a PR link: open_task(plan skip) on the PR,
-    a fetch of its head (the context read), the context note and a build agent, in that one wake.
-    (task, agent, pr, message text)."""
+    a fetch of its head (the context read), the context note and a build
+    agent, in that one wake. (task, agent, pr, message text)."""
     pr = w.gh_open_pr(head="feature/login")
     git("update-ref", f"refs/pull/{pr.number}/head", pr.sha, cwd=w.bare)
     link = f"https://github.com/{SLUG}/pull/{pr.number}"
@@ -75,7 +75,7 @@ def direct_on_a_pr(w: ComposeWorld) -> tuple[str, str, object, str]:
 
 def test_operator_pr_link_builds_and_pushes_to_the_prs_branch(w):
     a = w.agents
-    t, agent, pr, text = direct_on_a_pr(w)
+    t, agent, _, text = direct_on_a_pr(w)
     # no plan asked, a context note, the waiver audited with the message
     assert not any(c["tool"] == "request_plan_approval" for c in w.brain_calls)
     assert "Context: login returns False" in w.notebook(t)
@@ -155,3 +155,31 @@ def test_a_waived_task_still_refuses_a_secret(w):
     )
     assert out.refused and "secret" in out.reason, out
     assert w.remote_sha("feature/login") == before
+
+
+def test_an_adopted_pr_without_the_waiver_is_not_pushed_from_a_worker_wake(w):
+    a = w.agents
+    pr = w.gh_open_pr(head="feature/login")
+    w.brain_user_wake(
+        "continue that PR after a plan",
+        calls=[("open_task", {"repo": "app", "title": "Fix login", "goal": "g",
+                              "target": {"pr": f"app#{pr.number}"}})],
+    )  # fmt: skip
+    t = json.loads(w.brain_calls[-1]["result"])["task_id"]
+    agent = w.spawn(t)
+    a.commit(agent, {"app/login.py": CODE})
+    out = outcome(
+        w.brain_task_wake(t, calls=[("push_branch", {"task": t, "agent_id": agent})])
+    )
+    assert out.refused, out  # B-R27 as built: the operator's message only
+    assert w.remote_sha("feature/login") == pr.sha
+
+
+def test_the_same_open_task_again_returns_the_waived_task(w):
+    args = {"repo": "app", "title": "Fix login", "goal": "g", "plan": "skip"}
+    w.brain_user_wake(
+        "just fix login", calls=[("open_task", args), ("open_task", args)]
+    )
+    first, again = (json.loads(c["result"]) for c in w.brain_calls[-2:])
+    assert again["task_id"] == first["task_id"] and "plan waived" in again["plan"]
+    assert len(w.events(kind=approval.WAIVE_EVENT)) == 1
