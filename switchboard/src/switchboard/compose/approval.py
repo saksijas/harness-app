@@ -236,7 +236,9 @@ def _plan_refusal(
     """Git only (blocking): None when `c`'s approved plan commit is an
     ancestor of `sha` (or, 013, a landed tip holding the plan is) and the
     plan file's blob at `sha` is the approved one. A git failure (an
-    unknown SHA) refuses."""
+    unknown SHA) refuses. Direct mode: a plan the operator waived passes."""
+    if is_waived(c):  # direct mode
+        return None
     if not (c.plan_approved_at and c.plan_ref and c.plan_commit and c.plan_blob):
         return NO_PLAN.format(id=c.task_id)
     path = c.plan_ref.partition(":")[2]
@@ -335,3 +337,66 @@ def auto_approve_tx(core: Core, task_id: str, *, alias: str, source: str) -> Non
 
 
 # end 031 Task 14
+
+
+# direct mode (spec 2026-11-05-direct-mode-design): the operator's own message
+# waives a composed task's plan; `_plan_refusal` then passes every publish of
+# it. The floor (secrets, force-push, main, the CI question) is untouched.
+WAIVED_BY = "operator_message"
+WAIVE_EVENT = "compose.plan_waived"
+WAIVE_REFUSED = (
+    "plan: skip is the operator's own message only (this wake: {kind}): "
+    "request_plan_approval instead"
+)
+WAIVE_LINE = (
+    "Plan waived on the operator's message {message_id} (direct mode): no plan "
+    "approval; gather context, note it, build and push"
+)
+PLAN_CHOICES = ("ask", "skip")
+
+
+def is_waived(c: records.ComposedTask) -> bool:
+    """The task's plan was waived on the operator's message (and no plan was
+    recorded since: `record_plan_tx` clears the approval)."""
+    return bool(c.plan_approved_at) and c.plan_approved_by == WAIVED_BY
+
+
+def waiver_refusal(wake: Any) -> str | None:
+    """None when this wake is the operator's own stored message, else why a
+    waiver is refused (an agent, a task event, an intake source, no wake)."""
+    from switchboard.orchestrator import operator_ask
+
+    if wake is not None and operator_ask.asked(wake):
+        return None
+    kind = getattr(wake, "kind", None) or "none"
+    return WAIVE_REFUSED.format(kind=kind)
+
+
+def waive_plan_tx(core: Core, task_id: str, *, message_id: str) -> bool:
+    """Inside core.tx(): the task's plan is waived on the operator's message
+    `message_id` (`plan_approved_by="operator_message"`, the event
+    `compose.plan_waived` with the message id, a Core line in the notebook).
+    False, writing nothing, when it is waived already. ValueError when the
+    message id is empty or the task is finished; NotFound when the message
+    is not stored or the task is not composed. The caller checks the wake
+    (`waiver_refusal`)."""
+    from switchboard.compose import notebook
+
+    records._need_tx(core, "waive_plan_tx")
+    if not message_id:
+        raise ValueError("a plan is waived only on the operator's stored message")
+    core.get_message(message_id)  # NotFound: not stored
+    c = records.get(core, task_id)
+    if c.finished_outcome:
+        raise ValueError(f"task {task_id} is finished ({c.finished_outcome})")
+    if is_waived(c):
+        return False
+    records.update_tx(
+        core, task_id, plan_approved_at=core.now(), plan_approved_by=WAIVED_BY
+    )
+    core._event("task", task_id, WAIVE_EVENT, message_id=message_id)
+    notebook.core_line_tx(core, task_id, WAIVE_LINE.format(message_id=message_id))
+    return True
+
+
+# end direct mode
