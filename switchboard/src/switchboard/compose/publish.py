@@ -10,7 +10,8 @@ through #90's `push_task_branch`. Its checks, in order:
 2. #90's checks on the agent's branch (`source`): the agent's task and
    worktree, the target (never main, master or the default branch; on the
    operator's message the task's adopted target is the one name allowed
-   outside `sb/*`, B-R27), not another open delivery's branch, a
+   outside `sb/*`, B-R27; direct mode: on any wake once the operator's
+   message waived the plan), not another open delivery's branch, a
    fast-forward, not protected on GitHub, the pre-PR scan (a secret or
    unread content refuses on every wake; any other finding refuses from a
    worker wake and is a warning on the operator's message);
@@ -185,7 +186,12 @@ async def push_composed(
             f"{push_branch.PREFIX}{task_id}-<name>, not {target[:80]!r}"
         )
     operator = operator_ask.asked(wake)  # a stored operator message only
-    allowed = branch if operator and not branch.startswith(push_branch.PREFIX) else None
+    # direct mode: a waived task's adopted PR or branch is pushed from any
+    # wake (the operator named it in the message that waived the plan); the
+    # floor (default branch, protection, fast-forward, the scan) still holds
+    adopted = operator or approval.is_waived(c)
+    allowed = branch if adopted and not branch.startswith(push_branch.PREFIX) else None
+    # end direct mode
     repo = _repo(config, core, task_id)
 
     async def before_push(sha: str, chk: push_branch.Checked) -> str | None:
