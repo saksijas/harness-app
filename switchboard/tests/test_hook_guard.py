@@ -614,6 +614,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # 052 Task 5, a deliberate change: crew's CLI; no configuration
         "crew_drain", "crew_undrain", "crew_stop_all",
         # end 052 Task 5
+        # direct mode, a deliberate change: a composed_tasks row and an event;
+        # no configuration
+        "waive_plan",
+        # end direct mode
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

@@ -870,6 +870,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "built in its own repo. Core captures the issue as the goal, fenced, "
         "links it, and finishing writes back to it. "
         # end 031 Task 14
+        # direct mode
+        "plan, optional: ask (the default: a plan is approved before a "
+        "push) or skip (direct mode: the operator's message points at the "
+        "work; Core records the waiver with their message). "
+        # end direct mode
         "Returns task_id, branch and pr_number (and issue). Only while you "
         "handle a user message.",
         _schema(
@@ -893,6 +898,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                     "maxProperties": 1,
                     "additionalProperties": False,
                 },
+                "plan": {"type": "string", "enum": ["ask", "skip"]},  # direct mode
             },
             [],  # 031 Task 14: repo, title and goal; or issue (repo optional)
         ),
@@ -1309,6 +1315,18 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({}, []),
     ),
     # end 052 Task 5
+    # direct mode
+    (
+        "waive_plan",
+        "Waive a composed task's plan approval (direct mode) when the user's "
+        "own message points at the work (a GitHub PR or issue link, 'look at "
+        "this', 'just fix', 'no plan', 'go'): Core records the waiver with "
+        "their message, and its pushes need no approved plan. The floor stays "
+        "(secrets, force-push, main, the CI question). Only while you handle "
+        "a user message.",
+        _schema({"task": {"type": "string", "maxLength": ID_MAX}}, ["task"]),
+    ),
+    # end direct mode
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1349,6 +1367,7 @@ class OrchestratorTools(ComposeTools):
     # end 031 Task 3
     # 031 Task 4
     open_task = _guarded(ComposeTools.open_task)
+    waive_plan = _guarded(ComposeTools.waive_plan)  # direct mode
     # fullaccess: with the Linear connector fallback (was: ComposeTools')
     linear_read = _guarded(_linear_read_or_connector)
     # end fullaccess

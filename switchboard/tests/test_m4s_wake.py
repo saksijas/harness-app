@@ -234,12 +234,16 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # 049 Task 7, a deliberate change: install_mcp and remove_mcp last,
     # user-wake tools.
     # 052 Task 5, a deliberate change: the crew tools last, user wake.
+    # direct mode, a deliberate change: waive_plan last, user wake.
+    assert policy.TOOL_NAMES[-1:] == ("waive_plan",) and "waive_plan" in user
+    names_ = policy.TOOL_NAMES[:-1]
     crew = ("crew_drain", "crew_undrain", "crew_stop_all")
-    assert policy.TOOL_NAMES[-3:] == crew and set(crew) <= user
+    assert names_[-3:] == crew and set(crew) <= user
     # 034 Task 5, a deliberate change: record_gate_result last, user wake.
-    assert policy.TOOL_NAMES[-4:-3] == ("record_gate_result",)
+    assert names_[-4:-3] == ("record_gate_result",)
     assert "record_gate_result" in user
-    tail = policy.TOOL_NAMES[:-4]
+    tail = names_[:-4]
+    # end direct mode
     mcp = ("install_mcp", "remove_mcp")
     assert tail[-2:] == mcp and set(mcp) <= user
     fetch = ("fetch_ref", "gh_api", "place_file")

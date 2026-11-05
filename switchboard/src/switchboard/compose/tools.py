@@ -40,6 +40,11 @@ PLAN_REF_MAX = 400
 ISSUE_NOTE = "opened; you will be woken to compose it from the issue's goal"
 WOKEN_NOTE = "started; you will be woken to compose it from its goal"
 # end 031 Task 14
+# direct mode
+WAIVED_NOTE = (
+    "plan waived (direct mode): gather context, note it, build, review and push"
+)
+# end direct mode
 
 
 # 031 Task 14 (review finding): plain open_task's record of the user message
@@ -310,9 +315,16 @@ class ComposeTools:
         # 031 Task 14: an issue is its own title and goal; its repo is
         # optional (review finding, 041 parity: a Linear issue follows the
         # team routing unless the user's message names a repo)
+        # direct mode: plan "skip" waives the plan (the operator's message
+        # only: this tool runs on no other wake)
+        plan = args.get("plan", "ask")
+        if plan not in approval.PLAN_CHOICES:
+            raise ToolInputError("plan must be ask or skip")
+        # end direct mode
         if args.get("issue") is not None:
             ref = _str_arg(args, "issue", max_length=ISSUE_REF_MAX).strip()
-            return await self._open_issue_task(repo or None, ref)
+            got = await self._open_issue_task(repo or None, ref)
+            return self._waive_opened(got) if plan == "skip" else got
         if not repo:
             raise ToolInputError("missing argument 'repo'")
         # end 031 Task 14
@@ -333,7 +345,8 @@ class ComposeTools:
         self, args: dict[str, Any], repo: str, title: str, goal: str, msg: str | None
     ) -> dict[str, Any]:
         """open_task without an issue; with `msg`, once per (message, repo,
-        title, target): the same task again returns the first one."""
+        title, target): the same task again returns the first one. Direct
+        mode: `plan` "skip" waives the new task's plan."""
         from switchboard.orchestrator.tools import _error, _ok
         from switchboard.workflow import targets
         from switchboard.workflow.intake import AdmissionRefused
@@ -345,10 +358,12 @@ class ComposeTools:
             if done not in self.wake.task_ids:  # a replay's new wake
                 self.wake.task_ids = (*self.wake.task_ids, done)
             c = records.get(self.core, done)
-            return _ok({"task_id": done, "branch": c.branch,
-                        "pr_number": c.pr_number, "note": ALREADY_OPENED})  # fmt: skip
+            got = _ok({"task_id": done, "branch": c.branch,
+                       "pr_number": c.pr_number, "note": ALREADY_OPENED})  # fmt: skip
+            return self._waive_opened(got) if plan == "skip" else got
         # end 031 Task 14
         target = None
+        plan = args.get("plan", "ask")  # direct mode (checked by open_task)
         if args.get("target") is not None:
             # Checked against GitHub now; nothing is written on a refusal.
             try:
@@ -360,13 +375,69 @@ class ComposeTools:
             self.core, self.manager.config, title=title, repo=repo, goal=goal,
             started_by="operator", origin="orchestrator", target=target,
             task_event=(OPENED, opened) if msg else None,  # 031 Task 14
+            plan=plan, wake=self.wake,  # direct mode
         )  # fmt: skip
         if got.error is not None or got.task is None:
             return _error(f"task not opened: {got.error}")
         task_id = got.task.id
         self.wake.task_ids = (*self.wake.task_ids, task_id)
         c = records.get(self.core, task_id)
-        return _ok({"task_id": task_id, "branch": c.branch, "pr_number": c.pr_number})
+        out = {"task_id": task_id, "branch": c.branch, "pr_number": c.pr_number}
+        if plan == "skip":  # direct mode
+            out["plan"] = WAIVED_NOTE
+        return _ok(out)
+
+    # direct mode: the plan waived on the operator's own message
+    def _waive_opened(self, got: dict[str, Any]) -> dict[str, Any]:
+        """open_task's result, with the opened task's plan waived (an issue's
+        task, or a replay's first task); an error result is returned as it
+        is."""
+        from switchboard.orchestrator.tools import _error, _ok
+
+        if got.get("is_error"):
+            return got
+        out = json.loads(got["content"][0]["text"])
+        try:
+            self._waive(out["task_id"])
+        except ValueError as exc:
+            return _error(f"task {out['task_id']} opened; plan not waived: {exc}")
+        out["plan"] = WAIVED_NOTE
+        return _ok(out)
+
+    def _waive(self, task_id: str) -> bool:
+        """approval.waive_plan_tx on this wake's message; ValueError when this
+        wake is not the operator's own message."""
+        if (why := approval.waiver_refusal(self.wake)) is not None:
+            raise ValueError(why)
+        with self.core.tx():
+            return approval.waive_plan_tx(
+                self.core, task_id, message_id=self.wake.message_id
+            )
+
+    async def waive_plan(self, args: dict[str, Any]) -> dict[str, Any]:
+        """{task}: waive a composed task's plan (direct mode), on the
+        operator's own message only."""
+        from switchboard.orchestrator.tools import (
+            ID_MAX,
+            ToolInputError,
+            _error,
+            _ok,
+            _str_arg,
+        )
+
+        if self._compose_off():
+            return _error(admit.OFF)
+        if refused := self._needs_user_message("waive_plan runs"):
+            return refused
+        task_id = _str_arg(args, "task", max_length=ID_MAX).strip()
+        records.get(self.core, task_id)  # NotFound: not a composed task
+        try:
+            fresh = self._waive(task_id)
+        except ValueError as exc:
+            raise ToolInputError(str(exc)) from None
+        return _ok(WAIVED_NOTE if fresh else "the plan was waived already")
+
+    # end direct mode
 
     # 031 Task 14: open_task's issue (041 parity: a Linear link on any repo)
     async def _open_issue_task(self, repo: str | None, ref: str) -> dict[str, Any]:

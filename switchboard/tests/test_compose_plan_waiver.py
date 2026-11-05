@@ -187,3 +187,73 @@ def test_the_notebook_says_the_plan_is_waived(core, cfg):
     t = composed(core, cfg, plan="skip", wake=operator(core)).task.id
     text = notebook.render(core, t)
     assert "waived" in text.lower()
+
+
+# --- the waive_plan tool (Task 2) ----------------------------------------------------
+
+
+@pytest.fixture
+def tools(harness, cfg):
+    from switchboard.orchestrator.tools import OrchestratorTools
+
+    async def send(text: str) -> None:
+        return None
+
+    harness.manager.config.settings.compose.enabled = True
+    harness.manager.config.repos[0].github = "o/app"
+    return OrchestratorTools(harness.manager, send, wake=WakeContext())
+
+
+def call(tools, wake: WakeContext, name: str, args: dict) -> dict:
+    tools.wake.kind, tools.wake.message_id = wake.kind, wake.message_id
+
+    async def go() -> dict:
+        return await getattr(tools, name)(args)
+
+    return asyncio.run(go())
+
+
+def text(result: dict) -> str:
+    return result["content"][0]["text"]
+
+
+def test_waive_plan_on_the_operators_message(tools, harness):
+    core = harness.manager.core
+    t = composed(core, harness.manager.config).task.id
+    wake = operator(core)
+    got = call(tools, wake, "waive_plan", {"task": t})
+    assert not got.get("is_error"), got
+    assert "plan waived" in text(got)
+    assert approval.is_waived(records.get(core, t))
+    assert waived_events(core, t) == [{"message_id": wake.message_id}]
+    again = call(tools, wake, "waive_plan", {"task": t})
+    assert "waived already" in text(again)
+
+
+@pytest.mark.parametrize(
+    "wake",
+    [
+        WakeContext(kind="task_event"),
+        WakeContext(kind="run_idle"),
+        WakeContext(kind="events", message_id="m_1"),
+        WakeContext(kind="user_message"),  # no message id
+    ],
+)
+def test_waive_plan_elsewhere_is_refused(tools, harness, wake):
+    core = harness.manager.core
+    t = composed(core, harness.manager.config).task.id
+    got = call(tools, wake, "waive_plan", {"task": t})
+    assert got.get("is_error"), got
+    assert "user message" in text(got)
+    assert not approval.is_waived(records.get(core, t))
+    assert waived_events(core, t) == []
+
+
+def test_open_task_rejects_a_bad_plan_value(tools, harness):
+    wake = operator(harness.manager.core)
+    tools.engine = object()  # past the engine check
+    got = call(
+        tools, wake, "open_task",
+        {"repo": "app", "title": "x", "goal": "g", "plan": "later"},
+    )  # fmt: skip
+    assert got.get("is_error") and "plan must be ask or skip" in text(got)
