@@ -104,6 +104,12 @@ class _Session:
     # 030: the one background `get_context_usage` of the connection
     window: asyncio.Task[None] | None = None
     # end 030
+    # 059 agents unblock: an interrupt is in flight (the CLI ends that turn
+    # with an is_error result, never a crash), and whether a query followed
+    # it (that query's own result ends the turn)
+    interrupting: bool = False
+    followed: bool = False
+    # end 059 agents unblock
 
 
 # M4R final fix S-B (finding 3): on the laptop there is no PID namespace per
@@ -516,13 +522,18 @@ class ClaudeRuntime:
     async def send(
         self, run_id: str, text: str, mode: Literal["queue", "interrupt"]
     ) -> None:
-        client = self._sessions[run_id].client
+        session = self._sessions[run_id]
+        client = session.client
         if mode == "interrupt":
+            session.interrupting, session.followed = True, False  # 059
             await client.interrupt()
+        session.followed = session.interrupting  # 059 agents unblock
         await client.query(text)
 
     async def interrupt(self, run_id: str) -> None:
-        await self._sessions[run_id].client.interrupt()
+        session = self._sessions[run_id]
+        session.interrupting, session.followed = True, False  # 059
+        await session.client.interrupt()
 
     async def close(self, run_id: str) -> None:
         self._live_session_ids.pop(run_id, None)  # Pair Task 7
@@ -925,6 +936,22 @@ class ClaudeRuntime:
                 elif isinstance(msg, ResultMessage):
                     self._live_session_ids[run_id] = msg.session_id  # Pair Task 7
                     await cb.session_started(run_id, msg.session_id)
+                    # 059 agents unblock: the interrupted turn's own result
+                    s = self._sessions.get(run_id)
+                    if (
+                        msg.is_error
+                        and s is not None
+                        and s.client is client
+                        and s.interrupting
+                    ):
+                        s.interrupting = False
+                        if not s.followed:  # nothing queued: the turn ended
+                            await cb.turn_finished(run_id, "")
+                        s.followed = False
+                        continue
+                    if s is not None and s.client is client and not msg.is_error:
+                        s.interrupting = s.followed = False  # nothing was cut
+                    # end 059 agents unblock
                     if msg.is_error:
                         await cb.failed(run_id, _error_kind(msg), msg.result or "")
                     else:
@@ -941,6 +968,13 @@ class ClaudeRuntime:
                 await client.disconnect()
             if dropped is not None:  # M4R final fix S-B: reaped just above
                 await self._end_group(dropped)
+            # 059 agents unblock: a session closed or replaced already (a
+            # crash retry closes it from inside this pump, then resumes) is
+            # not the run's any more: its stream's error fails nothing
+            if dropped is None:
+                log.warning("run %s: a closed session's stream ended: %r", run_id, exc)
+                return
+            # end 059 agents unblock
             await cb.failed(run_id, "crash", repr(exc))
 
     @staticmethod

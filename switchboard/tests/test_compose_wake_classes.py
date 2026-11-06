@@ -157,6 +157,8 @@ def test_task_wake_session_shows_push_branch_and_progress(tmp_path):
         "wait_for",  # 031 Task 7
         # orchestrator first, a deliberate change: the read and fetch tools
         "github_prs", "fetch_ref", "gh_api", "place_file",
+        # 059 agents unblock, a deliberate change: waive_plan on an answer
+        "waive_plan",
     )  # fmt: skip
     assert session_tools(TASK_WAKE) == expected  # TOOL_NAMES order (F4)
     twin = brain(tmp_path).ephemeral(TASK_WAKE)

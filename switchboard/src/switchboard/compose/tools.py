@@ -427,6 +427,18 @@ class ComposeTools:
 
         if self._compose_off():
             return _error(admit.OFF)
+        # 059 agents unblock: or on the operator's answer to the task's question
+        if qid := str(args.get("question_id") or "").strip()[:ID_MAX]:
+            task_id = _str_arg(args, "task", max_length=ID_MAX).strip()
+            try:
+                with self.core.tx():
+                    fresh = approval.waive_plan_on_answer_tx(
+                        self.core, task_id, question_id=qid
+                    )
+            except ValueError as exc:
+                raise ToolInputError(str(exc)) from None
+            return _ok(WAIVED_NOTE if fresh else "the plan was waived already")
+        # end 059 agents unblock
         if refused := self._needs_user_message("waive_plan runs"):
             return refused
         task_id = _str_arg(args, "task", max_length=ID_MAX).strip()

@@ -322,6 +322,94 @@ async def test_send_queue_mode_does_not_interrupt(tmp_path):
     assert not client.interrupted and client.queries[-1] == "later"
 
 
+# 059 agents unblock: an interrupted turn's result is no crash (2026-11-06:
+# five healthy composed agents sent message_agent(mode=interrupt) each failed
+# crash: the CLI ends the interrupted turn with an is_error result, Core read
+# it as a crash, its retry closed the session from inside the pump, and the
+# old pump's ClosedResourceError then failed the resumed session).
+INTERRUPTED = {"subtype": "error_during_execution", "is_error": True, "result": None}
+
+
+async def _drain(client):
+    for _ in range(50):
+        if client.inbox.empty():
+            break
+        await asyncio.sleep(0)
+    await asyncio.sleep(0)
+
+
+async def test_interrupt_then_message_keeps_the_run_going(tmp_path):
+    rt, rec, client = await start(tmp_path)
+    await rt.interrupt("r_1")
+    await rt.send("r_1", "use X instead", "queue")
+    await client.inbox.put(result(**INTERRUPTED))
+    await client.inbox.put(result(result="done with X"))
+    await _drain(client)
+    assert [e for e in rec.events if e[0] in ("failed", "finished")] == [
+        ("finished", "done with X")
+    ]
+    assert rt.has_session("r_1")
+
+
+async def test_send_interrupt_mode_result_is_no_crash(tmp_path):
+    rt, rec, client = await start(tmp_path)
+    await rt.send("r_1", "stop and use X", "interrupt")
+    await client.inbox.put(result(**INTERRUPTED))
+    await _drain(client)
+    assert not [e for e in rec.events if e[0] == "failed"]
+
+
+async def test_interrupt_alone_ends_the_turn(tmp_path):
+    rt, rec, client = await start(tmp_path)
+    await rt.interrupt("r_1")
+    await client.inbox.put(result(**INTERRUPTED))
+    await _drain(client)
+    assert [e for e in rec.events if e[0] in ("failed", "finished")] == [
+        ("finished", "")
+    ]
+
+
+async def test_an_error_result_without_an_interrupt_still_fails(tmp_path):
+    _rt, rec, client = await start(tmp_path)
+    await client.inbox.put(result(**INTERRUPTED))
+    await _drain(client)
+    assert ("failed", "crash") in rec.events
+
+
+async def test_a_replaced_sessions_old_pump_fails_nothing(tmp_path):
+    rt, rec, client = await start(tmp_path)
+    rt._sessions.pop("r_1")  # closed from inside the pump (a crash retry)
+    await client.inbox.put(RuntimeError("ClosedResourceError()"))
+    await _drain(client)
+    assert not [e for e in rec.events if e[0] == "failed"]
+
+
+async def test_message_agent_interrupt_stops_the_turn_once(monkeypatch):
+    from types import SimpleNamespace
+
+    from switchboard.compose import agents, records
+
+    calls = []
+    agent = SimpleNamespace(state="running", run_id="r_1")
+    monkeypatch.setattr(records, "agent", lambda core, agent_id: agent)
+
+    class Manager:
+        def agent_run_opening(self, run_id):
+            return False
+
+        async def interrupt(self, run_id):
+            calls.append(("interrupt", run_id))
+
+        async def send(self, run_id, text, mode, source):
+            calls.append(("send", run_id, mode))
+
+    await agents.message(Manager(), None, "t_a", "use X", "interrupt")
+    assert calls == [("interrupt", "r_1"), ("send", "r_1", "queue")]
+
+
+# end 059 agents unblock
+
+
 async def test_every_stream_message_counts_as_activity(tmp_path):
     rt, rec, client = await start(tmp_path)
     tool_only = AssistantMessage(

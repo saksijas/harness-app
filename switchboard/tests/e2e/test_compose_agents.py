@@ -467,7 +467,9 @@ def message_facts(w: ComposeWorld, t: str) -> dict:
     )
     assert not hard["is_error"], hard
     assert fake.interrupted[-1] == run_id
-    assert [x[2] for x in fake.sent if x[0] == run_id][-1] == "interrupt"
+    # 059 agents unblock, a deliberate change: interrupted once, then queued
+    # (a second interrupt timed out and the run crashed)
+    assert [x[2] for x in fake.sent if x[0] == run_id][-1] == "queue"
     bad = w.tool_call("message_agent", {"agent_id": a, "text": "x", "mode": "now"})
     assert bad["is_error"], bad
     # a queued agent (both claude accounts busy): the text waits for its run

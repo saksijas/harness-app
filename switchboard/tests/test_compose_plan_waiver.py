@@ -262,3 +262,68 @@ def test_open_task_rejects_a_bad_plan_value(tools, harness):
         {"repo": "app", "title": "x", "goal": "g", "plan": "later"},
     )  # fmt: skip
     assert got.get("is_error") and "plan must be ask or skip" in text(got)
+
+
+# 059 agents unblock: the operator's answer to a question on the task that
+# waives the plan is a waiver too (2026-11-06: "Waive plan, push code only"
+# answered on the web, then refused at push and asked again).
+def answered(core: Core, task_id: str, answer: dict, *, by: str = "user") -> str:
+    """A workflow question on the task's workflow, answered `by`."""
+    wf = records.get(core, task_id).workflow_id
+    assert wf is not None
+    qid = f"q_{abs(hash((task_id, json.dumps(answer), by))) % 10**9}"
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO workflow_questions (id, workflow_id, kind, body_json,"
+            " status, answer_json, answered_by, answered_via, answered_at,"
+            " created_at) VALUES (?, ?, 'approval', '{}', 'answered', ?, ?,"
+            " 'web', ?, ?)",
+            (qid, wf, json.dumps(answer), by, core.now(), core.now()),
+        )
+    return qid
+
+
+WAIVE_ANSWER = {"action": "answer", "text": "Waive plan, push code only"}
+
+
+@pytest.mark.parametrize(
+    "wake", [WakeContext(kind="task_event"), WakeContext(kind="run_idle")]
+)
+def test_waive_plan_on_the_operators_answer(tools, harness, wake):
+    core = harness.manager.core
+    t = composed(core, harness.manager.config).task.id
+    qid = answered(core, t, WAIVE_ANSWER)
+    got = call(tools, wake, "waive_plan", {"task": t, "question_id": qid})
+    assert not got.get("is_error"), got
+    assert approval.is_waived(records.get(core, t))
+    assert waived_events(core, t) == [{"question_id": qid}]
+
+
+def test_waive_plan_on_an_answer_is_refused_unless_it_is_the_operators(tools, harness):
+    core = harness.manager.core
+    cfg = harness.manager.config
+    t = composed(core, cfg).task.id
+    other = composed(core, cfg).task.id
+    cases = {
+        "orchestrator": answered(core, t, WAIVE_ANSWER, by="orchestrator"),
+        "operator_ask": answered(core, t, WAIVE_ANSWER, by="operator_ask"),
+        "no waive": answered(core, t, {"action": "answer", "text": "Approve"}),
+        "other task": answered(core, other, WAIVE_ANSWER),
+    }
+    wake = WakeContext(kind="task_event")
+    for why, qid in cases.items():
+        got = call(tools, wake, "waive_plan", {"task": t, "question_id": qid})
+        assert got.get("is_error"), (why, got)
+    unknown = call(tools, wake, "waive_plan", {"task": t, "question_id": "q_nope"})
+    assert unknown.get("is_error")
+    assert not approval.is_waived(records.get(core, t))
+    assert waived_events(core, t) == []
+
+
+def test_the_task_wake_session_is_shown_waive_plan():
+    from switchboard.orchestrator import policy
+
+    assert "waive_plan" in policy.session_tools(policy.TASK_WAKE)
+
+
+# end 059 agents unblock

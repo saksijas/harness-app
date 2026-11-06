@@ -980,10 +980,17 @@ class RunManager:
         await review_docs.capture(self.core, self.config, agent.agent_id)
         # end 015
         if agent.capability == "build":
+            fresh = not (root / repo.alias / task.id).exists()  # 059 agents unblock
             path, branch = await asyncio.to_thread(
                 worktrees.ensure_worktree_at, repo, root, task.id, sha,
                 git_config=git_config,
             )  # fmt: skip
+            # 059 agents unblock: its own new worktree gets the repo's
+            # copy-list, as a manual run's does (after_create hooks still
+            # run only for a delivery step: they need its step and workspace)
+            if repo.workspace.copy:
+                await self._copy_for_manual_run(task.id, repo, path, fresh)
+            # end 059 agents unblock
         else:
             path, branch = root / repo.alias / task.id, ""
             if not path.exists():
@@ -2238,7 +2245,7 @@ class RunManager:
             # ensure_worktree, never repointing the task's worktree).
             if launch is not None:
                 path, branch = launch.workspace, launch.branch or ""
-            # 031 Task 6: no copy-list, no port lease
+            # 031 Task 6: no port lease (059: a build agent gets the copy-list)
             elif agent is not None:
                 path, branch = await self._agent_workspace(
                     task, agent, repo, git_config

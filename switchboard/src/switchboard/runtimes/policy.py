@@ -1071,12 +1071,22 @@ def publishes(
     return (
         got.verdict == "deny"
         and isinstance(command, str)
-        and bool(_GIT_OR_GH.search(command) and _PUBLISH_WORD.search(command))
+        and bool(
+            (_GIT_OR_GH.search(command) and _PUBLISH_WORD.search(command))
+            # 059 agents unblock: `merge` publishes through gh only (gh pr
+            # merge); a git merge writes local refs (Codex's `zsh -lc '...'`)
+            or (_GH.search(command) and _MERGE_WORD.search(command))
+            # end 059 agents unblock
+        )
     )
 
 
 _GIT_OR_GH = re.compile(r"(?<![\w.-])(?:git|gh)(?![\w-])")
-_PUBLISH_WORD = re.compile(r"(?<![\w.-])(?:push|send-pack|create|ready|merge)(?![\w-])")
+_PUBLISH_WORD = re.compile(r"(?<![\w.-])(?:push|send-pack|create|ready)(?![\w-])")
+# 059 agents unblock
+_GH = re.compile(r"(?<![\w.-])gh(?![\w-])")
+_MERGE_WORD = re.compile(r"(?<![\w.-])merge(?![\w-])")
+# end 059 agents unblock
 
 
 # end 031 Task 5

@@ -340,6 +340,11 @@ TASK_SESSION_TOOLS = (
     *(t for t in READ_FETCH_TOOLS if t not in TASK_SESSION_TOOLS),
 )
 # end orchestrator first
+# 059 agents unblock: an answered question's task wake may record the
+# operator's answer as a waiver (waive_plan with question_id; without one it
+# still refuses outside the operator's message)
+TASK_SESSION_TOOLS = (*TASK_SESSION_TOOLS, "waive_plan")
+# end 059 agents unblock
 # Ungated as built; on a composed task (notebook_read: on any task, F5) the
 # scope rule applies too.
 COMPOSED_SCOPED = frozenset({"push_branch", "notebook_read"})
