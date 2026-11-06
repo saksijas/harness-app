@@ -194,8 +194,19 @@ class RunSpec:
     gh: "GhAccess | None" = None
     gh_fallback: bool = False
     # end agents gh
+    # agents push: a composed build agent's own-branch `git push` is Core's
+    # push of its branch (config.repo_agents_push; runtimes/policy.
+    # AGENT_PUSH). Never any other run's, however the spec was built.
+    agents_push: bool = False
+    # end agents push
 
     def __post_init__(self) -> None:
+        # agents push
+        if self.agents_push and not (
+            self.compose_child and self.capability == "build" and not self.helper
+        ):
+            object.__setattr__(self, "agents_push", False)
+        # end agents push
         if self.yolo and self.pair_role is not None:
             object.__setattr__(self, "yolo", False)
         # fullaccess
@@ -341,6 +352,14 @@ class RuntimeCallbacks(Protocol):
         return "Core cannot check GitHub writes here"
 
     # end agents gh
+
+    # agents push: Core pushes a composed build agent's branch for its own
+    # `git push` (RunManager); the text the agent is told. A callbacks
+    # object that does not override it pushes nothing.
+    async def agent_push(self, run_id: str, command: str) -> str:
+        return "not pushed: Core cannot push agents' branches here"
+
+    # end agents push
 
 
 class WorkerRuntime(Protocol):
