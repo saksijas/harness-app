@@ -43,6 +43,7 @@ from switchboard.prwatch.store import WatchRow, get_watch
 from switchboard.workflow import gitops, intake, prompting, records
 
 if TYPE_CHECKING:
+    from switchboard.core.service import Core
     from switchboard.workflow.engine import DeliveryEngine
 
 Reason = Literal[
@@ -266,12 +267,18 @@ async def _start(
         orig is None
         or orig.kind not in OURS
         or orig.repo_slug.lower() != watch.slug.lower()
-        or (watch.head_ref is not None and watch.head_ref != orig.branch)
+        or (
+            watch.head_ref is not None
+            and watch.head_ref not in task_branches(core, watch.task_id, orig.branch)
+        )
     ):
         raise FixupRefused(
             "not_ours", f"task {watch.task_id} did not open this PR's branch"
         )
     # end 031 Task 14
+    # 059 plan-task PRs: the watched PR may be a plan task's (`sb/<task>-<key>`)
+    branch = watch.head_ref or orig.branch
+    # end 059
     if watch.state == "stopped" or watch.pr_state != "OPEN":
         raise FixupRefused(
             "pr_not_open",
@@ -297,14 +304,14 @@ async def _start(
         target = await targets.resolve(engine, task.repo, {"pr": watch.number})
     except intake.AdmissionRefused as exc:
         raise FixupRefused("head_moved", f"{exc.reason}; {exc.fix}") from None
-    if target.branch != orig.branch:
+    if target.branch != branch:
         raise FixupRefused(
-            "not_ours", f"PR #{watch.number} is no longer on {orig.branch}"
+            "not_ours", f"PR #{watch.number} is no longer on {branch}"
         )
     if target.head_sha != watch.head_sha:
         raise FixupRefused(
             "head_moved",
-            f"{orig.branch} is at {target.head_sha[:12]} on GitHub, not at the "
+            f"{branch} is at {target.head_sha[:12]} on GitHub, not at the "
             f"watched head {watch.head_sha[:12]}; wait for the next poll",
         )
     cap = engine.config.settings.pr_watch.brief_cap_chars
@@ -313,7 +320,7 @@ async def _start(
         source="pr_watch",
         external_ref=None,
         title=f"Fix review on PR #{watch.number}",
-        request=request_text(watch, orig.branch, fenced, failed is not None),
+        request=request_text(watch, branch, fenced, failed is not None),
         transcript=(),
         repo=task.repo,
         captured_at=iso(core.clock()),
@@ -321,7 +328,7 @@ async def _start(
     )
     got = await admit.admit_brief(
         engine, brief, started_by="operator", origin="workflow", via=via,
-        start=True, target=target, goal=fix_goal(watch, orig.branch, items, failed),
+        start=True, target=target, goal=fix_goal(watch, branch, items, failed),
         wake_line=f"Fix PR #{watch.number}: compose it from the goal.",
     )  # fmt: skip
     # end 031 Task 14
@@ -346,6 +353,18 @@ async def _start(
 
 # 031 Task 14: the fix task's goal (Core's line, then the fenced comments and
 # failed checks, within the composed goal's limit)
+# 059 plan-task PRs
+def task_branches(core: "Core", task_id: str, branch: str) -> set[str]:
+    """The branches a task opened PRs from: its own and, for a plan executed
+    as tasks (013), each plan task's `compose_prs` head."""
+    from switchboard.compose import records as compose_records
+
+    return {branch, *(p.head for p in compose_records.pr_rows(core, task_id))}
+
+
+# end 059
+
+
 OURS = ("composed", "deliver")  # `deliver`: a PR from before B replaced it
 
 
