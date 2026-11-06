@@ -1090,7 +1090,11 @@ def publishes(
         got.verdict == "deny"
         and isinstance(command, str)
         and bool(
-            (_GIT_OR_GH.search(command) and _PUBLISH_WORD.search(command))
+            # 066 quote context: the word counts only in the same quoting
+            # context as git/gh (`git grep "x.(create|…)"` is a pattern;
+            # `bash -c "git push"` still publishes)
+            _same_context(command, _GIT_OR_GH, _PUBLISH_WORD)
+            # end 066
             # 059 agents unblock: `merge` publishes through gh only (gh pr
             # merge); a git merge writes local refs (Codex's `zsh -lc '...'`)
             or (_GH.search(command) and _MERGE_WORD.search(command))
@@ -1153,6 +1157,49 @@ _PUBLISH_WORD = re.compile(
     r"(?<![\w./-])(?:push|send-pack|create|ready)(?![\w/-])"
 )
 # end 061
+# 066 quote context
+def _contexts(command: str) -> list[int]:
+    """Per character, the quoting context it sits in: 0 outside quotes,
+    else the id of its quoted span. Spans joined with no space between them
+    (`'git '"push"`) share one id: the shell reads them as one word."""
+    out: list[int] = []
+    quote = ""
+    span = 0
+    last_close = -2
+    current = 0
+    for i, ch in enumerate(command):
+        if quote:
+            if ch == quote and not (quote == '"' and i and command[i - 1] == "\\"):
+                quote = ""
+                last_close = i
+                out.append(current)
+                current = 0
+                continue
+            out.append(current)
+            continue
+        if ch in "'\"":
+            quote = ch
+            if last_close == i - 1 and span:
+                current = span  # adjacent: the same word
+            else:
+                span += 1
+                current = span
+            out.append(current)
+            continue
+        out.append(0)
+    return out
+
+
+def _same_context(command: str, first: re.Pattern[str], second: re.Pattern[str]) -> bool:
+    """A `first` match and a `second` match in one quoting context."""
+    ctx = _contexts(command)
+    a = {ctx[m.start()] for m in first.finditer(command)}
+    return any(ctx[m.start()] in a for m in second.finditer(command))
+
+
+# end 066
+
+
 # 059 agents unblock
 _GH = re.compile(r"(?<![\w.-])gh(?![\w-])")
 _MERGE_WORD = re.compile(r"(?<![\w.-])merge(?![\w-])")
