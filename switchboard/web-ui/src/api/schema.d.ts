@@ -45,6 +45,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Restart */
+        post: operations["admin_restart_api_admin_restart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents": {
         parameters: {
             query?: never;
@@ -6337,6 +6354,23 @@ export interface components {
             roles: components["schemas"]["RoleMapOut"][];
             setup: components["schemas"]["RepoSetupOut"];
         };
+        /** RestartOut */
+        RestartOut: {
+            /**
+             * Busy
+             * @default []
+             */
+            busy: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Request Id */
+            request_id: string;
+            /** Status */
+            status: string;
+        };
         /** ReviewExampleOut */
         ReviewExampleOut: {
             /** N */
@@ -7966,6 +8000,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_restart_api_admin_restart_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestartOut"];
+                };
             };
             /** @description Validation Error */
             422: {

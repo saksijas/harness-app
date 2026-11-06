@@ -1670,10 +1670,28 @@ change, so a whole block flags as its children would), then the reason, the whol
 the backup path and "It takes effect on the next daemon restart": the daemon reads
 `switchboard.yaml` only at startup.
 
+**Restarts and self-update (060).** `switchboard restart --config DIR` or `POST
+/api/admin/restart` restarts the daemon in place: the same graceful shutdown as
+SIGTERM, then `os.execv` of the same argv (same terminal, environment and `uv run`
+wrapper; no launchd). Running agents do not hold it (recovery re-attaches them); a run
+that is `starting`, a start in flight, a push or publish and a host command do, for at
+most `self_update.max_wait_minutes` (10), then it restarts anyway. With `self_update`
+on (default: a macOS laptop; off with `worker_user`), every `poll_seconds` (120) the
+daemon also restarts itself when a file of its config (`switchboard.yaml`,
+`accounts.yaml`, the repo list) changed and the new config loads, and when origin's
+default branch moved ahead of its own checkout (on that branch, no tracked change):
+it fast-forwards, runs `uv sync --locked` first when `pyproject.toml` or `uv.lock`
+changed, and says "Restarted (pulled main a1b2c3d..e4f5a6b, 2 commits)." or
+"Restarted (repos.yaml changed)." in the chat. A config that does not load, or a failed
+sync, is not applied: one attention notice, and the daemon keeps running. Changed web
+UI sources are named in that line when a built dist is served (`pnpm run build`
+rebuilds it; no restart needed for the dist).
+
 ## Command line
 
 ```bash
 switchboard serve --config DIR
+switchboard restart --config DIR                    # 060: the running daemon restarts in place
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
   [--mode plan|code|review|review_stack] [--persona NAME]
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)

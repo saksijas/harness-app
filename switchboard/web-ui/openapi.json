@@ -10511,6 +10511,37 @@
         "title": "RepoSetupReport",
         "type": "object"
       },
+      "RestartOut": {
+        "properties": {
+          "busy": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Busy",
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "request_id"
+        ],
+        "title": "RestartOut",
+        "type": "object"
+      },
       "ReviewExampleOut": {
         "properties": {
           "n": {
@@ -15875,6 +15906,52 @@
           }
         },
         "summary": "Check Account"
+      }
+    },
+    "/api/admin/restart": {
+      "post": {
+        "operationId": "admin_restart_api_admin_restart_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Restart"
       }
     },
     "/api/agents": {

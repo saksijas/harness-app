@@ -42,6 +42,7 @@ from switchboard.inbox import needs_you_count  # repolish Task 14
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
 from switchboard.steps import mark_failed_tools, step_dict  # repolish Task 8
 from switchboard.web import (
+    admin_api,  # 060 self-restart
     agents_api,  # 048 Task 3
     helpers_api,  # P2c Task 7
     linear_api,  # M4L Task 11
@@ -295,6 +296,7 @@ def api_router(
     transcript_api.add_routes(router, core, run_live, found)  # workspace Task 2
     agents_api.add_routes(router, manager, run_live, found, ask_client)  # 048
     situation_api.add_routes(router, manager, found)  # 050 Task 2
+    admin_api.add_routes(router, manager)  # 060 self-restart
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:

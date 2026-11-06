@@ -1107,6 +1107,21 @@ class PrWatchSettings(BaseModel):
 # end P2 Task 2
 
 
+# 060 self-restart: the daemon pulls its own checkout and restarts itself
+# (core/self_update.py). `enabled` unset: on for a macOS laptop only
+# (`self_update_enabled`, the default_full_access pattern).
+class SelfUpdateSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    poll_seconds: int = Field(default=120, ge=10, le=86400)
+    # how long a restart waits for a starting run or a push/publish to clear
+    max_wait_minutes: int = Field(default=10, ge=0, le=1440)
+
+
+# end 060 self-restart
+
+
 # P2b Task 1: GitHub issues intake (sb/github_issues).
 class GitHubIssuesSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1421,6 +1436,9 @@ class Settings(BaseModel):
     port_range: tuple[int, int] = (20000, 29999)
     port_block: int = 10
     pr_watch: PrWatchSettings = Field(default_factory=PrWatchSettings)  # P2 Task 2
+    self_update: SelfUpdateSettings = Field(  # 060 self-restart
+        default_factory=SelfUpdateSettings
+    )
     # P2b Task 1
     github_issues: GitHubIssuesSettings = Field(default_factory=GitHubIssuesSettings)
     # end P2b Task 1
@@ -2336,6 +2354,18 @@ def default_full_access(settings: "Settings") -> bool:
 
 
 # end fullaccess fixes
+
+
+# 060 self-restart
+def self_update_enabled(settings: "Settings") -> bool:
+    """`self_update.enabled` when set, else on for a macOS laptop (no
+    worker_user) only, like `default_full_access`."""
+    if settings.self_update.enabled is not None:
+        return settings.self_update.enabled
+    return MACOS and not settings.worker_user
+
+
+# end 060 self-restart
 
 
 def repo_full_access(config: "Config", alias: str | None) -> bool:
