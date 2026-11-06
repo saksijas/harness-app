@@ -1147,7 +1147,12 @@ def agent_push_target(command: Any) -> str | None:
 
 
 _GIT_OR_GH = re.compile(r"(?<![\w.-])(?:git|gh)(?![\w-])")
-_PUBLISH_WORD = re.compile(r"(?<![\w.-])(?:push|send-pack|create|ready)(?![\w-])")
+# 061 publish words in paths: `refs/switchboard/push/...` or `.../create/...`
+# is a path segment, not a git or gh verb
+_PUBLISH_WORD = re.compile(
+    r"(?<![\w./-])(?:push|send-pack|create|ready)(?![\w/-])"
+)
+# end 061
 # 059 agents unblock
 _GH = re.compile(r"(?<![\w.-])gh(?![\w-])")
 _MERGE_WORD = re.compile(r"(?<![\w.-])merge(?![\w-])")
