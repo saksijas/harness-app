@@ -737,6 +737,16 @@ def build(
     )
     restarted = core_restart.on_start(core, config)
     # end fullaccess
+    # 060 self-restart: the daemon pulls its checkout and restarts itself
+    from switchboard.config import self_update_enabled
+    from switchboard.core import self_update as core_self_update
+
+    updater = (
+        core_self_update.build(core, config, restarter)
+        if self_update_enabled(settings)
+        else None
+    )
+    # end 060 self-restart
     prwatch_delta.bind(core, config)  # P2 Task 8
     # 055 Task 5: the review conversation on GitHub
     from switchboard.review_gh import flow as review_flow
@@ -1029,10 +1039,13 @@ def build(
         background.append(asyncio.create_task(restarter.watch_forever()))
         if restarted is not None:
             try:
-                await send_to_user(core_restart.RESTARTED_TEXT)
+                # 060 self-restart: what changed, when the restart says
+                await send_to_user(core_restart.restarted_text(core))
             except Exception:
                 log.exception("could not say the daemon restarted")
         # end fullaccess
+        if updater is not None:  # 060 self-restart
+            background.append(asyncio.create_task(updater.forever()))
         # attachments Task 2: staged uploads a day old (never sent) go, once,
         # beside the startup work (it never delays recovery or the queue).
         background.append(asyncio.create_task(sweep_attachments_once()))

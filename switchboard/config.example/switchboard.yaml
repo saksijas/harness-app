@@ -565,3 +565,15 @@ sandbox:
 #   builder: /Users/you/.local/bin/graphify      # default
 #   build_timeout_s: 120
 #   rebuild_debounce_s: 30   # a crew knob (054), 10..300
+#
+# --- Self-update (060) ------------------------------------------------------------
+# The daemon restarts itself (graceful shutdown, then exec of the same argv)
+# when its config files change and still load, and when origin's default
+# branch moved ahead of the checkout it runs from (fast-forward only; a clean
+# tree on that branch; `uv sync --locked` first when the dependencies
+# changed). Unset `enabled`: on for a macOS laptop, off on a server.
+# `switchboard restart` asks for the same restart by hand.
+# self_update:
+#   enabled: true
+#   poll_seconds: 120
+#   max_wait_minutes: 10   # a starting run or a push holds it at most this long
