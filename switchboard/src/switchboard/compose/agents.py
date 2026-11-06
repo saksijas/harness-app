@@ -441,6 +441,10 @@ async def message(
     if mode == "interrupt":
         with contextlib.suppress(RunClosed):  # an idle run has no turn to stop
             await manager.interrupt(agent.run_id)
+        # 059 agents unblock: the turn is stopped once; a second interrupt
+        # timed out ("Control request timeout: interrupt"). The message queues.
+        mode = "queue"
+        # end 059 agents unblock
     # workspace Task 7: the operator's message is their own, not a note
     if source == "operator":
         await manager.send(agent.run_id, text, mode, source="operator")

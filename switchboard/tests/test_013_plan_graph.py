@@ -178,3 +178,16 @@ def test_only_a_trusted_approval_counts():
     assert not plan_run._approved([N(**review, association="NONE")])
     assert not plan_run._approved([N(kind="review", review_state="COMMENTED",
                                      association="OWNER")])  # fmt: skip
+
+
+# 059 agents unblock: a builder that edits the approved plan file voids the
+# approval (2026-11-06: ONE-1698, ONE-1710 pushes refused, re-approved)
+def test_plan_builder_header_keeps_the_approved_plan_untouched():
+    from switchboard.compose import plan_run
+
+    head = plan_run.HEADER.format(key="k", task="t", title="x", base="b")
+    assert "Never edit the approved plan file" in head
+    assert "-findings.md" in head
+
+
+# end 059 agents unblock

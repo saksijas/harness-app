@@ -56,7 +56,12 @@ HEADER = (
     "builder from the approved plan (013); your branch starts on {base}. "
     "Build only this task, run its own tests and commit. End your turn with "
     "your report when the task is done: Core then pushes your branch and "
-    "opens its PR. The task's brief follows."
+    "opens its PR. "
+    # 059 agents unblock: an edit voids the operator's approval
+    "Never edit the approved plan file: write findings, trace output and "
+    "decisions to a sibling doc next to it (<plan-stem>-findings.md). "
+    # end 059 agents unblock
+    "The task's brief follows."
 )
 APPROVAL_LINE = (
     " Core runs the plan's {n} tasks itself (013): it starts each when its "

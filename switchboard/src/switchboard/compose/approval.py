@@ -399,4 +399,46 @@ def waive_plan_tx(core: Core, task_id: str, *, message_id: str) -> bool:
     return True
 
 
+# 059 agents unblock: the operator's answer to a question on the task that
+# waives the plan ("Waive plan, push code only") is their own recorded act
+# (answered_by), so it waives too. The orchestrator's or an agent's never.
+OPERATOR_ANSWERED_BY = ("user", "operator")
+
+
+def waive_plan_on_answer_tx(core: Core, task_id: str, *, question_id: str) -> bool:
+    """Inside core.tx(): waive_plan_tx's waiver on the operator's answer to
+    `question_id`, a question of this task's workflow whose answer says
+    "waive". ValueError otherwise; NotFound for an unknown question."""
+    import json
+
+    from switchboard.compose import notebook
+
+    records._need_tx(core, "waive_plan_on_answer_tx")
+    q = core.get_question(question_id)  # NotFound
+    c = records.get(core, task_id)
+    if q.workflow_id is None or q.workflow_id != c.workflow_id:
+        raise ValueError(f"question {question_id} is not a question of {task_id}")
+    if q.status != "answered" or q.answered_by not in OPERATOR_ANSWERED_BY:
+        raise ValueError(f"question {question_id} was not answered by the operator")
+    if "waive" not in json.dumps(q.answer or {}).lower():
+        raise ValueError(f"the operator's answer to {question_id} does not waive")
+    if c.finished_outcome:
+        raise ValueError(f"task {task_id} is finished ({c.finished_outcome})")
+    if is_waived(c):
+        return False
+    records.update_tx(
+        core, task_id, plan_approved_at=core.now(), plan_approved_by=WAIVED_BY
+    )
+    core._event("task", task_id, WAIVE_EVENT, question_id=question_id)
+    notebook.core_line_tx(
+        core, task_id,
+        f"Plan waived on the operator's answer to {question_id} (direct mode): "
+        "no plan approval; gather context, note it, build and push",
+    )  # fmt: skip
+    return True
+
+
+# end 059 agents unblock
+
+
 # end direct mode

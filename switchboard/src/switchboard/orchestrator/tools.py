@@ -32,6 +32,7 @@ import functools
 import json
 import logging
 import os  # M4S Task 21
+import re  # 059 agents unblock
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path  # orchestrator first
 from typing import Any
@@ -130,6 +131,21 @@ ID_MAX = 64  # question, message and task ids are short
 REPO_MAX = 200
 BRANCH_MAX = 200  # Orchestrator push_branch (gitops.BRANCH_RE's bound)
 NO_ENGINE = "delivery workflows are not running in this daemon"
+# 059 agents unblock: a pause whose reason is a concurrency cap (2026-11-06:
+# ~10 tasks paused "5-at-once cap", nothing resumed them for 7 hours)
+_CAP_REASON = re.compile(
+    r"\b(?:caps?|capacity|concurren\w*|slots?|at a time|at once|in motion"
+    r"|too many|max_concurrent_runs|max_runs)\b",
+    re.IGNORECASE,
+)
+PAUSE_FOR_CAP = (
+    "not paused: never pause a task to respect a concurrency or capacity "
+    "limit. Core queues starts over max_concurrent_runs and each account's "
+    "max_runs and starts them as slots free; a pause holds until "
+    "resume_delivery and nothing resumes it. Pause only when the user asks to "
+    "hold this specific task (give that as the reason)."
+)
+# end 059 agents unblock
 USER_WAKE = "user_message"
 # M4 final security review (I2): what a routine question's wake may run.
 # M4S final fix C: reply_to_user no longer (the question's session sees its
@@ -676,7 +692,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "starts and its agents at work are interrupted (their sessions kept). "
         "It holds until resume_delivery: it never times out and survives a "
         "restart. Questions stay answerable. Only while you handle a user "
-        "message.",
+        "message. "
+        # 059 agents unblock
+        "Never pause to respect a concurrency or capacity limit: Core queues "
+        "starts over max_concurrent_runs and each account's max_runs; a cap "
+        "reason is refused. Pause only to hold specific work the user names.",
+        # end 059 agents unblock
         _schema(
             {
                 "task_id": {"type": "string", "maxLength": ID_MAX},
@@ -1323,8 +1344,16 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "this', 'just fix', 'no plan', 'go'): Core records the waiver with "
         "their message, and its pushes need no approved plan. The floor stays "
         "(secrets, force-push, main, the CI question). Only while you handle "
-        "a user message.",
-        _schema({"task": {"type": "string", "maxLength": ID_MAX}}, ["task"]),
+        "a user message, or (059) with question_id: the operator's own answer "
+        "to a question of this task that waives the plan (e.g. 'Waive plan, "
+        "push code only'); Core checks who answered and what.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "question_id": {"type": "string", "maxLength": ID_MAX},  # 059
+            },
+            ["task"],
+        ),
     ),
     # end direct mode
 ]
@@ -2918,8 +2947,12 @@ class OrchestratorTools(ComposeTools):
     async def pause_delivery(self, args: dict[str, Any]) -> ToolResult:
         if refused := self._needs_user_message("pause_delivery runs"):
             return refused
-        task_id = self._task_arg(args)
+        # 059 agents unblock: a cap is Core's queue, never a pause
         reason = _str_arg(args, "reason", "paused by the orchestrator", max_length=500)
+        if _CAP_REASON.search(reason):
+            return _error(PAUSE_FOR_CAP)
+        # end 059 agents unblock
+        task_id = self._task_arg(args)
         if self.engine is None:
             return _error(NO_ENGINE)
         try:

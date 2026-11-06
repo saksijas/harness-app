@@ -609,3 +609,40 @@ async def test_a_repo_registered_mid_session_is_usable_and_listed(env, tmp_path)
     assert [r["alias"] for r in snapshot["repos"]] == ["app", "late"]
     # The task tool accepts it at once (it reads the live list).
     assert not (await tools.create_task(new_task(repo="late"))).get("is_error")
+
+
+# 059 agents unblock: a pause is never the way to respect a concurrency cap
+# (2026-11-06, jo-loans: ~10 tasks paused "5-at-once cap", none resumed for
+# 7 hours). Core queues starts over max_concurrent_runs / an account's
+# max_runs; the tool refuses a cap reason before it touches the task.
+async def test_pause_for_a_capacity_cap_is_refused(env) -> None:
+    for reason in (
+        "Operator: too many in motion, run 4-5 at a time",
+        "5-at-once cap: waits for the next free slot",
+        "over the concurrency limit",
+        "account at capacity",
+    ):
+        got = await env.tools.pause_delivery({"task_id": "t_nope", "reason": reason})
+        text = error_text(got)
+        assert "max_concurrent_runs" in text and "queues" in text, (reason, text)
+
+
+async def test_pause_with_an_operator_hold_reason_is_not_refused_for_cap(env) -> None:
+    got = await env.tools.pause_delivery(
+        {"task_id": "t_nope", "reason": "operator asked to hold this one until Monday"}
+    )
+    assert "max_concurrent_runs" not in error_text(got)
+    got = await env.tools.pause_delivery({"task_id": "t_nope"})
+    assert "max_concurrent_runs" not in error_text(got)
+
+
+def test_prompt_and_pause_doc_say_never_pause_for_a_cap() -> None:
+    from switchboard.orchestrator.prompt import CONTROL_RULE
+
+    doc = next(d for n, d, _ in TOOL_SPECS if n == "pause_delivery")
+    for text in (CONTROL_RULE, doc):
+        assert "max_concurrent_runs" in text and "max_runs" in text, text
+        assert "never pause" in text.lower(), text
+
+
+# end 059 agents unblock
