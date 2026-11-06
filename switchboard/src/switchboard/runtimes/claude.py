@@ -63,6 +63,7 @@ from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
 from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
+    AGENT_PUSH,  # agents push
     AGENTS_NEVER_PUBLISH,  # 031 Task 5
     CORE_PUBLISHES,  # agents gh
     DENY_PAIR_OUTSIDE,
@@ -313,6 +314,7 @@ def _capability_hooks(
             pair_role=spec.pair_role,  # agents gh: no Pair run's verdict changes
             installed_read=_installed_read(spec),  # 049 Task 9
             code_graph=spec.code_graph,  # 042 Task 3
+            agents_push=spec.agents_push,  # agents push
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -348,6 +350,10 @@ def _capability_hooks(
         if d.kind == "allow" and d.reason == GH_WRITE:
             d = Decision("ask", "gh write: confirmed by Core in can_use_tool")
         # end agents gh
+        # agents push: Core performs the push in `can_use_tool`
+        if d.kind == "allow" and d.reason == AGENT_PUSH:
+            d = Decision("ask", "agent push: performed by Core in can_use_tool")
+        # end agents push
         # 042 Task 3
         if (
             graph_fresh is not None
@@ -1068,6 +1074,20 @@ class ClaudeRuntime:
 
     # end Pair Task 7
 
+    # agents push
+    async def _agent_push(self, spec: RunSpec, tool_input: dict[str, Any]) -> str:
+        """RunManager.agent_push: Core's push of the agent's branch, and
+        what the agent is told. Fails closed (nothing pushed)."""
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")
+            return await self.callbacks.agent_push(spec.run_id, command)
+        except Exception:
+            log.exception("agent push of %s failed", spec.run_id)
+            return "not pushed: Core could not push your branch; report it"
+
+    # end agents push
+
     # 031 Task 5
     async def _publish_refused(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
         """`run.runtime.publish_refused` on the run's timeline; Core records
@@ -1218,6 +1238,7 @@ class ClaudeRuntime:
             pair_role=spec.pair_role,  # agents gh: no Pair run's verdict changes
             installed_read=_installed_read(spec),  # 049 Task 9
             code_graph=spec.code_graph,  # 042 Task 3
+            agents_push=spec.agents_push,  # agents push
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (
@@ -1234,6 +1255,14 @@ class ClaudeRuntime:
                 return PermissionResultDeny(message=refused)
             return PermissionResultAllow()
         # end agents gh
+        # agents push: Core performs the agent's own-branch push (its checks
+        # and scan, its credentials); the agent's command never runs and its
+        # answer is Core's result
+        if decision.kind == "allow" and decision.reason == AGENT_PUSH:
+            return PermissionResultDeny(
+                message=await self._agent_push(spec, tool_input)
+            )
+        # end agents push
         # Pair Task 7: the scan before every allowed push (spec §4.3).
         if decision.kind == "allow" and decision.reason == PAIR_PUSH:
             refused = await self._push_scan(spec)

@@ -861,6 +861,12 @@ class RepoConfig(BaseModel):
     # (worker_user) ignores it (`repo_full_access`).
     full_access: bool | None = None
     # end fullaccess
+    # agents push: this repo's composed build agents push their own task
+    # branch through Core (`git push origin HEAD[:<branch>]`: Core scans and
+    # performs it). None inherits switchboard.yaml `agents_push`
+    # (`repo_agents_push`: unset, on for a laptop and off on a server).
+    agents_push: bool | None = None
+    # end agents push
     # skip permissions: every Claude run of this repo starts in
     # `bypassPermissions` (`claude --dangerously-skip-permissions`): nothing
     # is asked but AskUserQuestion and connector writes, and Switchboard
@@ -1445,6 +1451,11 @@ class Settings(BaseModel):
     full_access: bool | None = None
     # end fullaccess fixes
     # end fullaccess
+    # agents push: the default every repo inherits unless its repos.yaml
+    # entry sets `agents_push` (config.repo_agents_push). Unset: on for a
+    # laptop, off with worker_user set (a server opts in explicitly).
+    agents_push: bool | None = None
+    # end agents push
     # skip permissions: the global default every repo inherits unless its
     # repos.yaml entry sets `skip_permissions` (config.repo_skip_permissions);
     # also the orchestrator's own session. Laptop and server alike.
@@ -2341,6 +2352,25 @@ def repo_full_access(config: "Config", alias: str | None) -> bool:
     if repo.full_access is not None:
         return repo.full_access
     return default_full_access(config.settings)  # fullaccess fixes
+
+
+# agents push
+def repo_agents_push(config: "Config", alias: str | None) -> bool:
+    """A composed build agent of the repo pushes its own task branch through
+    Core: the repo's `agents_push` when set, else switchboard.yaml's, else on
+    for a laptop (no worker_user) and off on a server. An unknown alias is
+    off (fail closed)."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        return False
+    if repo.agents_push is not None:
+        return repo.agents_push
+    if config.settings.agents_push is not None:
+        return config.settings.agents_push
+    return not config.settings.worker_user
+
+
+# end agents push
 
 
 def full_access_source(config: "Config", alias: str) -> FullAccessSource:

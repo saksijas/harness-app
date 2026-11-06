@@ -379,7 +379,21 @@ async def respawn(
 # end 050 Task 4
 
 
-def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
+# agents push: a build agent of a repo with `agents_push` on
+AGENT_PUSH_LINE = (
+    "Pushing (this repo's agents_push is on): you may push your own "
+    "committed work with exactly `git push origin HEAD` (your task's branch) "
+    "or `git push origin HEAD:sb/<task>-<name>`. Core runs the push for you "
+    "(its secret scan, plan and fast-forward checks, its login) and answers "
+    "with the result; your command itself does not run. Never force-push, "
+    "push tags or any other branch, and never open or merge PRs."
+)
+# end agents push
+
+
+def prompt_for(
+    core: Core, agent: Agent, gh: str | None = None, push: bool = False
+) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
     as `orchestrator_note` (in the order they were sent). `gh` (agents gh):
@@ -389,7 +403,9 @@ def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
         f"# Agent {agent.agent_id} ({agent.capability}) of task {agent.task_id}",
         f"{ROLE_TEXT[agent.capability]} {RULES}"
         + (f" {extra}" if (extra := CAPABILITY_RULES.get(agent.capability)) else "")
-        + (f" {gh}" if gh else ""),  # 015: the capability's rules
+        + (f" {gh}" if gh else "")  # 015: the capability's rules
+        # agents push
+        + (f" {AGENT_PUSH_LINE}" if push and agent.capability == "build" else ""),
         fence(BRIEF_LABEL, child.body or ""),
         *_docs_parts(core, agent),  # 015: the review documents, fenced
     ]

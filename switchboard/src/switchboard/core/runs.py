@@ -16,6 +16,7 @@ from switchboard.config import (  # Pair Task 20: repo_yolo
     Config,
     RepoConfig,
     full_access_source,  # fullaccess
+    repo_agents_push,  # agents push
     repo_full_access,  # fullaccess
     repo_skip_permissions,  # skip permissions
     repo_yolo,
@@ -579,6 +580,9 @@ class RunManager:
         # None: no orchestrator, every question goes to the operator as built
         self.orchestrator_first: Callable[[], bool] | None = None
         # end 031 Task 7
+        # agents push: the gh runner of Core's push of an agent's branch
+        # (app.build sets it; None: core.github.run_cmd)
+        self.gh_runner: Any = None
         # Connectors Task 3: the orchestrator's connector write approvals
         # (core/connector_approvals.ConnectorApprovals, set by app.build).
         self.connector_approvals: Any = None
@@ -862,7 +866,68 @@ class RunManager:
             and repo_skip_permissions(self.config, parent.repo),
             gh=gh,  # agents gh
             gh_fallback=gh_fallback,  # agents gh
+            agents_push=self.agent_pushes(agent),  # agents push
         )
+
+    # agents push
+    def agent_pushes(self, agent: Any) -> bool:
+        """A composed Claude build agent of a repo with `agents_push` on:
+        its own `git push` of HEAD is Core's push of its branch."""
+        try:
+            parent = self.core.get_task(agent.task_id)
+        except Exception:
+            return False
+        return (
+            agent.capability == "build"
+            and agent.runtime == "claude"
+            and repo_agents_push(self.config, parent.repo)
+        )
+
+    async def agent_push(self, run_id: str, command: str) -> str:
+        """RuntimeCallbacks: a composed build agent ran `git push` of HEAD
+        (runtimes/policy.AGENT_PUSH). Core pushes the agent's committed
+        branch itself, through push_branch's composed path (compose.publish.
+        push_composed: the target is the task's branch or sb/<task>-<name>,
+        never the default branch; the plan gate, fast-forward, protection
+        and the secret scan), with its own credentials. Returns what the
+        agent is told; never raises."""
+        from types import SimpleNamespace
+
+        from switchboard.compose import publish
+        from switchboard.compose import records as compose_records
+        from switchboard.core.github import run_cmd
+        from switchboard.runtimes.policy import agent_push_target
+
+        try:
+            agent = compose_records.agent_for_run(self.core, run_id)
+            target = agent_push_target(command)
+            if agent is None or agent.capability != "build" or target is None:
+                return "not pushed: only a build agent's plain push of HEAD"
+            wake = SimpleNamespace(kind="agent_push", message_id=None)
+            got = await publish.push_composed(
+                self.core, self.config, self.gh_runner or run_cmd, wake,
+                agent.task_id, agent_id=agent.agent_id,
+                target_branch=target or None,
+            )  # fmt: skip
+        except Exception as exc:  # Refused, NotFound, a git failure
+            log.info("agent push of run %s refused: %s", run_id, exc)
+            text = str(exc) or type(exc).__name__
+            return text if text.startswith("not pushed") else f"not pushed: {text}"
+        if got.get("status") == "asked":
+            return (
+                "not pushed yet: the operator is asked first "
+                f"({got.get('message', '')}). Finish and report; do not retry."
+            )
+        warn = got.get("warnings") or []
+        return (
+            f"Core pushed your branch (your git push did not run): "
+            f"{got.get('target_branch', '')} at {str(got.get('sha', ''))[:12]}"
+            + ("; uncommitted changes were not pushed" if got.get(
+                "uncommitted_ignored") else "")
+            + (f"; scan warnings: {warn}" if warn else "")
+        )
+
+    # end agents push
 
     # 047 Task 2: jams (switchboard/jams)
     def _jam_of(self, task_id: str) -> Any:
@@ -1648,7 +1713,8 @@ class RunManager:
                 elif (agent := self._compose_agent(run.task_id)) is not None:
                     from switchboard.compose.agents import prompt_for
 
-                    text = f"{prompt_for(self.core, agent)}\n\n{text}"
+                    push = self.agent_pushes(agent)  # agents push
+                    text = f"{prompt_for(self.core, agent, push=push)}\n\n{text}"
                 # end 031 Task 6
                 else:
                     task = self.core.get_task(run.task_id)
@@ -2369,7 +2435,9 @@ class RunManager:
         if agent is not None:
             from switchboard.compose.agents import prompt_for
 
-            text = core_text = prompt_for(self.core, agent)
+            text = core_text = prompt_for(
+                self.core, agent, push=self.agent_pushes(agent)  # agents push
+            )
             # 030: the first run after a context hand-off gets its text
             if (handoff := self._pending_handoff(task.id, run.id)) is not None:
                 text = f"{text}\n\n{handoff}"

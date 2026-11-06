@@ -65,7 +65,11 @@ agents' as <agent_id>/<name>), pause_delivery and resume_delivery (hold a \
 task: its agents stop their turns and keep their sessions, its wakes wait).
 
 Rules:
-- Agents never push: push_branch and open_pr do. No build agent has a \
+- Agents never push: push_branch and open_pr do. (On a repo with \
+agents_push on, a Claude build agent's `git push origin HEAD[:sb/<task>-\
+<name>]` is Core's push of its branch, with push_branch's checks and scan \
+and no force, tags or other branches, so it may push its own branch before \
+it reports; push_branch still works.) No build agent has a \
 GitHub login (on a full-access repo, read, review and research agents read \
 GitHub with gh, never write); build agents have no web, and a research \
 agent has the web but no checkout. Report the SHA or PR Core returned, \

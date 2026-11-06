@@ -331,6 +331,10 @@ AGENTS_NEVER_PUBLISH = (
     "agents never publish: report to the orchestrator; it calls push_branch"
 )
 # end 031 Task 5
+# agents push: Decision.reason of a composed build agent's own-branch push:
+# the runtime hands it to Core (RuntimeCallbacks.agent_push), never runs it
+AGENT_PUSH = "agent:push"
+# end agents push
 # fullaccess: the reason of every allow a full-access build run gets
 FULL_ACCESS = "full_access"
 # end fullaccess
@@ -847,6 +851,7 @@ def decide(
     # read-only (RunSpec.installed_mcp): they run without asking (D11)
     installed_read: frozenset[str] = frozenset(),
     code_graph: Path | None = None,  # 042 Task 3: RunSpec.code_graph
+    agents_push: bool = False,  # agents push: RunSpec.agents_push
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -894,6 +899,19 @@ def decide(
     (GH_SECRET) and the gh guard answers its lines (GH_READ, GH_WRITE: the
     runtime asks Core to confirm the write, RuntimeCallbacks.gh_write_check).
     """
+    # agents push: with the repo's agents_push, a composed build agent's
+    # plain push of HEAD is Core's to perform (the runtime asks Core, which
+    # runs push_composed's checks and scan); every other push stays denied
+    if (
+        compose_child
+        and agents_push
+        and capability == "build"
+        and tool_name == "Bash"
+        and isinstance(tool_input, dict)
+        and agent_push_target(tool_input.get("command")) is not None
+    ):
+        return Decision("allow", AGENT_PUSH)
+    # end agents push
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
     if (
@@ -1073,6 +1091,53 @@ def publishes(
         and isinstance(command, str)
         and bool(_GIT_OR_GH.search(command) and _PUBLISH_WORD.search(command))
     )
+
+
+# agents push
+_PUSH_FLAGS = frozenset({"-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose"})
+_PUSH_SHELL = re.compile(r"[;&|`$<>()\\\n'\"*?\[\]{}~=]")
+_PUSH_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+_PUSH_NEVER = frozenset({"main", "master", "HEAD"})
+
+
+def agent_push_target(command: Any) -> str | None:
+    """The target of a plain own-branch push of HEAD (`git push`, `git push
+    origin`, `git push origin HEAD`, `git push origin HEAD:<branch>`, with
+    -u/-q/-v only): "" for Core's default (the task's branch), else the
+    branch. None for anything else: a force (-f, --force*, `+`), tags, a
+    delete, --no-verify or any other option, another remote, more than one
+    refspec, main/master, a ref outside refs/heads/, a shell line, a
+    variable or a git option before `push`. Core still checks the target
+    (the task's branch or sb/<task>-<name>) when it pushes."""
+    if not isinstance(command, str) or _PUSH_SHELL.search(command):
+        return None
+    words = command.split()
+    if words[:2] != ["git", "push"]:
+        return None
+    rest = words[2:]
+    if any(w.startswith("-") and w not in _PUSH_FLAGS for w in rest):
+        return None
+    pos = [w for w in rest if not w.startswith("-")]
+    if len(pos) > 2 or (pos and pos[0] != "origin"):
+        return None
+    if len(pos) < 2 or pos[1] == "HEAD":
+        return ""
+    src, colon, dst = pos[1].partition(":")
+    if src != "HEAD" or not colon:
+        return None
+    dst = dst.removeprefix("refs/heads/")
+    if (
+        not _PUSH_BRANCH.match(dst)
+        or dst.startswith("refs/")
+        or dst in _PUSH_NEVER
+        or ".." in dst
+        or dst.endswith((".lock", "/"))
+    ):
+        return None
+    return dst
+
+
+# end agents push
 
 
 _GIT_OR_GH = re.compile(r"(?<![\w.-])(?:git|gh)(?![\w-])")
