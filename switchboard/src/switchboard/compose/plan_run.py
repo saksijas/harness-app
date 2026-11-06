@@ -65,7 +65,8 @@ HEADER = (
 )
 APPROVAL_LINE = (
     " Core runs the plan's {n} tasks itself (013): it starts each when its "
-    "dependencies are approved, pushes and opens each PR. Do not spawn "
+    "dependencies are approved (or, with plan_stack_on_built, once their PRs "
+    "are open), pushes and opens each PR. Do not spawn "
     "builders for them or arm all_idle for them; you are woken only for a "
     "failure and once at the end, with the PRs to finish with."
 )
@@ -229,7 +230,10 @@ async def pump(core: Core, task_id: str) -> list[str]:
     try:
         async with _lock(b, task_id):
             while _open(core, task_id):
-                ready = plan_graph.ready(plan_graph.rows(core, task_id))
+                ready = plan_graph.ready(
+                    plan_graph.rows(core, task_id),
+                    stack_on_built=_stack_on_built(core, b, task_id),  # 062
+                )
                 if not ready:
                     _blocked(core, task_id, None)
                     break
@@ -317,6 +321,19 @@ def _wake(core: Core) -> Any:
 
 def _repo(b: _Binding, core: Core, task_id: str) -> Any:
     return b.config.repo(core.get_task(task_id).repo)
+
+
+# 062 stack on built
+def _stack_on_built(core: Core, b: _Binding, task_id: str) -> bool:
+    from switchboard.config import repo_plan_stack_on_built
+
+    try:
+        return repo_plan_stack_on_built(b.config, core.get_task(task_id).repo)
+    except Exception:
+        return False
+
+
+# end 062
 
 
 async def _restack_if_due(core: Core, b: _Binding, r: plan_graph.Row) -> plan_graph.Row:

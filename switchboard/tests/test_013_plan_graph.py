@@ -129,6 +129,48 @@ def test_rows_and_readiness_are_derived(core, t):
     assert plan_graph.active(core, t)
 
 
+# 062 stack on built
+def test_stack_on_built_starts_dependents_once_the_pr_is_open(core, t):
+    with core.tx():
+        plan_graph.record_tx(core, t, plan_graph.parse(FOUR), "c" * 40)
+    with core.tx():
+        plan_graph.set_tx(core, t, "A", state="building")
+    rows = plan_graph.rows(core, t)
+    assert plan_graph.ready(rows, stack_on_built=True) == []  # still building
+    with core.tx():
+        plan_graph.set_tx(core, t, "A", state="built")
+    rows = plan_graph.rows(core, t)
+    assert plan_graph.ready(rows) == []  # the default waits for approval
+    assert [r.key for r in plan_graph.ready(rows, stack_on_built=True)] == ["B", "C"]
+    with core.tx():
+        plan_graph.set_tx(core, t, "B", state="failed")
+    rows = plan_graph.rows(core, t)
+    assert [r.key for r in plan_graph.ready(rows, stack_on_built=True)] == ["C"]
+
+
+def test_plan_stack_on_built_is_on_by_default_and_per_repo(tmp_path):
+    from switchboard.config import Settings, repo_plan_stack_on_built
+
+    assert Settings.model_fields["plan_stack_on_built"].default is True
+
+    class Repo:
+        def __init__(self, alias, value):
+            self.alias, self.plan_stack_on_built = alias, value
+
+    class Cfg:
+        def __init__(self, repos, default):
+            self.repos = repos
+            self.settings = type("S", (), {"plan_stack_on_built": default})()
+
+    cfg = Cfg([Repo("a", None), Repo("b", False)], True)
+    assert repo_plan_stack_on_built(cfg, "a") is True
+    assert repo_plan_stack_on_built(cfg, "b") is False
+    assert repo_plan_stack_on_built(Cfg([Repo("a", None)], False), "a") is False
+
+
+# end 062
+
+
 def test_a_new_plan_replaces_pending_rows_only(core, t):
     with core.tx():
         plan_graph.record_tx(core, t, plan_graph.parse(FOUR), "c" * 40)

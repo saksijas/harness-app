@@ -34,6 +34,9 @@ _FIELDS = frozenset({"key", "title", "brief", "depends_on"})
 _FENCE = re.compile(r"^```[ \t]*switchboard-tasks[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
 STATES = ("pending", "building", "built", "approved", "merged", "failed")
 DONE = ("approved", "merged")  # a dependent may start on it
+# 062 stack on built: with the repo's plan_stack_on_built, an open PR is enough
+STACKABLE = ("built", *DONE)
+# end 062
 STARTED = ("building", "built", "approved", "merged", "failed")
 STACKS = "a task stacks on one branch: its other dependencies must be below that one"
 
@@ -225,12 +228,14 @@ def agent_ids(core: Core, task_id: str) -> set[str]:
     return {r["agent_id"] for r in got}
 
 
-def ready(rs: list[Row]) -> list[Row]:
-    """Pending tasks whose every dependency is approved or merged."""
+def ready(rs: list[Row], *, stack_on_built: bool = False) -> list[Row]:
+    """Pending tasks whose every dependency is approved or merged (062: or
+    built, its PR open, with `stack_on_built`)."""
     state = {r.key: r.state for r in rs}
+    ok = STACKABLE if stack_on_built else DONE
     return [
         r for r in rs
-        if r.state == "pending" and all(state.get(d) in DONE for d in r.depends_on)
+        if r.state == "pending" and all(state.get(d) in ok for d in r.depends_on)
     ]  # fmt: skip
 
 

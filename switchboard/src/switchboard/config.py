@@ -879,6 +879,11 @@ class RepoConfig(BaseModel):
     # `auto_approve_plan` (off by default; `repo_auto_approve_plan`).
     auto_approve_plan: bool | None = None
     # end 041
+    # 062 stack on built: a plan task's dependents start once its PR is open
+    # (built), without waiting for review approval. None inherits
+    # switchboard.yaml `plan_stack_on_built` (`repo_plan_stack_on_built`).
+    plan_stack_on_built: bool | None = None
+    # end 062
     # P1 Task 3: files a new build worktree copies from the checkout; "serial":
     # at most one open delivery of this repo (admission holds the next).
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
@@ -1483,6 +1488,10 @@ class Settings(BaseModel):
     # `auto_approve_plan` (config.repo_auto_approve_plan). Off by default.
     auto_approve_plan: bool = False
     # end 041
+    # 062 stack on built: the default every repo inherits (operator
+    # 2026-11-06: "we dont need approvals on specs, we can build on top")
+    plan_stack_on_built: bool = True
+    # end 062
 
     # 031 Task 14: compose.enabled unset is on for a laptop, off for a server
     @model_validator(mode="after")
@@ -2310,6 +2319,18 @@ def repo_yolo(config: "Config", alias: str) -> bool:
 
 
 # 041
+# 062 stack on built
+def repo_plan_stack_on_built(config: "Config", alias: str | None) -> bool:
+    """The repo's `plan_stack_on_built` when set, else switchboard.yaml's."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is not None and repo.plan_stack_on_built is not None:
+        return repo.plan_stack_on_built
+    return config.settings.plan_stack_on_built
+
+
+# end 062
+
+
 def repo_auto_approve_plan(config: "Config", alias: str | None) -> bool:
     """The repo's `auto_approve_plan` when its repos.yaml entry sets it, else
     switchboard.yaml's (off by default). False for an unknown alias (fail
