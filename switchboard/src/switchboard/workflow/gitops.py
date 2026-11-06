@@ -214,6 +214,7 @@ def _git_raw(
     admin_dir: Path | None = None,
     work_tree: Path | None = None,
     timeout: float = T,
+    input: str | None = None,  # 065 scan skips what GitHub holds: --stdin
 ) -> tuple[int, str, str]:
     """(code, stdout, stderr), unstripped, for calls where a non-zero exit is
     data or leading whitespace matters. Same pin, _SAFE flags and planted-
@@ -231,6 +232,8 @@ def _git_raw(
     )
     # end M4S Task 20
     try:
+        if input is not None:  # 065: rev-list --stdin
+            return worktrees._run_bounded(argv, env, timeout, input)
         return worktrees._run_bounded(argv, env, timeout)
     except subprocess.TimeoutExpired as exc:
         raise GitTimeout(f"git {args[0]} timed out after {timeout}s") from exc
@@ -347,6 +350,48 @@ def ls_remote(auth: GitHubAuth, repo: RepoConfig, slug: str, branch: str) -> str
         if name == ref and HEX40.fullmatch(sha):
             return sha
     return None
+
+
+# 065 scan skips what GitHub holds
+MAX_ADVERTISED = 50_000  # advertised SHAs considered (jo-loans: PR heads)
+
+
+def held_commits(auth: GitHubAuth, repo: RepoConfig, slug: str) -> tuple[str, ...]:
+    """The commits GitHub says it holds (every ref `ls-remote` advertises:
+    branches, tags, pull/*/head, pull/*/merge) that this repo also has as
+    commit objects: the push uploads none of their history, so the pre-PR
+    scan need not read it. GitHub's word only, never a local ref (a worker
+    can point refs/switchboard/* or refs/remotes/* anywhere); whether each
+    local object is genuine is the scan's check (`exfil_scan.
+    scan_candidate(held=...)`). Fail closed and quiet: any error is () (the
+    scan reads everything, as before 065) and its text is dropped, so a
+    credential in a git message never leaks. Blocking."""
+    try:
+        listed = _remote(auth, repo, ["ls-remote", remote_url(slug)])
+        shas = [
+            sha
+            for sha, _, _name in (line.partition("\t") for line in listed.splitlines())
+            if HEX40.fullmatch(sha)
+        ]
+        shas = list(dict.fromkeys(shas))[:MAX_ADVERTISED]
+        if not shas:
+            return ()
+        held: list[str] = []
+        with cat_file_batch(repo, shas, T * 6, check=True) as out:
+            for sha in shas:
+                parts = out.readline().split()
+                if parts == [sha.encode(), b"missing"]:
+                    continue
+                if len(parts) != 3 or parts[0] != sha.encode():
+                    return ()  # git stopped: trust nothing
+                if parts[1] == b"commit":
+                    held.append(sha)
+        return tuple(held)
+    except (WorktreeError, ValueError, OSError):
+        return ()
+
+
+# end 065
 
 
 # --- the build worktree ------------------------------------------------------
@@ -522,7 +567,10 @@ def rehash_objects(repo: RepoConfig, oids: list[str], timeout: float) -> str | N
 
 @contextlib.contextmanager
 def cat_file_batch(
-    repo: RepoConfig, names: list[str], timeout: float
+    repo: RepoConfig,
+    names: list[str],
+    timeout: float,
+    check: bool = False,  # 065 scan skips what GitHub holds: --batch-check
 ) -> Iterator[BinaryIO]:
     """A pinned `git cat-file --batch` (repo side, no global config, the
     daemon_git hardening) fed `names` from a thread; yields its stdout. The
@@ -536,7 +584,11 @@ def cat_file_batch(
         **worktrees._pinned_env(git_dir, None, None),
     }
     argv, env = worktrees.daemon_git(
-        (), ["cat-file", "--batch"], env, cwd=repo.path, work_tree=None
+        (),
+        ["cat-file", "--batch-check" if check else "--batch"],  # 065: check
+        env,
+        cwd=repo.path,
+        work_tree=None,
     )
     proc = subprocess.Popen(
         argv,

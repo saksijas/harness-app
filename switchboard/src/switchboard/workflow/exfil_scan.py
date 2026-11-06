@@ -10,7 +10,12 @@ GitHub does not hold yet, and stops at a question on any finding.
 What is read: every commit in `base..head` (its diff against each parent,
 so content added and deleted again, still pushed in history, is seen), and
 only objects that are new to the push (`rev-list --objects head --not base
-target`): a merge of the target brings nothing to flag. Of a changed text
+target`): a merge of the target brings nothing to flag. 065 scan skips
+what GitHub holds: nor what commits GitHub advertises (its ls-remote, never
+a local ref) reach, once their local objects re-hash against their names;
+a branch stacked on an open PR is not flagged for that PR's commits (a
+web-UI merge's gpgsig). Every header of a new commit is still read. Of a
+changed text
 file, only the lines its parent did not have count. Plus every commit
 message and every changed path. All through Core's pinned readers (no
 work tree, no global config, no textconv or filter), every blob re-hashed
@@ -49,6 +54,7 @@ import re
 import unicodedata
 import zlib  # M4S final fix D
 from collections import Counter
+from collections.abc import Sequence  # 065 scan skips what GitHub holds
 from dataclasses import asdict, dataclass, field
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
@@ -669,12 +675,63 @@ def _new_objects(repo: RepoConfig, head: str, nots: list[str]) -> set[str]:
 # M4S final fix D (review Important 6): paths, raw commits, PNGs.
 
 
-def _new_object_list(repo: RepoConfig, head: str, nots: list[str]) -> list[str]:
-    """`_new_objects` in git's order (commits first), without repeats."""
-    out = gitops._read(
-        repo, "rev-list", "--objects", "--no-object-names", head, "--not", *nots
-    )
+def _new_object_list(
+    repo: RepoConfig, head: str, nots: list[str], held: list[str] | None = None
+) -> list[str]:
+    """`_new_objects` in git's order (commits first), without repeats.
+    065: also not what `held` (vouched commits GitHub holds) reaches."""
+    out = _rev_list(repo, ["--objects", "--no-object-names"], head, nots, held or [])
     return list(dict.fromkeys(x.strip() for x in out.splitlines() if x.strip()))
+
+
+# 065 scan skips what GitHub holds
+MAX_HELD_OBJECTS = 50_000  # objects re-hashed to vouch for `held`
+HELD_TIMEOUT = 60.0
+
+
+def _rev_list(
+    repo: RepoConfig, opts: list[str], head: str, nots: list[str], held: list[str]
+) -> str:
+    """`rev-list <opts> head --not <nots> <held>`; `held` (thousands, at
+    jo-loans) goes through --stdin, never the argument list."""
+    if not held:
+        return gitops._read(repo, "rev-list", *opts, head, "--not", *nots)
+    return _rev_list_stdin(repo, opts, [head], [*nots, *held])
+
+
+def _rev_list_stdin(
+    repo: RepoConfig, opts: list[str], tips: list[str], nots: list[str]
+) -> str:
+    text = "".join(f"{gitops._sha(t)}\n" for t in tips)
+    text += "".join(f"^{gitops._sha(n)}\n" for n in nots)
+    code, out, err = gitops._git_raw(
+        repo, ["rev-list", *opts, "--stdin"], input=text, timeout=HELD_TIMEOUT
+    )
+    if code != 0:
+        raise WorktreeError(" ".join(err.split())[:200] or f"git rev-list exit {code}")
+    return out.strip()
+
+
+def _vouched(repo: RepoConfig, nots: list[str], held: Sequence[str]) -> list[str]:
+    """`held`, when every local object it reaches beyond `nots` (commits,
+    trees, blobs: what the exclusion's walk relies on) re-hashes against its
+    name; else []. A worker can write .git/objects: a fake object under an
+    advertised name could otherwise claim a new commit as its parent (or a
+    new blob in its tree) and hide it from the scan. Too many objects to
+    check is [] too (fail closed: the scan reads everything)."""
+    shas = list(dict.fromkeys(gitops._sha(h) for h in held))
+    if not shas:
+        return []
+    listed = _rev_list_stdin(repo, ["--objects", "--no-object-names"], shas, nots)
+    oids = list(dict.fromkeys(x.strip() for x in listed.splitlines() if x.strip()))
+    if len(oids) > MAX_HELD_OBJECTS:
+        return []
+    if oids and gitops.rehash_objects(repo, oids, HELD_TIMEOUT) is not None:
+        return []
+    return shas
+
+
+# end 065
 
 
 def _encoded_secrets(text: str) -> list[tuple[int, int, str]]:
@@ -850,17 +907,31 @@ def _in_base(repo: RepoConfig, base: str, host: str) -> bool:
 
 
 def scan_candidate(
-    repo: RepoConfig, base: str, head: str, *, target: str | None = None
+    repo: RepoConfig,
+    base: str,
+    head: str,
+    *,
+    target: str | None = None,
+    held: Sequence[str] = (),  # 065 scan skips what GitHub holds
 ) -> ScanResult:
     """Scan what pushing `head` would upload beyond `base` (and `target`).
     Never raises for content: an unreadable range is an `unscanned`
-    finding. Blocking."""
+    finding. Blocking.
+
+    065: `held`, commits GitHub advertises (`gitops.held_commits`, its
+    ls-remote; never a local ref), are excluded with their history once
+    every local object they add beyond `base`/`target` re-hashes against
+    its name (`_vouched`); otherwise none is (the scan reads everything)."""
     base, head = gitops._sha(base), gitops._sha(head)
     nots = [base] + ([gitops._sha(target)] if target and target != base else [])
     out = ScanResult()
     patterns = list(repo.exfil_scan.ignore_paths)
     try:
-        _scan(repo, base, head, nots, patterns, out)
+        extra = _vouched(repo, nots, held)  # 065
+    except (WorktreeError, ValueError):
+        extra = []  # 065: fail closed, scan everything
+    try:
+        _scan(repo, base, head, nots, patterns, out, extra)
     except (WorktreeError, ValueError) as exc:
         out.add(
             "unscanned",
@@ -878,9 +949,11 @@ def _scan(
     nots: list[str],
     patterns: list[str],
     out: ScanResult,
+    held: list[str] | None = None,  # 065 scan skips what GitHub holds
 ) -> None:
+    held = held or []  # 065
     # Oldest first: a blob is judged against the parent that introduced it.
-    listed = gitops._read(repo, "rev-list", "--reverse", head, "--not", *nots)
+    listed = _rev_list(repo, ["--reverse"], head, nots, held)  # 065
     commits = [c for c in listed.splitlines() if c.strip()]
     if len(commits) > MAX_COMMITS:
         out.add(
@@ -890,7 +963,7 @@ def _scan(
             f"{len(commits)} commits: too many to scan",
         )
         return
-    new_list = _new_object_list(repo, head, nots)  # M4S final fix D
+    new_list = _new_object_list(repo, head, nots, held)  # M4S final fix D, 065
     new = set(new_list)
     entries: dict[tuple[str, str], _Entry] = {}
     paths: dict[str, None] = {}  # M4S final fix D: every changed path
