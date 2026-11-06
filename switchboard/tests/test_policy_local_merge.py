@@ -38,6 +38,13 @@ LOCAL = (
     "git merge --no-ff refs/switchboard/fetch/branch/main",
     "git merge 3f2c9a1b7d4e5f60718293a4b5c6d7e8f9012345",
     "/bin/zsh -lc 'git merge refs/switchboard/fetch/branch/main'",
+    # publish words inside a path or ref name are not publishes (2026-11-06,
+    # ONE-1698: a read of Core's push ref was refused as a publish)
+    "git log --oneline -8 refs/switchboard/push/sb/t_a9d1; git ls-tree -r"
+    " --name-only refs/switchboard/push/sb/t_a9d1 | grep -E 'config-read|trial'",
+    "git show refs/switchboard/push/sb/t_a9d1:apps/x/create/page.tsx | head",
+    "git log --oneline main..refs/switchboard/push/sb/t_1 | wc -l",
+    "cat docs/ready/notes.md | git hash-object --stdin",
 )
 
 PUBLISH = (
@@ -50,6 +57,8 @@ PUBLISH = (
     "bash -lc 'git merge origin/main && gh pr merge 3'",
     "GH_TOKEN=x gh pr merge 3",
     "git merge origin/main; git push origin HEAD",
+    "git log -1 refs/switchboard/push/sb/t_1; git push origin HEAD",
+    "/bin/zsh -lc 'cd apps/x && git push'",
 )
 
 
