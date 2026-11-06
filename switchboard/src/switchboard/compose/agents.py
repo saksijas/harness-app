@@ -391,8 +391,17 @@ AGENT_PUSH_LINE = (
 # end agents push
 
 
+# 063 agent notes
+NOTES_HEAD = "Repo notes from the operator (standing instructions for this repo):"
+# end 063
+
+
 def prompt_for(
-    core: Core, agent: Agent, gh: str | None = None, push: bool = False
+    core: Core,
+    agent: Agent,
+    gh: str | None = None,
+    push: bool = False,
+    notes: str | None = None,  # 063: the repo's agent_notes
 ) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
@@ -406,6 +415,9 @@ def prompt_for(
         + (f" {gh}" if gh else "")  # 015: the capability's rules
         # agents push
         + (f" {AGENT_PUSH_LINE}" if push and agent.capability == "build" else ""),
+        # 063 agent notes: the operator's, so outside the brief's fence
+        *([f"{NOTES_HEAD}\n{notes.strip()}"] if notes and notes.strip() else []),
+        # end 063
         fence(BRIEF_LABEL, child.body or ""),
         *_docs_parts(core, agent),  # 015: the review documents, fenced
     ]

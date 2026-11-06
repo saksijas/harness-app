@@ -898,6 +898,11 @@ class RepoConfig(BaseModel):
     # Plan docs PR: where "Open docs PR" commits a plan-mode task's plan
     # (None: docs/superpowers/specs when the base has it, else docs/plans).
     plan_docs_dir: str | None = None
+    # 063 agent notes: the operator's standing notes for this repo's composed
+    # agents (where the database is, what never to run), in every first
+    # prompt after Core's rules. Operator text, never an agent's.
+    agent_notes: str | None = Field(default=None, max_length=4000)
+    # end 063
     # Connectors Task 2: this repo's planner and builder runs get the
     # subscription connectors `switchboard.yaml` lists for their runtime
     # (never a reviewer, helper, Scout or Pair run). Doctor WARNs per repo.

@@ -85,3 +85,38 @@ def test_the_default_tiers_are_off() -> None:
     tiers = ComposeSettings().model_tiers
     assert (tiers.plan, tiers.build, tiers.fix) == (None, None, None)
     assert compose_agents.TIERS == ("plan", "build", "fix")
+
+
+# 063 agent notes
+def test_repo_agent_notes_reach_every_composed_agent(tmp_path, monkeypatch) -> None:
+    w = ComposeWorld(tmp_path, monkeypatch)
+    w.edit_repo(agent_notes="DB: source apps/x/.env.local. Never run pnpm install.")
+    w.config_capacity(max_concurrent_runs=8, accounts={"claude": [("c1", 8)]})
+    w.start()
+    try:
+        t = w.open_composed("Add login", "login, tested")
+        agents = {k: w.spawn(t, k, "claude") for k in ("build", "review", "read")}
+        for k, a in agents.items():
+            p = first_prompt(w, a)
+            assert compose_agents.NOTES_HEAD in p, k
+            assert "Never run pnpm install." in p, k
+            # the operator's notes sit outside the brief's DATA fence
+            assert p.index(compose_agents.NOTES_HEAD) < p.index("<<<DATA"), k
+        w.record("063 repo notes in every first prompt", agents=list(agents))
+    finally:
+        w.stop()
+
+
+def test_no_agent_notes_adds_nothing(tmp_path, monkeypatch) -> None:
+    w = ComposeWorld(tmp_path, monkeypatch)
+    w.config_capacity(max_concurrent_runs=8, accounts={"claude": [("c1", 8)]})
+    w.start()
+    try:
+        t = w.open_composed("Add login", "login, tested")
+        p = first_prompt(w, w.spawn(t, "build", "claude"))
+        assert compose_agents.NOTES_HEAD not in p
+    finally:
+        w.stop()
+
+
+# end 063
