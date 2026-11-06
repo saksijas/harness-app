@@ -167,7 +167,13 @@ def wake_kinds(w: WakeCostWorld, t: str) -> list[str]:
     return [e["wake_kind"] for e in w.wake_events(t)]
 
 
+def _stack_on_built(w: WakeCostWorld, on: bool) -> None:
+    """062: the plan's dependents start on a built (PR open) dependency."""
+    object.__setattr__(w.config.settings, "plan_stack_on_built", on)
+
+
 def test_four_tasks_run_as_their_dependencies_allow(w):
+    _stack_on_built(w, False)  # 062: this test is the wait-for-approval path
     t, _ = approved_plan(w)
     # A runs alone: B and C wait for A's approval, D for B's
     a = wait_state(w, t, "A", "building")
@@ -284,3 +290,22 @@ def test_a_malformed_block_refuses_the_request(w):
     assert got["is_error"] and "unknown task Z" in got["result"], got
     assert w.call(plan_graph.rows, w.core, t) == []
     assert json.loads(json.dumps(states(w, t))) == {}
+
+
+# 062 stack on built
+def test_stack_on_built_starts_dependents_on_the_open_pr(w):
+    _stack_on_built(w, True)
+    t, _ = approved_plan(w)
+    wait_state(w, t, "A", "building")
+    a = build(w, t, "A", {"app/schema.py": "TABLE = 'users'\n"})
+    # no approval on GitHub: B and C start on A's pushed tip anyway
+    wait_state(w, t, "B", "building")
+    wait_state(w, t, "C", "building")
+    rows = plan_rows(w, t)
+    assert rows["B"]["base_sha"] == rows["C"]["base_sha"] == w.remote_sha(a["branch"])
+    assert states(w, t)["D"] == "pending"  # D waits on B, still building
+    w.record("062 stack on built: B and C start on A's open PR",
+             states=states(w, t))  # fmt: skip
+
+
+# end 062
