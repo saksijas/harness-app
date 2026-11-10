@@ -4092,6 +4092,19 @@ class RunManager:
                 return
         elif error_kind == "auth" and run.account:
             capacity.mark_unusable(self.core, run.account)
+        # 074: a composed review that answered "unavailable" is asked again
+        # later (or skipped by the round's quorum), never resumed at once
+        if (
+            error_kind == "crash"
+            and run_id not in self._refused_kind
+            and self.compose is not None
+            and self._composed_child(run_id)
+        ):
+            from switchboard.compose import review_quorum
+
+            if await review_quorum.on_failed(self, run, error_kind, detail):
+                return
+        # end 074
         # Pair Task 11: run_recovery first. A usage limit moves the run on
         # by itself when another account can take it (P1 Task 6; a refused
         # move falls back to the question), or waits quietly for a known
@@ -5703,6 +5716,11 @@ class RunManager:
 
         await run_recovery.tick(self)
         # end Pair Task 11
+        # 074: a review that answered "unavailable" is asked again when due
+        from switchboard.compose import review_quorum
+
+        await review_quorum.tick(self)
+        # end 074
         verdicts = await self.heartbeat.tick(self.core.clock())
         stalled: list[str] = []
         for verdict in verdicts:

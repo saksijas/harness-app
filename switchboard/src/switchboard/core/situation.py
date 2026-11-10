@@ -369,6 +369,13 @@ def _done_so_far(core: Core, task: Task, kind: str) -> list[str]:
             ):
                 lines.append(f"Agent {a.agent_id} (review): {said}")
         # end 038
+        # 074: a review asked again, or skipped by the round's quorum
+        from switchboard.compose import review_quorum
+
+        for a in records.agents(core, task.id):
+            if said := review_quorum.card_line(core, a):
+                lines.append(said)
+        # end 074
         # 029 D5: an approval (or a builder's pass) that admits a failure
         from switchboard.compose import admission_check
 
