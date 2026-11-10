@@ -34,6 +34,7 @@ from switchboard.core import account_state as st
 from switchboard.core import (
     capacity,  # 031 Task 6 fix
     knobs,  # 054 Task 2
+    process_demands,  # 070
 )
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Run  # 031 Task 6 fix
 from switchboard.core.service import Core
@@ -54,6 +55,10 @@ AGENT_STOPPED = "agent {id} has stopped"
 REPORTED = "reported to the orchestrator"
 NOT_SERVED = "The {tool} tool is not available to a {capability} agent."
 NOTE_EVENT = "compose.agent_note"  # a message to an agent with no run yet
+PASSED_NOTE = (  # 070 D2
+    " Core counted it passed: {n} process demand(s) declined (070); a request"
+    " to split the PR or to add spec or documentation gating never blocks."
+)
 PLAN_PATHS_EVENT = approval.PLAN_PATHS_EVENT  # a build agent's plans folder
 BRIEF_LABEL, NOTE_LABEL = "orchestrator_brief", "orchestrator_note"
 # The child task's mode per capability (core/personas.MODES).
@@ -137,6 +142,12 @@ BUILD_RULES = (
     "independent tasks in its switchboard-tasks block, with coupled changes "
     "to a shared file in one task. Work only the issue in the brief; never "
     "broaden into related issues it names."
+    # 070: a process demand never blocks (Core's check first, this the backup)
+    " A review finding that only asks to split the PR or to add spec or "
+    "documentation gating is a process demand: it never blocks. Decline it "
+    "with one short reason (on GitHub: `disagree #n: process demand, never "
+    "blocks`) and change nothing for it."
+    # end 070
 )
 REVIEW_RULES = (
     # W6
@@ -145,6 +156,10 @@ REVIEW_RULES = (
     "checklist when they follow. Do not invent adversarial identities or "
     "hypothetical callers. A candidate that names the cases it skipped and "
     "why is reviewed on that basis."
+    # 070
+    " A request to split the PR or to add spec or documentation gating is "
+    "never a blocking finding: Core counts it as passed."
+    # end 070
 )
 CAPABILITY_RULES = {"build": BUILD_RULES, "review": REVIEW_RULES}
 CHECKLIST_LABEL, TARGET_LABEL = "review_checklist", "target_document"
@@ -511,9 +526,7 @@ async def message(
     )
 
 
-async def stop(
-    manager: Any, core: Core, agent_id: str, *, by: str = "core"
-) -> None:
+async def stop(manager: Any, core: Core, agent_id: str, *, by: str = "core") -> None:
     """Stop the agent's run, or take it off the queue; its child closes
     (its workspace released) and its state is `stopped`, with a Core line.
     An agent that has ended already is left as it is. 050 Task 1: `by` is
@@ -604,11 +617,20 @@ class ComposeAgentHandler:
             if gate.bounce is not None:
                 return gate.bounce
         # end 029
+        # 070 D2: process demands only count as passed (one check, both gates)
+        from switchboard.review_gh import flow as review_flow
+
+        passed: list[str] = []
+        if name == worker_tools.VERDICT_TOOL:
+            passed = review_flow.process_pass(core, agent.task_id, body)
+        # end 070
         with core.tx():
             if name == worker_tools.VERDICT_TOOL:
                 line = admission_check.review_line(
                     agent.agent_id, body["kind"], gate.admits
                 )
+                if passed:  # 070 D2
+                    line = process_demands.review_line(agent.agent_id, passed)
                 notebook.core_line_tx(core, agent.task_id, line)
                 if summary.strip():  # CC4 Task 5: with the kept findings
                     notebook.summary_tx(core, agent.task_id, agent.agent_id, summary)
@@ -616,11 +638,11 @@ class ComposeAgentHandler:
                 notebook.summary_tx(core, agent.task_id, agent.agent_id, body["text"])
         # 055 Task 5: with the review conversation on, Core posts it on the PR
         if name == worker_tools.VERDICT_TOOL:
-            from switchboard.review_gh import flow as review_flow
-
             said = await review_flow.on_verdict(core, agent, body, admits=gate.admits)
             if gate.admits:
                 said += admission_check.FLAGGED_NOTE
+            if passed and not said:  # 070 D2: the conversation is off
+                said = PASSED_NOTE.format(n=len(passed))
             return REPORTED + said
         # end 055 Task 5
         return REPORTED

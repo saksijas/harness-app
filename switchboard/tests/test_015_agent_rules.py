@@ -42,12 +42,16 @@ BUILD_KEYS = (
     "coupled changes to a shared file in one task",
     "work only the issue in the brief",
     "never broaden",
+    # 070: a process demand never blocks
+    "only asks to split the pr or to add spec or documentation gating",
+    "decline it with one short reason",
 )
 REVIEW_KEYS = (
     "against the target documents themselves, not only the brief",
     "review to the repository's checklist",
     "do not invent adversarial identities or hypothetical callers",
     "names the cases it skipped and why is reviewed on that basis",
+    "never a blocking finding: core counts it as passed",  # 070
 )
 DOCS = {
     "kind": review_docs.EVENT,
