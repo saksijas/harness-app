@@ -292,7 +292,10 @@ def _kill_group(proc: subprocess.Popen[str]) -> None:
 
 
 def _run_bounded(
-    argv: list[str], env: Mapping[str, str], timeout: float | None
+    argv: list[str],
+    env: Mapping[str, str],
+    timeout: float | None,
+    input: str | None = None,  # 065 scan skips what GitHub holds: --stdin
 ) -> tuple[int, str, str]:
     """(returncode, stdout, stderr) of argv in its own session.
 
@@ -301,7 +304,7 @@ def _run_bounded(
     whole process group is killed and subprocess.TimeoutExpired propagates."""
     proc = subprocess.Popen(
         argv,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,  # 065
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -312,7 +315,7 @@ def _run_bounded(
         start_new_session=True,
     )
     try:
-        out, err = proc.communicate(timeout=timeout)
+        out, err = proc.communicate(input=input, timeout=timeout)  # 065: input
     except BaseException:
         _kill_group(proc)
         raise
