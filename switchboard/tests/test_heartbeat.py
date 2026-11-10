@@ -841,6 +841,11 @@ async def test_a_blocking_probe_never_holds_the_tick(h):  # (14)
     assert await tick(h) == []
     assert await tick(h, minutes=2) == []
     assert time.monotonic() - started < 2.0
+    # 035: the probe runs in a worker thread, which a loaded machine may not
+    # have scheduled yet: wait for its first call, then check there is one.
+    deadline = time.monotonic() + 10
+    while not h.git.calls and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
     assert len(h.git.calls) == 1  # one in flight, never started twice
     h.git.block.set()
     await h.hb.settle()
