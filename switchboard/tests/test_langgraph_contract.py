@@ -284,7 +284,12 @@ async def test_concurrent_invocations_of_one_thread_are_not_serialised_by_langgr
         app = g.compile(checkpointer=await _saver(conn))
         t1 = asyncio.create_task(app.ainvoke({"n": 0}, CFG, durability="sync"))
         t2 = asyncio.create_task(app.ainvoke({"n": 0}, CFG, durability="sync"))
-        await asyncio.sleep(0.05)
+        # 035: wait for both to enter (a loaded machine overran 0.05 s); a
+        # serialised second call never enters, so the wait ends and fails.
+        for _ in range(500):
+            if len(entered) == 2:
+                break
+            await asyncio.sleep(0.01)
         # failure mode 9: the invocation lock is required
         assert entered == ["slow", "slow"]
         gate.set()
