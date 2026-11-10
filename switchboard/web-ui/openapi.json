@@ -3634,6 +3634,16 @@
               }
             ]
           },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -5523,6 +5533,14 @@
           },
           "spend": {
             "$ref": "#/components/schemas/SpendOut"
+          },
+          "studies": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StudyOut"
+            },
+            "title": "Studies",
+            "type": "array"
           }
         },
         "required": [
@@ -9683,6 +9701,74 @@
         "title": "PrWatchOut",
         "type": "object"
       },
+      "ProposalOut": {
+        "properties": {
+          "brief": {
+            "title": "Brief",
+            "type": "string"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "fit": {
+            "title": "Fit",
+            "type": "string"
+          },
+          "lands": {
+            "title": "Lands",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "rating": {
+            "title": "Rating",
+            "type": "integer"
+          },
+          "risk": {
+            "title": "Risk",
+            "type": "string"
+          },
+          "study_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Url"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rating",
+          "value",
+          "effort",
+          "risk",
+          "fit",
+          "why",
+          "links",
+          "lands",
+          "brief",
+          "study_url"
+        ],
+        "title": "ProposalOut",
+        "type": "object"
+      },
       "PublicationOpOut": {
         "properties": {
           "attempts": {
@@ -13699,6 +13785,123 @@
           "causes"
         ],
         "title": "StepTimeOut",
+        "type": "object"
+      },
+      "StudyIn": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "StudyIn",
+        "type": "object"
+      },
+      "StudyOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "studied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studied At"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "kind",
+          "source",
+          "state",
+          "reason",
+          "report",
+          "created_at",
+          "studied_at"
+        ],
+        "title": "StudyOut",
+        "type": "object"
+      },
+      "StudyQueuedOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "kind",
+          "queued"
+        ],
+        "title": "StudyQueuedOut",
         "type": "object"
       },
       "TakeOverOut": {
@@ -19522,6 +19725,55 @@
           }
         },
         "summary": "Paste"
+      }
+    },
+    "/api/improve/studies": {
+      "post": {
+        "operationId": "queue_study_api_improve_studies_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyQueuedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "not a link the Research Scout studies"
+          }
+        },
+        "summary": "Queue Study"
       }
     },
     "/api/inbox": {

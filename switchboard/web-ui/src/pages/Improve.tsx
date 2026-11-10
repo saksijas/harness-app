@@ -8,6 +8,11 @@
 //
 // asks Task 5: ideas from what agents had to ask you come first. One with a
 // grant offer (Core's, `idea.offer`) shows Make this grant instead of Start.
+//
+// 032 Task 4: the Research Scout's rated proposals (`idea.proposal`) have
+// their own group, best rated first, with the stars, effort, risk, why, where
+// it lands, the evidence links (as text) and the draft brief Start carries.
+// "Research Scout" lists the studies and takes a link to study.
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -17,10 +22,11 @@ import {
   useGrantIdea, // asks Task 5
   useImprove,
   usePasteIdeas,
+  useQueueStudy, // 032 Task 4
   useSaveBucket,
   useStartIdea,
 } from "../api/queries";
-import type { Idea } from "../api/types";
+import type { Idea, Proposal, Study } from "../api/types";
 import { useConfirm } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorNotice, Notice } from "../components/Notice";
@@ -37,6 +43,13 @@ const SOURCES: { id: string; label: string; intro?: string }[] = [
     intro: "Things you had to allow, decide or finish by hand, more than once. Nothing changes until you tap.",
   },
   // end asks Task 5
+  // 032 Task 4
+  {
+    id: "proposal",
+    label: "Research Scout proposals",
+    intro: "Upgrades from studying similar projects, best rated first. Nothing starts until you tap Start.",
+  },
+  // end 032 Task 4
   { id: "miner", label: "From your past work" },
   { id: "scout", label: "From the web" },
   { id: "paste", label: "Pasted by you" },
@@ -53,6 +66,47 @@ const HELPERS: Record<string, { label: string; note?: string }> = {
   },
   asks: { label: "Asks check" }, // asks Task 5
 };
+
+// 032 Task 4
+const RISK: Record<string, string> = { low: "low risk", medium: "some risk", high: "high risk" };
+const EFFORT: Record<string, string> = { S: "small", M: "medium", L: "large" };
+
+function stars(rating: number): string {
+  const n = Math.max(0, Math.min(5, Math.round(rating)));
+  return "\u2605".repeat(n) + "\u2606".repeat(5 - n);
+}
+
+function ProposalDetail({ p }: { p: Proposal }) {
+  return (
+    <>
+      <p className="improve-stars">
+        <span aria-label={`Rated ${p.rating} of 5`}>{stars(p.rating)}</span>{" "}
+        <span className="muted small">
+          {EFFORT[p.effort] ?? p.effort} job · {RISK[p.risk] ?? p.risk}
+          {p.fit && p.fit !== "new" ? ` · extends roadmap item ${p.fit}` : " · new to the roadmap"}
+        </span>
+      </p>
+      {p.value && <p>{p.value}</p>}
+      {p.lands && <p className="small">Lands in: {p.lands}</p>}
+      {p.study_url && <p className="muted small">Studied: {p.study_url}</p>}
+      <details className="manual">
+        <summary>Why, evidence and the draft brief</summary>
+        {p.why && <p className="small">{p.why}</p>}
+        {p.links.length > 0 && (
+          <ul className="improve-links small" aria-label="Evidence">
+            {p.links.map((link) => (
+              <li key={link}>
+                <code>{link}</code>
+              </li>
+            ))}
+          </ul>
+        )}
+        {p.brief && <pre className="improve-detail">{p.brief}</pre>}
+      </details>
+    </>
+  );
+}
+// end 032 Task 4
 
 function savings(idea: Idea): string | null {
   const parts: string[] = [];
@@ -151,7 +205,7 @@ function IdeaCard({
   return (
     <article className="improve-card" aria-label={idea.title}>
       <h4>{idea.title}</h4>
-      {idea.summary && <p>{idea.summary}</p>}
+      {idea.proposal ? <ProposalDetail p={idea.proposal} /> : idea.summary && <p>{idea.summary}</p>}
       <p className="muted small">
         {worth}
         {worth && idea.needs_confirmation && " · "}
@@ -299,7 +353,11 @@ function Ideas() {
         />
       )}
       {SOURCES.map(({ id, label, intro }) => {
-        const group = shown.filter((f) => f.source === id);
+        // 032 Task 4: proposals in their own group, best rated first
+        const group =
+          id === "proposal"
+            ? shown.filter((f) => f.proposal).sort((a, b) => (b.proposal?.rating ?? 0) - (a.proposal?.rating ?? 0))
+            : shown.filter((f) => f.source === id && !f.proposal);
         if (group.length === 0) return null;
         return (
           <div key={id} className="improve-group">
@@ -357,6 +415,80 @@ function PasteIdeas() {
   );
 }
 
+// 032 Task 4
+const STUDY_STATE: Record<string, string> = {
+  queued: "waiting",
+  studying: "being studied",
+  studied: "studied",
+  failed: "could not be studied",
+};
+const STUDY_SOURCE: Record<string, string> = {
+  chat: "you asked",
+  discovery: "found on GitHub",
+  followup: "a follow-up",
+};
+
+function StudyRow({ s }: { s: Study }) {
+  return (
+    <li>
+      <code>{s.url}</code>{" "}
+      <span className="muted small">
+        {STUDY_STATE[s.state] ?? s.state} · {STUDY_SOURCE[s.source] ?? s.source}
+        {s.reason ? ` · ${s.reason}` : ""}
+      </span>
+    </li>
+  );
+}
+
+function ResearchScout() {
+  const improve = useImprove();
+  const queue = useQueueStudy();
+  const [url, setUrl] = useState("");
+  const studies = improve.data?.studies ?? [];
+  return (
+    <section aria-labelledby="scout-heading">
+      <h2 id="scout-heading">Research Scout</h2>
+      <p className="muted small">
+        Studies a project or page like Switchboard, Monday to Thursday on spare quota, and adds rated proposals above.
+        On Friday you get one Upgrade list. It never starts work by itself.
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (url.trim()) queue.mutate(url.trim(), { onSuccess: () => setUrl("") });
+        }}
+      >
+        <label htmlFor="study-url">Study a link</label>
+        <input
+          id="study-url"
+          type="url"
+          inputMode="url"
+          placeholder="https://github.com/owner/repo"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        <div className="actions">
+          <button type="submit" disabled={!url.trim() || queue.isPending}>
+            {queue.isPending ? "Adding…" : "Add to the study list"}
+          </button>
+        </div>
+      </form>
+      {queue.isError && <ErrorNotice error={queue.error} />}
+      {queue.data && (
+        <Notice tone="info">{queue.data.queued ? "Added to the study list." : "That link is already on the list."}</Notice>
+      )}
+      {studies.length > 0 && (
+        <ul className="improve-studies" aria-label="Studies">
+          {studies.map((s) => (
+            <StudyRow key={s.id} s={s} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+// end 032 Task 4
+
 function ThisWeek() {
   const improve = useImprove();
   const data = improve.data;
@@ -400,6 +532,7 @@ export function Improve() {
       <BucketList />
       <Ideas />
       <PasteIdeas />
+      <ResearchScout /> {/* 032 Task 4 */}
       <ThisWeek />
     </>
   );
