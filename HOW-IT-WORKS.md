@@ -380,7 +380,7 @@ also the task's `pr_url`/`pr_number`, which the intake write-back and agents' ow
 access read. **`finish {task, outcome, pr_url?, pr_urls?}`** ends the task: `pr` verifies
 the PR (the task's branch at its pushed tip, not a draft, not a fork, no second PR), raises
 **PR ready** (one interrupt), closes the task `done`, stops its agents and watches the PR,
-which later raises **PR merged**. A task with a stack passes `pr_urls`, exactly its stack
+which later raises **PR merged** (<!-- 075 Task 1 -->unread news on the task, never a push<!-- end 075 Task 1 -->). A task with a stack passes `pr_urls`, exactly its stack
 bottom first: each PR is verified so at its own head and its recorded base, one notice
 lists them, and each is watched. `answered` closes it `done` with a quiet Feed line, and
 is refused while an agent is live; `cancelled` stops the agents and cancels the task.

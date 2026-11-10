@@ -381,8 +381,16 @@ def test_a_stack_opens_finishes_merges_and_retargets(w):
     w.tick(minutes=6)
     assert len(gh_calls(w, "pr", "edit")) == 1
     assert [x["state"] for x in watches(w, t)] == ["stopped", "stopped"]
-    assert open_items(w, t) == [], open_items(w, t)
-    assert [i["event_kind"] for i in w.interrupts(t)].count("pr.merged") == 2
+    # 075 Task 1: each merge is unread news (never a push); what stays open
+    # is the last merge's news, until the operator opens the task
+    merged = w.rows(
+        "SELECT id, decision FROM attention_items WHERE task_id = ?"
+        " AND event_kind = 'pr.merged' ORDER BY created_at, rowid",
+        t,
+    )
+    assert [m["decision"] for m in merged] == ["unread", "unread"]
+    assert open_items(w, t) == [merged[-1]["id"]], open_items(w, t)
+    assert "pr.merged" not in [i["event_kind"] for i in w.interrupts(t)]
     events = [
         {k: e.get(k) for k in ("kind", "number", "base_before", "base", "by")}
         for e in w.call(w.core.events_for, "task", t)

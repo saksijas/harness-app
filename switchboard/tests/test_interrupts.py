@@ -4,7 +4,7 @@ Failure modes, written before the code (AGENTS.md):
 1. a question and its attention item (the same gate key) count twice, or a
    question no channel posted counts zero;
 2. a quiet notice (unread, drop), a reply to the operator's own message
-   (`chat.reply`) or a silent item (`pr.merged`) counts;
+   (`chat.reply`) or a merged PR (`pr.merged`: unread since 075) counts;
 3. a question the orchestrator holds (orchestrator first, not escalated)
    counts, or an escalated one does not;
 4. the 7 days are not oldest first ending today, a day with nothing is

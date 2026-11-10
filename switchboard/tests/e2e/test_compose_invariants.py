@@ -103,12 +103,12 @@ def a(w):
     return w.agents
 
 
-def test_happy_composition_sends_exactly_three_interrupts(w, a):
+def test_happy_composition_sends_exactly_two_interrupts(w, a):
+    # 075 Task 1: the merge is unread news, not a third interrupt
     script_plan_approve_build_review_finish(w, a)
     assert [i["event_kind"] for i in w.interrupts()] == [
         "compose.plan_ready",
         "pr.ready",
-        "pr.merged",
     ]
 
 
