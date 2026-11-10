@@ -801,6 +801,10 @@ Switchboard opens one PR per delivery. The **PR watcher** keeps following it, an
 
 **Send to builder is a fix delivery on the PR's own branch.** It adopts the same PR, never opens a second one, and never force-pushes. If someone moved the branch while it was building, publication refuses and asks you. Its trusted base is the original delivery's base, and the hook guard flags hooks committed on the PR branch. A PR that was retargeted to another base is refused. Comment text reaches the builder only inside a fence.
 
+<!-- PR fix-ups push without a plan approval -->
+**A fix-up needs no plan.** The composed task Send to builder (or the watch) starts ("Fix review on PR #N", source `pr_watch`) builds on the PR head and pushes with no plan step and no plan approval, from any wake. The publish gate (`approval.fixup_watch`) skips the plan check only for a `push_branch` to exactly the watched PR's branch and a `finish(pr)` with that PR, each audited as a `compose.fixup_plan_skipped` event (action, SHA, branch, PR number, watch id). A push to any other branch keeps the plan check, and `open_pr` stays refused (a fix-up never opens a new PR). The secrets scan, fast-forward only and the CI-config question still apply.
+<!-- end PR fix-ups -->
+
 **The judge is the only model call.** When commits land after a comment, a tool-less Haiku call (`judge_model`) rules each comment fixed, not fixed or unclear, from a diff capped at 200 lines. Calls run one at a time. The answer is bound to the PR head SHA: an answer for another head, with unknown ids or with bad JSON is discarded and logged. `fixed` is sticky. With no usable account the judge waits and writes nothing.
 
 **Delta re-review** (new work on a watched PR that no comment explains) is **off by default** (`delta_enabled`). When on, it only creates a stack-review **draft**; you tap Start review.

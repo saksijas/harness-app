@@ -11,12 +11,14 @@ through #90's `push_task_branch`. Its checks, in order:
    worktree, the target (never main, master or the default branch; on the
    operator's message the task's adopted target is the one name allowed
    outside `sb/*`, B-R27; direct mode: on any wake once the operator's
-   message waived the plan), not another open delivery's branch, a
+   message waived the plan; PR fix-ups: a fix-up's push to its watched
+   PR's branch), not another open delivery's branch, a
    fast-forward, not protected on GitHub, the pre-PR scan (a secret or
    unread content refuses on every wake; any other finding refuses from a
    worker wake and is a warning on the operator's message);
 3. `check_push` at exactly the measured SHA (B-R35): on a worker wake the
-   plan check (`approval.publish_gate`) first (F18), then ANSWER_FIRST when
+   plan check (`approval.publish_gate`; none for a PR fix-up's push to its
+   PR's branch) first (F18), then ANSWER_FIRST when
    the push would ask the CI question while another question of the task is
    open (F13c); on the operator's message ANSWER_FIRST, then the audit row
    (`operator_ask.record_tx`, the exact stored message);
@@ -129,6 +131,7 @@ async def check_push(
     repo: RepoConfig,
     sha: str,
     chk: push_branch.Checked,
+    target: str | None = None,  # PR fix-ups: the branch pushed to
 ) -> str | None:
     """`before_push` of a composed push: the plan and the open question, at
     exactly the measured SHA (see the module docstring, step 3). A refusal,
@@ -136,7 +139,13 @@ async def check_push(
     asked = operator_ask.asked(wake)
     if not asked and (
         why := await approval.publish_gate(
-            core, wake, task_id, action="push_branch", repo=repo, sha=sha
+            core,
+            wake,
+            task_id,
+            action="push_branch",
+            repo=repo,
+            sha=sha,
+            branch=target,
         )
     ):
         return f"not pushed: {why}"
@@ -190,12 +199,19 @@ async def push_composed(
     # wake (the operator named it in the message that waived the plan); the
     # floor (default branch, protection, fast-forward, the scan) still holds
     adopted = operator or approval.is_waived(c)
-    allowed = branch if adopted and not branch.startswith(push_branch.PREFIX) else None
     # end direct mode
     repo = _repo(config, core, task_id)
+    # PR fix-ups: the watched PR's branch is the task's adopted target
+    adopted = (
+        adopted
+        or approval.fixup_watch(core, c, action="push_branch", repo=repo, branch=target)
+        is not None
+    )
+    # end PR fix-ups
+    allowed = branch if adopted and not branch.startswith(push_branch.PREFIX) else None
 
     async def before_push(sha: str, chk: push_branch.Checked) -> str | None:
-        return await check_push(core, wake, task_id, repo, sha, chk)
+        return await check_push(core, wake, task_id, repo, sha, chk, target=target)
 
     try:
         # 031 Task 12: an eval instance captures the push (F21)
@@ -306,7 +322,7 @@ async def checked_tip(
         if tip is None:
             raise Refused(f"{branch} is not on GitHub yet: call push_branch first")
         why = await approval.publish_gate(
-            core, wake, task_id, action=action, repo=repo, sha=tip
+            core, wake, task_id, action=action, repo=repo, sha=tip, branch=branch
         )
     if why:
         raise Refused(why)
@@ -927,7 +943,7 @@ async def _captured_tip(
         except worktrees.GitConfigRefused as exc:
             raise Refused(str(exc)[:600]) from None
         why = await approval.publish_gate(
-            core, wake, task_id, action=action, repo=repo, sha=tip
+            core, wake, task_id, action=action, repo=repo, sha=tip, branch=branch
         )
     if why:
         raise Refused(why)
