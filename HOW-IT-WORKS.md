@@ -26,6 +26,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 055 -->[5j. The review conversation on GitHub](#5j-the-review-conversation-on-github)<!-- end 055 -->
   - <!-- 057 -->[5k. What an orchestrator wake costs](#5k-what-an-orchestrator-wake-costs)<!-- end 057 -->
   - <!-- 038 -->[5l. A reviewer fallback when Codex is out](#5l-a-reviewer-fallback-when-codex-is-out)<!-- end 038 -->
+  - <!-- 074 -->[5r. A reviewer that is unavailable: asked again, then the quorum](#5r-a-reviewer-that-is-unavailable-asked-again-then-the-quorum)<!-- end 074 -->
   - <!-- CC8 -->[5m. No "shall I…?" at turn end](#5m-no-shall-i-at-turn-end)<!-- end CC8 -->
   - <!-- 029 -->[5n. A pass that admits a failure is not a pass](#5n-a-pass-that-admits-a-failure-is-not-a-pass)<!-- end 029 -->
   - <!-- 042 -->[5o. A code graph for builders and planners](#5o-a-code-graph-for-builders-and-planners)<!-- end 042 -->
@@ -1431,6 +1432,17 @@ Spec: `docs/superpowers/specs/2026-11-04-038-reviewer-fallback-design.md`. Plan 
 Every review prefers an account no build agent of its task ran on, and takes the author's only when no other is free. A fallback is marked **same-vendor review**: in the agent's title (the Agents page and Spend label), a `compose.review_fallback` event, a notebook Core line, the first line of the situation card's "done so far", and a line under the heading of the 055 GitHub review. Spend needs nothing new: the run is a Claude run on its Claude account. With every account out the review stays queued, quietly: one `task.no_capacity` and one notebook line per distinct wait (`Agent X (review) waits: no reviewer account can run now (…)`), no wake, no crash.
 
 <!-- end 038 -->
+
+<!-- 074 -->
+## 5r. A reviewer that is unavailable: asked again, then the quorum
+
+Spec: `docs/superpowers/specs/2026-11-10-074-reviewer-quorum-design.md`. Plan: `docs/superpowers/plans/2026-11-10-074-reviewer-quorum.md`.
+
+A composed review agent whose run fails with a crash text that says **overloaded, unavailable or timed out** (`compose/review_quorum.unavailable`; a text about a limit, quota, usage or 429 is the account logic's, as before) is not resumed at once. Its run is `failed`, the agent is `waiting` (so the orchestrator's `all_idle` and `agent:<id>` waits are not met), a `compose.reviewer_unavailable` event records the reason and when it is due, and one notebook line says `Agent X (review) answered "overloaded": Core asks again at HH:MM (retry n of 3)`. No wake. Five minutes later the daemon's tick spawns a new review agent with the same brief (Core's note added), runtime and commit (`compose.reviewer_retry`), then ends the old one: 3 retries at most. A restart keeps the wait (the `waiting` row and the event).
+
+When the third retry also answers unavailable, the round decides: if every other review agent of the same commit approved cleanly (its verdict line is `<id> review: approve`), the agent ends `skipped` with a `compose.reviewer_skipped` event, a notebook line and a situation card line (`Agent X (review): skipped: "overloaded" after 3 retries; the other reviewers approved`), and the round moves on without a failure wake. Otherwise (a lone reviewer, one that asked for changes, one still running) it is the usual failure: the agent ends and the orchestrator is woken (`compose.agent_failed`) with the reason.
+
+<!-- end 074 -->
 
 <!-- CC8 -->
 ## 5m. No "shall I…?" at turn end
