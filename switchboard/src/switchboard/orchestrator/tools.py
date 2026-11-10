@@ -1585,7 +1585,10 @@ class OrchestratorTools(ComposeTools):
             # 031 Task 8: a worker wake's acting call on a composed task over
             # its turn cap (B-R14); the operator's message never is
             if acting and composed and task_id is not None:
-                why = compose_caps.refusal(self.core, task_id, name, self.wake)
+                why = compose_caps.refusal(
+                    self.core, task_id, name, self.wake,
+                    budget=self.manager.config.settings.budget,  # 068 Task 4
+                )  # fmt: skip
                 if why is not None:
                     return _error(why)
             # end 031 Task 8

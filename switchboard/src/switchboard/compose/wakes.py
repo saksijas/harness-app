@@ -59,6 +59,7 @@ WAKE_KINDS = (
     "compose.resume",
     "compose.plan_task_failed",  # 013 D7
     "compose.plan_done",  # 013 D7
+    "compose.agent_quiet",  # 068 Task 3
 )
 TASK_EVENT = "task_event"  # orchestrator.policy.TASK_WAKE
 WAKE_EVENT = "compose.wake"
@@ -76,10 +77,26 @@ RANK = (
     "compose.answered", "compose.resume", "compose.agent_failed",
     "compose.plan_task_failed", "compose.plan_done",  # 013 D7
     "compose.push_denied", "compose.wait_timeout", "compose.agent_waiting",
+    "compose.agent_quiet",  # 068 Task 3
     "compose.wait_met",
 )  # fmt: skip
 SETTLE_S = 5
 CAP_CLEARED_EVENT = "compose.wake_cap_cleared"  # 057 D4: Continue
+# 068 Task 3: a build agent whose transcript stopped growing gets one nudge,
+# then the orchestrator is woken once (spec 2026-11-10-068 D3)
+QUIET_KIND = "compose.agent_quiet"
+NUDGED_EVENT = "compose.agent_nudged"  # on the task: agent_id, run_id, quiet_since
+ESCALATED_EVENT = "compose.agent_escalated"  # on the task: agent_id, run_id, nudge
+NUDGE_TEXT = (
+    "Core: your transcript has not grown for {m} minutes. Say in one line where"
+    " you are; stop a command that hangs, then carry on with the brief."
+)
+NUDGE_LINE = "Agent {agent} was quiet for {m} min: Core nudged it once."
+QUIET_LINE = (
+    "Agent {agent} stayed quiet {m} min after Core's nudge (run {run}): decide"
+    " whether to message, stop or replace it."
+)
+# end 068 Task 3
 # 057 D2: what Core tells an agent whose wait says `continue`, and at most
 # how many times per wait before the orchestrator is woken instead
 CONTINUE_TEXT = (
@@ -669,6 +686,17 @@ class ComposeWaker:
         from switchboard.compose import agents as compose_agents
 
         task_id = wait.task_id
+        # 068 Task 4: over its budget Core starts no new work either
+        from switchboard.compose import caps
+
+        settings = self.engine.manager.config.settings.budget
+        if caps.budget_reached(self.core, task_id, settings) is not None:
+            self.wake((task_id,), "compose.wait_met",
+                      f"task {task_id}: the wait for {wait.until} is met; Core"
+                      f" did not continue agent {agent_id}: the task's budget"
+                      " is reached")  # fmt: skip
+            return
+        # end 068 Task 4
         try:
             manager = self.engine.manager
             await compose_agents.message(
@@ -726,6 +754,89 @@ class ComposeWaker:
         except Exception:
             log.exception("the composed tasks' due wakes were not given")
         # end 031 Task 14
+        await self._nudge_quiet(now)  # 068 Task 3
+
+    # 068 Task 3
+    def _last_nudge(self, task_id: str, run_id: str) -> Any:
+        """The latest `compose.agent_nudged` of the run (id, at), or None."""
+        return self.core.conn.execute(
+            "SELECT id, at FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = ? AND json_extract(data_json,"
+            " '$.run_id') = ? ORDER BY id DESC LIMIT 1",
+            (task_id, NUDGED_EVENT, run_id),
+        ).fetchone()
+
+    def _grown_since(self, run_id: str, event_id: int) -> bool:
+        """The run's transcript has a message or tool row after the event."""
+        row = self.core.conn.execute(
+            "SELECT 1 FROM events WHERE subject_type = 'run' AND subject_id = ?"
+            " AND kind IN ('run.message', 'run.tool') AND id > ? LIMIT 1",
+            (run_id, event_id),
+        ).fetchone()
+        return row is not None
+
+    def _escalated(self, task_id: str, nudge_id: int) -> bool:
+        row = self.core.conn.execute(
+            "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = ? AND json_extract(data_json, '$.nudge') = ? LIMIT 1",
+            (task_id, ESCALATED_EVENT, nudge_id),
+        ).fetchone()
+        return row is not None
+
+    async def _nudge_quiet(self, now: datetime) -> None:
+        """Each quiet build agent (why.quiet_builders): no nudge since its
+        transcript last grew, one queued message (NUDGE_TEXT); nudged
+        QUIET_MINUTES ago with no growth since, one wake of the orchestrator
+        (QUIET_KIND). Then nothing until the transcript grows. A paused task
+        is left alone. Never raises."""
+        from switchboard.compose import agents as compose_agents
+        from switchboard.compose import why
+
+        if self.engine is None:
+            return
+        try:
+            quiet = why.quiet_builders(self.core, now)
+        except Exception:
+            log.exception("the quiet build agents were not read")
+            return
+        m = why.QUIET_MINUTES
+        for q in quiet:
+            try:
+                if self.held(q.task_id):
+                    continue
+                last = self._last_nudge(q.task_id, q.run_id)
+                if last is None or self._grown_since(q.run_id, int(last["id"])):
+                    await compose_agents.message(
+                        self.engine.manager, self.core, q.agent_id,
+                        NUDGE_TEXT.format(m=m), "queue",
+                    )  # fmt: skip
+                    with self.core.tx():
+                        self.core._event(
+                            "task", q.task_id, NUDGED_EVENT, agent_id=q.agent_id,
+                            run_id=q.run_id, quiet_since=q.since,
+                        )  # fmt: skip
+                        notebook.core_line_tx(
+                            self.core,
+                            q.task_id,
+                            NUDGE_LINE.format(agent=q.agent_id, m=m),
+                        )
+                    continue
+                nudged_at = datetime.fromisoformat(last["at"])
+                if now - nudged_at < timedelta(minutes=m):
+                    continue
+                if self._escalated(q.task_id, int(last["id"])):
+                    continue
+                with self.core.tx():
+                    self.core._event(
+                        "task", q.task_id, ESCALATED_EVENT, agent_id=q.agent_id,
+                        run_id=q.run_id, nudge=int(last["id"]),
+                    )  # fmt: skip
+                line = QUIET_LINE.format(agent=q.agent_id, m=m, run=q.run_id)
+                self.invariant(q.task_id, QUIET_KIND, line)
+            except Exception:
+                log.exception("the quiet agent %s was not nudged", q.agent_id)
+
+    # end 068 Task 3
 
     # 031 Task 9: the deadline's firing (tick, and compose/recover at boot),
     # and whether a task's wake is already on its way
