@@ -75,7 +75,8 @@ def _overload_three_retries(w, t: str, first: str) -> str:
         assert w.agent(current).state == "stopped"
         [new] = [
             a for a in _reviews(w, t)
-            if a.agent_id != current and a.state not in records.ENDED_STATES
+            if a.ordinal > w.agent(current).ordinal
+            and a.state not in records.ENDED_STATES
         ]  # fmt: skip
         assert new.checkout_ref == w.agent(first).checkout_ref
         assert new.runtime == "claude"
