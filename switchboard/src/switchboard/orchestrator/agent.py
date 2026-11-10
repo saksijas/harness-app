@@ -693,6 +693,12 @@ class Orchestrator:
                 return ok
             tried += 1
             if tried >= len(self.accounts.config.accounts):
+                # 013 Task 4: the last account hit its limit too; the one
+                # outage message and timer re-submit the kept wake at its reset
+                choice = self.accounts.choose()
+                if choice.alias is None:
+                    await self._outage(choice.until)
+                # end 013 Task 4
                 return ok
             log.warning(
                 "orchestrator account %s hit its limit; trying the next one",
