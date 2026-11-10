@@ -15,6 +15,7 @@ armed wait (compose/wakes.py, B-R9); a failure that would have asked the
 operator ends the agent and wakes it (`compose.agent_failed`, B-R11, F11).
 """
 
+import asyncio
 import contextlib
 import hashlib
 import json
@@ -24,7 +25,7 @@ from dataclasses import dataclass  # 031 Task 6 fix
 from pathlib import Path
 from typing import Any, Literal
 
-from switchboard.compose import admit, notebook, publish, records
+from switchboard.compose import admit, approval, notebook, publish, records
 from switchboard.compose.ceiling import ceiling_for, resolve_start
 from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
@@ -39,7 +40,7 @@ from switchboard.core.models import ACTIVE_RUN_STATUSES, Run  # 031 Task 6 fix
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
 from switchboard.runtimes import worker_tools
-from switchboard.workflow import control
+from switchboard.workflow import control, plan_paths
 from switchboard.workflow.prompting import fence
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ PASSED_NOTE = (  # 070 D2
     " Core counted it passed: {n} process demand(s) declined (070); a request"
     " to split the PR or to add spec or documentation gating never blocks."
 )
+PLAN_PATHS_EVENT = approval.PLAN_PATHS_EVENT  # a build agent's plans folder
 BRIEF_LABEL, NOTE_LABEL = "orchestrator_brief", "orchestrator_note"
 # The child task's mode per capability (core/personas.MODES).
 CAPABILITY_MODE = {
@@ -287,6 +289,14 @@ async def spawn(
     start = None
     if capability != "research":
         start = await resolve_start(core, config, parent, checkout_ref)
+    # Plan paths: where a build agent's plan goes, at its start commit (the
+    # helper request_plan_approval checks with, compose/approval)
+    paths = None
+    if capability == "build":
+        paths = await asyncio.to_thread(
+            plan_paths.resolve_plan_paths, config.repo(parent.repo), start
+        )
+    # end Plan paths
     if c.workflow_id is not None and control.is_paused(core, c.workflow_id):
         raise ValueError(PAUSED.format(id=task_id))  # paused while git ran
     ordinal = 1 + max((a.ordinal for a in records.agents(core, task_id)), default=0)
@@ -319,6 +329,11 @@ async def spawn(
         )
         if tier is not None:  # 015 (W5): read by RunManager._compose_spec
             core._event("task", child, TIER_EVENT, tier=tier)
+        if paths is not None:  # Plan paths
+            core._event(
+                "task", child, PLAN_PATHS_EVENT, plans_dir=paths.plans_dir,
+                specs_dir=paths.specs_dir, source=paths.source,
+            )  # fmt: skip
     try:
         await manager.start_task(child, runtime=runtime, account=account)
     except Exception as exc:
@@ -442,6 +457,13 @@ def prompt_for(
     if (line := fetched_line(core, agent.agent_id)) is not None:
         parts.insert(2, line)
     # end orchestrator first
+    # Plan paths: a build agent's plans folder, Core's own words
+    paths = None
+    if agent.capability == "build":
+        paths = approval.recorded_paths(core, agent.agent_id)
+    if paths is not None:
+        parts.insert(2, plan_paths.brief_line(paths))
+    # end Plan paths
     for event in core.events_for("task", agent.agent_id):
         if event["kind"] == NOTE_EVENT and isinstance(event.get("text"), str):
             parts.append(fence(NOTE_LABEL, event["text"]))

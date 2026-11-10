@@ -26,9 +26,12 @@ F13c, Review Focus 5): turns, the end-of-turn rule and budgets.
 - Budgets (F11, F12, `budget_tick`): a composed agent's spend is its
   task's (`core/usage`), and an agent never raises a cap question of its
   own. The task's crossing raises its one `budget.cap` question (Extend /
-  Stop) and only notifies: no agent is interrupted, stopped or refused
-  until the operator answers. While another question of the task is open
-  it waits, and is raised on the first tick after that one closes.
+  Stop, shown as Raise cap / Drop). No agent in flight is interrupted or
+  stopped; 068 Task 4: from the crossing until the cap is raised, a
+  non-operator wake's new work (NEW_WORK_TOOLS) is refused (`refusal`).
+  While another question of the task is open it waits, and is raised on
+  the first tick after that one closes.
+- 068 Task 2: an idle round costs no turn (`_free`, FREE_EVENT).
 
 Stop on any of the three records the outcome as `finish(cancelled)` does;
 the engine's kick then completes it (`ComposeKind.finish`), which stops the
@@ -97,10 +100,59 @@ def count_turn_tx(core: Core, task_id: str, wake: Any) -> int:
     wake_id = getattr(wake, "wake_id", None)
     if not wake_id or _counted(core, task_id, wake_id):
         return c.turns
+    # 068 Task 2: no idle rounds
+    if _free(core, task_id, wake, wake_id):
+        return c.turns
+    # end 068 Task 2
     turns = c.turns + 1
     records.update_tx(core, task_id, turns=turns)
     core._event("task", task_id, TURN_EVENT, wake_id=wake_id, turn=turns)
     return turns
+
+
+# 068 Task 2: an agent's turn ended (`compose.wait_met`) with no push of the
+# task's branch since its last counted turn, and only others can move the
+# task (why.classify: waits): the wake spends no turn (spec 2026-11-10-068
+# D2). A tool that then acts on the task in that wake counts it as before.
+FREE_KINDS = ("compose.wait_met",)
+FREE_EVENT = "compose.turn_free"  # on the task: wake_id, who
+
+
+def _pushed_since_last_turn(core: Core, task_id: str) -> bool:
+    from switchboard.compose.why import PUSHED_EVENT
+
+    row = core.conn.execute(
+        "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+        " AND kind = ? AND id > COALESCE((SELECT MAX(id) FROM events WHERE"
+        " subject_type = 'task' AND subject_id = ? AND kind = ?), 0) LIMIT 1",
+        (task_id, PUSHED_EVENT, task_id, TURN_EVENT),
+    ).fetchone()
+    return row is not None
+
+
+def _free(core: Core, task_id: str, wake: Any, wake_id: str) -> bool:
+    """The wake is an idle round of the task: `FREE_EVENT` is recorded
+    (once per wake) and True."""
+    from switchboard.compose import why
+
+    if getattr(wake, "reason", None) not in FREE_KINDS:
+        return False
+    if _pushed_since_last_turn(core, task_id):
+        return False
+    got = why.classify(core, task_id)
+    if got is None or got.kind != "waits":
+        return False
+    row = core.conn.execute(
+        "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+        " AND kind = ? AND json_extract(data_json, '$.wake_id') = ? LIMIT 1",
+        (task_id, FREE_EVENT, wake_id),
+    ).fetchone()
+    if row is None:
+        core._event("task", task_id, FREE_EVENT, wake_id=wake_id, who=got.who)
+    return True
+
+
+# end 068 Task 2
 
 
 def count_turn(core: Core, task_id: str, wake: Any) -> int:
@@ -188,10 +240,14 @@ def _close_cap_question_tx(
     )  # fmt: skip
 
 
-def refusal(core: Core, task_id: str, tool: str, wake: Any) -> str | None:
+def refusal(
+    core: Core, task_id: str, tool: str, wake: Any, *, budget: Any = None
+) -> str | None:
     """AT_TURN_CAP when a non-operator wake's acting `tool` would act on a
-    composed task over its cap; else None (the operator's message, the
-    allowed and read tools, a task under its cap or not composed)."""
+    composed task over its cap; 068 Task 4: BUDGET_REACHED when it would
+    start new work (NEW_WORK_TOOLS) on a task over its `budget` (the
+    `budget` settings); else None (the operator's message, the allowed and
+    read tools, a task under its caps or not composed)."""
     if getattr(wake, "kind", None) == USER_WAKE:
         return None
     if tool in AT_CAP_ALLOWED or tool in READ_TOOLS:
@@ -200,7 +256,39 @@ def refusal(core: Core, task_id: str, tool: str, wake: Any) -> str | None:
         c = records.get(core, task_id)
     except NotFound:
         return None
-    return AT_TURN_CAP.format(id=task_id) if c.turns > c.turn_cap else None
+    if c.turns > c.turn_cap:
+        return AT_TURN_CAP.format(id=task_id)
+    # 068 Task 4: over its budget no new work starts
+    if (
+        budget is not None
+        and tool in NEW_WORK_TOOLS
+        and budget_reached(core, task_id, budget) is not None
+    ):
+        return BUDGET_REACHED.format(id=task_id)
+    # end 068 Task 4
+    return None
+
+
+# 068 Task 4: the per-task budget stops new work (spec 2026-11-10-068 D4):
+# a spawn or a message to an agent, and Core's own continue (wakes.py).
+# Runs in flight go on; the operator's message is never refused.
+NEW_WORK_TOOLS = frozenset({"spawn_agent", "message_agent"})
+BUDGET_REACHED = (
+    "budget reached for task {id}: no new agent or message until the operator"
+    " taps Raise cap or Drop on its budget question; call note, ask_operator or"
+    " finish"
+)
+
+
+def budget_reached(core: Core, task_id: str, settings: Any) -> Any:
+    """The task's reached budget cap (`usage.CapHit`, its agents' spend
+    included), or None."""
+    from switchboard.core import usage
+
+    return usage.cap_reached(usage.budget(core, task_id, settings))
+
+
+# end 068 Task 4
 
 
 # --- the end of a turn -------------------------------------------------------------
@@ -368,7 +456,8 @@ def budget_tick(engine: Any) -> list[str]:
     spend included): one that reached a cap, with no cap question waiting
     and no other question open, gets its `budget.cap` question and the
     `cap_reached` hook. The workflow ids raised, for the caller to notify.
-    Notify only: nothing is interrupted, stopped or refused. Never raises."""
+    Nothing is interrupted or stopped here (`refusal` holds new work, 068
+    Task 4). Never raises."""
     from switchboard.compose import questions
     from switchboard.core import caps as core_caps
     from switchboard.core import usage

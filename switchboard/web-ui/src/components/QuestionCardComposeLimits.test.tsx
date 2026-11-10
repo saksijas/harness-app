@@ -44,7 +44,7 @@ const cap = (body: Record<string, unknown> = {}): Question =>
     body: { compose: "cap", turns: 41, turn_cap: 40, actions: ["extend", "stop"], summary_plain: CAP_SENTENCE, ...body },
   });
 
-const BUDGET_SENTENCE = "Login page spent $1.20 of its $1.00 cost cap. Extend the budget or stop the task?";
+const BUDGET_SENTENCE = "Login page spent $1.20 of its $1.00 cost cap. Raise the cap or drop the task?";
 const budget = (body: Record<string, unknown> = {}): Question =>
   question({
     ...WF,
@@ -60,7 +60,7 @@ const budget = (body: Record<string, unknown> = {}): Question =>
       top_runs: [],
       budget: {},
       cost_note: null,
-      detail: "The task reached its cost cap ($1.20 of $1.00), so its agents keep running until you answer.",
+      detail: "The task reached its cost cap ($1.20 of $1.00), so no new agent or message starts until you answer; the agents in flight keep running.",
       summary_plain: BUDGET_SENTENCE,
       ...body,
     },
@@ -137,16 +137,17 @@ test("cap: its title, the sentence; Extend posts {action: extend}", async () => 
   expect(calls[0]?.body).toEqual({ answer: { action: "extend" } });
 });
 
-test("budget: its title, the sentence, Extend and Stop only, a composed task's words", async () => {
+// 068 Task 4: the budget's buttons are Raise cap +<percent>% and Drop
+test("budget: its title, the sentence, Raise cap and Drop only, a composed task's words", async () => {
   const calls = mockApi({ [ANSWER]: () => json(budget()) });
   renderPage(<QuestionCard question={budget()} />);
   expect(screen.getByRole("article", { name: "Budget reached question" })).toBeInTheDocument();
   expect(screen.getByText(BUDGET_SENTENCE)).toBeInTheDocument();
   const buttons = screen.getAllByRole("button").map((b) => b.textContent);
-  expect(buttons).toEqual(["Extend", "Stop"]);
+  expect(buttons).toEqual(["Raise cap +50%", "Drop"]);
   expect(screen.queryByText(/worktree is kept/)).toBeNull();
   expect(questionLabel(budget())).toBe("Budget reached");
-  await userEvent.click(screen.getByRole("button", { name: "Extend" }));
+  await userEvent.click(screen.getByRole("button", { name: "Raise cap +50%" }));
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]?.body).toEqual({ answer: { action: "extend" } });
 });
@@ -177,13 +178,13 @@ test("chat card, idle: the sentence and Resume in one tap", async () => {
   expect(posts(calls)[0]?.body).toEqual({ answer: { action: "resume" } });
 });
 
-test("chat card, budget: Extend and Stop with a composed task's words", () => {
+test("chat card, budget: Raise cap (its percent) and Drop with a composed task's words", () => {
   mockApi({});
-  renderPage(<ChatQuestionCard question={budget()} />);
+  renderPage(<ChatQuestionCard question={budget({ extend: { kind: "cost_usd", amount: 0.25, percent: 25 } })} />);
   expect(screen.getByText("Budget reached")).toBeInTheDocument();
   expect(screen.getByText(BUDGET_SENTENCE)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Extend" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Raise cap +25%" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Drop" })).toBeInTheDocument();
   expect(screen.queryByText(/worktree is kept/)).toBeNull();
 });
 

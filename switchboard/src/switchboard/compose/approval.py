@@ -22,9 +22,10 @@ from switchboard.config import RepoConfig
 from switchboard.core import plan_keep
 from switchboard.core.service import Core, NotFound
 from switchboard.core.worktrees import WorktreeError  # 031 Task 5
-from switchboard.workflow import docs_pr, gitops
+from switchboard.workflow import gitops, plan_paths
 
 PATH_MAX = 300
+PLAN_PATHS_EVENT = "compose.plan_paths"  # a build agent's plans folder
 _BAD_PATH = re.compile(r"[\x00-\x1f\x7f\\]")
 
 
@@ -34,6 +35,9 @@ class PlanRef:
     agent_id: str
     path: str
     worktree: Path
+    # Plan paths: the folder recorded at spawn, else the start to resolve at
+    plans_dir: str | None = None
+    start: str | None = None
 
 
 def _path(path: str) -> str:
@@ -48,6 +52,17 @@ def _path(path: str) -> str:
     if any(p in ("", ".") for p in parts) or parts[0] == ".git":
         raise ValueError(f"the plan path {path!r} is not a plain repo-relative path")
     return path
+
+
+def recorded_paths(core: Core, agent_id: str) -> plan_paths.PlanPaths | None:
+    """The plan paths recorded when the build agent was spawned (the ones
+    its first prompt names, compose/agents), or None."""
+    for event in core.events_for("task", agent_id):
+        if event["kind"] == PLAN_PATHS_EVENT:
+            return plan_paths.PlanPaths(
+                event["plans_dir"], event.get("specs_dir"), event["source"]
+            )
+    return None
 
 
 def parse_ref(core: Core, task_id: str, plan_ref: str) -> PlanRef:
@@ -75,7 +90,12 @@ def parse_ref(core: Core, task_id: str, plan_ref: str) -> PlanRef:
     worktree = core.get_task(agent_id).worktree
     if not worktree:
         raise ValueError(f"agent {agent_id} has no worktree")
-    return PlanRef(f"{agent_id}:{path}", agent_id, path, Path(worktree))
+    recorded = recorded_paths(core, agent_id)
+    return PlanRef(
+        f"{agent_id}:{path}", agent_id, path, Path(worktree),
+        plans_dir=recorded.plans_dir if recorded else None,
+        start=agent.checkout_ref,
+    )  # fmt: skip
 
 
 def _git(repo: RepoConfig, ref: PlanRef, *args: str) -> tuple[int, str]:
@@ -91,15 +111,18 @@ def _git(repo: RepoConfig, ref: PlanRef, *args: str) -> tuple[int, str]:
 def read_committed(repo: RepoConfig, ref: PlanRef) -> tuple[str, str, bytes]:
     """(plan_commit, plan_blob, bytes): the worktree's HEAD, `HEAD:<path>`
     and the blob's bytes. ValueError when the path is not under the repo's
-    plan docs folder at that commit, not committed at HEAD, not a file or
-    over MAX_PLAN_BYTES. Blocking (git)."""
+    plans folder (`ref.plans_dir`, else resolved at `ref.start`), not
+    committed at HEAD, not a file or over MAX_PLAN_BYTES. Blocking (git)."""
     code, out = _git(repo, ref, "rev-parse", "--verify", "-q", "HEAD^{commit}")
     if code != 0:
         raise ValueError(f"agent {ref.agent_id}'s worktree has no commit yet")
     commit = gitops._sha(out.strip())
-    # Judged at the commit that holds the plan, as the docs PR judges it at
-    # its target.
-    folder = docs_pr.docs_dir(repo, commit).strip("/")
+    # The folder the agent's first prompt named (recorded at spawn,
+    # compose/agents), else the one at its start commit: never its HEAD,
+    # where its own commits (a spec, an AGENTS.md edit) would move it.
+    folder = ref.plans_dir
+    if folder is None:
+        folder = plan_paths.resolve_plan_paths(repo, ref.start).plans_dir
     if not ref.path.startswith(f"{folder}/"):
         raise ValueError(f"the plan must be under {folder}/, not at {ref.path}")
     code, out = _git(repo, ref, "rev-parse", "--verify", "-q", f"{commit}:{ref.path}")

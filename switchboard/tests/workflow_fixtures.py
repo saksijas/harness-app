@@ -70,11 +70,12 @@ resolved by keeping both blocks).
 """
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import shutil
 import subprocess
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -2275,3 +2276,31 @@ async def _t14_step_run(self: World, personas: dict[str, str], step: str) -> Run
 
 
 # end 031 Task 14
+
+
+# 035 (roadmap 019)
+# `with world.hold_kicks():` the engine's background kicks (the listener's
+# `run_idle` -> `advance`) are recorded, not started; on exit they start, in
+# order, and the caller `await world.settle()`s. A test that drives a step's
+# reader by hand after `turn_finished` holds the kick that `run_idle` sends,
+# or the kicked `advance` reads the same output at the same time.
+@contextlib.contextmanager
+def _hold_kicks(self: World) -> Iterator[list[str]]:
+    held: list[str] = []
+    real = self.engine.kick
+
+    def record(wf_id: str) -> None:
+        held.append(wf_id)
+
+    self.engine.kick = record  # type: ignore[method-assign]
+    try:
+        yield held
+    finally:
+        del self.engine.kick  # the class's method again
+        assert self.engine.kick == real
+        for wf_id in held:
+            self.engine.kick(wf_id)
+
+
+World.hold_kicks = _hold_kicks  # type: ignore[attr-defined]
+# end 035 (roadmap 019)
