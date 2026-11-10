@@ -38,7 +38,6 @@ from switchboard.core.store import iso
 from switchboard.improve import scout, store, study_store
 from switchboard.jobs import backlog, spare_quota
 from switchboard.runtimes.tool_profiles import STUDY_REPO_TOOLS, STUDY_WEB_TOOLS
-from switchboard.workflow import prompting
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +54,6 @@ CLONE_MAX_BYTES = 200_000_000
 SCREENS_MAX = 30
 SCREENS_REL = "switchboard/web-ui/e2e/screens"
 HOW_REL = "HOW-IT-WORKS.md"
-PREV_INLINE_MAX = 6000
 # owner/repo, as GitHub allows them; anything after is not a repo link
 _REPO = re.compile(
     r"^(?:https://)?(?:www\.)?github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/"
@@ -397,14 +395,9 @@ def build_prompt(config: Any, row: Any) -> str:
             "This is a follow-up: the project was studied before. Say what is new "
             "since then (releases, new ideas) and propose only what is new."
         )
-        if row["kind"] == "repo":
+        # only repo studies are followed up (follow_ups)
+        if (sandbox_path(config, row["id"]) / "previous-report.md").is_file():
             parts.append("The previous report is `previous-report.md`.")
-        else:
-            prev = _first(config, row["prev_report"])
-            text = prev.read_text("utf-8", errors="replace") if prev else ""
-            parts.append(
-                prompting.fence("previous_report_untrusted", text[:PREV_INLINE_MAX])
-            )
     parts.append(f"## Roadmap items already planned\n\n{titles}")
     return "\n\n".join(parts) + "\n"
 

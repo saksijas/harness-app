@@ -41,6 +41,12 @@
         ]
       }
     ],
+    "follow_up": [
+      {
+        "source": "followup",
+        "step": "5b follow-up: old report in the sandbox"
+      }
+    ],
     "hostile": [
       {
         "drafts": [
