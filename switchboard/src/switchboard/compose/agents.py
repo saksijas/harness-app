@@ -421,6 +421,12 @@ def prompt_for(
         fence(BRIEF_LABEL, child.body or ""),
         *_docs_parts(core, agent),  # 015: the review documents, fenced
     ]
+    # CC4 Task 4: Core's triage and the checked list it asks for
+    from switchboard.compose import review_pipeline
+
+    if (part := review_pipeline.prompt_part(core, agent)) is not None:
+        parts.append(part)
+    # end CC4 Task 4
     # orchestrator first: what Core fetched for it (Core's own words)
     from switchboard.compose.fetch import fetched_line
 
@@ -560,7 +566,18 @@ class ComposeAgentHandler:
         from switchboard.compose import admission_check
 
         gate = admission_check.Gate()
+        summary = str(body.get("text") or "")
         if name == worker_tools.VERDICT_TOOL:
+            # CC4 Task 5: Core's review pipeline first (its passes, its filter)
+            from switchboard.compose import review_pipeline
+
+            piped = review_pipeline.on_verdict(self.manager, core, agent, body)
+            if piped.bounce is not None:
+                return piped.bounce
+            body = piped.body
+            if piped.summary is not None:
+                summary = piped.summary
+            # end CC4 Task 5
             gate = admission_check.on_verdict(self.manager, core, agent, body)
             if gate.bounce is not None:
                 return gate.bounce
@@ -571,10 +588,8 @@ class ComposeAgentHandler:
                     agent.agent_id, body["kind"], gate.admits
                 )
                 notebook.core_line_tx(core, agent.task_id, line)
-                if str(body.get("text") or "").strip():
-                    notebook.summary_tx(
-                        core, agent.task_id, agent.agent_id, body["text"]
-                    )
+                if summary.strip():  # CC4 Task 5: with the kept findings
+                    notebook.summary_tx(core, agent.task_id, agent.agent_id, summary)
             else:
                 notebook.summary_tx(core, agent.task_id, agent.agent_id, body["text"])
         # 055 Task 5: with the review conversation on, Core posts it on the PR
@@ -618,6 +633,11 @@ class ComposeAgentHandler:
             from switchboard.compose import admission_check
 
             await admission_check.on_review_idle(self.manager, core, agent)
+            # CC4 Task 5: a pass left unanswered: its held verdict is recorded
+            from switchboard.compose import review_pipeline
+
+            await review_pipeline.on_review_idle(self.manager, core, agent)
+            # end CC4 Task 5
         # end 029
         # 031 Task 7
         if (waker := getattr(self.manager, "compose_waker", None)) is not None:
