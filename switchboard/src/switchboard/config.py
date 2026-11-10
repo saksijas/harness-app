@@ -1272,6 +1272,12 @@ PAIR_RETIRED = "pair.* is retired; remove it"
 class ComposeSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # 067 finish drafts: `finish` accepts a draft PR (the operator marks it
+    # ready, which sends it to review; a repo with CODEOWNERS requests
+    # reviews on ready). False: a draft is refused, as before.
+    finish_accepts_draft: bool = True
+    # end 067
+
     # 031 Task 14: unset reads as on for a laptop and off for a server
     # (Settings resolves it: no worker_user); an explicit `true` with
     # worker_user set is still refused until roadmap 036.

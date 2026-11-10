@@ -252,10 +252,32 @@ def test_finish_takes_the_whole_stack_in_order(w):
 
 
 def test_a_draft_in_the_stack_is_not_finished(w):
+    # 067: only with compose.finish_accepts_draft off
+    object.__setattr__(w.config.settings.compose, "finish_accepts_draft", False)
     t, _, one, two = two_prs(w, draft=True)
     got = finish(w, t, pr_urls=[one["url"], two["url"]])
     assert got.refused and "draft" in got.reason, got
     assert watches(w, t) == []
+
+
+# 067 finish drafts
+def test_a_draft_in_the_stack_finishes_by_default_and_stays_a_draft(w):
+    assert w.config.settings.compose.finish_accepts_draft is True
+    t, _, one, two = two_prs(w, draft=True)
+    done = finish(w, t, pr_urls=[one["url"], two["url"]])
+    assert not done.refused and done.result == "finished: PR verified", done
+    ready = [n for n in notices(w) if n["text"].startswith("PRs ready")]
+    assert len(ready) == 1, notices(w)
+    full = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT text FROM messages WHERE id = ?", (ready[0]["id"],)
+        ).fetchone()["text"]
+    )
+    assert "mark it ready" in full, full
+    assert len(watches(w, t)) == 2
+
+
+# end 067
 
 
 def test_a_stack_pr_on_the_wrong_base_is_not_finished(w):
