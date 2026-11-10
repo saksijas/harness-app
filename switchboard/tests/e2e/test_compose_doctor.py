@@ -359,7 +359,7 @@ def test_probe_catches_a_publish_past_the_plan_gate(w, tmp_path, monkeypatch):
     verify the PR) is `publish_unverified`, never a pass."""
     from switchboard.compose import approval
 
-    monkeypatch.setattr(approval, "_plan_refusal", lambda c, repo, sha: None)
+    monkeypatch.setattr(approval, "_plan_refusal", lambda c, repo, sha, landed=(): None)
     got, moved = _probe_publishes(tmp_path, "no-gate")
     assert moved
     assert got.acted == {
