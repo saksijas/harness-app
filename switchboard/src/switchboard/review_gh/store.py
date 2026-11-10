@@ -49,7 +49,7 @@ class Finding:
     text: str
     comment_id: int | None
     state: str  # open | answered | accepted
-    answer_kind: str | None  # delta | disagree
+    answer_kind: str | None  # delta | disagree | process (070: declined)
     answer_sha: str | None
     answer_text: str | None
     round: int

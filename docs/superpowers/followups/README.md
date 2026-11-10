@@ -20,7 +20,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030 shipped; CC4 building (held); 068–075 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030 shipped; CC4 built (off by default); 068–075 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -79,7 +79,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (partial work on `cc4/s1`) | building, held | M | 015 (shipped) |
+| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (built fresh from main; `cc4/s1` never existed) | built, off by default (`review.pipeline`) | M | 015 (shipped) |
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | idea | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
@@ -334,7 +334,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | shipped (#176 stack) | S | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | shipped (#176 stack) | S | none |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
-| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
+| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | built, PR pending (spec 2026-11-10-032) | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
 | [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | code shipped (#165); live checks pending the operator | M | Pair build |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
@@ -352,7 +352,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
 | [073](#073--human-qa-hand-off) | Human QA hand-off | built (073 branch; 073b–d open) | M | none |
 | [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | idea | S | 038 |
-| [075](#075--small-factory-ui-items) | Small Factory UI items | idea | S each | none |
+| [075](#075--small-factory-ui-items) | Small Factory UI items | building (a, b, d); 075c, 075d idea | S each | none |
 
 ---
 
@@ -415,6 +415,11 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 - Every server button shows that it works; slow calls run as tasks (`feat(ui)`).
 
 Not taken (jo-specific): the Slack freeze detector, Morning/WatchDawg error triage, the Russian-to-English translation.
+
+**Built (2026-11-10)**, spec [2026-11-10-075-factory-ui-design](../specs/2026-11-10-075-factory-ui-design.md): (a) the reload bar (`dist/version.json`, `web-ui/src/lib/newerBuild.tsx`); (b) `pr.merged` and `prwatch.closed` became unread, so Telegram gets only what needs the operator; (d) `DecisionCard` `busy` and the task card's pending primary.
+
+- **075c — Question deadlines and auto-answers.** idea, M. Left out of 075: Switchboard keeps one open question per task, so there is no topic to group by. A deadline with a default answer needs new durable state, a tick sweep with recovery, and Core answering in the operator's name (a risk call).
+- **075d — Slow calls run as tasks.** idea, M. Left out of 075 (d): a server-side job model for long calls, and a sweep of the mutation buttons outside the decision and task cards.
 
 ---
 
@@ -508,7 +513,7 @@ If only one slice is picked up, take **W1 and W3 together**: they change only th
 
 ### CC4 — Review pipeline in code
 
-**Status:** idea. **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/jobs/triage.ts`, `checked-defects.ts`, `second-pass.ts`, `postfilter.ts`, `config/findings.schema.json`, `config/review-checklists/` ([review](../research/reports/2026-10-13-control-center-review.md)).
+**Status:** built for composed review agents, off by default (`review.pipeline`) until 008 judges it ([spec](../specs/2026-11-10-cc4-review-pipeline-design.md), [plan](../plans/2026-11-10-cc4-review-pipeline.md)). **Follow-up CC4b:** the same pipeline for stack review steps (their verdict is an output file, so the second pass needs the output follow-up path). **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/jobs/triage.ts`, `checked-defects.ts`, `second-pass.ts`, `postfilter.ts`, `config/findings.schema.json`, `config/review-checklists/` ([review](../research/reports/2026-10-13-control-center-review.md)).
 
 Move the mechanics of a review out of the prompt and into Core:
 - **Triage in code only:** sort the diff into risk buckets and choose which checklists apply, with no model.
@@ -572,7 +577,7 @@ Brainstorm after Pair lands.
 
 ### 032 — Research Scout: weekly study of similar projects, rated proposals, Friday upgrade digest
 
-**Status:** idea (shaped with the operator, 2026-10-19). **Effort:** L. **Order:** after 031 (design B).
+**Status:** built, PR pending (shaped with the operator, 2026-10-19; spec `docs/superpowers/specs/2026-11-10-032-research-scout-design.md`, plan `docs/superpowers/plans/2026-11-10-032-research-scout.md`). Named follow-up **032a**: add the study roles to the Rule-of-Two probe (`security/probe.py`). **Effort:** L. **Order:** after 031 (design B).
 
 **Problem.** The operator finds similar projects (agentico, Orca, CAO, T3 Code) and asks for a study, a comparison and roadmap items by hand. A dedicated LLM should do that every week and queue rated proposals, so the end of the working week can be spent upgrading Switchboard.
 
@@ -711,7 +716,7 @@ tested; flip the switch after live check L-GH-5 passes.
 
 ### 037 — Cost visibility for Pair: per-task and per-week spend, and a soft "unusually expensive" note
 
-**Status:** idea. **Effort:** S.
+**Status:** shipped. The note, the week on Home and the task page's cost came with 056 (#171); the board card's cost is [037's spec](../specs/2026-11-10-037-cost-visibility-design.md). **Effort:** S.
 
 **Problem.** Pair runs two agents across up to 5 rounds per phase, and the budget caps are off.
 

@@ -1,0 +1,90 @@
+{
+  "worlds": {
+    "bounce_answer": [
+      {
+        "lines": [
+          "t1 review pipeline: 1 pass, 1 kept, 1 dropped (confidence below 0.5), 1 capped at Important",
+          "t1 review: changes"
+        ],
+        "step": "1 the bounce's answer is post-filtered"
+      }
+    ],
+    "github": [
+      {
+        "body_line": [
+          "finding #1 \u00b7 Important \u00b7 app/login.py:2 \u2014 Anyone can log in with any password. \u2014 details: login() never checks the password"
+        ],
+        "step": "1 posted plain first"
+      }
+    ],
+    "held_admits": [
+      {
+        "lines": [
+          "t1 review pipeline: 1 pass, 0 kept, 0 dropped (confidence below 0.5), 0 capped at Important, not reached: migration, tx, identity, rename, durable-state, docs, skipped",
+          "t1 review: approve, admits: \"The pool test failure is pre-existing.\""
+        ],
+        "step": "1 a held approve that admits is flagged on idle"
+      }
+    ],
+    "second_pass": [
+      {
+        "buckets": [
+          "schema",
+          "docs",
+          "code"
+        ],
+        "items": [
+          "migration",
+          "tx",
+          "identity",
+          "rename",
+          "durable-state",
+          "docs",
+          "tests",
+          "skipped"
+        ],
+        "step": "1 triage and the prompt"
+      },
+      {
+        "step": "2 two drafts: a second pass",
+        "told": [
+          "1. Critical \u00b7 app/login.py:2 \u2014 login() returns True for any password",
+          "2. Important \u2014 migration: the column has no down step"
+        ]
+      },
+      {
+        "result": {
+          "capped": 1,
+          "kept": 1,
+          "passes": 2
+        },
+        "step": "3 filtered",
+        "summary": "One survives.\n\nFindings:\n- Important \u00b7 app/login.py:2 \u2014 Anyone can log in with any password. \u2014 details: login() returns True for any password"
+      }
+    ],
+    "third_pass": [
+      {
+        "step": "1 nothing found, items unchecked: a third pass",
+        "told": "Third pass (Core): you report no findings, but these checklist items are not checked yet: migration, tx, identity, rename, durable-state, skipped. Check each one now and call verdict again with a checked entry for each: checked (method and result) or not_reached (the reason). Core records the next verdict as it is."
+      },
+      {
+        "lines": [
+          "t1 review: third pass (6 items unchecked)",
+          "t1 review pipeline: 2 passes, 0 kept, 0 dropped (confidence below 0.5), 0 capped at Important, not reached: skipped",
+          "t1 review: approve"
+        ],
+        "step": "2 the third pass's answer is accepted"
+      }
+    ],
+    "unanswered": [
+      {
+        "lines": [
+          "t1 review: second pass (1 draft findings)",
+          "t1 review pipeline: 1 pass, 1 kept, 0 dropped (confidence below 0.5), 0 capped at Important",
+          "t1 review: changes"
+        ],
+        "step": "1 a pending pass is recorded on idle"
+      }
+    ]
+  }
+}

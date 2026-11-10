@@ -64,6 +64,9 @@ export type DecisionCardProps = {
   /** Pair Task 26: render as one row; `body`, `choices` and `more` show only
    * while it is expanded. */
   compact?: CompactRow;
+  /** 075 Task 3: an answer is in flight; every button is off and the card
+   * says "Sending…" (the resolved line, after the refetch, is "done"). */
+  busy?: boolean;
 };
 
 export const MAX_CHOICES = 3;
@@ -123,7 +126,7 @@ export function CompactResolved({ row, avatar, line }: { row: CompactRow; avatar
 }
 
 /** An open row: the toggle button (aria-expanded) and, beside it, the action. */
-export function CompactHead({ row, avatar }: { row: CompactRow; avatar: Avatar }) {
+export function CompactHead({ row, avatar, busy = false }: { row: CompactRow; avatar: Avatar; busy?: boolean }) { // 075 Task 3: busy
   const toggle = useRef<HTMLButtonElement>(null);
   const { action, onOverflow } = row;
   // Is any of the row's text cut off by its ellipsis? (Re-measured on resize.)
@@ -158,7 +161,7 @@ export function CompactHead({ row, avatar }: { row: CompactRow; avatar: Avatar }
           {action.label}
         </Link>
       ) : action ? (
-        <button type="button" className="compact-action primary" aria-label={action.ariaLabel} onClick={action.onChoose}>
+        <button type="button" className="compact-action primary" aria-label={action.ariaLabel} onClick={action.onChoose} disabled={busy}>
           {action.label}
           {action.shortcut && (
             <kbd className="keycap" aria-hidden="true">
@@ -172,7 +175,7 @@ export function CompactHead({ row, avatar }: { row: CompactRow; avatar: Avatar }
 }
 // end Pair Task 26
 
-export function DecisionCard({ kind, avatar, title, body, choices, more, resolved, compact }: DecisionCardProps) {
+export function DecisionCard({ kind, avatar, title, body, choices, more, resolved, compact, busy = false }: DecisionCardProps) { // 075 Task 3: busy
   // Logging instead of throwing keeps a bad server payload from blanking the chat.
   if (choices.length > MAX_CHOICES && import.meta.env.DEV) {
     console.error(`DecisionCard: ${choices.length} choices; at most ${MAX_CHOICES}`);
@@ -195,7 +198,7 @@ export function DecisionCard({ kind, avatar, title, body, choices, more, resolve
             line={`${resolved.text}${when ? ` · ${when}` : ""}${resolved.via ? ` · on ${resolved.via}` : ""}`}
           />
         ) : (
-          <CompactHead row={compact} avatar={avatar} />
+          <CompactHead row={compact} avatar={avatar} busy={busy} />
         ))}
       {/* end Pair Task 26 */}
       {!compact && <header className="action-head">
@@ -214,9 +217,9 @@ export function DecisionCard({ kind, avatar, title, body, choices, more, resolve
         <>
           {body && <div className="action-body">{body}</div>}
           {shown.length > 0 && (
-            <div className="action-choices">
+            <div className="action-choices" aria-busy={busy || undefined}>
               {shown.map((c) => (
-                <button key={c.label} type="button" className={c.tone ?? ""} onClick={c.onChoose}>
+                <button key={c.label} type="button" className={c.tone ?? ""} onClick={c.onChoose} disabled={busy}>
                   {c.label}
                   {c.shortcut && (
                     <kbd className="keycap" aria-hidden="true">
@@ -226,6 +229,12 @@ export function DecisionCard({ kind, avatar, title, body, choices, more, resolve
                 </button>
               ))}
             </div>
+          )}
+          {/* 075 Task 3 */}
+          {busy && !resolved && (
+            <p className="action-busy muted small" role="status">
+              Sending…
+            </p>
           )}
           {more && more.length > 0 && (
             <div className="action-more">

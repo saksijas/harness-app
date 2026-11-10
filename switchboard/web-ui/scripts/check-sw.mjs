@@ -8,7 +8,9 @@
 // - dist/registerSW.js registers it with scope /app/;
 // - dist/manifest.webmanifest makes the app installable (start_url and scope
 //   /app/, standalone, 192 and 512 PNG icons that exist in dist).
-import { existsSync, readFileSync } from "node:fs";
+// - 075 Task 2: dist/version.json carries this bundle's build id (the reload
+//   bar compares the two).
+import { existsSync, readFileSync, readdirSync } from "node:fs"; // 075 Task 2: readdirSync
 
 const dist = new URL("../dist/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, dist), "utf8");
@@ -53,6 +55,19 @@ for (const size of ["192x192", "512x512"]) {
   if (!icon) problems.push(`manifest has no ${size} PNG icon`);
   else if (!existsSync(new URL(icon.src, dist))) problems.push(`icon ${icon.src} is not in dist`);
 }
+
+// 075 Task 2: the open page compares its own id with dist/version.json's
+// (src/lib/newerBuild.tsx), so the file must exist and carry this bundle's id.
+if (!existsSync(new URL("version.json", dist))) problems.push("dist/version.json is missing");
+else {
+  const id = JSON.parse(read("version.json")).build;
+  const bundle = readdirSync(new URL("assets/", dist)).filter((f) => f.endsWith(".js"));
+  if (typeof id !== "string" || !id || id === "dev") problems.push("dist/version.json has no build id");
+  else if (!bundle.some((f) => read(`assets/${f}`).includes(id))) {
+    problems.push("dist/version.json's build id is not in the bundle");
+  }
+}
+// end 075 Task 2
 
 if (problems.length) {
   console.error(`dist/sw.js: ${problems.join("; ")}`);

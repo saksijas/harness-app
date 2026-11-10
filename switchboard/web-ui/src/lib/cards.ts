@@ -1,5 +1,6 @@
 // Pair Task 16: the card's words (sb/web/cards.py makes the card).
 import type { Card, CardStep } from "../api/types";
+import { usd } from "../api/spend"; // 037 Task 1
 import type { Tone } from "./status";
 
 /** "4m", "2h", "3d"; "now" under a minute. */
@@ -10,10 +11,12 @@ export function ageText(seconds: number): string {
   return `${Math.floor(seconds / 86400)}d`;
 }
 
-/** "app · sb/t_x-add-login · 4m" (no branch: "app · 4m"). The age is the
+/** "app · sb/t_x-add-login · 4m" (no branch: "app · 4m"; on the board, " · $4.20" when the task has a known cost). The age is the
  * server's at read time; `_now` is kept for callers that pass a clock. */
 export function cardMeta(card: Card, _now?: Date): string {
-  return [card.repo, card.branch, ageText(card.age_seconds)].filter(Boolean).join(" · ");
+  // 037 Task 1: the board's cards end with what the task has cost (none: no price)
+  const cost = card.cost_usd == null ? null : usd(card.cost_usd);
+  return [card.repo, card.branch, ageText(card.age_seconds), cost].filter(Boolean).join(" · ");
 }
 
 /** "Build · round 2"; "Plan" when the step has no cycle. The data is the

@@ -1077,6 +1077,16 @@ def merge_base(repo: RepoConfig, a: str, b: str) -> str:
 # end Orchestrator control
 
 
+# CC4 Task 4: the paths a review's triage reads (compose/review_pipeline)
+def changed_paths(repo: RepoConfig, base: str, head: str) -> list[str]:
+    """The paths changed between two commits, at most MAX_CHANGED_FILES."""
+    out = _read(repo, "diff", *_DIFF, _sha(base), _sha(head), "--")
+    return [c.path for c in _numstat(out)][: worktrees.MAX_CHANGED_FILES]
+
+
+# end CC4 Task 4
+
+
 # --- publishing --------------------------------------------------------------
 
 

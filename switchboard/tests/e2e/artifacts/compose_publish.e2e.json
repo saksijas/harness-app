@@ -7,8 +7,7 @@
     "finished": "finished: PR verified",
     "interrupts": [
       "compose.plan_ready",
-      "pr.ready",
-      "pr.merged"
+      "pr.ready"
     ],
     "open_pr_again": "no PR opened: sb/t2 already has PR #1 in the stack",
     "opened": {

@@ -99,7 +99,7 @@ GitHub.
 
 ## State
 
-Migration 44, table `compose_qa`: `id`, `task_id`, `slug`, `number`, `pr_url`,
+Migration 45, table `compose_qa`: `id`, `task_id`, `slug`, `number`, `pr_url`,
 `heads` (JSON list, bottom first), `testers` (JSON `[{name, github}]`),
 `comment_id`, `state` (`asked`, `passed`, `failed`, `withdrawn`),
 `answered_by`, `notes`, `answer_comment_id`, `asked_at`, `answered_at`. A unique

@@ -3,6 +3,7 @@ Mounted inside `api_router`, so every route has its login and same-origin
 guards."""
 
 import asyncio
+import json  # 032 Task 4
 import sqlite3  # P5a Task 8
 from datetime import datetime  # P5a Task 8
 
@@ -16,6 +17,8 @@ from switchboard.improve import (  # P5a Tasks 5, 8; asks Task 4: asks
     proposals,
     scout,
     store,
+    study,  # 032 Task 2
+    study_store,  # 032 Task 2
 )
 
 MAX_BYTES = 200_000  # of UTF-8, not characters
@@ -69,6 +72,46 @@ class GrantIdeaOut(BaseModel):
 # end asks Task 4
 
 
+# 032 Task 4: a Research Scout proposal (plain text; links are Core-made)
+class ProposalOut(BaseModel):
+    rating: int  # 1-5 stars
+    value: str
+    effort: str  # S | M | L
+    risk: str  # low | medium | high
+    fit: str  # a roadmap item id, or "new"
+    why: str
+    links: list[str]  # https only; shown as text, never as links
+    lands: str
+    brief: str  # the draft brief Start carries
+    study_url: str | None
+
+
+class StudyOut(BaseModel):
+    id: str
+    url: str
+    kind: str  # repo | web
+    source: str  # chat | discovery | followup
+    state: str  # queued | studying | studied | failed
+    reason: str | None
+    report: str | None
+    created_at: datetime
+    studied_at: datetime | None
+
+
+class StudyIn(BaseModel):
+    url: str
+
+
+class StudyQueuedOut(BaseModel):
+    id: str
+    url: str
+    kind: str
+    queued: bool  # False: it was already queued or being studied
+
+
+# end 032 Task 4
+
+
 class FindingOut(BaseModel):
     id: str
     source: str  # miner | scout | paste | ux | agent | asks
@@ -83,6 +126,7 @@ class FindingOut(BaseModel):
     needs_confirmation: bool  # prompt and instructions kinds: not measured yet
     confirm_text: str | None
     offer: IdeaOfferOut | None = None  # asks Task 4: Make this grant instead of Start
+    proposal: ProposalOut | None = None  # 032 Task 4
 
 
 class SpendOut(BaseModel):
@@ -102,6 +146,7 @@ class ImproveOut(BaseModel):
     spend: SpendOut
     helpers: list[ImproveHelperOut]
     enabled: bool
+    studies: list[StudyOut] = []  # 032 Task 4: newest first
 
 
 class StartIn(BaseModel):
@@ -134,6 +179,39 @@ def _offer_out(r: sqlite3.Row) -> IdeaOfferOut | None:
 
 
 # end asks Task 4
+
+
+# 032 Task 4
+def _proposal_out(r: sqlite3.Row) -> ProposalOut | None:
+    """The proposal Core stored on a study's finding, re-cleaned."""
+    try:
+        ev = json.loads(r["evidence_json"] or "{}")
+        p, st = ev.get("proposal"), ev.get("study") or {}
+        if not isinstance(p, dict):
+            return None
+        return ProposalOut(
+            rating=int(p["rating"]), value=_plain(p.get("value", ""), 200),
+            effort=str(p.get("effort", "")), risk=str(p.get("risk", "")),
+            fit=_plain(p.get("fit", ""), 40), why=_plain(p.get("why", ""), 600),
+            links=[x for x in p.get("links") or [] if scout._link(x)],
+            lands=_plain(p.get("lands", ""), 200),
+            brief=str(p.get("brief", ""))[:4000],
+            study_url=scout._link(st.get("url")) if isinstance(st, dict) else None,
+        )  # fmt: skip
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _study_out(r: sqlite3.Row) -> StudyOut:
+    return StudyOut(
+        id=r["id"], url=r["url"], kind=r["kind"], source=r["source"],
+        state=r["state"], reason=r["reason"], report=r["report"],
+        created_at=datetime.fromisoformat(r["created_at"]),
+        studied_at=datetime.fromisoformat(r["studied_at"]) if r["studied_at"] else None,
+    )  # fmt: skip
+
+
+# end 032 Task 4
 
 
 # end P5a Task 8
@@ -198,6 +276,7 @@ def improve_router(manager: RunManager) -> APIRouter:
             needs_confirmation=unmeasured,
             confirm_text=proposals.CONFIRM_TEXT if unmeasured else None,
             offer=offer,  # asks Task 4
+            proposal=_proposal_out(r),  # 032 Task 4
         )
 
     @router.get("", response_model=ImproveOut)
@@ -221,7 +300,23 @@ def improve_router(manager: RunManager) -> APIRouter:
             ),
             helpers=helpers,
             enabled=config.settings.improve.enabled,
+            studies=[_study_out(r) for r in study_store.rows(core.conn)],  # 032
         )
+
+    # 032 Task 2: "Study a link" (the same queue as chat's queue_study)
+    @router.post(
+        "/studies",
+        response_model=StudyQueuedOut,
+        responses={422: {"description": "not a link the Research Scout studies"}},
+    )
+    async def queue_study(body: StudyIn) -> StudyQueuedOut:
+        try:
+            got = study.queue(core, body.url, source="chat")
+        except study.StudyRefused as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return StudyQueuedOut(id=got.id, url=got.url, kind=got.kind, queued=got.created)
+
+    # end 032 Task 2
 
     @router.post(
         "/findings/{finding_id}/start",

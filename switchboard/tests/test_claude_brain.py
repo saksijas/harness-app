@@ -223,7 +223,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # 034 Task 5, a deliberate change: + record_gate_result
     # 052 Task 5, a deliberate change: + crew_drain, crew_undrain, crew_stop_all
     # direct mode, a deliberate change: + waive_plan
-    assert len(options.allowed_tools) == 55
+    # 032 Task 2, a deliberate change: + queue_study
+    assert len(options.allowed_tools) == 56
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

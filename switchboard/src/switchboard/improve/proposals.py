@@ -18,6 +18,8 @@ TITLE_MAX = 80
 UNMEASURED = ("prompt", "instructions")
 CONFIRM_TEXT = "This change isn't measured yet (Phase 3 evals). Start anyway?"
 DIGEST_KEY = "improve.digest."
+UPGRADE_KEY = "improve.upgrade."  # 032 Task 4: + ISO week
+UPGRADE_TOP = 10  # 032 Task 4
 GRANT_ONLY = "this idea is a grant: use Make this grant"  # asks Task 4
 
 
@@ -73,7 +75,46 @@ def _finding_block(row: Any) -> str:
         lines.append(f"Summary: {summary}")
     if link:
         lines.append(f"Link: {link}")
+    # 032 Task 4: a Research Scout proposal's draft brief, where it lands and
+    # its Core-made evidence links (all plain text, inside the same fence)
+    proposal = evidence.get("proposal") if isinstance(evidence, dict) else None
+    if isinstance(proposal, dict):
+        lines += _proposal_lines(proposal, evidence.get("study"))
+    # end 032 Task 4
     return "\n".join(lines)
+
+
+# 032 Task 4
+STARS = "\u2605"  # ★
+NO_STAR = "\u2606"  # ☆
+
+
+def stars(rating: Any) -> str:
+    n = rating if isinstance(rating, int) and 1 <= rating <= 5 else 0
+    return STARS * n + NO_STAR * (5 - n)
+
+
+def _proposal_lines(p: dict[str, Any], study: Any) -> list[str]:
+    from switchboard.improve.scout import _link
+
+    out = [
+        f"Rating: {stars(p.get('rating'))} (effort {p.get('effort')}, "
+        f"{p.get('risk')} risk, fits {p.get('fit')})"
+    ]
+    if isinstance(study, dict) and _link(study.get("url")):
+        out.append(f"Studied: {study['url']}")
+    for key, label in (("value", "Value"), ("why", "Why"), ("lands", "Lands in")):
+        if p.get(key):
+            out.append(f"{label}: {' '.join(str(p[key]).split())}")
+    links = [x for x in (p.get("links") or []) if _link(x)]
+    if links:
+        out.append("Evidence: " + " ".join(links))
+    if p.get("brief"):
+        out.append(f"Draft brief:\n{p['brief']}")
+    return out
+
+
+# end 032 Task 4
 
 
 def _repo(engine: Any) -> str:
@@ -256,3 +297,56 @@ def weekly_digest(core: Core) -> str | None:
         )
     notices.post(core, message_id)
     return text
+
+
+# 032 Task 4
+def upgrade_digest(core: Core, now: Any = None) -> str | None:
+    """Friday's Upgrade digest (spec 2026-11-10-032 §7): once an ISO week,
+    on a Friday (UTC), when at least one proposal is `new`: one notice with
+    the ranked list, an `improve.upgrade` attention item. Its text, or None."""
+    from datetime import UTC
+
+    from switchboard import attention_store
+    from switchboard.attention import Event
+    from switchboard.improve.study import DIGEST_DAY
+
+    now = now or core.clock()
+    if now.astimezone(UTC).weekday() != DIGEST_DAY:
+        return None
+    key = UPGRADE_KEY + store.week_of(now)
+    if core.get_kv(key) is not None:
+        return None
+    rows = store.proposals(core.conn, state="new")
+    if not rows:
+        return None
+    lines = [f"Upgrade day: {len(rows)} proposals from the Research Scout."]
+    for i, r in enumerate(rows[:UPGRADE_TOP], 1):
+        ev = json.loads(r["evidence_json"] or "{}")
+        p, study = ev.get("proposal") or {}, ev.get("study") or {}
+        where = str(study.get("url") or "").removeprefix("https://")
+        where = where.removeprefix("github.com/")[:60]
+        title = " ".join(str(r["title"]).split())[:TITLE_MAX]
+        line = f"{i}. {stars(p.get('rating'))} {title}"
+        line += f" ({p.get('effort')}, {p.get('risk')} risk)"
+        lines.append(line + (f" - {where}" if where else ""))
+    if len(rows) > UPGRADE_TOP:
+        lines.append(f"…and {len(rows) - UPGRADE_TOP} more.")
+    lines.append("Open Settings → Improve to choose.")
+    text = "\n".join(lines)
+    with core.tx():
+        message_id = core._record_message_tx("core_to_user", "web", text, kind="notice")
+        core.conn.execute(
+            "INSERT INTO kv (key, value, updated_at) VALUES (?,?,?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, message_id, core.now()),
+        )
+        attention_store.record_tx(
+            core,
+            Event("improve.upgrade", f"upgrade:{key}", None, core.clock()),
+            message_id=message_id,
+        )
+    notices.post(core, message_id)
+    return text
+
+
+# end 032 Task 4

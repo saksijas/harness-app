@@ -485,6 +485,11 @@ sandbox:
 #   # "admits" (never a clean approve). Builders' "all tests pass" next to an
 #   # admitted failure too. At most 2 bounces per task; never a wake.
 #   admission_check: true
+#   # CC4: Core's review pipeline for composed reviews: triage into risk
+#   # buckets, a `checked` list per item, a same-session second pass over
+#   # the findings, a post-filter (confidence < 0.5 dropped, an unproven
+#   # Critical recorded as Important) and a forced third pass. Off until judged.
+#   pipeline: false
 # turn_end:
 #   # CC8: a build or plan turn that ends asking permission ("Shall I…?"),
 #   # with options and no choice, or an undone recommendation gets one Core
@@ -545,11 +550,19 @@ sandbox:
 # may cover offers Make this grant, applied only when you tap it.
 # improve:
 #   enabled: true
-#   max_usd_per_week: 5.0
+#   max_usd_per_week: 20.0   # 032: about 4-5 Research Scout studies
 #   asks_enabled: true
 #   asks_every_days: 1   # how often the check runs
 #   asks_days: 14        # the window it reads, 1..90
 #   asks_min_count: 3    # times a pattern must repeat, 2 or more
+#   # 032: the Research Scout studies similar projects Monday to Thursday on
+#   # spare quota and queues rated proposals; one Upgrade digest on Friday.
+#   study_enabled: true
+#   study_max_usd: 5.0         # one study's hard budget
+#   study_max_minutes: 45
+#   study_followup_days: 60    # a studied project is looked at again
+#   study_discover_max: 3      # GitHub discovery, repos queued a week
+#   study_queries: ["agent orchestrator coding agents", "coding agent web ui", "mcp server tooling"]
 #
 # --- Code graph (042) -----------------------------------------------------------
 # Claude builders and planners of a repo with `code_graph: true` (repos.yaml;

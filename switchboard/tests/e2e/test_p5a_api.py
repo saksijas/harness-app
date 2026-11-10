@@ -46,7 +46,7 @@ def test_improve_api(tmp_path, monkeypatch):
         assert len(by_id[script]["title"]) <= 80 and "\n" not in by_id[script]["title"]
         assert by_id[prompt]["needs_confirmation"] is True
         assert by_id[script]["needs_confirmation"] is False
-        assert page["spend"] == {"week_usd": 1.25, "cap_usd": 5.0}
+        assert page["spend"] == {"week_usd": 1.25, "cap_usd": 20.0}  # 032: was 5.0
         # asks Task 4: the asks check is a helper too
         assert {h["name"] for h in page["helpers"]} == {"miner", "scout", "ux", "asks"}
         w.record("1 read", sources=sorted({f["source"] for f in page["findings"]}),

@@ -46,6 +46,14 @@
           "claude-haiku-5-5"
         ],
         "step": "4 frugal"
+      },
+      {
+        "costs": {
+          "Big build": 4.5,
+          "Codex review": null,
+          "Peer 0": 1.0
+        },
+        "step": "5 board card costs"
       }
     ]
   }

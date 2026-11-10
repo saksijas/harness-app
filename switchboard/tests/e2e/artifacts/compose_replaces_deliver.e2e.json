@@ -433,6 +433,26 @@
       "workflow": "composed"
     }
   ],
+  "pr_fixup_pushes_without_a_plan": [
+    {
+      "elsewhere": "not pushed: no approved plan for task t1: call request_plan_approval and wait for the operator",
+      "open_pr": "this task continues PR #1 (adopted): no second PR; finish with that PR",
+      "step": "1 another branch and open_pr: refused, nothing audited"
+    },
+    {
+      "audit": [
+        "push_branch",
+        "finish"
+      ],
+      "finish": "finished: PR verified",
+      "prs": 1,
+      "step": "2 its PR's branch: pushed and finished with no plan, audited"
+    },
+    {
+      "result": "not pushed: no approved plan for task t2: call request_plan_approval and wait for the operator",
+      "step": "3 not a fix-up: refused without a plan"
+    }
+  ],
   "pr_fixup_refusals": [
     {
       "details": [

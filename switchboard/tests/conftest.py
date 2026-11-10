@@ -114,7 +114,12 @@ def pytest_configure(config: pytest.Config) -> None:
 
     worker = _worker_id(config)
     root = "/tmp" if Path("/tmp").is_dir() else None
-    world = Path(tempfile.mkdtemp(prefix=f"sbt-{worker}-", dir=root))
+    try:
+        world = Path(tempfile.mkdtemp(prefix=f"sbt-{worker}-", dir=root))
+    except PermissionError:  # an agent sandbox that only allows its own TMPDIR
+        # (an xdist worker's TMPDIR is its master's world: the master's own one)
+        root = os.environ.get("PYTEST_DEBUG_TEMPROOT")
+        world = Path(tempfile.mkdtemp(prefix=f"sbt-{worker}-", dir=root))
     home, tmp = world / "home", world / "tmp"
     tmp.mkdir()
     home.mkdir()

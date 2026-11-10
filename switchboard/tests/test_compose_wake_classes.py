@@ -145,7 +145,8 @@ def test_every_tool_in_exactly_one_class():
     # 034 Task 5, a deliberate change: record_gate_result after them
     # 052 Task 5, a deliberate change: the three crew tools after them
     # direct mode, a deliberate change: waive_plan after them
-    assert TOOL_NAMES[-25:-16] == (
+    # 032 Task 2, a deliberate change: queue_study after it
+    assert TOOL_NAMES[-26:-17] == (
         "ask_operator", "open_task", "linear_read", "open_pr", "finish",
         "spawn_agent", "message_agent", "stop_agent", "wait_for",
     )  # fmt: skip

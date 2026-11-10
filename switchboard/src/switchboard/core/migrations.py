@@ -1201,10 +1201,32 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 013 Task 1
+    # 032 Task 1: the Research Scout's study queue (sb/improve/study_store.py):
+    # one row per study of a project or page; a url is queued once while it
+    # waits or is studied.
+    (
+        44,
+        (
+            "CREATE TABLE improve_studies(id TEXT PRIMARY KEY,"
+            " url TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('repo','web')),"
+            " source TEXT NOT NULL"
+            " CHECK(source IN ('chat','discovery','followup')),"
+            " state TEXT NOT NULL"
+            " CHECK(state IN ('queued','studying','studied','failed')),"
+            " task_id TEXT REFERENCES tasks(id), sha TEXT, report TEXT,"
+            " prev_report TEXT, reason TEXT, created_at TEXT NOT NULL,"
+            " updated_at TEXT NOT NULL, started_at TEXT, studied_at TEXT)",
+            "CREATE UNIQUE INDEX improve_studies_open ON improve_studies(url)"
+            " WHERE state IN ('queued','studying')",
+            "CREATE INDEX improve_studies_state ON improve_studies(state, created_at)",
+            "CREATE INDEX improve_studies_task ON improve_studies(task_id)",
+        ),
+    ),
+    # end 032 Task 1
     # 073 Human QA: one row per ask of a composed task's tester (one open
     # `asked` row per task); compose/qa.py
     (
-        44,
+        45,
         (
             "CREATE TABLE compose_qa (id TEXT PRIMARY KEY,"
             " task_id TEXT NOT NULL REFERENCES tasks(id), slug TEXT NOT NULL,"

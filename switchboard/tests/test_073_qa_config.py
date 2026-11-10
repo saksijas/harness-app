@@ -1,5 +1,5 @@
 """073: `repos.yaml` `qa` (spec 2026-11-10-073-human-qa-design) and
-migration 44.
+migration 45.
 
 Ways it can fail: QA is on without a `qa` block; a `qa` without `github`
 loads; a tester with no login, a bad login or a name with markup loads;

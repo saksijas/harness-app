@@ -59,6 +59,7 @@ def review_body(
     round_: int,
     note: str | None = None,  # 038: "same-vendor review: …"
     admits: list[str] | None = None,  # 029 D5: a flagged approve
+    declined: list[tuple[str, str]] | None = None,  # 070: (kind, text)
 ) -> str:
     parts = [f"**Switchboard review, round {round_}**"]
     if note:
@@ -70,6 +71,9 @@ def review_body(
     lines += [f"delta #{f.n} at {(f.answer_sha or sha)[:7]} accepted" for f in accepted]
     if lines:
         parts.append("\n".join(lines))
+    if declined:  # 070: no `finding #n` line: crew would wait for its delta
+        parts.append("\n".join(f"process demand, not blocking: {k} — {one_line(t, 300)}"
+                               for k, t in declined))  # fmt: skip
     if admits:  # 029 D5: no verdict line crew could read as an approve
         parts.append("\n".join(f"admits: {one_line(a, 300)}" for a in admits))
         parts.append(f"{NOT_CLEAN}\n{MARK}review sha={sha} round={round_} -->")

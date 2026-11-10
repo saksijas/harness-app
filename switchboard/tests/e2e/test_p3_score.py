@@ -315,7 +315,8 @@ def test_three_fixture_tasks(tmp_path, monkeypatch):
         op = answers.EvalOperator(d.manager, answers.AnswerPolicy(None))
         title, brief = answers.brief_for(tasks["pass"])
         t, agent, wt = d.drive_composed(title, brief)
-        ask = {"task": t, "question": "Name it mul?", "options": ["mul", "multiply"]}
+        ask = {"task": t, "question": "Name it mul?", "options": ["mul", "multiply"],
+               "why": "taste", "recommendation": "mul"}  # fmt: skip
         [asked] = d.brain_wake(TASK_WAKE, t, [("ask_operator", ask)])
         assert not asked["is_error"], asked
         tended = d.call(op.tend_composed, t)

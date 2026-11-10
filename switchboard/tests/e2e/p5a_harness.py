@@ -133,6 +133,50 @@ class FakeLabelClient:
 # end P5a Task 4
 
 
+# 032 Task 3: the Research Scout's two boundaries
+class FakeCloner:
+    """The clone boundary (`study.GitCloner`): writes `files` (path -> text;
+    a value starting `symlink:` plants a symlink to the rest) into the dest
+    and returns `sha`, or raises `error`. `calls` keeps (url, dest)."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, str] = {"README.md": "# A project\n"}
+        self.sha = "a" * 40
+        self.error: BaseException | None = None
+        self.calls: list[tuple[str, Path]] = []
+
+    async def clone(self, url: str, dest: Path) -> str:
+        self.calls.append((url, dest))
+        if self.error is not None:
+            raise self.error
+        for rel, text in self.files.items():
+            path = dest / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if text.startswith("symlink:"):
+                path.symlink_to(text.removeprefix("symlink:"))
+            else:
+                path.write_text(text)
+        (dest / ".git").mkdir(exist_ok=True)
+        (dest / ".git" / "config").write_text("[core]\n")
+        return self.sha
+
+
+class FakeSearch:
+    """GitHub discovery's boundary (`study.GhSearch`): query -> html urls;
+    `queries` keeps what was asked."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, list[str]] = {}
+        self.queries: list[str] = []
+
+    async def __call__(self, query: str) -> list[str]:
+        self.queries.append(query)
+        return list(self.answers.get(query, []))
+
+
+# end 032 Task 3
+
+
 class ImproveWorld(M4RWorld):
     improve_enabled = True
 
@@ -148,6 +192,10 @@ class ImproveWorld(M4RWorld):
         self.ux_capturer = FakeCapturer()
         # end P5a Task 6
         self.label_client = FakeLabelClient(self.model)  # P5a Task 4
+        # 032 Task 3
+        self.cloner = FakeCloner()
+        self.search = FakeSearch()
+        # end 032 Task 3
 
     def script_model(self, source: str, answer: str | BaseException) -> None:
         self.model.script(source, answer)
@@ -178,6 +226,8 @@ class ImproveWorld(M4RWorld):
         jobs.ux_judge = self.ux_judge
         jobs.capturer = self.ux_capturer
         jobs.miner_roots = lambda: [self.transcripts_dir]
+        jobs.study_cloner = self.cloner  # 032 Task 3
+        jobs.study_search = self.search  # 032 Task 3
         return client
 
     def run_job(self, name: str) -> Any:

@@ -197,7 +197,7 @@ def test_waits_without_account_or_spare(tmp_path, monkeypatch):
         w.label_client.alias = "claude-a"
 
         # the weekly cap skips the call and says so
-        w.add_spend("scout", 5.0)
+        w.add_spend("scout", 20.0)  # 032: the cap is 20.00 (was 5.00)
         assert run(w) == 0 and w.model_calls == []
         assert last(w) == "skipped: weekly cap"
         w.record("2 weekly cap", result=last(w))

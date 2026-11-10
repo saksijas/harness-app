@@ -3,7 +3,8 @@
 An interrupt is what reached the operator as something to look at now:
 - every `attention_items` row the gate decided `interrupt`
   (`attention.decide`), except a reply to the operator's own message
-  (`chat.reply`) and a silent one (`pr.merged`);
+  (`chat.reply`) and a silent one (`pr.merged` rows from before 075, which
+  made a merged PR unread);
 - every operator-facing question, run or workflow (a question's item is
   written only when a channel posts it), except one the orchestrator still
   holds (orchestrator first, not escalated).

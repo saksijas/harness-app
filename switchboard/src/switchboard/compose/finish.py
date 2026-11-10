@@ -178,10 +178,11 @@ async def _finish_pr(
             auth, tip = await publish.checked_tip(
                 core, config, wake, task_id, repo, branch, action="finish"
             )
+            draft = None if config.settings.compose.finish_accepts_draft else False
             check = await pr_verify.verify_pr(
                 gh_reads.GhReads(auth, runner), repo_slug=str(repo.github),
                 branch=branch, head_sha=tip, pr_url=url, base=base,
-                draft=None if config.settings.compose.finish_accepts_draft else False,  # 067
+                draft=draft,  # 067
             )  # fmt: skip
             if not check.ok:
                 where = f" (PR {url})" if len(urls) > 1 else ""

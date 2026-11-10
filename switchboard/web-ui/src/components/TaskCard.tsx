@@ -110,6 +110,7 @@ export function TaskCard({
         return;
       }
       // end Orchestrator push_branch
+      if (a.action === "stop") toast("Stop sent"); // 075 Task 3: a Stop says it worked
       const key = a.item_key;
       if (!key || (a.action !== "snooze" && a.action !== "clear")) return;
       // a failed Undo says so (the item stays snoozed or cleared)
@@ -222,7 +223,7 @@ export function TaskCard({
       <p className="card-meta small muted">{cardMeta(card)}</p>
       {(showPrimary || menu.length > 0) && (
         <div className="card-actions">
-          {showPrimary && <Primary action={card.primary} onRun={() => run(card.primary)} handled={!!handlers[card.primary.action]} />}
+          {showPrimary && <Primary action={card.primary} onRun={() => run(card.primary)} handled={!!handlers[card.primary.action]} busy={act.isPending} />}
           {menu.length > 0 && <RowMenu label={`More actions for ${card.title}`} items={menu} />}
         </div>
       )}
@@ -248,7 +249,8 @@ export function TaskCard({
 
 /** The one primary action: a link where it goes somewhere, a button where it
  * does something here. */
-function Primary({ action, onRun, handled }: { action: CardAction; onRun: () => void; handled: boolean }) {
+// 075 Task 3: `busy` while the card's call runs (disabled, "Working…").
+function Primary({ action, onRun, handled, busy }: { action: CardAction; onRun: () => void; handled: boolean; busy: boolean }) {
   const cls = "button primary button-primary";
   if (!handled && action.action === "open_pr") {
     return action.href && isHttpsUrl(action.href) ? (
@@ -265,8 +267,8 @@ function Primary({ action, onRun, handled }: { action: CardAction; onRun: () => 
     );
   }
   return (
-    <button type="button" className={cls} onClick={onRun}>
-      {action.label}
+    <button type="button" className={cls} onClick={onRun} disabled={busy} aria-busy={busy || undefined}>
+      {busy ? "Working…" : action.label}
     </button>
   );
 }

@@ -12,6 +12,8 @@ Failure modes, written before the code (AGENTS.md):
    running run; Lift leaves crew drained;
 4. frugal does not change the judge's or a helper's model, or changes a
    builder's; the judge's call is not recorded with its tokens.
+5. (037) a board card shows no cost, leaves out its helper child's, or reads
+   a task with no price as $0.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -225,6 +227,25 @@ async def test_spend_world(w, fake):
     w.steps.append({"step": "4 frugal", "judge_models": fj.models,
                     "helper_model": helper_model,
                     "builder_model_unchanged": True})  # fmt: skip
+
+    # 5 (037) the board: each card's cost is its task's and its children's
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO run_usage(id, run_id, task_id, runtime, account, segment,"
+            " seq, input_tokens, output_tokens, cache_read_tokens,"
+            " cache_write_tokens, reasoning_tokens, cost_usd, cost_source,"
+            " raw_json, recorded_at) VALUES (?,?,?,'claude','claude-a','s',?,"
+            " 10,10,0,0,0,0.5,'reported','{}',?)",
+            (f"u{next(N)}", helper_run.id, child.id, next(N), core.now()),
+        )  # fmt: skip
+    board = client.get("/api/board?idle=true", headers=H).json()
+    cost = {c["title"]: c["cost_usd"] for col in board["columns"].values()
+            for c in col}  # fmt: skip
+    assert cost["Big build"] == 4.5
+    assert cost["Peer 0"] == 1.0
+    assert cost["Codex review"] is None
+    w.steps.append({"step": "5 board card costs", "costs": {
+        k: cost[k] for k in ("Big build", "Peer 0", "Codex review")}})  # fmt: skip
     write_world_artifact(
         SimpleNamespace(transcript=SimpleNamespace(steps=w.steps)), ARTIFACT, "spend"
     )

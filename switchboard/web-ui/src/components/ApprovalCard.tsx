@@ -194,6 +194,7 @@ export function ApprovalCard({ card, compact = false, keys = false }: { card: Ap
     <div className="approval-wrap" data-question-id={card.question_id} data-hotkey-safe={compact ? String(safe) : undefined}>
       <DecisionCard
         compact={row}
+        busy={busy} // 075 Task 3
         kind="grant"
         avatar={avatar}
         title={title}

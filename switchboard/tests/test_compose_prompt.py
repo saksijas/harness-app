@@ -55,7 +55,9 @@ REPOS = [
 # direct mode, a deliberate change: waive_plan in the tool list.
 # 059 agents unblock, a deliberate change: never pause for a concurrency cap
 # in the task-control rule.
-CHAT_PROMPT_SHA256 = "d00140ddeaef94911a93431612e53251fed63ad7c84ad99fa6addb385ff6a487"
+# 032 Task 2, a deliberate change: queue_study in the tool list and the study
+# rule after the crew rule.
+CHAT_PROMPT_SHA256 = "89f07d3d0365c1f8f6b58c3ced94d19c796bed08db05a031790a887262db3c56"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip

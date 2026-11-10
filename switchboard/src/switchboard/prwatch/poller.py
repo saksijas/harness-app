@@ -324,15 +324,16 @@ async def _ended(
             (pr.state, iso(now), iso(now), w.id),
         )
         store.stop_watch_tx(core.conn, w.id, reason, now)
-        message_id = notices.notify_once_tx(core, w.id, reason, _text(w, line), now=now)
-        # Pair Task 4: the PR ended: its task's items are over (the merged
-        # or closed notice itself stays open until Telegram has it)
+        # Pair Task 4: the PR ended: its task's items are over
         # stacked PRs: only once no other watch of the task is live
         if w.task_id is not None and not _other_live(core, w):
             from switchboard import attention_store
 
             attention_store.close_for_task_tx(core, w.task_id, f"pr {reason}")
         # end Pair Task 4
+        # 075 Task 1: the merged or closed notice is recorded after the close,
+        # so it stays open as the task's unread news until the operator looks
+        message_id = notices.notify_once_tx(core, w.id, reason, _text(w, line), now=now)
     notices.post(core, message_id)
     if merged:
         stopped = store.get_watch(core.conn, w.id)
