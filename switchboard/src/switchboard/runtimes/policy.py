@@ -293,6 +293,8 @@ _PLAIN = set(string.ascii_letters + string.digits + "._/:@%+,=- ")
 _UNSAFE_QUOTED = set("$`()!\\")
 DENY_WEB = "web tools are off for Switchboard workers (M4S)"  # M4S Task 5
 DENY_SCOUT = "Scout may only search the web and open pages (P5a)"  # P5a final
+# 032 Task 3: a Research Scout study run (RunSpec.study)
+DENY_STUDY = "a study may only read its own sandbox or open pages (032)"
 # P2c Task 3 fix round 1 (ruling R5)
 DENY_HELPER_EDIT = "this is a helper agent: it writes no files; answer in your message"
 DENY_HELPER_BASH = (
@@ -852,6 +854,7 @@ def decide(
     installed_read: frozenset[str] = frozenset(),
     code_graph: Path | None = None,  # 042 Task 3: RunSpec.code_graph
     agents_push: bool = False,  # agents push: RunSpec.agents_push
+    study: bool = False,  # 032 Task 3: RunSpec.study
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -899,6 +902,11 @@ def decide(
     (GH_SECRET) and the gh guard answers its lines (GH_READ, GH_WRITE: the
     runtime asks Core to confirm the write, RuntimeCallbacks.gh_write_check).
     """
+    # 032 Task 3: a study run, first: before skip permissions, full access,
+    # grants and yolo, so nothing widens it, and nothing is ever asked
+    if study:
+        return _study_rule(tool_name, tool_input, cwd, allowed_tools)
+    # end 032 Task 3
     # agents push: with the repo's agents_push, a composed build agent's
     # plain push of HEAD is Core's to perform (the runtime asks Core, which
     # runs push_composed's checks and scan); every other push stays denied
@@ -1241,6 +1249,53 @@ def _pair_outcome(
 
 
 # end Pair Task 7
+
+
+# 032 Task 3
+_STUDY_PATHS = {"Read": ("file_path",), "Glob": ("path",), "Grep": ("path",)}
+
+
+def _inside(value: Any, root: Path) -> bool:
+    """`value` (a path, relative to `root` or absolute) resolves, symlinks
+    followed, inside `root`."""
+    if not isinstance(value, str) or not value or "\x00" in value:
+        return False
+    if value.startswith("~"):
+        return False
+    path = Path(value) if os.path.isabs(value) else root / value
+    try:
+        return path.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _study_rule(
+    tool_name: str, tool_input: Any, cwd: Path, allowed_tools: tuple[str, ...]
+) -> Decision:
+    """A study run (spec 2026-11-10-032 §5.3): only its profile's tools;
+    a file tool's every path inside the sandbox (`cwd`); never an ask."""
+    if tool_name not in allowed_tools:
+        return Decision("deny", DENY_STUDY)
+    if tool_name in WEB_TOOLS:
+        return Decision("allow")
+    keys = _STUDY_PATHS.get(tool_name)
+    if keys is None or not isinstance(tool_input, dict):
+        return Decision("deny", DENY_STUDY)
+    if tool_name == "Read" and "file_path" not in tool_input:
+        return Decision("deny", DENY_STUDY)
+    for key in keys:
+        if key in tool_input and not _inside(tool_input[key], cwd):
+            return Decision("deny", DENY_STUDY)
+    for key in ("pattern", "glob"):  # a Glob pattern or Grep glob is a path too
+        value = tool_input.get(key) if tool_name != "Grep" or key == "glob" else None
+        if isinstance(value, str) and (
+            os.path.isabs(value) or value.startswith("~") or ".." in Path(value).parts
+        ):
+            return Decision("deny", DENY_STUDY)
+    return Decision("allow")
+
+
+# end 032 Task 3
 
 
 def _decide(

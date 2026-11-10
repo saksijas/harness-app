@@ -13,7 +13,7 @@ from datetime import datetime
 from switchboard.config import ImproveSettings
 from switchboard.core import account_state
 from switchboard.core.service import Core
-from switchboard.improve import scout, store
+from switchboard.improve import scout, store, study  # 032 Task 3: study
 from switchboard.jobs.spare_quota import delivery_waiting, window_open
 
 
@@ -49,6 +49,7 @@ def spare_reason(
         return "delivery waiting"
     spent = store.week_spend(core.conn, store.week_of(now))
     spent += scout.pending_scout_usage(core)  # a running Scout is not recorded yet
+    spent += study.pending_usage(core)  # 032 Task 3: nor a running study
     if spent + est > settings.max_usd_per_week:
         return "weekly cap"
     return None
