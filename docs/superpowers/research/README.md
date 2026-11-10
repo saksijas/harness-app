@@ -9,6 +9,8 @@ This directory tracks what the wider ecosystem is actually using, so Switchboard
 3. Every few reports, run the **digest** step from the prompt's last section. It merges reports into `radar.md`, a running list sorted by how strong the evidence is.
 4. Anything worth acting on becomes a follow-up in `../followups/`. Follow-up 003 (self-improvement) reads this directory as one of its inputs.
 
+The Research Scout (follow-up 032, HOW-IT-WORKS §4d) also writes here: each study's report arrives as a draft task that adds `reports/YYYY-MM-DD-<project>-study.md`, starting with a `**Source:** github.com/<owner>/<repo>` line. Keep that line in hand-written reports too: the Scout reads it to skip projects already studied and to follow them up later.
+
 ## Rules for reports
 
 - **Cite everything:** a URL plus the date you saw it. Write numbers as "stars 41.2k (2026-10-05)", never just "popular".

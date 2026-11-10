@@ -21,7 +21,7 @@ A study target is one row of a new table, `improve_studies` (migration 44). Noth
 
 "Already studied" = a row of the table in `studied`, or a report whose header names the repo. A link already queued or being studied is not queued twice (a partial unique index on the normalised url while `queued`/`studying`); `queue` reports `queued`, `already queued` or `refused: <why>` and a refusal writes nothing.
 
-Only `https://` links are accepted; a GitHub repo link is normalised to `https://github.com/<owner>/<repo>` (lower-case, no `.git`, no path). Anything else (a `javascript:`/`http:` link, a GitHub link that is not a repo, a link over 300 characters) is refused.
+Only `https://` links are accepted; a GitHub repo link (`github.com/<owner>/<repo>`, with or without `https://` and `.git`) is normalised to `https://github.com/<owner>/<repo>` in lower case. Any other https link, a GitHub page that is not a repo root included, is a web study. A `javascript:`/`http:` link or one over 300 characters is refused.
 
 ## 3. Cadence
 
@@ -57,7 +57,7 @@ The README's limits, one by one:
 
 ### 5.2 The sandbox and the clone
 
-`<state_dir>/improve/studies/<study id>/`:
+`<worktree_root>/_studies/<study id>/` (**Decision:** next to the worktrees and `_attachments`, so a server's worker user can read it; never inside a git worktree):
 - `project/`: `git clone --depth 1 --single-branch --no-tags` of the repo, with no global or system git config, `core.hooksPath=/dev/null`, `core.symlinks=false` (a planted symlink becomes a plain file), `protocol.allow=never` plus `protocol.https.allow=always`, `GIT_TERMINAL_PROMPT=0`, no credentials (public repos only), a 120 s timeout and a 200 MB size cap checked after the clone. The commit is recorded (`sha`), so evidence links are permanent.
 - `switchboard/`: copies of `HOW-IT-WORKS.md`, `docs/superpowers/followups/README.md` and at most 30 screenshots from `switchboard/web-ui/e2e/screens/`, from the Switchboard checkout (the same roots 5a Scout reads the roadmap from).
 - A follow-up also gets `previous-report.md`, its old report.

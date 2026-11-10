@@ -334,7 +334,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | shipped (#176 stack) | S | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | shipped (#176 stack) | S | none |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
-| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
+| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | built, PR pending (spec 2026-11-10-032) | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
 | [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | code shipped (#165); live checks pending the operator | M | Pair build |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
@@ -572,7 +572,7 @@ Brainstorm after Pair lands.
 
 ### 032 — Research Scout: weekly study of similar projects, rated proposals, Friday upgrade digest
 
-**Status:** idea (shaped with the operator, 2026-10-19). **Effort:** L. **Order:** after 031 (design B).
+**Status:** built, PR pending (shaped with the operator, 2026-10-19; spec `docs/superpowers/specs/2026-11-10-032-research-scout-design.md`, plan `docs/superpowers/plans/2026-11-10-032-research-scout.md`). Named follow-up **032a**: add the study roles to the Rule-of-Two probe (`security/probe.py`). **Effort:** L. **Order:** after 031 (design B).
 
 **Problem.** The operator finds similar projects (agentico, Orca, CAO, T3 Code) and asks for a study, a comparison and roadmap items by hand. A dedicated LLM should do that every week and queue rated proposals, so the end of the working week can be spent upgrading Switchboard.
 
