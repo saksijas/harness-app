@@ -1,0 +1,57 @@
+{
+  "worlds": {
+    "mixed": [
+      {
+        "findings": [
+          {
+            "answer_kind": "process",
+            "n": 1,
+            "source": "reviewer",
+            "state": "accepted"
+          },
+          {
+            "answer_kind": null,
+            "n": 2,
+            "source": "reviewer",
+            "state": "open"
+          }
+        ],
+        "step": "2 a demand next to a real finding: only the real one blocks",
+        "verdict": "verdict: changes at sha1"
+      }
+    ],
+    "off": [
+      {
+        "line": "t1 review: approve (070: 2 process demand(s) declined: split, spec)",
+        "step": "3 flag off: the notebook line counts it passed"
+      }
+    ],
+    "only": [
+      {
+        "findings": [
+          {
+            "answer_kind": "process",
+            "n": 1,
+            "source": "reviewer",
+            "state": "accepted"
+          },
+          {
+            "answer_kind": "process",
+            "n": 2,
+            "source": "reviewer",
+            "state": "accepted"
+          }
+        ],
+        "process_lines": [
+          "process demand, not blocking: split \u2014 Please split this PR into smaller PRs.",
+          "process demand, not blocking: spec \u2014 Add a spec for this before building it."
+        ],
+        "rounds": [
+          "approved"
+        ],
+        "step": "1 process demands only: posted as approve, nothing open",
+        "verdict": "verdict: approve at sha1"
+      }
+    ]
+  }
+}

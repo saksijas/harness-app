@@ -17,8 +17,10 @@ from switchboard.core import process_demands as pd
 
 DEMANDS = [
     ("Please split this PR into smaller PRs.", "split"),
-    ("This PR is too large to review; break it up into separate pull requests.",
-     "split"),
+    (
+        "This PR is too large to review; break it up into separate pull requests.",
+        "split",
+    ),
     ("Split the config change out into its own PR.", "split"),
     ("Add a spec for this before building it.", "spec"),
     ("There is no design doc for this change.", "spec"),
@@ -76,8 +78,11 @@ def test_passes_only_a_changes_verdict_of_demands_alone() -> None:
     assert pd.passes(critical) == ["spec"]  # severity does not matter
     for body in (
         {"kind": "changes", "findings": [f("Split this PR."), f("login() is wrong")]},
-        {"kind": "changes", "findings": [f("Split this PR.")],
-         "followups": [{"n": 1, "text": "still open"}]},
+        {
+            "kind": "changes",
+            "findings": [f("Split this PR.")],
+            "followups": [{"n": 1, "text": "still open"}],
+        },
         {"kind": "changes", "text": "login() never checks the password"},
         {"kind": "changes", "text": ""},
         {"kind": "approve", "findings": []},
@@ -88,4 +93,6 @@ def test_passes_only_a_changes_verdict_of_demands_alone() -> None:
 
 def test_the_notebook_line_names_the_kinds() -> None:
     line = pd.review_line("t_r", ["split", "spec", "split"])
-    assert line == "t_r review: approve (070: 3 process demand(s) declined: split, spec)"
+    assert (
+        line == "t_r review: approve (070: 3 process demand(s) declined: split, spec)"
+    )

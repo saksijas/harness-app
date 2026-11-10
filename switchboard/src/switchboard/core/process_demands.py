@@ -28,20 +28,29 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("split", re.compile(rf"\bsplit\b[^.;:]*\b{_PR}\b", re.I)),
     (
         "split",
-        re.compile(r"\b(?:break|carve)\s+(?:it|this|the\s+\w+|this\s+\w+)\s+"
-                   r"(?:up|apart)\b", re.I),  # fmt: skip
+        re.compile(
+            r"\b(?:break|carve)\s+(?:it|this|the\s+\w+|this\s+\w+)\s+"
+            r"(?:up|apart)\b",
+            re.I,
+        ),
     ),
     (
         "split",
-        re.compile(r"\b(?:smaller|separate|multiple|several|its\s+own)\s+"
-                   r"(?:prs?|pull\s+requests?)\b", re.I),  # fmt: skip
+        re.compile(
+            r"\b(?:smaller|separate|multiple|several|its\s+own)\s+"
+            r"(?:prs?|pull\s+requests?)\b",
+            re.I,
+        ),
     ),
     ("split", re.compile(r"\btoo\s+(?:large|big)\s+(?:to|for)\s+review\b", re.I)),
     (
         "spec",
-        re.compile(r"\b(?:add|write|draft|needs?|requires?|missing|lacks?|no|"
-                   rf"without)\s+(?:an?\s+|the\s+)?(?:\w+\s+)?{_SPEC}\b", re.I),
-    ),  # fmt: skip
+        re.compile(
+            r"\b(?:add|write|draft|needs?|requires?|missing|lacks?|no|"
+            rf"without)\s+(?:an?\s+|the\s+)?(?:\w+\s+)?{_SPEC}\b",
+            re.I,
+        ),
+    ),
     ("spec", re.compile(rf"\b{_SPEC}\s+(?:first|approval)\b", re.I)),
 )
 _DOCS = re.compile(r"\b(?:docs?|documentation|document\s+(?:this|it))\b", re.I)
