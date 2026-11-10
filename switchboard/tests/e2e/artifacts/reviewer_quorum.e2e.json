@@ -1,0 +1,26 @@
+{
+  "worlds": {
+    "quorum": [
+      {
+        "first": "t2",
+        "other": "t1",
+        "step": "1 two reviewers of one commit, one approved"
+      },
+      {
+        "state": "waiting",
+        "step": "2 overloaded: waiting, retry 1 due in 5 min"
+      },
+      {
+        "last": "t3",
+        "step": "3 asked again 3 times, 5 min apart, same commit"
+      },
+      {
+        "clean": [
+          "t1"
+        ],
+        "skipped": "t3",
+        "step": "4 the 4th answer: skipped, the other reviewer approved"
+      }
+    ]
+  }
+}
