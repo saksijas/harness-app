@@ -27,6 +27,7 @@ Ways it could fail (written before the code):
   message is lost.
 """
 
+import asyncio
 import json
 from datetime import timedelta
 
@@ -246,3 +247,80 @@ def test_orchestrator_failover(tmp_path, monkeypatch):
         w.write_artifact(ARTIFACT)
     finally:
         w.stop()
+
+
+# 013 Task 4: the orchestrator wakes itself at the reset
+RESET_ARTIFACT = "m4_orchestrator_reset_wake"
+
+
+def test_kept_compose_wake_runs_at_the_reset(tmp_path, monkeypatch):
+    """A composed task's wake whose turn ends on the only account's limit is
+    kept, and a timer armed for the account's reset re-submits it: the wake
+    runs then with no other event (it waited for an operator message).
+
+    Ways it could fail: no timer is armed (the wake waits for the next event);
+    the timer is armed for a wrong time (none, or not the cooldown's end); the
+    operator hears nothing or is told no account will come back; the wake is
+    dropped instead of kept, or runs twice."""
+    from switchboard.orchestrator.agent import WakeEvent
+
+    w = World(tmp_path, monkeypatch, accounts=("claude-a",))
+    w.start()
+    try:
+        orch = w.app.state.orchestrator
+        w.brain_script["limited"] = {"claude-a": "You've hit your session limit"}
+        event = WakeEvent(
+            "task_event", "task t_000000000000: agent wake", reason="agent_failed"
+        )
+        w.call(orch.submit, event)
+        w.wait(lambda: len(w.brain_prompts) == 1, "the limited turn")
+        w.wait(lambda: len(chat_lines(w)) == 1, "the outage message")
+        w.settle()
+        w.brain_script.pop("limited")
+        cooled = w.call(lambda: st.get_state(w.core, "claude-a"))
+        delay = w.call(
+            lambda: (
+                None
+                if orch._timer is None
+                else round(orch._timer.when() - asyncio.get_running_loop().time())
+            )
+        )
+        assert cooled.cooldown_kind == "session"
+        assert delay == 3601  # the 1 h session fallback, plus a second
+        w.record(
+            "1 limited on the only account: kept, a timer at the reset",
+            accounts=w.brain_accounts,
+            cooldown=[cooled.cooldown_kind, cooled.cooldown_until],
+            timer_seconds=delay,
+            chat=chat_lines(w),
+            kept=[e.text for e in orch._kept],
+        )
+
+        # 2. the clock and the loop pass the cooldown: the timer fires and
+        # the kept wake runs on claude-a, with no other event submitted
+        w.clock.advance(timedelta(hours=1, minutes=1))
+
+        def fire() -> None:
+            handle = orch._timer
+            callback = handle._callback  # what the loop runs at the reset
+            handle.cancel()
+            callback()
+
+        w.call(fire)
+        w.wait(lambda: len(w.brain_prompts) == 2, "the kept wake at the reset")
+        w.settle()
+        assert w.brain_accounts == ["claude-a", "claude-a"]
+        assert "agent wake" in w.brain_prompts[1] and orch._kept == []
+        w.record(
+            "2 at the reset: the kept wake runs once on claude-a",
+            accounts=w.brain_accounts,
+            ran="agent wake" in w.brain_prompts[1],
+            kept=len(orch._kept),
+            timer=orch._timer is not None,
+        )
+        w.write_artifact(RESET_ARTIFACT)
+    finally:
+        w.stop()
+
+
+# end 013 Task 4

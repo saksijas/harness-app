@@ -1,0 +1,29 @@
+[
+  {
+    "accounts": [
+      "claude-a"
+    ],
+    "chat": [
+      "No Claude account is ready for the orchestrator; the first is back at 10:00. Your messages are kept and handled then."
+    ],
+    "cooldown": [
+      "session",
+      "2026-10-05T10:00:00+00:00"
+    ],
+    "kept": [
+      "task t1: agent wake"
+    ],
+    "step": "1 limited on the only account: kept, a timer at the reset",
+    "timer_seconds": 3601
+  },
+  {
+    "accounts": [
+      "claude-a",
+      "claude-a"
+    ],
+    "kept": 0,
+    "ran": true,
+    "step": "2 at the reset: the kept wake runs once on claude-a",
+    "timer": false
+  }
+]
