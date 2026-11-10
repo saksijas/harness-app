@@ -156,25 +156,17 @@
       {
         "items": [
           {
-            "closed": 1,
-            "decision": "interrupt",
+            "closed": 0,
+            "decision": "unread",
             "event_kind": "pr.merged",
             "seeded": 0,
-            "sent": 1,
-            "silent": 1,
+            "sent": 0,
+            "silent": 0,
             "task_id": null
           }
         ],
-        "silent": [
-          true
-        ],
         "step": "merged",
-        "telegram": [
-          [
-            "PR #7 merged (octo/app); stopped watching it.",
-            "https://github.com/octo/app/pull/7"
-          ]
-        ],
+        "telegram": [],
         "watch": "pw1"
       }
     ],

@@ -65,7 +65,8 @@ def test_blocking_events_are_never_unread_or_dropped():
 def test_closed_task_drops_except_final_outcomes():
     assert decide(ev("pair.peer_message"), task(status="done"), T0) == Drop("closed")
     assert decide(ev("decision.asked"), task(status="cancelled"), T0) == Drop("closed")
-    assert isinstance(decide(ev("pr.merged"), task(status="done"), T0), Interrupt)
+    # 075 Task 1: a final outcome a closed task keeps is news, unread
+    assert isinstance(decide(ev("pr.merged"), task(status="done"), T0), Unread)
 
 
 def test_ready_item_for_merged_pr_drops():
@@ -89,11 +90,18 @@ def test_focus_holds_and_unknown_presence_sends():
     assert push_now(open_task(focused=False), T0) == "now"
 
 
-def test_silent_merged():
-    d = decide(ev("pr.merged"), open_task(), T0)
-    assert isinstance(d, Interrupt) and d.silent is True
+# 075 Task 1: Telegram only when the operator must act. A merged or closed
+# PR is news (the task's Feed and dot); a PR to merge still pushes, aloud.
+def test_ended_pr_is_unread_and_a_ready_pr_still_pushes():
+    for kind in ("pr.merged", "prwatch.closed"):
+        assert kind not in INTERRUPT_KINDS and kind in UNREAD_KINDS
+        assert isinstance(decide(ev(kind), open_task(), T0), Unread)
+        assert isinstance(decide(ev(kind), task(status="done"), T0), Unread)
     d = decide(ev("pr.ready"), open_task(), T0)
     assert isinstance(d, Interrupt) and d.silent is False
+
+
+# end 075 Task 1
 
 
 def test_seeded_non_blocking_is_dropped_for_every_kind():
@@ -142,9 +150,13 @@ def test_every_emitted_kind_is_classified():  # R9 guard
 
 
 # Pair Task 3
-def test_watch_notices_push_for_a_done_task_but_not_a_cancelled_one():
-    for kind in ("prwatch.closed", "prwatch.needs_operator"):
-        assert isinstance(decide(ev(kind), task(status="done"), T0), Interrupt)
+def test_watch_notices_reach_a_done_task_but_not_a_cancelled_one():
+    # 075 Task 1: a closed PR is unread news; a watch that needs you pushes
+    for kind, want in (
+        ("prwatch.closed", Unread),
+        ("prwatch.needs_operator", Interrupt),
+    ):
+        assert isinstance(decide(ev(kind), task(status="done"), T0), want)
         assert decide(ev(kind), task(status="cancelled"), T0) == Drop("closed")
 
 

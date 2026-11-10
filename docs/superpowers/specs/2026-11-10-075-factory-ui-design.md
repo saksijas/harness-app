@@ -40,6 +40,12 @@ merge).
 Feed line and its unread dot. The phone stays quiet, and they stop counting
 as interrupts per day. They are still `CLOSE_EXEMPT` / `DONE_EXEMPT`, so a
 finished task keeps them as unread news instead of dropping them.
+The PR watcher's PR-ended path (`prwatch/poller.py`) closed every item of
+the task (`close_for_task_tx`) after it recorded the notice, in the same
+transaction. That was fine for an unsent interrupt, which the close skips,
+but it would close the new unread item at once. The notice is now recorded
+after the close, in the same transaction, so it stays the task's unread news
+until the operator opens the task (`POST /api/tasks/{id}/ack`).
 
 **Kept as pushes, and why.** Questions, approvals, grants, proposals and
 `pr.ready` / `review.ready` all need a decision or a merge. `chat.reply`

@@ -120,6 +120,14 @@ UNREAD_KINDS = UNREAD_KINDS | {"check.inherited"}
 # card shows the hold): quiet lines, never a push
 UNREAD_KINDS = UNREAD_KINDS | {"spend.expensive", "spend.cap"}
 # end 056 Task 4
+# 075 Task 1: Telegram only when the operator must act. A merged PR and a PR
+# closed without a merge are news: the task's Feed line and unread dot, never
+# a push. A PR to merge (`pr.ready`) still pushes. A task-less notice stays an
+# interrupt: an unread item needs a task to show on.
+INTERRUPT_KINDS = INTERRUPT_KINDS - {"pr.merged", "prwatch.closed"}
+UNREAD_KINDS = UNREAD_KINDS | {"pr.merged", "prwatch.closed"}
+# end 075 Task 1
+# 075 Task 1: no new pr.merged item is an interrupt; kept for the old rows
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
 # Orchestrator push_branch: a push question closed because its task closed
