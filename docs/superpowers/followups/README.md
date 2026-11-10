@@ -20,7 +20,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 029 idea; 028 and 030 shipped |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030 shipped; CC4 building (held); 068–075 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -329,20 +329,20 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | ready | S to L | 008 (shipped) for W5 |
+| [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | shipped (#182) | S to L | 008 (shipped) for W5 |
 | [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | idea | M | 015 (checklist), 008 (shipped) to judge it |
-| [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | idea | S | none |
-| [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
+| [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | shipped (#176 stack) | S | none |
+| [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | shipped (#176 stack) | S | none |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
 | [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
-| [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | ready | M | Pair build |
+| [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | code shipped (#165); live checks pending the operator | M | Pair build |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
 | [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
 | [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | idea | S | Pair |
-| [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | idea | S | Pair |
-| [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | spec | S | 041 (shipped) |
-| [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
+| [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | shipped (#176) | S | Pair |
+| [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | shipped (#176 stack) | S | 041 (shipped) |
+| [013](#013--parallel-plan-execution) | Parallel plan execution | shipped (#176 stack) | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
@@ -839,7 +839,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 | [CC7](#cc7--capped-operator-memory) | Capped operator memory (**5b**) | idea | M | 008 (shipped) to judge it |
 | [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**; early slice built in 5a) | idea | M | 008 (shipped), CC3 |
 | [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice built in **5a**, rest **5b**) | idea | L | 001, 004, 008 (shipped), 009 |
-| [043](#043--budget-mode-frugal-normal-wild) | Budget mode: frugal, normal, wild (**5a**) | idea | S | CC2 (shipped) |
+| [043](#043--budget-mode-frugal-normal-wild) | Budget mode: frugal, normal, wild (**5a**) | shipped inside 056 (#171) | S | CC2 (shipped) |
 | [044](#044--wasted-token-attribution-in-the-miner) | Wasted-token attribution in the Miner (**5a**) | idea | S | CC3 mining (built) |
 | [045](#045--per-job-cost-detail-and-a-re-price-command) | Per-job cost detail and a re-price command | idea | M | none; with 037 |
 | [046](#046--bucket-hardening-stale-samples-settle-once-serial-starts) | Bucket hardening: stale samples, settle once, serial starts | idea | S | none |
