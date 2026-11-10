@@ -83,9 +83,10 @@ RANK = (
 SETTLE_S = 5
 CAP_CLEARED_EVENT = "compose.wake_cap_cleared"  # 057 D4: Continue
 # 068 Task 3: a build agent whose transcript stopped growing gets one nudge,
-# then the orchestrator is woken once (spec 2026-11-10-068 D3)
+# then the orchestrator is woken once (spec 2026-11-10-068 D3). Growth is
+# its own transcript rows (why.growth), never streamed output.
 QUIET_KIND = "compose.agent_quiet"
-NUDGED_EVENT = "compose.agent_nudged"  # on the task: agent_id, run_id, quiet_since
+NUDGED_EVENT = "compose.agent_nudged"  # agent_id, run_id, quiet_since, transcript_seq
 ESCALATED_EVENT = "compose.agent_escalated"  # on the task: agent_id, run_id, nudge
 NUDGE_TEXT = (
     "Core: your transcript has not grown for {m} minutes. Say in one line where"
@@ -758,22 +759,15 @@ class ComposeWaker:
 
     # 068 Task 3
     def _last_nudge(self, task_id: str, run_id: str) -> Any:
-        """The latest `compose.agent_nudged` of the run (id, at), or None."""
+        """The latest `compose.agent_nudged` of the run (id, at, the
+        transcript seq it was nudged at), or None."""
         return self.core.conn.execute(
-            "SELECT id, at FROM events WHERE subject_type = 'task'"
-            " AND subject_id = ? AND kind = ? AND json_extract(data_json,"
-            " '$.run_id') = ? ORDER BY id DESC LIMIT 1",
+            "SELECT id, at, json_extract(data_json, '$.transcript_seq') AS seq"
+            " FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = ? AND json_extract(data_json, '$.run_id') = ?"
+            " ORDER BY id DESC LIMIT 1",
             (task_id, NUDGED_EVENT, run_id),
         ).fetchone()
-
-    def _grown_since(self, run_id: str, event_id: int) -> bool:
-        """The run's transcript has a message or tool row after the event."""
-        row = self.core.conn.execute(
-            "SELECT 1 FROM events WHERE subject_type = 'run' AND subject_id = ?"
-            " AND kind IN ('run.message', 'run.tool') AND id > ? LIMIT 1",
-            (run_id, event_id),
-        ).fetchone()
-        return row is not None
 
     def _escalated(self, task_id: str, nudge_id: int) -> bool:
         row = self.core.conn.execute(
@@ -805,7 +799,8 @@ class ComposeWaker:
                 if self.held(q.task_id):
                     continue
                 last = self._last_nudge(q.task_id, q.run_id)
-                if last is None or self._grown_since(q.run_id, int(last["id"])):
+                # grown since the nudge: a newer row of its own (why.growth)
+                if last is None or q.seq > int(last["seq"] or 0):
                     await compose_agents.message(
                         self.engine.manager, self.core, q.agent_id,
                         NUDGE_TEXT.format(m=m), "queue",
@@ -814,6 +809,7 @@ class ComposeWaker:
                         self.core._event(
                             "task", q.task_id, NUDGED_EVENT, agent_id=q.agent_id,
                             run_id=q.run_id, quiet_since=q.since,
+                            transcript_seq=q.seq,
                         )  # fmt: skip
                         notebook.core_line_tx(
                             self.core,

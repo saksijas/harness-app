@@ -17,7 +17,8 @@ exist; nothing is stored. First match wins:
 
 `quiet_builders` (D3) lists the build agents whose transcript stopped
 growing: their run is `running`, waits for no limit reset, and its
-`last_activity_at` (the newest message or tool row) is older than
+newest own transcript row (`growth`: what it says, its tool calls and
+results; never streamed output or what it is told) is older than
 QUIET_MINUTES.
 
 Evidence is Core's words (ids, kinds, times, counts), never agent text.
@@ -170,18 +171,39 @@ def classify(core: Core, task_id: str) -> Why | None:
 # --- D3: quiet builders --------------------------------------------------------
 
 
+# The agent's own transcript rows (core/transcript.py): what it says and its
+# tool calls and results. `user` and `system` rows are what it is told (Core's
+# nudge among them), so they are never its growth.
+GROWTH_KINDS = ("assistant", "tool_use", "tool_result")
+
+
 @dataclass(frozen=True)
 class Quiet:
     agent_id: str
     task_id: str
     run_id: str
-    since: str  # the run's last_activity_at
+    since: str  # its newest growth row's time, else the run's start
+    seq: int  # that row's transcript seq (0: none yet)
+
+
+def growth(core: Core, run_id: str) -> tuple[int, str | None]:
+    """(seq, at) of the run's newest GROWTH_KINDS transcript row; (0, None)
+    when it has none."""
+    marks = ", ".join("?" for _ in GROWTH_KINDS)
+    row = core.conn.execute(
+        "SELECT seq, at FROM run_transcript WHERE run_id = ?"
+        f" AND kind IN ({marks}) ORDER BY seq DESC LIMIT 1",
+        (run_id, *GROWTH_KINDS),
+    ).fetchone()
+    return (0, None) if row is None else (int(row["seq"]), str(row["at"]))
 
 
 def quiet_builders(core: Core, now: datetime) -> list[Quiet]:
     """Every live build agent of an open composed task whose run is
     `running`, waits for no limit reset, and has not grown its transcript
-    for QUIET_MINUTES."""
+    (`growth`) for QUIET_MINUTES. Output a runtime streams without a
+    transcript row (a watch command printing) is not growth: it touches
+    `runs.last_activity_at` only, which is not read here."""
     from switchboard.core import run_recovery
 
     edge = now - timedelta(minutes=QUIET_MINUTES)
@@ -193,9 +215,11 @@ def quiet_builders(core: Core, now: datetime) -> list[Quiet]:
             run = core.get_run(a.run_id)
             if run.status != "running":
                 continue
-            if datetime.fromisoformat(run.last_activity_at) > edge:
+            seq, at = growth(core, run.id)
+            since = at or run.created_at
+            if datetime.fromisoformat(since) > edge:
                 continue
             if run_recovery.open_wait(core, run.id) is not None:
                 continue
-            out.append(Quiet(a.agent_id, c.task_id, run.id, run.last_activity_at))
+            out.append(Quiet(a.agent_id, c.task_id, run.id, since, seq))
     return out

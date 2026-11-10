@@ -56,12 +56,17 @@ as before: acting is a round.
 ### D3. One nudge, then escalation (`ComposeWaker.tick`)
 
 A composed build agent whose run is `running`, not waiting for a limit
-reset, with `last_activity_at` (the transcript's newest message or tool row)
-older than `QUIET_MINUTES` (45):
+reset, and whose own transcript (`run_transcript` rows of kind `assistant`,
+`tool_use` or `tool_result`) has no row newer than `QUIET_MINUTES` (45). Its
+run's start counts when it has none. `runs.last_activity_at` is not read:
+the runtimes touch it on every streamed chunk, so a watch command that prints
+would never look quiet. `user` and `system` rows are what the agent is told
+(Core's nudge among them), not its growth.
 
-- no nudge since that activity: Core queues one message to the agent
+- no nudge since its newest own row: Core queues one message to the agent
   (`NUDGE_TEXT`, through `compose.agents.message`), a notebook line and
-  `compose.agent_nudged` (`agent_id`, `run_id`, `quiet_since`);
+  `compose.agent_nudged` (`agent_id`, `run_id`, `quiet_since`,
+  `transcript_seq`: that newest row's seq);
 - nudged, and still no growth `QUIET_MINUTES` after the nudge: Core wakes
   the orchestrator once (`compose.agent_quiet`, a notebook line) and records
   `compose.agent_escalated`. Nothing more until the transcript grows again.

@@ -14,6 +14,8 @@ Failure modes, written down before the code:
 7. a quiet builder is nudged more than once in one quiet stretch, or the
    orchestrator is woken before the nudge had its time, or woken twice;
 8. a builder whose transcript grew again is escalated on its old nudge;
+8b. streamed output with no transcript row (a watch command printing)
+    counts as growth, so that builder is never nudged;
 9. over its budget a worker wake still spawns or messages agents; or the
    operator's own message is refused; or Raise cap does not lift it;
 10. the budget's buttons keep the old words (Extend, Stop);
@@ -164,9 +166,13 @@ def test_a_quiet_builder_is_nudged_once_then_escalated(w, a):
     waker = w.manager.compose_waker
     run_id = w.agent(builder).run_id
 
-    def tick(minutes: int) -> None:
-        # the waker's own tick only: the heartbeat is not what is tested
+    def tick(minutes: int, *, printing: bool = True) -> None:
+        # the waker's own tick only: the heartbeat is not what is tested.
+        # `printing`: a watch command streams output (the runtime's activity
+        # callback touches runs.last_activity_at) with no transcript row
         w.clock.advance(timedelta(minutes=minutes))
+        if printing:
+            w.call(w.manager.activity, run_id)
         w.call(waker.tick)
         w.settle()
 
@@ -196,9 +202,15 @@ def test_a_quiet_builder_is_nudged_once_then_escalated(w, a):
     tick(60)
     settle_orchestrator(w)
     assert (nudges(), quiet_wakes()) == (1, 1)  # nothing more
-    # the transcript grows, then goes quiet again: a fresh stretch
-    w.call(w.core.record_run_message, run_id, "still running the tests")
-    tick(46)
+    # streamed output never counted: the run's last activity is fresh
+    run = w.call(w.core.get_run, run_id)
+    assert run.last_activity_at == w.call(w.core.now)
+    # the transcript grows (the agent says something), then goes quiet
+    # again: a fresh stretch, nudged once more
+    w.call(w.manager.message, run_id, "still running the tests")
+    tick(40)
+    assert nudges() == 1
+    tick(6)
     assert nudges() == 2
     w.record(
         "quiet_builder",
