@@ -618,6 +618,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # no configuration
         "waive_plan",
         # end direct mode
+        # 032 Task 2, a deliberate change: a study queue row; no configuration
+        "queue_study",
+        # end 032 Task 2
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

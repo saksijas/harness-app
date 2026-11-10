@@ -12,7 +12,7 @@
       "scout"
     ],
     "spend": {
-      "cap_usd": 5.0,
+      "cap_usd": 20.0,
       "week_usd": 1.25
     },
     "step": "1 read",

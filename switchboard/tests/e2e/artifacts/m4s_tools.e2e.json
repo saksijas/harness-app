@@ -227,7 +227,8 @@
                 "mcp__switchboard__crew_drain",
                 "mcp__switchboard__crew_undrain",
                 "mcp__switchboard__crew_stop_all",
-                "mcp__switchboard__waive_plan"
+                "mcp__switchboard__waive_plan",
+                "mcp__switchboard__queue_study"
               ],
               "mcp_servers": [
                 "switchboard"

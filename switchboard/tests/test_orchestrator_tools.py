@@ -118,6 +118,10 @@ TOOL_NAMES = [
     # operator's message
     "waive_plan",
     # end direct mode
+    # 032 Task 2, a deliberate change: a link queued for the Research Scout on
+    # the operator's message
+    "queue_study",
+    # end 032 Task 2
 ]  # fmt: skip
 
 

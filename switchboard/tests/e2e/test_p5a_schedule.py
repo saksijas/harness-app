@@ -62,7 +62,7 @@ def test_spare_quota_and_weekly_cap(tmp_path, monkeypatch):
         w.record("2 a delivery waits: no model call", last="skipped: delivery waiting")
 
         # the cap: recorded spend, then only a running Scout's live cost
-        w.add_spend("ux", 4.99)
+        w.add_spend("ux", 19.99)  # 032: the cap is 20.00 (was 5.00)
         w.run_job("improve_miner")
         assert w.model_calls == [] and last(w) == "skipped: weekly cap"
         w.clear_spend()
@@ -71,10 +71,10 @@ def test_spare_quota_and_weekly_cap(tmp_path, monkeypatch):
         from switchboard.runtimes.base import UsageSample
 
         sample = UsageSample(
-            "s1", 1, "delta", input_tokens=1, output_tokens=1, cost_usd=4.99
+            "s1", 1, "delta", input_tokens=1, output_tokens=1, cost_usd=19.99
         )
         w.agents.report_usage(run, sample)
-        assert w.call(scout.pending_scout_usage, w.core) == 4.99
+        assert w.call(scout.pending_scout_usage, w.core) == 19.99
         ok, why = schedule.may_spend(w.core, w.config.settings.improve, "claude-a",
                                      0.05, now=w.clock())  # fmt: skip
         assert (ok, why) == (False, "weekly cap")  # unrecorded Scout spend counts
@@ -317,7 +317,7 @@ def test_scout_start_goes_through_the_shared_gate(tmp_path, monkeypatch):
     w.start()
     try:
         weekly(w, "claude-a", 10, 12 * H)
-        w.add_spend("ux", 4.5)
+        w.add_spend("ux", 19.5)  # 032: the cap is 20.00 (was 5.00)
         w.run_job("improve_scout")
         assert w.call(w.core.get_kv, scout.PENDING_KEY) is None
         assert w.runtimes["claude"].started == []
@@ -346,6 +346,7 @@ def test_default_config_registers_the_improve_jobs():
     assert set(runner._jobs) == {
         "improve_miner", "improve_scout", "improve_ux", "improve_bucket",
         "improve_asks",  # asks Task 2
+        "improve_study",  # 032 Task 3
     }  # fmt: skip
 
 

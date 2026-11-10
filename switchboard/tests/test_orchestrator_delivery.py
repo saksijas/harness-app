@@ -528,6 +528,9 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # direct mode, a deliberate change: refused too.
         "waive_plan": {"task": "t_000000000000"},
         # end direct mode
+        # 032 Task 2, a deliberate change: refused too.
+        "queue_study": {"url": "https://github.com/o/r"},
+        # end 032 Task 2
     }
 
 
