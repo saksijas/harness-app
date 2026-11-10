@@ -1392,6 +1392,12 @@ class ReviewSettings(BaseModel):
     # that admits a failure goes back to the same session once, then is
     # flagged "admits" (compose/admission_check.py)
     admission_check: bool = True
+    # CC4 Task 3 (spec 2026-11-10-cc4): Core's review pipeline for composed
+    # review agents: triage, the checked list, a second pass, the post-filter
+    # and a forced third pass (compose/review_pipeline.py). Off until 008
+    # judges it.
+    pipeline: bool = False
+    # end CC4 Task 3
 
 
 # end 055 Task 1

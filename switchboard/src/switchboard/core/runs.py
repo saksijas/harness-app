@@ -1065,6 +1065,11 @@ class RunManager:
 
         await review_docs.capture(self.core, self.config, agent.agent_id)
         # end 015
+        # CC4 Task 4: a review agent's triage, while the pipeline is on
+        from switchboard.compose import review_pipeline
+
+        await review_pipeline.capture(self.core, self.config, agent.agent_id)
+        # end CC4 Task 4
         if agent.capability == "build":
             fresh = not (root / repo.alias / task.id).exists()  # 059 agents unblock
             path, branch = await asyncio.to_thread(
