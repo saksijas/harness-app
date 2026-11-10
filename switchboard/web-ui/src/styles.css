@@ -2140,6 +2140,9 @@ table.accounts .nowrap,
 .conn-dot { position: fixed; top: calc(var(--safe-t) + 10px); right: 12px; width: 8px; height: 8px; border-radius: 50%; z-index: 30; }
 .conn-live { background: var(--success); } .conn-connecting { background: var(--attention); } .conn-offline { background: var(--danger); }
 .conn-banner { padding: var(--s2) var(--s4); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
+/* 075 Task 2 */
+.update-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s4); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
+/* end 075 Task 2 */
 @keyframes pulse { 50% { opacity: .35; } }
 /* end repolish Task 4 */
 /* repolish Task 10 */

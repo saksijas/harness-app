@@ -352,7 +352,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
 | [073](#073--human-qa-hand-off) | Human QA hand-off | idea | M | none |
 | [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | idea | S | 038 |
-| [075](#075--small-factory-ui-items) | Small Factory UI items | idea | S each | none |
+| [075](#075--small-factory-ui-items) | Small Factory UI items | building (a, b, d); 075c, 075d idea | S each | none |
 
 ---
 
@@ -415,6 +415,11 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 - Every server button shows that it works; slow calls run as tasks (`feat(ui)`).
 
 Not taken (jo-specific): the Slack freeze detector, Morning/WatchDawg error triage, the Russian-to-English translation.
+
+**Built (2026-11-10)**, spec [2026-11-10-075-factory-ui-design](../specs/2026-11-10-075-factory-ui-design.md): (a) the reload bar (`dist/version.json`, `web-ui/src/lib/newerBuild.tsx`); (b) `pr.merged` and `prwatch.closed` became unread, so Telegram gets only what needs the operator; (d) `DecisionCard` `busy` and the task card's pending primary.
+
+- **075c — Question deadlines and auto-answers.** idea, M. Left out of 075: Switchboard keeps one open question per task, so there is no topic to group by. A deadline with a default answer needs new durable state, a tick sweep with recovery, and Core answering in the operator's name (a risk call).
+- **075d — Slow calls run as tasks.** idea, M. Left out of 075 (d): a server-side job model for long calls, and a sweep of the mutation buttons outside the decision and task cards.
 
 ---
 

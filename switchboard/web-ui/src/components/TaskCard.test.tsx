@@ -5,6 +5,7 @@
 // dot missing.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Toaster } from "sonner"; // 075 Task 3
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Card } from "../api/types";
 import { cardMeta, stepLine, waitingLine } from "../lib/cards";
@@ -164,6 +165,66 @@ describe("TaskCard", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Deny push" }));
     await waitFor(() => expect(calls.map((c) => c.path)).toContain("/api/ci-gate/pc_1/deny"));
   });
+
+  // 075 Task 3: a server button shows that it works. Failure modes: the
+  // primary looks idle while its call runs (and a second tap sends again);
+  // what Core did is not said; a refused call hides why or stays disabled.
+  const PUSH_ITEM = "push_ci:pc_1"; // the push question's Inbox item id (not a credential)
+  const pushCard = (action: "allow_push" | "deny_push", label: string) =>
+    card({
+      state: "needs_you",
+      dot: "attention",
+      primary: { label, action, href: null, question_id: null, item_key: PUSH_ITEM },
+      menu: [],
+    });
+
+  it("the primary shows Working… while its call runs, then what Core did", async () => {
+    let answer: (r: Response) => void = () => {};
+    const calls = mockApi({
+      "POST /api/ci-gate/pc_1/deny": () => new Promise<Response>((done) => (answer = done)),
+    });
+    renderPage(
+      <>
+        <Toaster />
+        <TaskCard variant="board" card={pushCard("deny_push", "Deny push")} />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Deny push" }));
+    const busy = await screen.findByRole("button", { name: "Working…" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    await userEvent.click(busy);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    answer(json({ id: "pc_1", status: "denied", detail: "Not pushed: denied from the card" }));
+    expect(await screen.findByText("Not pushed: denied from the card")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deny push" })).toBeEnabled();
+  });
+
+  it("a refused primary says why in the card and can be pressed again", async () => {
+    mockApi({ "POST /api/ci-gate/pc_1/deny": () => json({ detail: "this push was already answered" }, 409) });
+    renderPage(<TaskCard variant="board" card={pushCard("deny_push", "Deny push")} />);
+    await userEvent.click(screen.getByRole("button", { name: "Deny push" }));
+    expect(await screen.findByText(/this push was already answered/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deny push" })).toBeEnabled();
+  });
+
+  it("a Stop from the menu says Stop sent", async () => {
+    mockApi({ "POST /api/runs/r_1/stop": () => json({ id: "r_1", status: "stopped" }) });
+    renderPage(
+      <>
+        <Toaster />
+        <TaskCard
+          variant="board"
+          card={card({ menu: [{ label: "Stop", action: "stop", href: "/runs/r_1", question_id: null, item_key: null }] })}
+        />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More actions for Add login" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Stop" }));
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Stop sent")).toBeInTheDocument();
+  });
+  // end 075 Task 3
 
   it("shows the step and cycle on a Deliver card", () => {
     show(card({ step: { label: "Build", cycle: 2 } }));

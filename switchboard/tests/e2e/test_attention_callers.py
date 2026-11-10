@@ -484,7 +484,10 @@ def test_answer_and_cancel_close_their_rows(tmp_path, monkeypatch):
         w.stop()
 
 
-def test_merge_closes_the_tasks_rows_and_still_sends_once(tmp_path, monkeypatch):
+# 075 Task 1: a merged PR is news, not a call to act. Ways it can fail: the
+# merge still reaches the phone (held, then sent when the operator leaves);
+# the news is lost from the app (no Feed line, no dot); it never closes.
+def test_merge_closes_the_tasks_rows_and_leaves_the_news_unread(tmp_path, monkeypatch):
     from tests.e2e.p2_harness import deliver_original  # 031 Task 14
 
     w = world(tmp_path, monkeypatch, orchestrator=False)
@@ -500,24 +503,26 @@ def test_merge_closes_the_tasks_rows_and_still_sends_once(tmp_path, monkeypatch)
         w.advance(5)
         w.poll()
         w.settle()
-        assert [t for t in texts(w)[before:] if "merged" in t] == []  # held
-        assert open_rows(w, tid) == ["pr.merged"]  # only the notice on its way
+        assert open_rows(w, tid) == ["pr.merged"]  # only the news, unread
         close_stream(w, body)
         w.settle()
-        merged = w.wait(
-            lambda: [m for m in w.telegram.sent[before:] if "merged" in m["text"]],
-            "the merged notice",
-        )
         w.tick(minutes=1)
-        merged = [m for m in w.telegram.sent[before:] if "merged" in m["text"]]
-        assert len(merged) == 1 and merged[0]["disable_notification"] is True
-        assert open_rows(w, tid) == []  # sent, then closed
-        w.record("merged: rows closed, notice sent once",
-                 telegram=[m["text"].splitlines()[0] for m in merged],
+        assert [t for t in texts(w)[before:] if "merged" in t] == []  # never pushed
+        assert task_row(w, tid)["unread"] is True
+        feed = w.api("GET", "/api/feed?limit=100").json()
+        [thread] = [t for t in feed["pinned"] + feed["threads"] if t["task_id"] == tid]
+        assert "pr_merged" in [e["kind"] for e in thread["entries"]]
+        assert w.api("POST", f"/api/tasks/{tid}/ack").status_code == 200
+        assert open_rows(w, tid) == []  # seen, then closed
+        w.record("merged: rows closed, the news unread, never sent",
+                 telegram=[t.splitlines()[0] for t in texts(w)[before:]],
                  open=open_rows(w, tid))  # fmt: skip
         write_world_artifact(w, ARTIFACT, "merge closes")
     finally:
         w.stop()
+
+
+# end 075 Task 1
 
 
 # --- 11. fix round 1: a done delivery's PR items; a daemon with no Telegram ------
@@ -559,8 +564,9 @@ def test_pr_ready_of_a_done_delivery_stays_open_until_the_merge(tmp_path, monkey
         assert task_row(w, tid)["task"]["status"] == "done"
         assert open_rows(w, tid) == ["pr.ready"]  # sent, still open
         merge_pr(w, f)
-        w.wait(lambda: [t for t in texts(w) if "merged" in t], "the merged notice")
-        assert open_rows(w, tid) == []  # the PR ended: closed
+        # 075 Task 1: the merge is unread news (never pushed); pr.ready closes
+        assert [t for t in texts(w) if "merged" in t] == []
+        assert open_rows(w, tid) == ["pr.merged"]  # the PR ended: pr.ready closed
         w.record("pr.ready open until the merge", open=open_rows(w, tid))
         write_world_artifact(w, ARTIFACT, "pr ready until merge")
     finally:
@@ -584,7 +590,7 @@ def test_without_telegram_a_merge_closes_the_tasks_rows(tmp_path, monkeypatch):
             " AND direction = 'core_to_user'"
         )
         assert [m["channel"] for m in merged] == ["web"]  # the control
-        assert open_rows(w, tid) == []
+        assert open_rows(w, tid) == ["pr.merged"]  # 075 Task 1: the news, unread
         w.record("no telegram: closed", open=open_rows(w, tid), notices=merged)
         write_world_artifact(w, ARTIFACT, "no telegram merge")
     finally:

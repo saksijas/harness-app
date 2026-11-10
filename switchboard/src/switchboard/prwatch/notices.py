@@ -85,8 +85,8 @@ _NEEDS_OPERATOR = frozenset({"parked", "comments", "checks_failed", "delta", "ne
 
 def watch_event(core: Core, watch_id: str, key: str) -> Event:
     """A watch condition as an attention event, under the watch's task:
-    merged (silent), closed and "needs the operator" interrupt; every other
-    condition (checks passed, no CI, the judge's "all addressed") is Unread.
+    "needs the operator" interrupts; every other condition (merged and closed,
+    075 Task 1; checks passed, no CI, the judge's "all addressed") is Unread.
     "Needs the operator": paused after failed reads, stopped at the
     deadline, and every notice that carries action buttons (new comments
     and failed checks: Send to builder; a delta draft and merge-next

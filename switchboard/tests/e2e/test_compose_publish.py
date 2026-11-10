@@ -32,8 +32,9 @@ Failure modes, written down before the code:
 8. an `answered` finish with agents still live; a worker-wake cancel around
    an open question; an operator cancel that leaves the question open, the
    agents live or the task open; a cancelled task that loses its plan;
-9. the happy path raises more (or other) interrupts than compose.plan_ready,
-   pr.ready and pr.merged, or leaves the task open;
+9. the happy path raises more (or other) interrupts than compose.plan_ready
+   and pr.ready (075 Task 1: the merge is unread news, never a push), or
+   leaves the task open;
 10. `GET /api/tasks/{id}/plan` misses the plan's path, commit, text,
     approval or audit rows, or answers for a task that is not composed;
 11. the manual `push_branch` changes (its two artifacts stay identical).
@@ -97,6 +98,16 @@ def push_call(t: str, agent: str, **extra: str) -> tuple[str, dict]:
 
 def kinds(w: ComposeWorld, t: str, *, open_only: bool = False) -> list[str]:
     return [i["event_kind"] for i in w.interrupts(t, open_only=open_only)]
+
+
+# 075 Task 1: the merged PR's item is unread news (the Feed and the task's dot)
+def merged_news(w: ComposeWorld, t: str) -> list[str]:
+    rows = w.rows(
+        "SELECT decision FROM attention_items WHERE task_id = ?"
+        " AND event_kind = 'pr.merged'",
+        t,
+    )
+    return [r["decision"] for r in rows]
 
 
 # --- Review Focus 1: no publish path without a matching plan --------------------------
@@ -332,7 +343,8 @@ def test_approved_plan_publishes_and_finishes(w):
     assert plan["text"] == PLAN and len(plan["commit"]) == 40 and plan["asks"] == []
     w.merge(pr)
     w.tick(seconds=60)
-    assert kinds(w, t) == ["compose.plan_ready", "pr.ready", "pr.merged"]
+    assert kinds(w, t) == ["compose.plan_ready", "pr.ready"]
+    assert merged_news(w, t) == ["unread"]  # 075 Task 1: news, never a push
     assert w.task(t)["status"] == "done"
     w.record(
         "1 a worker wake publishes an approved plan and finishes",
@@ -574,7 +586,8 @@ def test_answered_finish_needs_no_live_agent(w):
 def test_finish_pr_interrupted_after_its_write_completes_on_recovery(w):
     """The first agent stop fails after finish(pr) wrote its outcome: the
     task is left open with a live agent and no watch, until the daemon's
-    recovery completes it (one pr.ready, the watch, then pr.merged)."""
+    recovery completes it (one pr.ready, the watch, then the merge's unread
+    pr.merged, 075 Task 1)."""
     a = w.agents
     t, agent = approved_task(w, a)
     a.commit(agent, {"app/login.py": CODE})
@@ -605,7 +618,8 @@ def test_finish_pr_interrupted_after_its_write_completes_on_recovery(w):
     assert watches == [{"task_id": t, "origin": "delivery", "number": pr["number"]}]
     w.merge(pr)
     w.tick(seconds=60)
-    assert kinds(w, t) == ["compose.plan_ready", "pr.ready", "pr.merged"]
+    assert kinds(w, t) == ["compose.plan_ready", "pr.ready"]
+    assert merged_news(w, t) == ["unread"]  # 075 Task 1: news, never a push
 
 
 def test_finish_answered_interrupted_after_its_write_completes_on_recovery(w):

@@ -11,6 +11,8 @@ Failure modes pinned here:
    reach the phone; hashed assets are not cached at all.
 5. `/` keeps showing the M1 inbox after the dashboard is built, or the M1
    pages disappear (the phone fallback).
+6. (075 Task 2) The build id file (version.json) is cached or answered with
+   the shell, so an open page never learns that a newer build is deployed.
 """
 
 import pytest
@@ -30,6 +32,7 @@ def dist(tmp_path):
     (root / "assets" / "index-abc123.js").write_text("console.log(1)")
     (root / "sw.js").write_text("self.addEventListener('fetch', () => {})")
     (root / "manifest.webmanifest").write_text("{}")
+    (root / "version.json").write_text('{"build": "b1"}\n')  # 075 Task 2
     (tmp_path / "secret.txt").write_text("database password")
     (root / "leak.txt").symlink_to(tmp_path / "secret.txt")
     return root
@@ -90,6 +93,12 @@ def test_cache_headers(config, dist):
     asset = client.get("/app/assets/index-abc123.js", headers=H)
     assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
     assert client.get("/app/sw.js", headers=H).headers["cache-control"] == "no-cache"
+    # 075 Task 2: the open page reads the deployed build's id every time
+    version = client.get("/app/version.json", headers=H)
+    assert version.headers["cache-control"] == "no-cache"
+    assert version.json() == {"build": "b1"}
+    assert client.get("/app/version.json").status_code == 403
+    # end 075 Task 2
     bare = client.get("/app", headers=H, follow_redirects=False)
     assert bare.status_code == 308 and bare.headers["location"] == "/app/"
     manager.core.conn.close()

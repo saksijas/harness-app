@@ -386,7 +386,7 @@ also the task's `pr_url`/`pr_number`, which the intake write-back and agents' ow
 access read. **`finish {task, outcome, pr_url?, pr_urls?}`** ends the task: `pr` verifies
 the PR (the task's branch at its pushed tip, not a draft, not a fork, no second PR), raises
 **PR ready** (one interrupt), closes the task `done`, stops its agents and watches the PR,
-which later raises **PR merged**. A task with a stack passes `pr_urls`, exactly its stack
+which later raises **PR merged** (<!-- 075 Task 1 -->unread news on the task, never a push<!-- end 075 Task 1 -->). A task with a stack passes `pr_urls`, exactly its stack
 bottom first: each PR is verified so at its own head and its recorded base, one notice
 lists them, and each is watched. `answered` closes it `done` with a quiet Feed line, and
 is refused while an agent is live; `cancelled` stops the agents and cancels the task.
@@ -1293,7 +1293,7 @@ Every task page, and the agent view of a run, starts with a card that says what 
 `switchboard gate [--json]` prints the same view on the host (read-only).
 
 **Interrupts per day** (`core/interrupts.py`) counts, from Core's own rows:
-- the attention gate's `interrupt` items, without `chat.reply` (a reply to you) and silent ones (`pr.merged`);
+- the attention gate's `interrupt` items, without `chat.reply` (a reply to you) and silent ones (older `pr.merged` rows; since 075 a merged PR is unread);
 - every operator-facing question, run or workflow, without one the orchestrator still holds.
 
 Each is counted once by its gate key, on the UTC day it was first recorded. This is the eval metric `interrupts`, per day. The target is 5 or fewer a day.
@@ -1687,9 +1687,8 @@ Records live in `attention_items` (keyed by a unique event key, so a repeat is o
   - grant and helper proposals;
   - a reply to your own message or tap (`chat.reply`, also every command answer);
   - Core notices (`core.notice`: account health, the orchestrator's warnings, GitHub issue intake, and any recorded row handed over without an item, which is logged);
-  - a merged PR, sent **silently** (no sound);
-  - a closed PR, or a watch that needs you (paused after failed reads, or past its deadline).
-- **What is now web only (Unread):** the orchestrator's text from any wake other than your message (`chat.relay`), waiting for capacity, and the PR watcher's other notices (comments, checks, the judge, drafts). A closed task's notice is dropped.
+  - a watch that needs you (paused after failed reads, or past its deadline).
+- **What is now web only (Unread):** the orchestrator's text from any wake other than your message (`chat.relay`), waiting for capacity, and the PR watcher's other notices (comments, checks, the judge, drafts). <!-- 075 Task 1 -->A merged PR (`pr.merged`) and a PR closed without a merge (`prwatch.closed`) are news, not a call to act: a Feed line and the task's unread dot, never a push, even on a finished task. A notice with no task (`core.notice`, `advice.change`) stays a push, because an unread item needs a task to show on.<!-- end 075 Task 1 --> A closed task's notice is dropped.
 - **Held, then merged.** A held interrupt waits per task. The channel checks it again when the 30-second burst ends (a timer, and the daemon's tick as a backstop), and when you leave the task. Everything it held then goes out as one message: the texts joined by a blank line, with the newest one's buttons. A text whose question was answered meanwhile is left out.
 - **Focus.** Each dashboard event stream starts with an `event: hello` frame carrying its `stream_id`. The page reports what it shows with `POST /api/focus {"stream_id", "task_id"}` (404 for a stream that is not live). When a stream moves to another task or closes, the tasks nobody looks at any more are released. The daemon has one `Presence`, bound to Core, and every gate call decides with it. <!-- Pair Task 17 --> The dashboard reports it from the app shell (`web-ui/src/lib/focus.ts`): on every route change the task of `/tasks/<id>` (and its plan and report pages), otherwise none; a hidden tab reports none and a visible one reports its task again; each new stream (after a reconnect) reports again under its new id. So a plan approval for the task you have open waits on Telegram, and is sent once when you leave it or close the tab (`web-ui/e2e/look-home.spec.ts`). <!-- end Pair Task 17 -->
 - **Restarts (R8).** An interrupt decided live but never sent (held, or still in the in-memory outbox) is sent once by `resend_undelivered`. A pending question no gate has seen is recorded **seeded**: shown, never pushed. A message Telegram rejects for good is not tried again.

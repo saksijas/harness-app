@@ -55,10 +55,8 @@
     "merge closes": [
       {
         "open": [],
-        "step": "merged: rows closed, notice sent once",
-        "telegram": [
-          "PR #1 merged (Queue answers 409); stopped watching it."
-        ]
+        "step": "merged: rows closed, the news unread, never sent",
+        "telegram": []
       }
     ],
     "no echo": [
@@ -77,7 +75,9 @@
             "channel": "web"
           }
         ],
-        "open": [],
+        "open": [
+          "pr.merged"
+        ],
         "step": "no telegram: closed"
       }
     ],
@@ -101,7 +101,9 @@
     ],
     "pr ready until merge": [
       {
-        "open": [],
+        "open": [
+          "pr.merged"
+        ],
         "step": "pr.ready open until the merge"
       }
     ],
