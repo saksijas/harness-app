@@ -62,3 +62,27 @@ test("each waiting write is a card with Allow and Deny, as text", async () => {
   expect(calls).toContainEqual({ method: "POST", path: "/api/connector-approvals/ca_1/allow", body: undefined });
   expect(calls).toContainEqual({ method: "POST", path: "/api/connector-approvals/ca_2/deny", body: undefined });
 });
+
+// 075 Task 3: a tap in flight shows Sending… and a second tap sends nothing;
+// a refusal says why and the buttons come back.
+test("a tap in flight disables Allow and Deny; a failure re-enables them", async () => {
+  let answer: (r: Response) => void = () => {};
+  const calls = mockApi({
+    "GET /api/connector-approvals": () => json({ pending: [approval("ca_1")], timeout_seconds: 300 }),
+    "POST /api/connector-approvals/ca_1/allow": () => new Promise<Response>((done) => (answer = done)),
+  });
+  renderPage(<ConnectorApprovalCards />);
+  const region = await screen.findByRole("region", { name: /connector writes/i });
+  const allow = within(region).getByRole("button", { name: "Allow" });
+  fireEvent.click(allow);
+  await waitFor(() => expect(allow).toBeDisabled());
+  expect(within(region).getByRole("button", { name: "Deny" })).toBeDisabled();
+  expect(within(region).getByRole("status")).toHaveTextContent("Sending…");
+  fireEvent.click(allow);
+  fireEvent.click(within(region).getByRole("button", { name: "Deny" }));
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  answer(json({ detail: "this write timed out" }, 409));
+  expect(await within(region).findByText(/this write timed out/)).toBeInTheDocument();
+  expect(allow).toBeEnabled();
+});
+// end 075 Task 3

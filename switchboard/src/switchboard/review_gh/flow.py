@@ -27,7 +27,7 @@ from typing import Any
 
 from switchboard.compose import agents, notebook, questions, records
 from switchboard.config import Config
-from switchboard.core import knobs
+from switchboard.core import knobs, process_demands
 from switchboard.core.github import GitHubAuth, GitHubError, Runner, github_auth
 from switchboard.core.service import Core
 from switchboard.prwatch import gh_reads
@@ -136,6 +136,26 @@ def reviewed_head(core: Core, config: Config, agent: records.Agent) -> str | Non
 # end 069 Task 2
 
 
+# 070 (spec 2026-11-10-070 D2, D3): one check for both review gates
+def process_pass(core: Core, task_id: str, body: dict[str, Any]) -> list[str]:
+    """The demands' kinds when `body` passes as process demands only
+    (core/process_demands.passes) and, with the conversation on, it leaves
+    no earlier finding open (each one in `accept`); else []."""
+    kinds = process_demands.passes(body)
+    b = _BINDINGS.get(core)
+    if not kinds or b is None or not on(b.config):
+        return kinds
+    pr = _pr(core, b.config, task_id)
+    if pr is None:
+        return kinds
+    want = set(body.get("accept") or [])
+    still = store.findings(core.conn, pr.slug, pr.number, open_only=True)
+    return [] if any(f.n not in want for f in still) else kinds
+
+
+# end 070
+
+
 async def on_verdict(
     core: Core, agent: records.Agent, body: dict[str, Any],
     admits: list[str] | None = None,
@@ -174,6 +194,11 @@ async def _post(
     if store.round_at(conn, slug, number, sha) is not None:
         return f" Already posted on PR #{number} at {sha[:7]}: nothing posted."
     verdict = "approve" if body.get("kind") == "approve" else "changes"
+    # 070 D3: process demands only (nothing real left open) count as passed
+    if verdict == "changes" and process_pass(core, agent.task_id, body):
+        verdict = "approve"
+    demands, real = process_demands.split(list(body.get("findings") or []))
+    # end 070
     round_ = (last.round + 1) if last is not None else 1
     # follow-ups first: those findings stay open
     ups = {u["n"]: u["text"] for u in body.get("followups") or []}
@@ -215,8 +240,21 @@ async def _post(
         accepted.append(f)
     # new findings
     fresh: list[Finding] = []
+    declined: list[tuple[str, str]] = []  # 070 D3: (kind, text)
     with core.tx():
-        for item in body.get("findings") or []:
+        # 070 D3: a process demand is stored declined, never open or inline
+        for item, d in demands:
+            store.add_finding_tx(
+                core, slug=slug, number=number, n=store.next_n(conn, slug, number),
+                task_id=agent.task_id, source="reviewer",
+                severity=item["severity"], path=item.get("path"),
+                line=item.get("line"), text=item["text"], round=round_,
+                state="accepted", answer_kind="process",
+                answer_text=process_demands.reason(d),
+            )  # fmt: skip
+            declined.append((d.kind, item["text"]))
+        # end 070
+        for item in real:
             fresh.append(
                 store.add_finding_tx(
                     core, slug=slug, number=number, n=store.next_n(conn, slug, number),
@@ -234,6 +272,7 @@ async def _post(
         str(body.get("text") or ""), open_now, accepted, verdict, sha, round_,
         note=review_fallback.note(core, agent.agent_id),
         admits=admits if verdict == "approve" else None,
+        declined=declined,  # 070 D3
     )  # fmt: skip
     inline = [
         {"path": f.path, "line": f.line, "body": text.inline_body(f)}
@@ -283,7 +322,8 @@ async def _post(
             core, agent.task_id,
             f"PR #{number} review round {round_}: verdict {verdict}"
             f"{' (admits a failure)' if flagged else ''} at {sha[:7]},"
-            f" {len(open_now)} open finding(s), {len(accepted)} accepted",
+            f" {len(open_now)} open finding(s), {len(accepted)} accepted"
+            + (f", {len(declined)} process demand(s) declined" if declined else ""),
         )  # fmt: skip
     # review-outcome learning Task 2 (spec D3): the conversation ended
     ended = "flagged" if flagged else state if state in ("approved", "capped") else None
@@ -293,7 +333,10 @@ async def _post(
         await learn.record_quietly(core, b.config, slug, number, ended)
     # end review-outcome learning Task 2
     await _after(b, auth, core, rnd, pr)
-    return f" Core posted it on PR #{number} (round {round_}, {verdict} at {sha[:7]})."
+    said = f" Core posted it on PR #{number} (round {round_}, {verdict} at {sha[:7]})."
+    if declined:  # 070 D3
+        said += f" {len(declined)} process demand(s) declined (070): never blocking."
+    return said
 
 
 async def _after(

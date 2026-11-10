@@ -199,8 +199,19 @@ class RunSpec:
     # AGENT_PUSH). Never any other run's, however the spec was built.
     agents_push: bool = False
     # end agents push
+    # 032 Task 3: a Research Scout study run (sb/improve/study.py): its tools
+    # are its profile only and every path stays in its sandbox (`cwd`);
+    # policy.decide checks this before any rule that could widen it.
+    study: bool = False
+    # end 032 Task 3
 
     def __post_init__(self) -> None:
+        # 032 Task 3: nothing widens a study run
+        if self.study:
+            for name in ("skip_permissions", "full_access", "yolo", "agents_push"):
+                object.__setattr__(self, name, False)
+            object.__setattr__(self, "gh", None)
+        # end 032 Task 3
         # agents push
         if self.agents_push and not (
             self.compose_child and self.capability == "build" and not self.helper

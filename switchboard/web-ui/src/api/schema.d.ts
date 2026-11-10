@@ -1037,6 +1037,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/improve/studies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue Study */
+        post: operations["queue_study_api_improve_studies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/inbox": {
         parameters: {
             query?: never;
@@ -4255,6 +4272,7 @@ export interface components {
             /** Needs Confirmation */
             needs_confirmation: boolean;
             offer?: components["schemas"]["IdeaOfferOut"] | null;
+            proposal?: components["schemas"]["ProposalOut"] | null;
             /** Source */
             source: string;
             /** State */
@@ -4839,6 +4857,11 @@ export interface components {
             /** Helpers */
             helpers: components["schemas"]["ImproveHelperOut"][];
             spend: components["schemas"]["SpendOut"];
+            /**
+             * Studies
+             * @default []
+             */
+            studies: components["schemas"]["StudyOut"][];
         };
         /** InboxItemOut */
         InboxItemOut: {
@@ -6140,6 +6163,29 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** ProposalOut */
+        ProposalOut: {
+            /** Brief */
+            brief: string;
+            /** Effort */
+            effort: string;
+            /** Fit */
+            fit: string;
+            /** Lands */
+            lands: string;
+            /** Links */
+            links: string[];
+            /** Rating */
+            rating: number;
+            /** Risk */
+            risk: string;
+            /** Study Url */
+            study_url: string | null;
+            /** Value */
+            value: string;
+            /** Why */
+            why: string;
+        };
         /** PublicationOpOut */
         PublicationOpOut: {
             /** Attempts */
@@ -7384,6 +7430,46 @@ export interface components {
             /** Usual Seconds */
             usual_seconds: number | null;
         };
+        /** StudyIn */
+        StudyIn: {
+            /** Url */
+            url: string;
+        };
+        /** StudyOut */
+        StudyOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string | null;
+            /** Report */
+            report: string | null;
+            /** Source */
+            source: string;
+            /** State */
+            state: string;
+            /** Studied At */
+            studied_at: string | null;
+            /** Url */
+            url: string;
+        };
+        /** StudyQueuedOut */
+        StudyQueuedOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Queued */
+            queued: boolean;
+            /** Url */
+            url: string;
+        };
         /** TakeOverOut */
         TakeOverOut: {
             /** By */
@@ -7420,6 +7506,8 @@ export interface components {
             branch: string | null;
             /** Children */
             children: components["schemas"]["CardChildOut"][];
+            /** Cost Usd */
+            cost_usd?: number | null;
             /**
              * Declines
              * @default []
@@ -10340,6 +10428,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    queue_study_api_improve_studies_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyQueuedOut"];
+                };
+            };
+            /** @description not a link the Research Scout studies */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

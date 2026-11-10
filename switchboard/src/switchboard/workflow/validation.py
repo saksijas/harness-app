@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from switchboard.activity import redact
+from switchboard.activity import REDACT_CAP, redact
 from switchboard.config import (  # fullaccess: repo_full_access, SECRET_ENVS
     SECRET_ENVS,
     Config,
@@ -821,7 +821,9 @@ def _tail_text(tail: bytes, truncated: bool) -> str:
 # session reads these dirs: orchestrator/policy.operator_read_roots).
 _KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 _KEY_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
-REDACT_HOLD = 1024 * 1024  # a line longer than this is redacted in pieces
+# a line longer than this is redacted in pieces; never more than redact()
+# keeps (main green: #126 drops what is past REDACT_CAP)
+REDACT_HOLD = REDACT_CAP
 
 
 class _RedactingLog:
@@ -841,12 +843,31 @@ class _RedactingLog:
         if cut < 0:
             cut = len(self.pending) - 1
         done, self.pending = self.pending[: cut + 1], self.pending[cut + 1 :]
-        self._write(done.decode("utf-8", errors="replace"))
+        self._write_pieces(done)
 
     def close(self) -> None:
         if self.pending:
-            self._write(self.pending.decode("utf-8", errors="replace"))
+            self._write_pieces(self.pending)
             self.pending = b""
+
+    # main green: redact() keeps at most REDACT_CAP bytes of what it is given
+    def _write_pieces(self, data: bytes) -> None:
+        """`data` written in pieces of at most REDACT_HOLD bytes: whole lines
+        when one fits, else cut on a UTF-8 character boundary."""
+        while data:
+            piece = data[:REDACT_HOLD]
+            if len(data) > REDACT_HOLD:
+                if (nl := piece.rfind(b"\n")) >= 0:
+                    piece = piece[: nl + 1]
+                else:
+                    end = len(piece)
+                    while end > 1 and data[end] & 0xC0 == 0x80:
+                        end -= 1
+                    piece = piece[:end]
+            data = data[len(piece) :]
+            self._write(piece.decode("utf-8", errors="replace"))
+
+    # end main green
 
     def _write(self, text: str) -> None:
         if self.in_key:

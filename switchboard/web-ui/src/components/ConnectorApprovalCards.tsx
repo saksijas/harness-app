@@ -9,11 +9,17 @@ import { ErrorNotice } from "./Notice";
 
 function ConnectorCard({ approval }: { approval: ConnectorApproval }) {
   const answer = useConnectorAnswer();
-  const send = (allow: boolean) => answer.mutate({ id: approval.id, allow });
+  // 075 Task 3: one answer at a time; after a success nothing more is sent
+  // until the refetch drops the card (as ApprovalCard)
+  const busy = answer.isPending || answer.isSuccess;
+  const send = (allow: boolean) => {
+    if (!busy) answer.mutate({ id: approval.id, allow });
+  };
   return (
     <div className="approval-wrap" data-connector-approval-id={approval.id}>
       <DecisionCard
         kind="grant"
+        busy={busy} // 075 Task 3
         avatar={{ role: null, status: "needs_you" }}
         title={`The orchestrator wants to write to ${approval.connector}`}
         body={

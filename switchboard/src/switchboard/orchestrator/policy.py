@@ -214,6 +214,11 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | set(CREW_TOOLS)
 TOOL_NAMES = (*TOOL_NAMES, "waive_plan")
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"waive_plan"}
 # end direct mode
+# 032 Task 2: a link the operator drops in chat, queued for the Research
+# Scout (a queue row only: it starts nothing; a worker's text never queues).
+TOOL_NAMES = (*TOOL_NAMES, "queue_study")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"queue_study"}
+# end 032 Task 2
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
@@ -357,6 +362,9 @@ NOT_OPERATOR_STARTED = (
     "can act on it"
 )
 # end 031 Task 4
+# main green: _needs_user_message's refusal (the rule-of-two probe reads it)
+NEEDS_USER_MESSAGE = "only during a wake caused by a user message"
+# end main green
 
 
 def session_tools(kind: str | None) -> tuple[str, ...]:

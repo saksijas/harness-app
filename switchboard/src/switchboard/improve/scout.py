@@ -321,6 +321,12 @@ def run_budget(core: Core, settings: Any, task_id: str) -> float:
     task, what is left now) less what the task has already spent (a resumed
     session). Usage reaches Core only when a turn ends, so this limit, which
     the CLI enforces itself, is what bounds a running Scout."""
+    # 032 Task 3: a Research Scout study's own budget
+    from switchboard.improve import study
+
+    if (allowed := study.run_budget(core, task_id)) is not None:
+        return allowed
+    # end 032 Task 3
     budget = core.get_kv(BUDGET_KEY) if _pending(core) == task_id else None
     if budget:
         left = float(budget)
@@ -407,16 +413,28 @@ async def collect(core: Core, engine: Any, *, now: datetime) -> int | None:
     return added
 
 
-async def _draft_report(core: Core, engine: Any, report: str, now: datetime) -> None:
+async def _draft_report(
+    core: Core,
+    engine: Any,
+    report: str,
+    now: datetime,
+    *,
+    # 032 Task 3: a study's report file, draft title and once-only key
+    path: str | None = None,
+    title: str | None = None,
+    key: str | None = None,
+    # end 032 Task 3
+) -> None:
     """The report as a DRAFT composed task (never started, never written to
     the repo by Core). Refused admission only means no draft; the findings
     stay."""
     if not report:
         return
     day = now.date().isoformat()
-    if core.get_kv(DRAFT_KEY + day):  # one draft a day, however often it runs
+    key = key or DRAFT_KEY + day
+    if core.get_kv(key):  # one draft a day (a study: once), however often
         return
-    path = f"{REPORT_DIR}/{day}-scout.md"
+    path = path or f"{REPORT_DIR}/{day}-scout.md"
     config = engine.config
     repo = next(
         (r for r in config.repos if (Path(r.path) / RADAR_REL).exists()),
@@ -433,7 +451,7 @@ async def _draft_report(core: Core, engine: Any, report: str, now: datetime) -> 
     brief = intake.Brief(
         source="form",
         external_ref=None,
-        title=f"Add Scout radar report {day}",
+        title=title or f"Add Scout radar report {day}",
         request=request,
         transcript=(),
         repo=repo.alias,
@@ -451,4 +469,4 @@ async def _draft_report(core: Core, engine: Any, report: str, now: datetime) -> 
     except intake.AdmissionRefused as exc:
         log.warning("scout: no draft report: %s", exc)
         return
-    core.set_kv(DRAFT_KEY + day, "1")
+    core.set_kv(key, "1")

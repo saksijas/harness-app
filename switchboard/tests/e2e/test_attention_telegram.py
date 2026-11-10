@@ -17,7 +17,8 @@ Ways it can fail, written down before the code:
 4. a restart replays what was already sent, sends restored (seeded) state,
    loses an interrupt that was held when the daemon stopped, or sends it on
    every restart;
-5. the merged PR notice rings the phone (no `disable_notification`);
+5. the merged PR notice reaches the phone at all (075 Task 1: it is unread
+   news on the web; it was a silent push);
 6. Unread (a PR's checks, waiting for capacity, orchestrator relay text) or
    Drop (a closed task's notice) still reaches Telegram, or is not kept for
    the web either.
@@ -305,22 +306,20 @@ def test_restart_sends_no_seeded_and_resends_unsent_once(tmp_path, monkeypatch):
 # --- 4. the merged PR ----------------------------------------------------------
 
 
-def test_merged_notice_is_silent(tmp_path, monkeypatch):
+def test_merged_notice_stays_off_the_phone(tmp_path, monkeypatch):
+    # 075 Task 1: a merged PR is unread news on the web (was a silent push)
     w = world(tmp_path, monkeypatch)
     try:
         watch = w.watch_manual(7)
+        before = len(pump(w))
         w.pr_read(7, state="MERGED", mergedAt="2026-10-05T09:00:00Z")
         w.poll()
-        sent = pump(w)
-        assert sent and "merged" in sent[-1]["text"]
-        assert sent[-1]["disable_notification"] is True
-        w.record(
-            "merged",
-            watch=watch,
-            telegram=shown(w),
-            silent=[m["disable_notification"] for m in sent],
-            items=items(w),
-        )
+        w.tick(minutes=1)
+        sent = pump(w)[before:]
+        assert [m for m in sent if "merged" in m["text"]] == []
+        [merged] = [i for i in items(w) if i["event_kind"] == "pr.merged"]
+        assert merged["decision"] == "unread" and not merged["sent"]
+        w.record("merged", watch=watch, telegram=shown(w), items=items(w))
         write_world_artifact(w, ARTIFACT, "merged")
     finally:
         w.stop()

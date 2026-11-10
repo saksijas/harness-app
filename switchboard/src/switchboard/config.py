@@ -1193,7 +1193,8 @@ class ImproveSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = True
-    max_usd_per_week: float = Field(default=5.0, ge=0, le=100)
+    # 032 Task 1: about 4-5 deep Research Scout studies a week (was 5.0)
+    max_usd_per_week: float = Field(default=20.0, ge=0, le=100)
     miner_every_days: int = Field(default=7, ge=1)
     scout_every_days: int = Field(default=7, ge=1)
     ux_every_days: int = Field(default=30, ge=1)
@@ -1235,6 +1236,24 @@ class ImproveSettings(BaseModel):
     asks_days: int = Field(default=14, ge=1, le=90)
     asks_min_count: int = Field(default=3, ge=2)
     # end asks Task 1
+    # 032 Task 1: the Research Scout (sb/improve/study.py): studies Monday to
+    # Thursday on spare quota, each under its own hard budget and time limit;
+    # weekly GitHub discovery with these queries; a follow-up of a project
+    # studied `study_followup_days` ago.
+    study_enabled: bool = True
+    study_max_usd: float = Field(default=5.0, gt=0, le=100)
+    study_max_minutes: int = Field(default=45, ge=1, le=240)
+    study_followup_days: int = Field(default=60, ge=7)
+    study_discover_max: int = Field(default=3, ge=0, le=10)
+    study_queries: list[str] = Field(
+        default_factory=lambda: [
+            "agent orchestrator coding agents",
+            "coding agent web ui",
+            "mcp server tooling",
+        ],
+        max_length=10,
+    )
+    # end 032 Task 1
 
 
 # end P5a Task 1

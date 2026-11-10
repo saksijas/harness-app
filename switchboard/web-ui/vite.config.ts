@@ -1,6 +1,8 @@
+import { randomBytes } from "node:crypto"; // 075 Task 2
 import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import type { Plugin } from "vite"; // 075 Task 2
 import { defineConfig } from "vitest/config";
 
 // The daemon serves the build under /app/ on its own origin. In `pnpm run dev`
@@ -12,11 +14,30 @@ const { version } = JSON.parse(
   readFileSync(new URL("package.json", import.meta.url), "utf8"),
 ) as { version: string };
 
+// 075 Task 2: each `vite build` gets an id, compiled in as __BUILD_ID__ and
+// written to dist/version.json; the open page compares the two
+// (src/lib/newerBuild.tsx). `vite` (dev) and vitest use "dev": no check.
+function buildId(): Plugin {
+  let id = "dev";
+  return {
+    name: "switchboard-build-id",
+    config(_, { command }) {
+      if (command === "build") id = `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
+      return { define: { __BUILD_ID__: JSON.stringify(id) } };
+    },
+    generateBundle() {
+      if (id !== "dev") this.emitFile({ type: "asset", fileName: "version.json", source: `${JSON.stringify({ build: id })}\n` });
+    },
+  };
+}
+// end 075 Task 2
+
 export default defineConfig({
   base: "/app/",
   define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     react(),
+    buildId(), // 075 Task 2
     // Installable app shell. No Web Push (user decision): the service worker
     // only precaches the build; scripts/check-sw.mjs verifies the output.
     VitePWA({

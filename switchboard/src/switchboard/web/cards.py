@@ -162,6 +162,10 @@ class TaskCardOut(BaseModel):
     # end Pair Task 11
     why: CardWhyOut | None = None  # 068 Task 5
     declines: list[CardDeclineOut] = []  # 069 Task 4
+    # 037 Task 1: the known dollars of the task and its children; filled by
+    # the board only (the task page has its Health card), None: no price
+    cost_usd: float | None = None
+    # end 037 Task 1
 
 
 CardOut = TaskCardOut

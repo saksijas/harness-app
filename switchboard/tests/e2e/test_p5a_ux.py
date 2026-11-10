@@ -213,7 +213,7 @@ def test_axe_without_model(tmp_path, monkeypatch):
 
         # the weekly cap blocks the model, never the code-made findings
         open_window(w)
-        w.add_spend("scout", 5.0)
+        w.add_spend("scout", 20.0)  # 032: the cap is 20.00 (was 5.00)
         assert run(w) == 0 and w.model_calls == []
         assert "weekly cap" in (last(w) or "")
         w.record("2 cap blocks the model", result=last(w))

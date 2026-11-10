@@ -88,7 +88,8 @@ describe("Improve (P5a Task 8)", () => {
     const names = within(screen.getByRole("main"))
       .getAllByRole("heading", { level: 2 })
       .map((h) => h.textContent);
-    expect(names).toEqual(["Your bucket list", "Ideas found", "Paste ideas", "This week"]);
+    // 032 Task 4, a deliberate change: + Research Scout before This week
+    expect(names).toEqual(["Your bucket list", "Ideas found", "Paste ideas", "Research Scout", "This week"]);
     expect(screen.getByLabelText("Bucket list")).toHaveValue("- [ ] Make Home faster\n");
     const text = (container.textContent ?? "").toLowerCase();
     for (const word of ["finding", "fingerprint", "persona"]) expect(text).not.toContain(word);
@@ -335,3 +336,103 @@ describe("Improve: from what agents asked you (asks Task 5)", () => {
   });
 });
 // end asks Task 5
+
+/*
+ * 032 Task 4: the Research Scout's proposals and its study list.
+ *
+ * Ways it can fail, written before the page:
+ * 1. a proposal's text or evidence link (untrusted, from another project)
+ *    renders as markup or as a clickable link;
+ * 2. proposals are not ranked by rating, or mix with the plain web ideas;
+ * 3. the stars have no text alternative;
+ * 4. "Study a link" starts work, or sends more than the link;
+ * 5. a refused link is not explained.
+ */
+const proposal = (id: string, title: string, rating: number) => ({
+  ...base,
+  id,
+  source: "scout",
+  kind: "ui",
+  title,
+  summary: "One glyph for needs-you.",
+  detail: "",
+  est_usd_saved: 0,
+  est_minutes_saved: 0,
+  proposal: {
+    rating,
+    value: "See who needs you at a glance.",
+    effort: "S",
+    risk: "low",
+    fit: "032",
+    why: EVIL,
+    links: ["https://github.com/octo/agentico/blob/abc/src/app.ts#L12"],
+    lands: "web-ui Tasks page",
+    brief: EVIL,
+    study_url: "https://github.com/octo/agentico",
+  },
+});
+const withProposals = [
+  proposal("imp_p3", "Three-star proposal", 3),
+  proposal("imp_p5", "Five-star proposal", 5),
+  { ...base, id: "imp_w", source: "scout", kind: "doc", title: "A plain web idea", summary: "From the web." },
+];
+const study = {
+  id: "stu_1",
+  url: "https://github.com/octo/agentico",
+  kind: "repo",
+  source: "discovery",
+  state: "failed",
+  reason: "the clone timed out",
+  report: null,
+  created_at: "2026-10-05T09:00:00+00:00",
+  studied_at: null,
+};
+
+describe("Improve: Research Scout (032 Task 4)", () => {
+  it("ranks proposals in their own group, with stars as text and links as plain text", async () => {
+    const { container } = open({}, withProposals);
+    await screen.findByText("Five-star proposal");
+    const groups = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(groups).toEqual(["Research Scout proposals", "From the web"]);
+    const titles = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+    expect(titles.slice(0, 2)).toEqual(["Five-star proposal", "Three-star proposal"]);
+    expect(screen.getByLabelText("Rated 5 of 5")).toHaveTextContent("\u2605\u2605\u2605\u2605\u2605");
+    const card = screen.getByText("Five-star proposal").closest("article") as HTMLElement;
+    expect(within(card).getByText(/small job · low risk · extends roadmap item 032/)).toBeInTheDocument();
+    expect(within(card).getByText("Lands in: web-ui Tasks page")).toBeInTheDocument();
+    await userEvent.click(within(card).getByText("Why, evidence and the draft brief"));
+    expect(within(card).getByText(EVIL, { selector: "pre" })).toBeVisible();
+    expect(container.querySelector("img")).toBeNull();
+    const link = within(card).getByText("https://github.com/octo/agentico/blob/abc/src/app.ts#L12");
+    expect(link.closest("a")).toBeNull();
+  });
+
+  it("Study a link sends only the link and lists the studies", async () => {
+    const { calls } = open(
+      {
+        "GET /api/improve": () => json({ ...page([]), studies: [study] }),
+        "POST /api/improve/studies": () =>
+          json({ id: "stu_2", url: "https://github.com/x/y", kind: "repo", queued: true }),
+      },
+      [],
+    );
+    expect(await screen.findByText("https://github.com/octo/agentico")).toBeInTheDocument();
+    expect(screen.getByText(/could not be studied · found on GitHub · the clone timed out/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Study a link"), "https://github.com/x/y");
+    await userEvent.click(screen.getByRole("button", { name: "Add to the study list" }));
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0]).toMatchObject({ path: "/api/improve/studies", body: { url: "https://github.com/x/y" } });
+    expect(await screen.findByText("Added to the study list.")).toBeInTheDocument();
+  });
+
+  it("a refused link says why", async () => {
+    open(
+      { "POST /api/improve/studies": () => json({ detail: "only an https:// link can be studied" }, 422) },
+      [],
+    );
+    await userEvent.type(await screen.findByLabelText("Study a link"), "https://x");
+    await userEvent.click(screen.getByRole("button", { name: "Add to the study list" }));
+    expect(await screen.findByText(/only an https:\/\/ link can be studied/)).toBeInTheDocument();
+  });
+});
+// end 032 Task 4

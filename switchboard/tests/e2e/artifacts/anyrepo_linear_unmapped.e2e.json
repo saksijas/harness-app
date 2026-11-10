@@ -54,6 +54,7 @@
     },
     "entry": {
       "alias": "widget",
+      "code_graph": true,
       "default_branch": "main",
       "github": "octo/widget",
       "linear_team": "OPS",

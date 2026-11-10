@@ -35,7 +35,7 @@ from typing import Any
 import pytest
 import yaml
 
-from switchboard.compose import admit, records
+from switchboard.compose import admit, approval, records
 from switchboard.compose import questions as compose_questions
 from switchboard.config import load_config
 from switchboard.helpers import proposals as helper_proposals
@@ -837,6 +837,84 @@ def test_pr_fixup_hooks_on_the_pr_branch_are_not_trusted(tmp_path, monkeypatch):
         section(w, "pr_fixup_hooks_not_trusted")
     finally:
         w.stop()
+
+
+# PR fix-ups push without a plan approval
+def test_pr_fixup_pushes_and_finishes_on_its_pr_without_a_plan(tmp_path, monkeypatch):
+    """On the orchestrator's own wakes (no operator message, no plan): the
+    fix task pushes to exactly the watched PR's branch and finishes with
+    that PR, each audited; a push to another branch, an open_pr and another
+    composed task's push are still refused, writing nothing."""
+    w = ComposeWorld(tmp_path, monkeypatch)
+    w.start()
+    try:
+        orig, pr = _published(w)
+        branch, pr_head = pr["head"], w.remote_sha(pr["head"])
+        wid = _watch(w, orig, pr, checks="failed", checks_json=FAILED)
+        fix = w.call(fixup.start_fixup, w.engine, wid)
+        settle_orchestrator(w)
+        agent = _fix_agent(w, fix)
+        w.agents.commit(agent, {"app/login.py": "def login():\n    return 2\n"})
+        side = f"sb/{fix}-side"
+        elsewhere = w.brain_task_wake(
+            fix, [("push_branch", {"task": fix, "agent_id": agent,
+                                   "target_branch": side})],
+        )  # fmt: skip
+        assert elsewhere["is_error"], elsewhere
+        assert "no approved plan" in elsewhere["result"], elsewhere
+        assert w.remote_sha(side) is None and w.remote_sha(branch) == pr_head
+        opened = w.brain_task_wake(
+            fix, [("open_pr", {"task": fix, "title": "Again", "body": "b"})]
+        )
+        assert opened["is_error"] and f"continues PR #{pr['number']}" in (
+            opened["result"]
+        ), opened  # fmt: skip
+        assert w.events(kind=approval.FIXUP_EVENT) == []
+        assert len(w.prs()) == 1
+        w.record("1 another branch and open_pr: refused, nothing audited",
+                 elsewhere=elsewhere["result"], open_pr=opened["result"])  # fmt: skip
+
+        pushed = w.brain_task_wake(
+            fix, [("push_branch", {"task": fix, "agent_id": agent})]
+        )
+        assert not pushed["is_error"], pushed
+        assert json.loads(pushed["result"])["status"] == "pushed"
+        assert w.remote_sha(branch) == w.agents.head(agent)
+        done = w.brain_task_wake(
+            fix, [("finish", {"task": fix, "outcome": "pr", "pr_url": pr["url"]})]
+        )
+        assert done["result"] == "finished: PR verified", done
+        audit = [
+            {k: e.get(k) for k in ("action", "pr_number", "branch", "watch_id")}
+            for e in w.events(kind=approval.FIXUP_EVENT)
+        ]
+        assert audit == [
+            {"action": a, "pr_number": pr["number"], "branch": branch,
+             "watch_id": wid}
+            for a in ("push_branch", "finish")
+        ], audit  # fmt: skip
+        assert w.call(records.get, w.core, fix).plan_approved_at is None
+        assert len(w.prs()) == 1
+        w.record("2 its PR's branch: pushed and finished with no plan, audited",
+                 audit=[a["action"] for a in audit], prs=len(w.prs()),
+                 finish=done["result"])  # fmt: skip
+
+        # a composed task the PR watch did not start: the plan check holds
+        other, other_agent = w.composed_with_build_agent(w.agents, title="Signup")
+        w.agents.commit(other_agent, {"app/signup.py": "x = 1\n"})
+        refused = w.brain_task_wake(
+            other, [("push_branch", {"task": other, "agent_id": other_agent})]
+        )
+        assert refused["is_error"] and "no approved plan" in refused["result"]
+        assert w.remote_sha(f"sb/{other}") is None
+        assert len(w.events(kind=approval.FIXUP_EVENT)) == 2
+        w.record("3 not a fix-up: refused without a plan", result=refused["result"])
+        section(w, "pr_fixup_pushes_without_a_plan")
+    finally:
+        w.stop()
+
+
+# end PR fix-ups push without a plan approval
 
 
 # --- 6. auto_approve_plan on composed plans -----------------------------------------

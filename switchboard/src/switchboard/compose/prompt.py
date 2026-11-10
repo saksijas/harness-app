@@ -90,6 +90,11 @@ independent, and a review agent on their commits. 5. push_branch; for an \
 existing PR, push_branch to that PR's branch (the task opened on it pushes \
 there), never a new PR. Without the trigger, plan as below. The floor \
 still holds on a waived task.
+- A PR fix-up (a task "Fix review on PR #N" the PR watch started) needs no \
+plan: spawn_agent build (it starts on the PR head) to fix what the review \
+asks, push_branch to the PR's own branch (the task's branch), and finish \
+with outcome pr and that PR's link; never open_pr. Core skips the plan \
+check only for that branch and that PR; the floor still holds.
 - When the operator's message asks for something (a push, a PR, config, a \
 Linear or Notion write, a grant), do it now: you judge what they asked and \
 which task they meant, and Core records their message beside it. Core \

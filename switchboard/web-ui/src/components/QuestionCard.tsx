@@ -1608,6 +1608,7 @@ export function ChatQuestionCard({ question, compact = false }: { question: Ques
       {ask.dialog}
       <DecisionCard
         compact={row} // Pair Task 26
+        busy={busy} // 075 Task 3
         kind={isPlanGate(question) ? "plan_gate" : "question"} // P2e Task 6
         avatar={{ role: null, status: pending ? "needs_you" : "done" }}
         title={title}

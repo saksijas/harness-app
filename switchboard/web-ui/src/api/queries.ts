@@ -987,6 +987,16 @@ export const useGrantIdea = () => {
 };
 // end asks Task 5
 
+// 032 Task 4: "Study a link" queues it for the Research Scout (nothing starts)
+export const useQueueStudy = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (url: string) => unwrap(api.POST("/api/improve/studies", { body: { url } })),
+    onSettled: () => client.invalidateQueries({ queryKey: improveKeys.page }),
+  });
+};
+// end 032 Task 4
+
 // Pair Task 16: the shared task card, and the operator looking at the task
 export const useTaskCard = (taskId: string) =>
   useQuery({

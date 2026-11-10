@@ -164,6 +164,14 @@ def profile_for_persona(capability: str, seed_key: str | None) -> tuple[str, ...
 
 # end P5a Task 5
 
+# 032 Task 3: the Research Scout's two study profiles (spec 2026-11-10-032
+# §5.1). A repo study reads its sandbox (the cloned project and copies of
+# Switchboard's docs) and has no network or write tool; a web study opens
+# pages and has no file tool. Neither holds all three legs.
+STUDY_REPO_TOOLS = ("Read", "Glob", "Grep")
+STUDY_WEB_TOOLS = ("WebFetch",)
+# end 032 Task 3
+
 # Pair Task 8 (spec 2026-10-19 §4.1): the Pair author is a build run that also
 # has the web tools (its plan phase researches); `decide` and the hook still
 # deny a web tool to every other build profile. The reviewer is a Codex run:

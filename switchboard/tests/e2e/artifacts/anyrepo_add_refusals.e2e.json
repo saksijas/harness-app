@@ -43,6 +43,7 @@
   {
     "entry": {
       "alias": "widget",
+      "code_graph": true,
       "default_branch": "main",
       "github": "octo/widget",
       "path": "<tmp>/repos/widget",

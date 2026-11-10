@@ -334,7 +334,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | shipped (#176 stack) | S | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | shipped (#176 stack) | S | none |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
-| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
+| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | built, PR pending (spec 2026-11-10-032) | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
 | [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | code shipped (#165); live checks pending the operator | M | Pair build |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
@@ -352,7 +352,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
 | [073](#073--human-qa-hand-off) | Human QA hand-off | idea | M | none |
 | [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | idea | S | 038 |
-| [075](#075--small-factory-ui-items) | Small Factory UI items | idea | S each | none |
+| [075](#075--small-factory-ui-items) | Small Factory UI items | building (a, b, d); 075c, 075d idea | S each | none |
 
 ---
 
@@ -415,6 +415,11 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 - Every server button shows that it works; slow calls run as tasks (`feat(ui)`).
 
 Not taken (jo-specific): the Slack freeze detector, Morning/WatchDawg error triage, the Russian-to-English translation.
+
+**Built (2026-11-10)**, spec [2026-11-10-075-factory-ui-design](../specs/2026-11-10-075-factory-ui-design.md): (a) the reload bar (`dist/version.json`, `web-ui/src/lib/newerBuild.tsx`); (b) `pr.merged` and `prwatch.closed` became unread, so Telegram gets only what needs the operator; (d) `DecisionCard` `busy` and the task card's pending primary.
+
+- **075c — Question deadlines and auto-answers.** idea, M. Left out of 075: Switchboard keeps one open question per task, so there is no topic to group by. A deadline with a default answer needs new durable state, a tick sweep with recovery, and Core answering in the operator's name (a risk call).
+- **075d — Slow calls run as tasks.** idea, M. Left out of 075 (d): a server-side job model for long calls, and a sweep of the mutation buttons outside the decision and task cards.
 
 ---
 
@@ -572,7 +577,7 @@ Brainstorm after Pair lands.
 
 ### 032 — Research Scout: weekly study of similar projects, rated proposals, Friday upgrade digest
 
-**Status:** idea (shaped with the operator, 2026-10-19). **Effort:** L. **Order:** after 031 (design B).
+**Status:** built, PR pending (shaped with the operator, 2026-10-19; spec `docs/superpowers/specs/2026-11-10-032-research-scout-design.md`, plan `docs/superpowers/plans/2026-11-10-032-research-scout.md`). Named follow-up **032a**: add the study roles to the Rule-of-Two probe (`security/probe.py`). **Effort:** L. **Order:** after 031 (design B).
 
 **Problem.** The operator finds similar projects (agentico, Orca, CAO, T3 Code) and asks for a study, a comparison and roadmap items by hand. A dedicated LLM should do that every week and queue rated proposals, so the end of the working week can be spent upgrading Switchboard.
 
@@ -711,7 +716,7 @@ tested; flip the switch after live check L-GH-5 passes.
 
 ### 037 — Cost visibility for Pair: per-task and per-week spend, and a soft "unusually expensive" note
 
-**Status:** idea. **Effort:** S.
+**Status:** shipped. The note, the week on Home and the task page's cost came with 056 (#171); the board card's cost is [037's spec](../specs/2026-11-10-037-cost-visibility-design.md). **Effort:** S.
 
 **Problem.** Pair runs two agents across up to 5 rounds per phase, and the budget caps are off.
 

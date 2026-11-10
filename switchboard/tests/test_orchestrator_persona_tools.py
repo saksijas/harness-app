@@ -127,7 +127,8 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # start_over_task; 049: + install_mcp, remove_mcp
     # 052 Task 5, a deliberate change: + crew_drain, crew_undrain, crew_stop_all
     # direct mode, a deliberate change: + waive_plan
-    assert len(TOOL_SPECS) == 55
+    # 032 Task 2, a deliberate change: + queue_study
+    assert len(TOOL_SPECS) == 56
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

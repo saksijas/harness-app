@@ -464,7 +464,8 @@ def test_tool_list_policy_and_prompt_agree():
     # 034 Task 5, a deliberate change: + record_gate_result last
     # 052 Task 5, a deliberate change: + the three crew tools last
     # direct mode, a deliberate change: + waive_plan last
-    assert names[-44:-42] == ("create_stack_review", "rerun_stack_review")
+    # 032 Task 2, a deliberate change: + queue_study last
+    assert names[-45:-43] == ("create_stack_review", "rerun_stack_review")
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
