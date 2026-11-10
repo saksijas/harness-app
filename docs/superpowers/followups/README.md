@@ -17,7 +17,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 056 token spend, 055 review conversation on GitHub, then 035 and the rest of phase 4; 034 live checks in parallel | M to L | the queue before phase 4 shipped 2026-11-03 (incl. 052, 054) |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
 | [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 029 idea; 028 and 030 shipped |
@@ -73,14 +73,21 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ## Next up (operator priority, 2026-11-03)
 
+**Order since 2026-11-04 (updated 2026-11-10).** Building is held by the operator; the queue resumes at CC4.
+
 **Why.** The operator wants to think out loud about one repo with an agent and come away with a spec or a note, outside the orchestrator chat. They also want to open any agent Switchboard started, read what it is doing, and ask it things, all in a terminal-style chat. After these came the phase 4 quality items 028 and 030 (both shipped) and [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics), the gate.
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [056](#056--token-spend-who-burns-what-with-caps-and-a-budget-mode) | Token spend: who burns what, with caps and a budget mode (folds in 037, 045, 043) | idea | M | 048 registry, 054 scorecard |
-| [055](#055--review-conversation-on-github-between-the-crew-members-of-a-task) | Review conversation on GitHub between the crew members of a task | idea | M | 052 crew, CC9 |
-| [052](#052--fleet-rules-for-switchboard-built-work) | Fleet rules for Switchboard-built work: Switchboard runs under crew | idea | S to M | crew v1 (saksijas/crew), 034 gate |
-| [054](#054--protocol-loop-switchboard-measures-tunes-and-versions-its-own-rules) | Protocol loop: Switchboard measures, tunes and versions its own rules | idea | M | 052, 034 gate, 008 evals |
+| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (partial work on `cc4/s1`) | building, held | M | 015 (shipped) |
+| [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
+| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | idea | S–M | none |
+| [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
+| 058 | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | ready | M | infra#1 |
+| [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | ready | S–M | none |
+| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | idea | L | CC4, 035 |
+
+Shipped from the 2026-11-03 queue: 056 (#171), 055 (#173), 052 (#167), 054, then 057 (#175), 038 with CC8, 029, 042, review-outcome learning and 013 (#176 stack), 015 (#182). Their sections below stay until the next roadmap cleanup.
 
 ### 056 — Token spend: who burns what, with caps and a budget mode
 
