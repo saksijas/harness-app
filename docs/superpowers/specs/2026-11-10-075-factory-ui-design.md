@@ -81,7 +81,7 @@ Two shared places do not:
   row's action are disabled, the choices carry `aria-busy`, and a polite
   status reads "Sending…". The resolved line, once the refetch shows the
   answer, is "done"; each caller already shows the error. `ApprovalCard`,
-  `QuestionCard` (both cards) and `ConnectorApprovalCards` pass their own
+  `ChatQuestionCard` and `ConnectorApprovalCards` pass their own
   busy (`isPending || isSuccess`, matching their existing guard).
 - `TaskCard`: while its mutation runs, the primary button is disabled with
   `aria-busy` and reads "Working…". Stop, the one action with no message of

@@ -200,3 +200,27 @@ function renderWith(inbox: () => unknown) {
   });
   return renderPage(<Chat />);
 }
+
+// 075 Task 3: a server button shows that it works. Failure modes: a tap in
+// flight looks like nothing happened; a second tap sends again; the compact
+// row's own button stays live while the card's are off.
+describe("DecisionCard busy (075 Task 3)", () => {
+  it("disables every choice and says Sending… while an answer is in flight", () => {
+    const allow = vi.fn();
+    const avatar = { role: "build", status: "needs_you" } as const;
+    const choices = [{ label: "Deny", onChoose: vi.fn() }, { label: "Allow", tone: "primary" as const, onChoose: allow }];
+    const { rerender } = render(<DecisionCard kind="grant" avatar={avatar} title="Builder wants to run a command" choices={choices} busy />);
+    for (const b of screen.getAllByRole("button")) expect(b).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Allow" }).closest(".action-choices")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+    rerender(<DecisionCard kind="grant" avatar={avatar} title="Builder wants to run a command" choices={choices} />);
+    expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+  it("disables the compact row's action too", () => {
+    const row = { kind: "Permission", icon: "grant" as const, headline: "T", preview: "Builder", expanded: false, onToggle: vi.fn(), action: { label: "Allow", onChoose: vi.fn() } };
+    render(<DecisionCard kind="grant" avatar={{ role: "build", status: "needs_you" }} title="t" choices={[]} compact={row} busy />);
+    expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+  });
+});
+// end 075 Task 3
