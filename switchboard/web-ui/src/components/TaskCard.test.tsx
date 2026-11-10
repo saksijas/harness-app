@@ -176,6 +176,9 @@ describe("StateDot and the lines", () => {
     expect(cardMeta(card())).toBe("app · sb/t_1-add-login · 4m");
     expect(cardMeta(card({ branch: null, age_seconds: 7200 }))).toBe("app · 2h");
     expect(cardMeta(card({ age_seconds: 20 }))).toBe("app · sb/t_1-add-login · now");
+    // 037 Task 1: the board's cost; no price (null) or no cost field: none shown
+    expect(cardMeta(card({ cost_usd: 4.2 }))).toBe("app · sb/t_1-add-login · 4m · $4.20");
+    expect(cardMeta(card({ cost_usd: null }))).toBe("app · sb/t_1-add-login · 4m");
     expect(stepLine({ label: "Build", cycle: 2 })).toBe("Build · round 2");
     expect(stepLine({ label: "Plan", cycle: null })).toBe("Plan");
   });

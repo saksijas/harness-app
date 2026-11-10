@@ -7369,6 +7369,8 @@ export interface components {
             branch: string | null;
             /** Children */
             children: components["schemas"]["CardChildOut"][];
+            /** Cost Usd */
+            cost_usd?: number | null;
             /**
              * Dot
              * @enum {string}

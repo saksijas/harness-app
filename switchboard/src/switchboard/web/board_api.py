@@ -32,6 +32,7 @@ from pydantic import BaseModel
 
 from switchboard import attention_store, inbox
 from switchboard.config import Config
+from switchboard.core import spend  # 037 Task 1
 from switchboard.core.capacity_view import capacity_dicts
 from switchboard.core.service import Core
 from switchboard.core.store import iso
@@ -172,6 +173,15 @@ def board(core: Core, config: Config, now: datetime, *, idle: bool) -> BoardOut:
     counts = BoardCountsOut(**{c: len(columns[c]) for c in COLUMNS})
     if not idle:
         columns["idle"] = []
+    # 037 Task 1: each card's cost, one batched read for the shown cards
+    shown = [c.task_id for name in COLUMNS for c in columns[name]]
+    costs = spend.task_costs(core, shown)
+    for name in COLUMNS:
+        columns[name] = [
+            c.model_copy(update={"cost_usd": costs.get(c.task_id)})
+            for c in columns[name]
+        ]
+    # end 037 Task 1
     return BoardOut(
         columns=BoardColumnsOut(**columns),
         counts=counts,

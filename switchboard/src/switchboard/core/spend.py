@@ -295,9 +295,36 @@ def task_rows(core: Core, task_ids: list[str]) -> list[Row]:
 def task_cost(core: Core, task_id: str) -> float | None:
     """The task's and its children's known dollars, all time; None when
     nothing of it had a price."""
-    rs = task_rows(core, _family(core, task_id))
-    priced = [r for r in rs if r.cost_usd is not None]
-    return _known(priced) if priced else None
+    return task_costs(core, [task_id])[task_id]
+
+
+# 037 Task 1: the board's cards, in one batched read
+def task_costs(core: Core, task_ids: list[str]) -> dict[str, float | None]:
+    """`task_cost` of each id, in a fixed number of reads (the board
+    refreshes on every run event)."""
+    if not task_ids:
+        return {}
+    marks = ", ".join("?" * len(task_ids))
+    top_of: dict[str, set[str]] = defaultdict(set)
+    for r in core.conn.execute(
+        f"SELECT id, parent_id FROM tasks WHERE id IN ({marks})"
+        f" OR parent_id IN ({marks})",
+        (*task_ids, *task_ids),
+    ):
+        top_of[r["id"]].add(r["id"])
+        if r["parent_id"] is not None:
+            top_of[r["id"]].add(r["parent_id"])
+    wanted = set(task_ids)
+    out: dict[str, float | None] = dict.fromkeys(task_ids)
+    for row in task_rows(core, sorted(top_of)):
+        if row.cost_usd is None:
+            continue
+        for tid in top_of.get(row.task_id or "", set()) & wanted:
+            out[tid] = (out[tid] or 0.0) + row.cost_usd
+    return out
+
+
+# end 037 Task 1
 
 
 def role_metrics(core: Core, day: date) -> dict[str, float]:

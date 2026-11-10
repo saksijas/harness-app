@@ -13803,6 +13803,17 @@
             "title": "Children",
             "type": "array"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "dot": {
             "enum": [
               "attention",

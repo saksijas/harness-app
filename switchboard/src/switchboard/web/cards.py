@@ -106,6 +106,10 @@ class TaskCardOut(BaseModel):
     # usage limit, no other account; UTC ISO), else None
     waiting_until: str | None = None
     # end Pair Task 11
+    # 037 Task 1: the known dollars of the task and its children; filled by
+    # the board only (the task page has its Health card), None: no price
+    cost_usd: float | None = None
+    # end 037 Task 1
 
 
 CardOut = TaskCardOut

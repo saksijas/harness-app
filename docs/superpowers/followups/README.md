@@ -711,7 +711,7 @@ tested; flip the switch after live check L-GH-5 passes.
 
 ### 037 — Cost visibility for Pair: per-task and per-week spend, and a soft "unusually expensive" note
 
-**Status:** idea. **Effort:** S.
+**Status:** shipped. The note, the week on Home and the task page's cost came with 056 (#171); the board card's cost is [037's spec](../specs/2026-11-10-037-cost-visibility-design.md). **Effort:** S.
 
 **Problem.** Pair runs two agents across up to 5 rounds per phase, and the budget caps are off.
 
