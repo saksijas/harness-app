@@ -1228,7 +1228,9 @@ def _contexts(command: str) -> list[int]:
     return out
 
 
-def _same_context(command: str, first: re.Pattern[str], second: re.Pattern[str]) -> bool:
+def _same_context(
+    command: str, first: re.Pattern[str], second: re.Pattern[str]
+) -> bool:
     """A `first` match and a `second` match in one quoting context."""
     ctx = _contexts(command)
     a = {ctx[m.start()] for m in first.finditer(command)}
