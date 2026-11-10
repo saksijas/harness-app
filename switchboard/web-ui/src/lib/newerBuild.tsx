@@ -46,19 +46,69 @@ export function useNewerBuild(current: string): boolean {
   return newer;
 }
 
+// 075 Task 2 fix: the installed service worker answers the navigation from
+// its precache, so a plain reload while the new worker is still installing
+// loads the old shell again. Reload first asks the registration for the new
+// sw.js; when a new worker is installing or waiting it is told to skip
+// waiting (the build's own sw.js already does, on install) and the reload
+// waits for it to take the page over (`controllerchange`, clientsClaim), at
+// most `timeoutMs`. No worker, no update found or a failed check: reload now.
+export const TAKEOVER_MS = 10_000;
+
+export async function reloadToNewBuild({
+  sw = typeof navigator === "undefined" ? undefined : navigator.serviceWorker,
+  reload = () => window.location.reload(),
+  timeoutMs = TAKEOVER_MS,
+}: {
+  sw?: ServiceWorkerContainer;
+  reload?: () => void;
+  timeoutMs?: number;
+} = {}): Promise<void> {
+  try {
+    const reg = sw?.controller ? await sw.getRegistration("/app/") : undefined;
+    if (sw && reg) {
+      await reg.update();
+      const next = reg.installing ?? reg.waiting;
+      if (next) {
+        await new Promise<void>((done) => {
+          const timer = setTimeout(done, timeoutMs);
+          sw.addEventListener("controllerchange", () => {
+            clearTimeout(timer);
+            done();
+          }, { once: true });
+          next.postMessage({ type: "SKIP_WAITING" });
+        });
+      }
+    }
+  } catch {
+    // the check failed (offline, no registration): the plain reload below
+  }
+  reload();
+}
+
 export function NewerBuildBar({
   current = __BUILD_ID__,
-  reload = () => window.location.reload(),
+  reload = () => void reloadToNewBuild(),
 }: {
   current?: string;
   reload?: () => void;
 }) {
+  const [reloading, setReloading] = useState(false); // the takeover can take a while
   if (!useNewerBuild(current)) return null;
   return (
     <div className="update-bar" role="status" aria-live="polite">
       <span>A newer version of Switchboard is ready.</span>
-      <button type="button" className="primary" onClick={reload}>
-        Reload
+      <button
+        type="button"
+        className="primary"
+        disabled={reloading}
+        aria-busy={reloading || undefined}
+        onClick={() => {
+          setReloading(true);
+          reload();
+        }}
+      >
+        {reloading ? "Reloading…" : "Reload"}
       </button>
     </div>
   );

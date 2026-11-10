@@ -20,8 +20,17 @@ says it is out of date.
 - The app shell reads `/app/version.json` (`cache: "no-store"`) every 5
   minutes and when the tab becomes visible again. When the served id differs
   from its own, it shows one bar: "A newer version of Switchboard is ready."
-  with a **Reload** button (`location.reload()`). A failed read shows nothing.
-  A `dev` page never checks.
+  with a **Reload** button. A failed read shows nothing. A `dev` page never
+  checks.
+- **Reload loads the new build the first time** (`reloadToNewBuild`). The
+  installed service worker answers the navigation from its precache, so a
+  plain `location.reload()` while the new worker is still installing would
+  load the old shell again. Reload first calls `registration.update()`. When
+  a new worker is installing or waiting, it posts `SKIP_WAITING` (harmless:
+  the build's `sw.js` already skips waiting on install) and waits for
+  `controllerchange` (`clientsClaim`), at most 10 s, and only then reloads.
+  With no worker, no update found or a failed check, it reloads at once. The
+  button reads "Reloading…" and is disabled meanwhile.
 - The daemon needs no change. `dashboard.py` already serves every file
   outside `assets/` with `Cache-Control: no-cache`, and the service worker
   precaches only `js, css, html, png, webmanifest`, so `version.json` always
