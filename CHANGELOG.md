@@ -8,6 +8,9 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **037 cost on the board.** Each board card ends its meta line with what its task and its
+  helper children have cost so far (`cost_usd` on `GET /api/board`), only when it is priced:
+  a cost with no price is never shown as $0.
 - **055 review conversation on GitHub** (off by default, `review.github_conversation`). Core posts
   a composed task's review verdict on its PR as a COMMENT review: one inline comment per finding
   and a `verdict: approve|changes at <sha>` line, once per PR and reviewed SHA. The builder answers
