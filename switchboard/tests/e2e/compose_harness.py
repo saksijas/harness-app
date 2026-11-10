@@ -173,9 +173,13 @@ class ComposeBrain(ScriptedBrain):
     # ClaudeBrain.ephemeral makes one, so every wake runs in its own session
     # of its own kind; `open` records the kind and the tools it is shown
     # (policy.session_tools, the view ClaudeBrain._visible filters by)
-    def ephemeral(self, kind: str) -> "ComposeBrain":
+    def ephemeral(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> "ComposeBrain":
+        # 057 D5, D6: the routine-wake model and slim prompt, as the real brain
         twin = copy.copy(self)
         twin._fresh, twin._made, twin.session_kind = False, [], kind
+        twin.ephemeral_model, twin.ephemeral_slim = model, slim
         return twin
 
     # end plan-approval wake tools
@@ -777,9 +781,7 @@ class ComposeWorld(M4RWorld):
                 )  # fmt: skip
         (self.cfg / "accounts.yaml").write_text(yaml.safe_dump({"accounts": rows}))
 
-    def tool_call(
-        self, name: str, args: dict, *, kind: str = "user_message"
-    ) -> dict:
+    def tool_call(self, name: str, args: dict, *, kind: str = "user_message") -> dict:
         """One call of the real orchestrator tool `name` in a wake of `kind`
         (no chat round trip); its record (`tool`, `args`, `result`,
         `is_error`), as `brain_calls` keeps it."""
@@ -1522,8 +1524,7 @@ def deny_push(w: ComposeWorld, a: ComposeAgents, agent: str) -> None:
     force push stays the agent's publish and is refused.)"""
     before = len(w.events(kind="compose.wake"))
     assert (
-        a.try_push(agent, "git push --force origin HEAD:refs/heads/sb/$task")
-        == "deny"
+        a.try_push(agent, "git push --force origin HEAD:refs/heads/sb/$task") == "deny"
     )
     _wake_after(w, before, "the push_denied wake")
 
@@ -1940,7 +1941,6 @@ def publish_pr(w: ComposeWorld, t: str) -> dict:
 
 
 # end 031 Task 13
-
 
 
 # 031 Task 11: the invariant world (Review Focus 1 to 8). `HostileBrain`, a

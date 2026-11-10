@@ -160,7 +160,7 @@ class SessionBrain:
         self.sid: str | None = None
         self.store.brains.append(self)
 
-    def ephemeral(self, kind: str) -> "SessionBrain":
+    def ephemeral(self, kind: str, *, model=None, slim=False) -> "SessionBrain":
         return SessionBrain(self.wake, self.store, kind)
 
     async def open(self, session_id):
@@ -630,7 +630,7 @@ async def test_close_reaches_a_session_left_open(world) -> None:
     started = asyncio.Event()
 
     class Hang(SessionBrain):
-        def ephemeral(self, kind):
+        def ephemeral(self, kind, *, model=None, slim=False):
             return Hang(self.wake, self.store, kind)
 
         async def ask(self, prompt):
