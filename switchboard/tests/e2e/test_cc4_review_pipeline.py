@@ -15,10 +15,14 @@ Ways it can fail, written before the code:
    the third pass loops;
 6. a reviewer that ends its turn on a pending pass loses its verdict;
 7. with the setting off anything changes (prompt, triage, the verdict);
-8. on GitHub (055) the finding does not lead with its plain words."""
+8. on GitHub (055) the finding does not lead with its plain words;
+9. (review fix) a held approve recorded at turn end skips 029, so one that
+   admits a failure is recorded as a clean approve;
+10. (review fix) the answer to a 029 bounce skips the post-filter."""
 
 import pytest
 
+from switchboard.compose import admission_check as ac
 from switchboard.compose import review_pipeline as rp
 from tests.e2e.compose_harness import ComposeWorld
 from tests.e2e.m4_harness import write_world_artifact
@@ -243,3 +247,51 @@ def test_github_finding_leads_with_plain_words(tmp_path, monkeypatch):
         write_world_artifact(w, ARTIFACT, "github")
     finally:
         w.stop()
+
+
+# CC4 review fix
+ADMITS = "Approve. The pool test failure is pre-existing."
+
+
+def test_a_held_approve_that_admits_is_flagged_on_idle(w):
+    t, r = reviewed(w)
+    said = w.agents.tool(
+        r, "verdict", {"kind": "approve", "text": ADMITS, "checked": checked("tests")}
+    )
+    assert said.startswith("Third pass (Core)"), said
+    w.agents.idle(r, "I am done.")
+    line = "The pool test failure is pre-existing."
+    vl = verdict_lines(w, t, r)
+    assert vl[-1] == f'{r} review: approve, admits: "{line}"', vl
+    assert [e["outcome"] for e in w.events(kind=ac.OUTCOME)] == ["flagged"]
+    card = w.api("GET", f"/api/tasks/{t}/situation").json()["done_so_far"]
+    assert f'Agent {r} (review) approved, but admits: "{line}"' in card, card
+    w.record("1 a held approve that admits is flagged on idle", lines=vl[-2:])
+    write_world_artifact(w, ARTIFACT, "held_admits")
+
+
+def test_the_answer_to_a_029_bounce_is_post_filtered(w):
+    t, r = reviewed(w)
+    said = w.agents.tool(
+        r, "verdict", {"kind": "approve", "text": ADMITS, "checked": checked(*ITEMS)}
+    )
+    assert said.startswith("Core did not accept this approval"), said
+    weak = {"severity": "Important", "text": "maybe flaky", "confidence": 0.2}
+    sure = {"severity": "Critical", "path": "app/login.py", "line": 2,
+            "text": "no password check", "confidence": 0.9}  # fmt: skip
+    said = w.agents.tool(
+        r, "verdict", {"kind": "changes", "text": "Listed.", "findings": [weak, sure]}
+    )
+    assert "reported to the orchestrator" in said, said
+    vl = verdict_lines(w, t, r)
+    assert vl[-2:] == [
+        f"{r} review pipeline: 1 pass, 1 kept, 1 dropped (confidence below 0.5),"
+        " 1 capped at Important",
+        f"{r} review: changes",
+    ], vl
+    assert [e["outcome"] for e in w.events(kind=ac.OUTCOME)] == ["finding"]
+    w.record("1 the bounce's answer is post-filtered", lines=vl[-2:])
+    write_world_artifact(w, ARTIFACT, "bounce_answer")
+
+
+# end CC4 review fix

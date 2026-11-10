@@ -110,6 +110,27 @@ def bounce_pending(core: Any, agent_id: str) -> bool:
 # end CC4 Task 5
 
 
+# CC4 review fix: a verdict the pipeline held when the reviewer's turn ended
+# has no live turn to bounce: its admissions are flagged at once (D6's way).
+def held_admissions(manager: Any, core: Any, agent: Any, body: dict[str, Any]) -> list:
+    """The admissions of a held approve with no findings ([] with the check
+    off, for another verdict, or none found)."""
+    if not on(manager.config) or agent.capability != "review":
+        return []
+    if body.get("kind") != "approve" or body.get("findings"):
+        return []
+    return admissions.scan(str(body.get("text") or ""), inherited(core, agent.task_id))
+
+
+def flag_held_tx(core: Any, agent: Any, found: list) -> None:
+    """Inside the caller's transaction: the held approve's `flagged` outcome
+    (the situation card's "approved, but admits" line reads it)."""
+    _outcome_tx(core, agent, "review", "flagged", bounced=False, a=found[0])
+
+
+# end CC4 review fix
+
+
 def _bounces(core: Any, task_id: str, role: str) -> int:
     row = core.conn.execute(
         "SELECT COUNT(*) AS n FROM events WHERE kind = ?"

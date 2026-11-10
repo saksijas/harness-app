@@ -287,9 +287,12 @@ def on_verdict(manager: Any, core: Any, agent: Any, body: dict[str, Any]) -> Gat
         return Gate(body)
     from switchboard.compose import admission_check
 
-    if admission_check.bounce_pending(core, agent.agent_id):  # 029's answer
-        return Gate(body)
     try:
+        if admission_check.bounce_pending(core, agent.agent_id):  # 029's answer
+            # never sent back again, but its findings are still post-filtered
+            if not body.get("findings"):
+                return Gate(body)
+            return _accept(core, agent, body, postfilter(body["findings"]), 1, [])
         return _gate(core, agent, body)
     except Exception:
         log.exception("the review pipeline of %s failed", agent.agent_id)
@@ -366,10 +369,11 @@ def _result_line(
 
 def _accept(
     core: Any, agent: Any, body: dict[str, Any], filt: Filtered, passes: int,
-    unreached: list[str], *, unanswered: bool = False,
+    unreached: list[str], *, unanswered: bool = False, admits: list | None = None,
 ) -> Gate:  # fmt: skip
     """The RESULT and its Core line in one transaction; `unanswered` (D8):
-    with the verdict line and summary too, as handle_tool writes them."""
+    with the verdict line and summary too, as handle_tool writes them, and
+    029's flagged outcome when the held approve `admits` a failure."""
     kept = [_bare(f) for f in filt.kept]
     out = {k: v for k, v in body.items() if k != "checked"}
     out["findings"] = kept
@@ -390,7 +394,13 @@ def _accept(
             _result_line(agent.agent_id, body.get("kind"), filt, passes, unreached),
         )  # fmt: skip
         if unanswered:
-            line = f"{agent.agent_id} review: {body.get('kind') or ''}"
+            from switchboard.compose import admission_check
+
+            lines = [a.line for a in admits or []]
+            if admits:
+                admission_check.flag_held_tx(core, agent, admits)
+            kind = str(body.get("kind") or "")
+            line = admission_check.review_line(agent.agent_id, kind, lines)
             notebook.core_line_tx(core, agent.task_id, line)
             if summary:
                 notebook.summary_tx(core, agent.task_id, agent.agent_id, summary)
@@ -409,10 +419,18 @@ async def on_review_idle(manager: Any, core: Any, agent: Any) -> None:
         last = rnd[-1]
         held = dict(last["held"])
         filt = postfilter(list(last.get("drafts") or []))
+        # 029 on the held verdict as the reviewer leaves it (no live turn to
+        # bounce): an approve that admits a failure is flagged, never clean
+        from switchboard.compose import admission_check
+
+        admits = admission_check.held_admissions(
+            manager, core, agent, {**held, "findings": filt.kept}
+        )
         gate = _accept(core, agent, held, filt, len(rnd), list(last["unreached"]),
-                       unanswered=True)  # fmt: skip
+                       unanswered=True, admits=admits)  # fmt: skip
         from switchboard.review_gh import flow as review_flow
 
-        await review_flow.on_verdict(core, agent, gate.body)
+        lines = [a.line for a in admits]
+        await review_flow.on_verdict(core, agent, gate.body, admits=lines)
     except Exception:
         log.exception("the pending review pass of %s was not recorded", agent.agent_id)
