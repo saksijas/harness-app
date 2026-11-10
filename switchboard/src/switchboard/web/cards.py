@@ -82,6 +82,33 @@ class CardChildOut(BaseModel):
     age_seconds: int
 
 
+# 068 Task 5: why a composed task waits (compose/why.py; spec 2026-11-10-068 D5)
+class CardWhyOut(BaseModel):
+    kind: Literal["waits", "needs_you", "loop"]
+    who: str | None  # reviewer, CI or a person for `waits`
+    label: str  # "⏳ Waits: reviewer", "⚠ Needs your call", "⚠ Loop"
+    evidence: list[str]  # Core's words, never agent text
+
+
+def why_of(core: Core, task_id: str) -> CardWhyOut | None:
+    """The composed task's waiting reason, or None (not composed, working,
+    idle or closed)."""
+    from switchboard.compose import records as compose_records
+    from switchboard.compose import why
+
+    if not compose_records.is_composed(core, task_id):
+        return None
+    got = why.classify(core, task_id)
+    if got is None:
+        return None
+    return CardWhyOut(
+        kind=got.kind, who=got.who, label=got.label, evidence=list(got.evidence)
+    )
+
+
+# end 068 Task 5
+
+
 class TaskCardOut(BaseModel):
     """`CardOut` (below). Its schema name is TaskCardOut: approvals_api has a
     CardOut of its own, and two models of one name rename both in the
@@ -106,6 +133,7 @@ class TaskCardOut(BaseModel):
     # usage limit, no other account; UTC ISO), else None
     waiting_until: str | None = None
     # end Pair Task 11
+    why: CardWhyOut | None = None  # 068 Task 5
 
 
 CardOut = TaskCardOut
@@ -469,6 +497,7 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
             else None
         ),
         # end Pair Task 11
+        why=why_of(rd.core, task.id),  # 068 Task 5
     )
 
 
