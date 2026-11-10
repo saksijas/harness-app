@@ -869,6 +869,17 @@ class RunManager:
             agents_push=self.agent_pushes(agent),  # agents push
         )
 
+    # 063 agent notes
+    def _repo_agent_notes(self, agent: Any) -> str | None:
+        """The repo's `agent_notes` for a composed agent's first prompt."""
+        try:
+            task = self.core.get_task(agent.agent_id)
+            return self.config.repo(task.repo).agent_notes
+        except Exception:
+            return None
+
+    # end 063
+
     # agents push
     def agent_pushes(self, agent: Any) -> bool:
         """A composed Claude build agent of a repo with `agents_push` on:
@@ -1721,7 +1732,11 @@ class RunManager:
                     from switchboard.compose.agents import prompt_for
 
                     push = self.agent_pushes(agent)  # agents push
-                    text = f"{prompt_for(self.core, agent, push=push)}\n\n{text}"
+                    first = prompt_for(
+                        self.core, agent, push=push,
+                        notes=self._repo_agent_notes(agent),  # 063
+                    )  # fmt: skip
+                    text = f"{first}\n\n{text}"
                 # end 031 Task 6
                 else:
                     task = self.core.get_task(run.task_id)
@@ -2443,7 +2458,8 @@ class RunManager:
             from switchboard.compose.agents import prompt_for
 
             text = core_text = prompt_for(
-                self.core, agent, push=self.agent_pushes(agent)  # agents push
+                self.core, agent, push=self.agent_pushes(agent),  # agents push
+                notes=self._repo_agent_notes(agent),  # 063
             )
             # 030: the first run after a context hand-off gets its text
             if (handoff := self._pending_handoff(task.id, run.id)) is not None:
