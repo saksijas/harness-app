@@ -63,6 +63,15 @@ def _failed_wakes(w, t: str) -> list[str]:
     return [x for x in w.notebook(t).splitlines() if "re-brief or spawn another" in x]
 
 
+def _retry_of(w, agent: str) -> str:
+    """The review agent Core asked again in place of `agent`."""
+    [ev] = [
+        e for e in w.events(kind=review_quorum.RETRY_EVENT)
+        if e["from_agent"] == agent
+    ]  # fmt: skip
+    return str(ev["subject_id"])
+
+
 def _overload_three_retries(w, t: str, first: str) -> str:
     """`first` and its 3 retries answer overloaded; the last agent's id."""
     current = first
@@ -73,11 +82,7 @@ def _overload_three_retries(w, t: str, first: str) -> str:
         assert w.agent(current).state == "waiting", "not before 5 min"
         w.tick(minutes=1.5)
         assert w.agent(current).state == "stopped"
-        [new] = [
-            a for a in _reviews(w, t)
-            if a.ordinal > w.agent(current).ordinal
-            and a.state not in records.ENDED_STATES
-        ]  # fmt: skip
+        new = w.agent(_retry_of(w, current))
         assert new.checkout_ref == w.agent(first).checkout_ref
         assert new.runtime == "claude"
         assert f"retry {n} of 3" in w.task(new.agent_id)["body"]
@@ -126,6 +131,24 @@ def test_overloaded_review_is_asked_again_then_skipped_by_the_quorum(world):
     w.record("4 the 4th answer: skipped, the other reviewer approved",
              skipped=last, clean=skip["clean"])  # fmt: skip
     write_world_artifact(w, ARTIFACT, "quorum")
+
+
+def test_a_reviewer_replaced_by_its_retry_does_not_block_the_quorum(world):
+    w = world
+    t = _build(w)
+    other = w.spawn(t, "review", "claude")
+    first = w.spawn(t, "review", "claude")
+    _fail(w, other)
+    w.tick(minutes=5.5)
+    other2 = _retry_of(w, other)
+    w.agents.verdict(other2, "approve", "looks right")
+    w.settle()
+    last = _overload_three_retries(w, t, first)
+    _fail(w, last)
+    [skip] = w.events(kind=review_quorum.SKIPPED_EVENT)
+    assert skip["subject_id"] == last
+    assert skip["clean"] == [other2], "the replaced reviewer is not counted"
+    assert _failed_wakes(w, t) == []
 
 
 def test_no_quorum_when_the_other_reviewer_asked_for_changes(world):

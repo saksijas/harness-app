@@ -82,6 +82,18 @@ def _chain(core: Core, origin: str) -> set[str]:
     return {origin, *(r["subject_id"] for r in rows)}
 
 
+def _replaced(core: Core, task_id: str) -> set[str]:
+    """The task's review agents Core asked again in place of (a retry's
+    `from_agent`): only the latest agent of each chain is in a round."""
+    rows = core.conn.execute(
+        "SELECT json_extract(data_json, '$.from_agent') AS a FROM events"
+        " WHERE subject_type = 'task' AND kind = ?"
+        " AND json_extract(data_json, '$.task_id') = ?",
+        (RETRY_EVENT, task_id),
+    ).fetchall()
+    return {r["a"] for r in rows if r["a"]}
+
+
 def _verdict_line(core: Core, task_id: str, agent_id: str) -> str | None:
     """The agent's latest verdict line in the notebook (029's review_line)."""
     prefix = f"{agent_id} review: "
@@ -94,11 +106,14 @@ def _verdict_line(core: Core, task_id: str, agent_id: str) -> str | None:
 
 
 def _clean_round(core: Core, agent: records.Agent, chain: set[str]) -> list[str] | None:
-    """The other reviewers of `agent`'s commit when there is one and every
-    one approved cleanly, else None (D6)."""
+    """The other reviewers of `agent`'s commit (the latest agent of each
+    retry chain) when there is one and every one approved cleanly, else
+    None (D6)."""
+    replaced = _replaced(core, agent.task_id)
     others = [
         a for a in records.agents(core, agent.task_id)
         if a.capability == "review" and a.agent_id not in chain
+        and a.agent_id not in replaced
         and a.checkout_ref == agent.checkout_ref
         and _latest(core, a.agent_id, SKIPPED_EVENT) is None
     ]  # fmt: skip
