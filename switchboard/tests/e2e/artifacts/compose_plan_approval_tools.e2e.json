@@ -1,0 +1,52 @@
+[
+  {
+    "calls": [
+      {
+        "is_error": false,
+        "tool": "mcp__switchboard__message_agent"
+      },
+      {
+        "is_error": false,
+        "tool": "mcp__switchboard__note"
+      },
+      {
+        "is_error": false,
+        "tool": "mcp__switchboard__wait_for"
+      }
+    ],
+    "session": {
+      "kind": "task_event",
+      "shown": [
+        "mcp__switchboard__status",
+        "mcp__switchboard__reply_to_user",
+        "mcp__switchboard__github_read",
+        "mcp__switchboard__progress",
+        "mcp__switchboard__push_branch",
+        "mcp__switchboard__note",
+        "mcp__switchboard__notebook_read",
+        "mcp__switchboard__request_plan_approval",
+        "mcp__switchboard__ask_operator",
+        "mcp__switchboard__linear_read",
+        "mcp__switchboard__open_pr",
+        "mcp__switchboard__finish",
+        "mcp__switchboard__spawn_agent",
+        "mcp__switchboard__message_agent",
+        "mcp__switchboard__stop_agent",
+        "mcp__switchboard__wait_for",
+        "mcp__switchboard__github_prs",
+        "mcp__switchboard__fetch_ref",
+        "mcp__switchboard__gh_api",
+        "mcp__switchboard__place_file",
+        "mcp__switchboard__waive_plan"
+      ]
+    },
+    "step": "1 the Approve wake: its session, the tools it is shown, its calls",
+    "wake": {
+      "kind": "task_event",
+      "reason": "compose.answered",
+      "task_ids": [
+        "t1"
+      ]
+    }
+  }
+]

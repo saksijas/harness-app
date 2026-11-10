@@ -316,7 +316,7 @@
           "strict": false
         },
         "run_idle": {
-          "status_reads": 0,
+          "status_reads": 1,
           "strict": true
         },
         "step": "3 run_idle: strict MCP, no connector; a question's: connectors"
