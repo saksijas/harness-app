@@ -16,7 +16,7 @@ import re
 from dataclasses import asdict, dataclass
 from typing import Any, Literal  # 031 Task 13: Any
 
-from switchboard.compose import records
+from switchboard.compose import approval, records  # direct mode: approval
 from switchboard.config import Config
 from switchboard.core.models import Task
 from switchboard.core.service import Core
@@ -85,6 +85,9 @@ def admit_composed(
     draft: bool = False,
     task_event: tuple[str, dict[str, Any]] | None = None,
     # end 031 Task 14
+    # direct mode: "skip" waives the plan, on the operator's own message only
+    plan: str = "ask",
+    wake: Any = None,
 ) -> Admitted:
     """The composed task, active, with `started_by` as its callers judged it
     (B-R3); its branch is `sb/<task id>` or the adopted target's (B-R28).
@@ -94,7 +97,10 @@ def admit_composed(
     031 Task 14: `draft` leaves the task and its workflow `draft`, as a
     Deliver draft was, with `started_by` unset until `start_draft`;
     `task_event` (kind, data) is written on the task in the same
-    transaction (a non-user wake's draft: its title is fenced)."""
+    transaction (a non-user wake's draft: its title is fenced).
+    Direct mode: `plan="skip"` waives the plan in the same transaction
+    (approval.waive_plan_tx) when `wake` is the operator's own message;
+    anything else refuses with nothing written."""
     if started_by not in ("operator", "core"):
         raise ValueError(f"started_by must be operator or core, not {started_by!r}")
     if not config.settings.compose.enabled:
@@ -108,6 +114,12 @@ def admit_composed(
             f"repo {repo!r} is not registered; fix: add it with "
             "`switchboard repo add owner/name`",
         )
+    # direct mode
+    if plan not in approval.PLAN_CHOICES:
+        return Admitted(None, None, f"plan must be ask or skip, not {plan!r}")
+    if plan == "skip" and (why := approval.waiver_refusal(wake)) is not None:
+        return Admitted(None, None, why)
+    # end direct mode
     cleaned = clean_goal(goal)
     if not cleaned:
         return Admitted(None, None, "the goal is empty; say what the task is for")
@@ -197,6 +209,8 @@ def admit_composed(
                 core.now(),
             ),
         )
+        if plan == "skip":  # direct mode
+            approval.waive_plan_tx(core, task_id, message_id=wake.message_id)
     return Admitted(core.get_task(task_id), wf_id, None)
 
 
@@ -304,6 +318,8 @@ async def admit_brief(
     goal: str | None = None,
     wake_line: str | None = None,
     task_event: tuple[str, dict[str, Any]] | None = None,
+    plan: str = "ask",  # direct mode
+    wake: Any = None,  # direct mode
 ) -> intake.Admitted:
     """031 Task 14 (D1): a composed task from a captured brief, for every
     former Deliver entry point. With `start`, active with `started_by` and
@@ -315,6 +331,11 @@ async def admit_brief(
     Linear, GitHub issues and Improve), and lets the duplicate's
     sqlite3.IntegrityError through (the sources adopt it)."""
     core, config = engine.core, engine.config
+    # direct mode: an intake source (Linear, a GitHub issue, Improve, a PR
+    # watch) has no operator message, so its `plan: skip` is refused here
+    if plan == "skip" and (why := approval.waiver_refusal(wake)) is not None:
+        raise intake.AdmissionRefused(why, "request_plan_approval on the task")
+    # end direct mode
     if origin in INTAKE_ORIGINS and config.settings.compose.enabled and not (
         config.settings.compose.intake
     ):
@@ -329,6 +350,7 @@ async def admit_brief(
         ),
         target=target, brief=brief, via=via, message_id=message_id,
         draft=not start, task_event=task_event,
+        plan=plan, wake=wake,  # direct mode
     )  # fmt: skip
     if got.error is not None or got.task is None or got.workflow_id is None:
         raise _refused(got)

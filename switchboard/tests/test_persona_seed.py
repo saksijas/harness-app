@@ -25,6 +25,7 @@ PRESETS = [*PRESETS, *HELPERS]
 PRESETS = [*PRESETS, "Scout"]  # P5a Task 5: Scout, seeded last
 PAIR = ["Pair Author", "Pair Reviewer"]  # Pair Task 8
 PRESETS = [*PRESETS, *PAIR]
+PRESETS = [*PRESETS, "Jam"]  # 047 Task 2: the jam agent, seeded last
 
 
 def test_the_committed_seed_is_valid_and_has_the_four_presets() -> None:
@@ -34,6 +35,10 @@ def test_the_committed_seed_is_valid_and_has_the_four_presets() -> None:
     assert by_key["planner"].capability == "read_only"
     assert by_key["planner"].role == "plan"
     assert by_key["builder"].capability == "build"
+    # builders decide: the Builder makes routine choices itself
+    builder = " ".join(by_key["builder"].instructions.split())
+    assert "Decide routine choices yourself" in builder
+    assert "ask only for scope, risk, money or taste" in builder
     assert by_key["reviewer"].runtime == "codex" and by_key["reviewer"].plugins == []
     assert by_key["stack_reviewer"].role == "review_stack"
     assert all(s.model is None for s in by_key.values())  # runtime default
@@ -53,7 +58,7 @@ def test_seeding_is_idempotent(core: Core) -> None:
     assert seed_personas(core) == PRESETS
     assert seed_personas(core) == []
     personas = persona_store.list_personas(core)
-    assert len(personas) == 9  # P2c Task 3; P5a Task 5: Scout; Pair Task 8
+    assert len(personas) == 10  # P2c Task 3; P5a Task 5: Scout; Pair Task 8; 047
     assert {p.seed_key for p in personas} == {
         "planner",
         "builder",
@@ -64,6 +69,7 @@ def test_seeding_is_idempotent(core: Core) -> None:
         "scout",  # P5a Task 5
         "pair-author",  # Pair Task 8
         "pair-reviewer",  # Pair Task 8
+        "jam",  # 047 Task 2
     }
 
 
@@ -83,6 +89,7 @@ def test_operator_edits_renames_and_archives_survive_reseeding(core: Core) -> No
         "Architect", "Builder", "Reviewer", "Stack Reviewer", *HELPERS,  # P2c T3
         "Scout",  # P5a Task 5
         "Pair Author", "Pair Reviewer",  # Pair Task 8
+        "Jam",  # 047 Task 2
     }  # fmt: skip
     assert names["Architect"].effort == "low" and names["Builder"].archived
 
@@ -179,7 +186,7 @@ def test_a_concurrent_seeder_does_not_crash_startup(
     created = seed_personas(core)
     assert raced == ["planner"]
     assert created == [
-        "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout", *PAIR  # Pair T8
+        "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout", *PAIR, "Jam"  # 047
     ]  # fmt: skip
     planners = [p for p in persona_store.list_personas(core) if p.seed_key == "planner"]
     assert [p.id for p in planners] == ["p_other"]
@@ -200,7 +207,25 @@ def test_every_fallback_name_taken_skips_the_preset_with_a_warning(
         )
     with caplog.at_level("WARNING"):
         assert seed_personas(core) == [  # P2c Task 3: *HELPERS
-            "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout", *PAIR  # Pair T8
+            "Builder", "Reviewer", "Stack Reviewer", *HELPERS, "Scout", *PAIR,
+            "Jam",  # 047 Task 2
         ]  # fmt: skip
     assert any("planner" in r.getMessage() for r in caplog.records), caplog.records
     assert not any(p.seed_key == "planner" for p in persona_store.list_personas(core))
+
+
+# 015: manual runs get the ported Harness lines too (composed agents get them
+# from compose/agents.py, which ignores persona instructions)
+def test_the_seeds_carry_the_ported_harness_lines() -> None:
+    by_key = {k: " ".join(s.instructions.split()) for k, s in load_seed()}
+    for phrase in ("foreground with a timeout", "smallest correct fix",
+                   "name the cases you skipped"):  # fmt: skip
+        assert phrase in by_key["builder"], phrase
+    for phrase in ("root cause or the requirement", "end-to-end first",
+                   "never broaden"):  # fmt: skip
+        assert phrase in by_key["planner"], phrase
+    for phrase in ("hypothetical callers", "target documents"):
+        assert phrase in by_key["reviewer"], phrase
+
+
+# end 015

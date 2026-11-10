@@ -1,0 +1,39 @@
+[
+  {
+    "publishing": true,
+    "status": 409,
+    "step": "1 take over while Core pushes a branch of the task"
+  },
+  {
+    "control": {
+      "by": "orchestrator",
+      "can_take_over": true,
+      "paused": true,
+      "publishing": false,
+      "task_id": "t1"
+    },
+    "hand_back": {
+      "detail": "the orchestrator paused this task; ask it in Chat to resume",
+      "status": 409
+    },
+    "step": "2 hand back of the orchestrator's pause"
+  },
+  {
+    "control": {
+      "by": "operator",
+      "can_take_over": false,
+      "paused": true,
+      "publishing": false,
+      "task_id": "t1"
+    },
+    "hand_back": {
+      "detail": "task t1 is finished; nothing to hand back",
+      "status": 409
+    },
+    "step": "3 a finished task",
+    "take_over": {
+      "detail": "task t1 is finished; nothing to pause",
+      "status": 409
+    }
+  }
+]

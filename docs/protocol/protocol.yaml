@@ -1,0 +1,33 @@
+# 054: Switchboard's operating rules, versioned as one pack ("protocol N").
+# A change to any file below is a rule change: bump `version` in the same PR.
+# Switchboard registers this file with crew (`crew rules register`), so
+# crew's learner may propose edits to the files below as PRs labelled
+# `crew:proposal`. Switchboard's PR watcher labels those PRs `protocol` and
+# runs each changed file's 008 eval set on the PR head; the result is a PR
+# comment. Switchboard never merges: the operator does.
+# Spec: docs/superpowers/specs/2026-11-03-054-protocol-loop-design.md
+# direct mode (spec 2026-11-05): the composition rules gain direct mode and
+# the tool descriptions waive_plan and open_task's plan: version 3.
+version: 3
+rules:
+  - path: switchboard/src/switchboard/personas_seed.yaml
+    kind: persona prompt seeds
+    eval_set: delivery
+  - path: docs/review-checklist.md
+    kind: review checklist
+    eval_set: delivery
+  - path: switchboard/config.example/switchboard.yaml
+    kind: Core defaults
+    eval_set: delivery
+  # 015: the Harness port (spec 2026-11-04-015): composed agents' role text
+  # and rules, the orchestrator's composition rules, and the tool
+  # descriptions (spawn_agent's tier)
+  - path: switchboard/src/switchboard/compose/agents.py
+    kind: composed agents' role text and rules
+    eval_set: delivery
+  - path: switchboard/src/switchboard/compose/prompt.py
+    kind: orchestrator composition rules
+    eval_set: delivery
+  - path: switchboard/src/switchboard/orchestrator/tools.py
+    kind: orchestrator tool descriptions
+    eval_set: delivery

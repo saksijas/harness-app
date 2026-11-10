@@ -283,6 +283,7 @@ def test_m3b_flow(config: Config, tmp_path: Path, monkeypatch) -> None:
             "Helper Reviewer", "Helper Researcher",  # P2c Task 3
             "Scout",  # P5a Task 5
             "Pair Author", "Pair Reviewer",  # Pair Task 8
+            "Jam",  # 047 Task 2
         ]  # fmt: skip
         assert all(p["available"] for p in listed)  # a codex runtime is registered
         assert plugin_scan[0]["name"] == "superpowers"

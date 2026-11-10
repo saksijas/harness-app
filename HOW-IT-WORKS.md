@@ -16,9 +16,24 @@ This is the long version of the [README](README.md)'s "How it works": what the p
    - [4d. Improve: Switchboard working on itself](#4d-improve-switchboard-working-on-itself)
 5. [Questions, gates and the orchestrator](#5-questions-gates-and-the-orchestrator)
    - [5a. Helpers](#5a-helpers)
+   - <!-- 047 -->[5c. Jam: thinking out loud about one repo](#5c-jam-thinking-out-loud-about-one-repo)<!-- end 047 -->
+   - <!-- 048 -->[5d. Agents: every agent, Ask, and the terminal look](#5d-agents-every-agent-ask-and-the-terminal-look)<!-- end 048 -->
+   - <!-- 050 -->[5e. Every task explains itself: Retry, Resume, Start over](#5e-every-task-explains-itself-retry-resume-start-over)<!-- end 050 -->
+   - <!-- 034 -->[5f. The 034 gate and interrupts per day](#5f-the-034-gate-and-interrupts-per-day)<!-- end 034 -->
+   - <!-- 052 -->[5g. Fleet rules: Switchboard runs under crew](#5g-fleet-rules-switchboard-runs-under-crew)<!-- end 052 -->
+  - <!-- 054 -->[5h. The protocol loop: scorecard, knobs and versioned rules](#5h-the-protocol-loop-scorecard-knobs-and-versioned-rules)<!-- end 054 -->
+  - <!-- 056 -->[5i. Token spend: who burns what, caps and budget mode](#5i-token-spend-who-burns-what-caps-and-budget-mode)<!-- end 056 -->
+  - <!-- 055 -->[5j. The review conversation on GitHub](#5j-the-review-conversation-on-github)<!-- end 055 -->
+  - <!-- 057 -->[5k. What an orchestrator wake costs](#5k-what-an-orchestrator-wake-costs)<!-- end 057 -->
+  - <!-- 038 -->[5l. A reviewer fallback when Codex is out](#5l-a-reviewer-fallback-when-codex-is-out)<!-- end 038 -->
+  - <!-- CC8 -->[5m. No "shall I…?" at turn end](#5m-no-shall-i-at-turn-end)<!-- end CC8 -->
+  - <!-- 029 -->[5n. A pass that admits a failure is not a pass](#5n-a-pass-that-admits-a-failure-is-not-a-pass)<!-- end 029 -->
+  - <!-- 042 -->[5o. A code graph for builders and planners](#5o-a-code-graph-for-builders-and-planners)<!-- end 042 -->
+  - <!-- 015 -->[5q. What a composed agent is held to (the Harness port)](#5q-what-a-composed-agent-is-held-to-the-harness-port)<!-- end 015 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
+   - <!-- 049 -->[MCP servers installed from chat](#mcp-servers-installed-from-chat)<!-- end 049 -->
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
 8. [The engine and its two executors](#8-the-engine-and-its-two-executors)
 9. [Accounts, personas and runtimes](#9-accounts-personas-and-runtimes)
@@ -38,7 +53,7 @@ Switchboard runs Claude and Codex coding agents for one operator, from a phone. 
 Three ideas carry the whole design:
 
 - **Core decides; agents only propose.** A plain-Python Core with no LLM owns every piece of state in one SQLite file. Agents write files and answer in text. Core checks those outputs and records what happened, so an agent's claim that it "ran the tests" counts for nothing until Core has measured the result itself.
-- **You stay in control at the points that matter.** Every plan waits for you<!-- 031 Task 14 --> (unless a repo turns on `auto_approve_plan`)<!-- end 031 Task 14 -->. So does any change to agent or CI configuration, anything that looks like a leaked secret, and every second stall. All other questions are routine, and only those may be answered by the orchestrator.
+- **You stay in control at the points that matter.** Every plan waits for you<!-- 031 Task 14 --> (unless a repo turns on `auto_approve_plan`)<!-- end 031 Task 14 --><!-- direct mode --> (or your own message points at the work: direct mode, below)<!-- end direct mode -->. So does any change to agent or CI configuration, anything that looks like a leaked secret, and every second stall. All other questions are routine, and only those may be answered by the orchestrator.
 - **No role can be turned against you.** Under the Rule of Two, no agent holds untrusted input, sensitive access and a way out at the same time (section 6).
 
 ---
@@ -95,7 +110,7 @@ plan gate, a Builder, Core's sandboxed validation, a Reviewer on another account
 correction cycles, and Core's publish of exactly one PR. **Composed tasks replaced it**
 ([§3b](#3b-composed-tasks-design-b)): the orchestrator composes each task's workflow from
 agents, under the same floor in Core (plan approval, the secrets scan, no force-push,
-nothing to the default branch, the one CI question, exactly one PR, you merge). Every
+nothing to the default branch, the one CI question, only the PRs Core opened, you merge). Every
 entry point that made a delivery (the dashboard's New task, "deliver: ..." in chat,
 Linear, GitHub issues, Improve, merge-next drafts, PR fix-ups, helper proposals) now
 admits a composed task.
@@ -353,11 +368,21 @@ orchestrator tools, and each passes one check, `publish_gate` (`compose/approval
 **`push_branch {task, agent_id, target_branch?}`** pushes one build agent's committed
 branch `sb/<agent>` to the task's branch (default) or `sb/<task>-<name>`
 (`compose/publish.py`, through `push_branch`'s own checks). **`open_pr {task, title,
-body, draft?}`** opens the task's one PR from its branch (refused when the task continues
-an adopted PR). **`finish {task, outcome, pr_url?}`** ends the task: `pr` verifies the PR
-(the task's branch at its pushed tip, not a draft, not a fork, no second PR), raises
+body, draft?, branch?, base?}`** opens the next PR of the task's stack (refused when the
+task continues an adopted PR). Its head is the task's branch (default) or an
+`sb/<task>-<name>` branch this task pushed. Its base is the default branch for the first
+PR, then the head of the PR below it, so a stack is one line built bottom-up; any other
+base is refused with the expected one named, and so is a head that already has a PR or
+does not contain its base's GitHub tip. Each head gets the same checks as one PR: its
+GitHub tip, the plan check at that tip, never the default branch. Every PR is a row of
+`compose_prs` (migration 29: task, position, head, base, number, URL); the bottom one is
+also the task's `pr_url`/`pr_number`, which the intake write-back and agents' own-PR
+access read. **`finish {task, outcome, pr_url?, pr_urls?}`** ends the task: `pr` verifies
+the PR (the task's branch at its pushed tip, not a draft, not a fork, no second PR), raises
 **PR ready** (one interrupt), closes the task `done`, stops its agents and watches the PR,
-which later raises **PR merged**; `answered` closes it `done` with a quiet Feed line, and
+which later raises **PR merged**. A task with a stack passes `pr_urls`, exactly its stack
+bottom first: each PR is verified so at its own head and its recorded base, one notice
+lists them, and each is watched. `answered` closes it `done` with a quiet Feed line, and
 is refused while an agent is live; `cancelled` stops the agents and cancels the task.
 `pr` and `answered` wait while your question on the task is open; a `cancelled` from your
 own message dismisses that question (`question.dismissed`), from any other wake it waits
@@ -618,6 +643,97 @@ and no per-role persona picker on New task. Retired with Deliver: Pair, review e
 kept as history).
 <!-- end 031 Task 14 -->
 
+<!-- direct mode -->
+**Direct mode: no plan when you point at the work.** When your own message holds a GitHub
+PR or issue link, or says "look at this", "just fix", "no plan" or "go", the orchestrator
+opens the task with `open_task(plan: skip)` (a PR: on that PR's branch) or calls
+`waive_plan(task)` on an existing one. Core accepts the waiver only while the
+orchestrator handles your own stored message: from an agent's or task event's wake,
+Linear, a GitHub issue's intake or the PR watcher it is refused with a plain reason. The
+waiver is recorded as `plan_approved_by: operator_message` with a `compose.plan_waived`
+event naming your message id and a Core line in the notebook; the publish gate then
+passes that task's pushes with no plan check, and its adopted PR branch can be pushed
+from a later task-event wake. The orchestrator gathers the context itself (the PR's
+description, diff, review comments, CI status, linked issue; one read agent for a big
+PR), notes the change, the files and what done means, spawns build agents (several in
+parallel when independent) with a review agent, and pushes to the PR's branch rather
+than opening a new PR. Without the trigger it plans as before. Nothing else is relaxed:
+the secrets scan, no force-push, never main or the default branch, and the CI-config
+question. A plan recorded later clears the waiver, and start-over does not carry it.
+Spec: `docs/superpowers/specs/2026-11-05-direct-mode-design.md`.
+<!-- end direct mode -->
+
+<!-- 030 -->
+**Context hand-off.** A long build turn would otherwise reach the model's auto-compact,
+which replaces the middle of the work with the model's own summary. So Core watches each
+composed **build** agent's context use per model call: Claude reports it from every
+main-loop `AssistantMessage`'s usage (input, cache reads and writes, output) against the
+window from the latest result's `contextWindow`, else one `get_context_usage()` per
+connection, else 200k (1M for a `[1m]` model); Codex reports it only when its
+`thread/tokenUsage/updated` carries `modelContextWindow` (from `last`, one request).
+Sub-agents have their own windows and are not counted. Past
+`compose.context_handoff_percent` (60 by default; 0 is off, at most 95), Core sends one
+queued message asking the agent to commit (never push) and end its turn with a final
+message whose first line is exactly `RESUME NOTE` (done, unfinished, how to resume). The
+ask is the run event `run.context_handoff_asked`, so a repeat report or a restart never
+asks twice. When that turn ends with the marker on its own line, the turn is not idle:
+Core records `run.context_handoff` and the task event `context.handoff` on the agent,
+writes "Agent <id> handed off to a fresh session at <p>% context" in the notebook, stops
+the run with 050's stop (`by: core`, reason `rotate:context`) and starts the agent's next
+run in a fresh session. Same agent, branch, worktree and task caps; its first prompt is
+the agent's own prompt (role, rules, brief, notes), then Core's account, the plan line
+(the approved `plan_ref` when it names this agent), the diff and the note fenced as
+`resume_note_untrusted` (cut at 4,000 characters). A next run queued for capacity keeps
+the agent through the compose reconcile and still gets the note; one that cannot start
+ends the agent with a Core line. A turn without the marker goes idle as usual, read,
+review and research agents are never asked, and an agent hands off at most 5 times
+(`MAX_HANDOFFS`); after that its session compacts as it would without this.
+<!-- end 030 -->
+
+<!-- 013 -->
+### Plan tasks run in parallel (013)
+
+A composed plan may declare its tasks in one fenced block with the info string
+`switchboard-tasks`: a YAML list, each item `key`, `title`, `brief` and `depends_on`
+(keys). Core checks it when `request_plan_approval` records the plan (an unknown key, a
+cycle, more than 12 tasks or two blocks refuse the request), and keeps the tasks in
+`plan_tasks` (migration 43). A plan without the block runs exactly as before.
+
+Once the plan is approved, Core runs the tasks itself (`compose/plan_run.py`):
+
+- **Ready tasks start at once.** A task is ready when every dependency's PR is approved
+  or merged (derived from the edges each time, never stored). Each gets its own Claude
+  build agent and `sb/<agent>` worktree branch, started on the approved plan commit (no
+  dependency) or on its dependency's pushed tip. Starts are bounded by
+  `compose.max_parallel_builders` (default 2, a crew knob from 1 to 4), the free run
+  slots, a Claude account that can run now and, with crew on, crew's gate for a builder.
+  When nothing can start the task's notebook gets one line saying why (again only when
+  the reason changes); the daemon's tick tries again.
+- **Built means pushed and opened.** When a plan builder ends a turn, Core pushes its
+  branch to `sb/<task>-<key>` (the usual push: the scan, fast-forward only, the CI
+  question) and opens its PR on its dependency's branch or the default branch, then
+  watches it. A plan's stack is a tree: several PRs may sit on one head.
+- **Approval starts the dependents.** An `APPROVED` review the PR watcher reads, or the
+  merge, starts the tasks that waited for it.
+- **A squash merge restacks.** When a task's PR squash-merges, a dependent that has not
+  been pushed yet is restacked before its push: its own commits only, replayed onto the
+  new default tip (`--onto`, done with `merge-tree` and `commit-tree`, so no worktree is
+  written). The publish gate accepts a commit built on that tip when the tip holds the
+  approved plan file byte for byte. A dependent already pushed is never force-pushed:
+  its PR is retargeted as before and the notice gives the exact `git rebase --onto`.
+- **The orchestrator is not woken per task.** Plan builders are not counted by
+  `wait_for` or Core's end-of-turn wait. The orchestrator is woken for a failure
+  (`compose.plan_task_failed`: a refused push, a restack conflict, a builder that could
+  not start) and once at the end (`compose.plan_done`, with the PRs in stack order for
+  `finish`; a merged one is not re-verified).
+
+The task page and the agent page list the plan's tasks with their state, builder and PR
+(`GET /api/tasks/{id}/plan-tasks`). Spend lists each plan's wall-clock against the sum of
+its build times (one builder at a time, an estimate) and its tokens per merged PR; the
+Scorecard reports the day's medians as `plan_wall_min`, `plan_serial_min` and
+`plan_tokens_per_pr`.
+<!-- end 013 -->
+
 ---
 
 ## 4. Stack review
@@ -655,6 +771,8 @@ Switchboard opens one PR per delivery. The **PR watcher** keeps following it, an
 | **Stop watching** / **Re-watch** | ends or resumes the watch |
 | **Start review** | on a delta re-review draft, starts the review |
 | **Start delivery** | on a draft made by a merged docs PR, starts the build (merge-next, below) |
+
+**A composed task's stack** (`open_pr` with `branch`/`base`, [§3b](#3b-composed-tasks-design-b)) has one watch per PR. When one merges, Core moves the next PR of the stack (the one based on the merged head) to the merged PR's own base. If GitHub already made that move (it does when the merged head branch is deleted), Core only records it. Otherwise it edits the PR's base (`github_pr.edit_pr_base`, Core's one PR write besides `create`) and reads the PR again. One notice says what happened. After a squash merge the next PR still shows the lower PR's commits until its branch merges the default branch: a build agent merges it in, and the task's push sends that as a fast-forward (Core never rebases or force-pushes). A failed edit, or a read that still shows the old base, gets one "Retarget PR #N by hand" notice; a lower PR closed without merging gets one notice and no edit. A failed read of the next PR (a rate limit too) is not a failed edit: Core records the retarget as pending (`compose.pr_retarget_pending`), says nothing yet, and retries it after the next PR's own next successful pass, a restart included. A stack PR you already watch by hand becomes the task's watch at `finish`, not a second one. The task's items close only when its last watch ends. The status snapshot's `pr_stacks`, the wake index (`PRs #12 ← #13`) and the task page's **Pull requests** panel show the stack bottom first.
 
 **Send to builder is a fix delivery on the PR's own branch.** It adopts the same PR, never opens a second one, and never force-pushes. If someone moved the branch while it was building, publication refuses and asks you. Its trusted base is the original delivery's base, and the hook guard flags hooks committed on the PR branch. A PR that was retargeted to another base is refused. Comment text reaches the builder only inside a fence.
 
@@ -948,9 +1066,17 @@ It lives at Settings → Improve (not a main tab). It shows the new ideas in pla
 - <!-- orchestrator first -->**Workers' questions go to the orchestrator first:** routine ones, and a manual run's decisions and failures while the orchestrator is up (a delivery step run's stay with its engine). It checks with every tool it has (the repo, GitHub through Core's reads and `gh_api`, Linear, your Notion and Linear connectors' reads, `fetch_ref` for a branch or PR the agent's checkout lacks, `place_file` to put a file in the agent's checkout under `.switchboard/fetched/`) and answers: text, a decision's choice, or one retry of a failure per task (never on a task Core started by itself, never a stop). It hands you only questions of scope, risk, money or your taste, each with a one-line **why** it could not resolve it and its **recommendation**, which lead the Telegram card. Core hands you a question itself, with its own why, when the orchestrator is off or degraded (at once) or has not answered in `delivery.routine_answer_minutes`. Core's own gates never go to it: the budget cap and the agent-config Allow. Settings > Integrations counts, for the last 7 days, the questions the orchestrator answered and the ones that reached you (`GET /api/question-routing`).<!-- end orchestrator first -->
 
 **The orchestrator's sessions are kept apart** (M4S):
-- **Your conversation** is one session that persists.
+- **Your conversation** is one session that persists. <!-- 051 -->With chat sessions it is the **current chat session's** persisted Claude session (below).<!-- end 051 -->
 - **Each routine question** runs in a fresh session that never resumes. It sees only that question, fenced as data. <!-- orchestrator first -->It has the read and fetch tools (`github_read`, `github_prs`, `gh_api`, `linear_read`, `fetch_ref`, `place_file`) and your connectors' reads; every call is recorded.<!-- end orchestrator first -->
 - **Other background wakes** (a run going idle, a task failing to start) also get fresh sessions.
+
+<!-- 051 -->
+**Chat sessions** keep the chat clean on demand. **New session** (the button in Chat, or `/new` on Telegram) starts an empty thread. Earlier threads stay on the side, and sending in one continues it. A session is about the conversation, not the work: tasks, decisions, notices and the attention bar are global and show in whichever thread is open. Spec: [2026-11-03-051-orchestrator-chat-sessions-design](docs/superpowers/specs/2026-11-03-051-orchestrator-chat-sessions-design.md); plan: [2026-11-03-051-plan](docs/superpowers/plans/2026-11-03-051-plan.md).
+
+- **One current session.** Every chat message is filed under the current session when Core records it: yours from the web or Telegram, the orchestrator's replies, its notices and the lines of background wakes. Telegram always talks to the current session. Sending in a past session from the web makes it current first (a dim line, "Telegram now talks to this session"). New session and a switch wait for the reply in progress to end.
+- **Resume or carry on.** Each session keeps its own Claude session id and the account that holds it. A new session's first turn opens fresh, with a note that the status snapshot is the current state. A past session resumes its stored id, copied to another account when needed. When it cannot be resumed (the runtime refuses the id, or the copy fails), the thread continues in a fresh session. That session is seeded with the thread's last 40 messages, fenced as data and cut to 1 KB each, and the thread shows "continued in a new session". A thread you come back to after more than an hour is told its older context may be stale. Background wakes stay fresh sessions and never touch a chat session's id.
+- **Data.** Migration 31 adds `chat_sessions` and `messages.chat_session_id`. Everything said before sessions is in **"Before sessions"** (`cs_legacy`), which kept the session the orchestrator had. The kv keys `orchestrator.session_id` and `orchestrator.session_account` mirror the current session; only `core/chat_sessions.py` writes them. API: `GET/POST /api/chat/sessions`, `PATCH /api/chat/sessions/{id}` (rename, archive; the current one cannot be archived), `POST /api/chat/sessions/{id}/current`. `GET /api/conversation` and `POST /api/chat` take `session` (default: the current one).
+<!-- end 051 -->
 
 So text from one agent can never steer the orchestrator into acting on another run, or reach your conversation unmarked. A test probe that tries exactly this attack now finds nothing.
 
@@ -1028,13 +1154,25 @@ A working agent can ask for a helper. The tool is called `request_agent`, and it
 - **It sees the latest commit** of the asking run's branch, and the result names the commit it saw. Uncommitted changes are invisible, so the tool tells the worker to commit first; with no commit yet, the request is refused with that advice. An `implement` proposal needs no commit.
 - **What it sends back is data, not orders.** The result goes back to the asking run inside a fence (a labelled block that marks the text as untrusted data) and capped at 8,000 characters (`result_cap_chars`). The asking run's rules say fenced text is information only, so a helper cannot steer it. The parent's brief to the helper is fenced the same way. Your notices carry Core's own words and the task title, never the brief.
 
+<!-- 028 -->**A failed check, against the base commit (028).** When a required check fails in a `test` helper, Core asks whether this change broke it. It runs the same command once at the base commit (the commit the branch started from), in the same sandbox, offline, in a second read-only checkout. The base is the composed agent's start commit, else the task's workflow start commit, else the merge-base of the head and the default branch; a candidate equal to the head is skipped, so a reviewer's test compares against the branch's base. The base result is kept per repo, base commit and command (`base_checks`, migration 34), so five requests pay for one base run. Each failed required command gets one class (`check_classes`):
+
+| Class | When | What the agent reads |
+| --- | --- | --- |
+| regression | the base passes and one re-run at the head fails again, or the base fails differently (another exit code, or failing test ids the base does not have) | `- regression` (with `: new failing tests …` when ids are known): a failure to fix |
+| inherited | the base fails the same way (same exit code, or both timed out; with test ids from both, every head id is among the base's) | `- inherited: fails the same way at base <sha7>`: not the agent's to fix |
+| flaky | the base passes and the re-run at the head passes | `- flaky: passed on a re-run` |
+| broken command | the command cannot run at the base either (preflight or launch fails, or both runs are environment failures: exit 126/127/64, a permission denial) | `- broken command: …; the operator fixes it in repos.yaml` |
+| unclassified | no base commit, or the base checkout or run failed | no suffix, as before 028 |
+
+The answer starts with `Regressions: N. Inherited: N (…). Flaky: N.` (plus `Broken` and `Unclassified` when there are any) whenever a required command failed, and the tail it shows is the first regression's. An optional command's failure ends `(optional)` and is not classified. Failing test ids are read from the kept output tail (pytest, Go, cargo, vitest, jest), capped at 50 ids of 200 printable characters, and never enter a receipt. You get one quiet Feed line per repo and base commit for inherited failures (`check.inherited`, no push), and one config-error interrupt per repo, command and base commit for a broken command. The helper card on the task page shows the counts ("Inherited: 2 · Flaky: 1"; `HelperOut.classes`), and `helper.test_finished` records them. Nothing here fails the request, and nothing here gates publishing: the orchestrator still decides. Code: `helpers/failure_class.py` (the classifier), `check_records.py`, `check_notices.py`, `test_kind.py`.<!-- end 028 -->
+
 **Restarts and failures.**
 - **On a restart:**
   - A request that had not started yet is refused as interrupted, and the asking run is told once, never twice. It may ask again.
   - A request waiting for a free slot keeps waiting and retrying until its wait limit.
   - A running review or research helper that has a saved session is resumed after the restart, and the asking run gets its real result.
   - A helper with no saved session ends as failed.
-  - A running test helper is ended as interrupted.
+  - A running test helper is ended as interrupted, and its checkouts (the head's and the base's) are removed.
 - **A failure always answers the asking run.** Refused, no capacity, timed out, the helper failed, or the asking run itself stopped: in every case the asking run gets a reply in plain words, so nothing waits forever.
 
 **Where you see helpers.**
@@ -1045,7 +1183,339 @@ A working agent can ask for a helper. The tool is called `request_agent`, and it
 
 The code is in `switchboard/src/switchboard/helpers/` (`store`, `decide`, `start`, `test_kind`, `proposals`, `cli`). Plan: [Phase 2c plan](docs/superpowers/plans/2026-10-14-switchboard-p2c-helper-agents.md).
 
+## 5c. Jam: thinking out loud about one repo
+
+<!-- 047 -->
+A **jam** is a chat about one repository with an agent that can read it and change nothing, kept apart from the orchestrator chat. You talk an idea through, then turn the conversation into a **spec**, a **note** or a **roadmap item**, which Core publishes as a draft PR or sends to the orchestrator as a brief. Spec: [2026-11-03-jam-design](docs/superpowers/specs/2026-11-03-jam-design.md); plan: [2026-11-03-jam-plan](docs/superpowers/plans/2026-11-03-jam-plan.md).
+
+**The agent.** Each jam is a plan-mode task (`origin: jam`) run by the seeded `jam` persona on Claude. Its checkout is a detached, read-only checkout of the repo's default branch at the jam's `base_sha`. Its run gets the helper tools (read, search, read-only Bash) and nothing else: no Write or Edit, no web, no gh, no MCP, no connectors, no full access, whatever the persona row says. Nothing it does wakes the orchestrator.
+
+**Sessions.** Every message is stored first. A live run gets it at once. Otherwise a new run starts and **resumes the stored session** on the account that holds it (the scheduler prefers that account). When the session cannot be resumed (that account is out, or the runtime refuses the session id), a fresh session starts. It is seeded with Core's recap of the stored transcript (the last 40 turns, at most 60 KB) and the latest drafts, all fenced as data, and the transcript shows "continued in a new session". With no free account the message waits and the queued run carries it. A jam quiet for 7 days has its idle run stopped and its checkout released. **Archive** does the same and makes the jam read-only until **Unarchive**. **Refresh to latest main** moves the checkout, and the next turn is told it moved.
+
+**Drafts.** **Spec / Note / Roadmap item** send the agent a Core-written turn with the kind's template, and the reply must be `switchboard.jam_output/1`. A bad reply gets one retry; a second one is kept as an "unformatted" note, so nothing is lost. Revising a draft makes the next version (every version is kept, with a diff). A draft is refused while the agent is answering, and your messages wait while a draft is being written, so the next turn is always the draft's.
+
+**Publishing.** **Publish** uses the plan docs PR's path (`workflow/docs_pr.publish_doc`): Core fetches, runs the secret scans, commits with git plumbing, pushes without force, and creates or adopts one draft PR per output, on `sb/jam-<jam>-<output>`. Specs go to the docs folder as `<date>-<slug>-design.md` and notes to `docs/notes/`. A roadmap item is inserted into `docs/superpowers/followups/README.md` before `## Done`, numbered after the highest item. **Send as task** posts the draft into the orchestrator chat as your message. **Download .md** is always there.
+
+**Where you see it.** The **Jam** place in the dashboard has the stored jams on the side, grouped by repo, with search, a state dot, output chips and a collapsed Archived group. On the right is a clean new jam (a repo picker and an empty `❯` composer) or a stored jam at `/jam/<id>`: its whole transcript, the composer and the Outputs panel. On a phone the sidebar is a drawer, and Chat | Outputs are tabs. API: `/api/jams` (see the spec's §7).
+
+The code is in `switchboard/src/switchboard/jams/` (`store`, `prompt`, `service`, `distil`, `publish`), with hooks in `core/runs.py` fenced `047`.
+<!-- end 047 -->
+
 ---
+
+## 5d. Agents: every agent, Ask, and the terminal look
+
+<!-- 048 -->
+Every agent Switchboard starts has a slot under **Agents**, where you can read what it is doing and ask it a question. Spec: `docs/superpowers/specs/2026-11-03-048-050-agents-and-task-recovery-design.md` §1–§4. Plan: `docs/superpowers/plans/2026-11-03-048-plan.md`.
+
+**One registry, two sources.** A worker run is already a row (`runs`, with its transcript in `run_transcript`). Every other model session is a row in `agent_sessions`, with its transcript in `agent_transcript` (migration 32, `core/agent_sessions.py`). That covers orchestrator turns, the PR-watch judge, the improvement labeller, and asks. A session is written once when it starts, as it goes (the same caps and redaction as a run's transcript), and once when it ends. Each start and end emits `agent.started` / `agent.ended`, so the list updates live. Who writes them:
+- **The orchestrator chat** is one row per runtime session it resumes (`kv agents.chat_session`). It is reused across your messages. When the chat moves to another session (a reset, a move, a new chat session), the old row ends and a new one starts.
+- **Every other orchestrator wake** (a task event, a question, a fresh session for a message that names a task) is its own row, `Orchestrator wake: <kind>`, ended with the wake.
+- **The PR judge and the labeller** register at their call site as **short** sessions: the prompt and the answer.
+- **Asks** (below).
+
+`ClaudeBrain` feeds a recorder what the SDK streams (text, tool calls, tool results, cost). Recording never raises into a turn. At startup, sessions left running end `failed` ("daemon restarted"). The workspace sweep prunes ended sessions with the run transcripts (`transcript_keep_days`).
+
+**The list.** `GET /api/agents` lists runs and sessions together. A run's role comes from one query: `agent · <capability>` (a composed agent), `helper · <kind>`, `jam`, `stack review`, else `task · <mode>`. A session's role is its kind. Live agents come first, then the newest. Ended agents are kept for 7 days; a live one of any age stays. Short sessions are listed apart, under `short`. `GET /api/agents/{id}` and `/api/agents/{id}/transcript` (with `/stream` and `/{seq}/body`) serve either kind; a run id uses the run's own transcript routes.
+
+**Ask.** `POST /api/agents/{id}/ask` asks a side question about any agent and never touches it. Core packs what the agent has said and done, every agent-written part fenced as data. That is its role, label, task title and brief (8 KB), its transcript tail (60 KB, tool bodies cut to 2 KB) and, for a run with a checkout, `git status --short` and `git diff --stat HEAD` (8 KB, 10 s). One tool-less call answers it on the account the capacity scheduler picks, with model `agents.ask_model` (default `claude-sonnet-5-5`), 120 s and 2000 tokens. The question and answer are the ask's own session (kind `ask`, `parent_id` the agent). Limits: one open ask per agent (409 "an answer is being written"), `agents.ask_per_day` (default 40) across all agents per UTC day (429 with the reset time), and no usable account (503).
+
+**The Agents place.** Agents' first tab is **All agents** (`/agents`). It has one row per agent: a state dot, role, label, repo, account, age and last line. Role, repo and state filters are kept in the URL, and short runs are folded under **Short runs (n)**. Tasks stays a tab at `/tasks`, and an old `/agents?view=…` link opens it. **`/agents/<id>`** is one agent. It shows a header with links to its task, its Sessions view (a run) or Chat (the orchestrator chat), its transcript, the asks about it (newest last, each opening its answer inline) and a composer. **Ask** is the default ("The agent is not interrupted."). **Steer** appears only for a live or idle run whose task is open. It sends into the agent's session through `POST /runs/{id}/send`, after a confirm.
+
+**The terminal look.** Settings > General > **Chat look** offers Auto (terminal on a desktop, hybrid on a phone), Terminal or Hybrid. The choice is kept on this device (`localStorage sb.look`) and applied as `<html data-look>` before first paint (`lib/look.ts`); Auto follows resizes at 1024 px. In the terminal look, the Chat thread and composer, the Workspace transcript, the Agents view and the Jam view (`.term-surface`) change. They use the monospace stack at 13 px (14 px on a phone), line-height 1.5. The agent's lines start with `●`, yours with a dim `❯`, a tool call with `●`, and its input and result under `⎿`. Tables are ruled on every cell, headings are bold at text size, code blocks have a left rule, and composers are a bordered box with a `❯` prompt. Hybrid is look B, unchanged. The look is CSS on two markup hooks: `data-role` on rows and the prompt glyph.
+<!-- end 048 -->
+
+---
+
+## 5e. Every task explains itself: Retry, Resume, Start over
+
+<!-- 050 -->
+Every task page, and the agent view of a run, starts with a card that says what is going on, and offers the three ways to recover. Spec: `docs/superpowers/specs/2026-11-03-048-050-agents-and-task-recovery-design.md` §5–§6. Plan: `docs/superpowers/plans/2026-11-03-050-plan.md`.
+
+**The card is Core's words.** `GET /api/tasks/{id}/situation` (`core/situation.py`) builds it from rows that exist, never from a model. **Doing now** is one line: the agent working (turn, minutes), waiting for your answer, idle, queued, paused, or done. **Done so far** has up to five lines: stages done, a composed task's agents done with their branch, its approved plan, an open PR. **Why it stopped** appears for a failed, stalled, stopped or paused task or run:
+- *failed / stalled*: the error kind in plain words from a fixed table (`rate_limit` "the account hit its limit", `crash` "the agent process crashed", `policy` "a guard refused a command", …) with the failure's detail. A composed task names the agent ("Failed at agent t_… (build)"). The **failing command and its exit code** come from the run's newest tool result marked as an error and its own call: Codex results carry `exit_code`, a Claude Bash result says "Exit code N". Both are cut to 200 characters.
+- *stopped*: who stopped it. `RunManager.stop(..., by=)` writes `by` (`operator`, `orchestrator` or `core`) and the reason into the stop's `run.status` event; the API, the pages, Telegram and the jam buttons pass `operator`, the orchestrator's tools pass `orchestrator`, anything else is Core's. A stop from before 050 says "stopped (who stopped it was not recorded)".
+- *paused*: the pause record's `by`, reason and time.
+
+**Explain** is an Ask (§5d) of kind `explain` with a fixed question ("In five lines: what was this agent doing, what went wrong, and what would fix it?"), `POST /api/agents/{run}/explain`. Its answer shows under the card, marked *model summary*. The card refetches on run status, step, pause/resume, question and task events.
+
+**Retry** (`POST /api/tasks/{id}/retry`, `core/recovery.py`) runs the failed part again on the same branch, told why it failed. A run's pending failure question that offers `retry` (a manual run, a stall too) is answered `retry`: the same session resumes with "The previous attempt failed (…)". A stack review's failed step is answered `retry_step`. A composed task's failed agent is **respawned** (`compose/agents.respawn`): a new agent with the same capability, runtime and brief, the brief followed by Core's note ("[Core] The previous agent (…) failed: …; `cmd` exited N"), on the old agent's branch, on its account unless that one is limited. `tasks.retry_limit` (default 3) Retries per task; past it the button says "3 retries used: start over or ask in Chat". Each Retry is a `task.retried` event, written before anything is awaited, so a double press respawns once.
+
+**Resume** (`POST /api/tasks/{id}/resume`) continues where the task stopped. A paused composed task is unpaused. A stall is continued through its question's Continue. A stopped manual run resumes its session in a **new run** of its task (`RunManager.resume_stopped`, "You were stopped; continue from where you were."). On another account, or when the runtime refuses the resume, the new run starts a fresh session with the task restated and the old transcript's tail fenced as data. A closed task cannot be resumed: "closed: use Start over".
+
+**Start over** (`POST /api/tasks/{id}/start-over {keep_plan}`) makes a new attempt of the same brief from fresh main: a new task "<title> (attempt N)" on its own branch and worktree, with the same repo, body and Linear or GitHub links. A composed task is admitted again as the operator's; **Keep the approved plan** (the default when one is approved) copies the plan's ref, commit and blob and approves it as `operator`, and a notebook line tells the orchestrator to start build agents from that commit. A manual task starts at once. The old task is cancelled (a composed task's agents are stopped first), and its open PRs are closed with "Superseded by <link to the new task>" (`github_pr.close_pr`). A PR that cannot be closed is a warning, never an undo. A push in flight refuses before anything is written: "a push is in flight: try again in a minute". `task.restarted_as` / `task.restarted_from` link the two, and both cards show the link. A stack review, a jam and a composed agent's own child are not started over.
+
+**Who may.** The buttons sit behind a confirm, and every write checks same-origin. The orchestrator has the same three as tools, `retry_task`, `resume_task` and `start_over_task`, only while it handles your own message (D12).
+<!-- end 050 -->
+
+## 5f. The 034 gate and interrupts per day
+
+<!-- 034 -->
+034 "Prove it live" is the gate before more autonomy: it passes when each of its live checks has passed once against the live daemon, on real accounts. Switchboard keeps that checklist and counts how often it interrupts you. Spec: `docs/superpowers/specs/2026-11-03-034-gate-design.md`. Plan: `docs/superpowers/plans/2026-11-03-034-plan.md`.
+
+**The checklist** (`core/gate.py`, migration 35) has eight rows. G1 to G6 are 034's checks: a jam round trip, chat sessions, agents, recovery, accounts and the eval baseline. L1-030 and L3-030 are 030's live items: a mid-turn message reaches a real model, and a long build finishes without auto-compact. Each result is pass or fail, with a note, an evidence link (a pass needs one, `http(s)` only), who recorded it (`operator`, or `orchestrator` on your message) and through what (`web`, `telegram` or `chat`), and when. Results are append-only. A check's newest result counts, and the gate passes when every newest result is a pass. A record is a `gate.recorded` event, never an attention item, so recording is not an interrupt.
+
+**Where you record:**
+- the Gate tab on Home (`/?view=gate`), through `POST /api/gate/{id}/results`;
+- Telegram: `/gate` lists the checks, and `/gate <id> pass|fail [link] [note]` records one;
+- in chat, by telling the orchestrator. It calls `record_gate_result`, and only while it handles your own message: it is audited as `operator_ask.acted`, and a worker's or a PR's claim never records anything.
+
+`switchboard gate [--json]` prints the same view on the host (read-only).
+
+**Interrupts per day** (`core/interrupts.py`) counts, from Core's own rows:
+- the attention gate's `interrupt` items, without `chat.reply` (a reply to you) and silent ones (`pr.merged`);
+- every operator-facing question, run or workflow, without one the orchestrator still holds.
+
+Each is counted once by its gate key, on the UTC day it was first recorded. This is the eval metric `interrupts`, per day. The target is 5 or fewer a day.
+
+**The Home tile** (Gate, above Capacity) shows "Gate k/n" (or "Gate passed"), today's interrupts against the target, and the last 7 days, with any day over the target marked. Its link opens the Gate tab, which lists each check with how to check it, its latest result and a form to record. 054's scorecard will read this gate as k/n.
+<!-- end 034 -->
+
+## 5g. Fleet rules: Switchboard runs under crew
+
+<!-- 052 -->
+crew (the standalone `saksijas/crew` repo) enforces the fleet rules: drain, stop-all, a WIP cap per lane, the captain list for risky PRs, and reason-coded stops. Switchboard does not build these rules itself; it runs under crew through a thin adapter that calls the `crew` CLI. Spec: `docs/superpowers/specs/2026-11-03-052-crew-adapter-design.md`. Plan: `docs/superpowers/plans/2026-11-03-052-plan.md`.
+
+**Off by default.** `crew: {enabled: false, bin: /abs/path/crew, timeout_s: 5, home: null}` in `switchboard.yaml`. With it off, nothing calls crew and nothing changes. `switchboard doctor` prints a `crew` line: `off`, `crew 0.1.2 at <bin>, wip_scope lane`, or why crew cannot run. It needs crew v1.2 (0.1.2 or later; 054's pins, trial state, rule registration and batch metrics), and it warns when crew's pack has `wip_scope: session`, because then the WIP cap never fills for Switchboard.
+
+**The adapter** (`core/crew.py`) runs `bin` with argv and no shell, cwd `/`, killed after `timeout_s`, with only `PATH`, `HOME`, `GH_CONFIG_DIR`, `CREW_HOME` and `CREW_SESSION` in its environment. Every call passes `--json` (crew v1.1), and crew prints one JSON object. Exit 2 with `{ok: false, code, reason}` is a refusal (`code` is crew's: `stop_all`, `drain`, `wip_cap`, …). Exit 3 (crew cannot decide), any other failure, a timeout or output that is not crew's JSON means crew is unavailable. **Gated actions fail closed** (a start, a join, a claim: nothing starts while crew is on and unreadable), **reads and stops fail open** (Home shows "crew unavailable"; a stop is retried by the tick).
+
+**Sessions and stops** (`core/crew_link.py`, migration 36 `crew_sessions`):
+- every run `RunManager` starts joins crew (`crew join --no-install`: crew's hook is never put in Switchboard's worktrees), as `builder` for a build capability and `reviewer` otherwise, on the run's account. A task with a GitHub issue claims it on the run's branch;
+- when a run ends or fails, Core sends `crew stop --reason <code>`, from the run's terminal `run.status` event: `done`; `rotate:context` (030); `stale` (a stall); `limit` (a usage limit); `manual` (stopped by the operator or the orchestrator); `error:<kind>` otherwise. `stop` and `failed` send it at once; the daemon tick sends any other (step closes, caps, stall stops) and retries one crew did not take.
+
+**Gates.** Before work starts, `crew check --role <role> --account <account>` checks stop-all, then drain, then the lane's WIP. crew counts the WIP itself: open claims plus unmerged PRs of every session with that role and account (crew's pack `wip_scope: lane`). It claims nothing, so it also gates work that has no GitHub issue. The refusal is a plain reason:
+- a start (`start_run`, the API, compose's agents) gets it as its error, for example ``WIP cap: 2 PRs waiting in lane builder@main: review or restack one (`crew status`)``;
+- the queue waits whole under drain or stop-all (nothing is parked), and a WIP refusal leaves that task queued;
+- `spawn_agent` returns `no agent spawned: <reason>` before any record (the lane's WIP needs the account, so a WIP refusal comes from the start: `agent tN could not start: WIP cap: …`);
+- `request_agent` tells the asking agent `No helper started: <reason>`.
+
+When Core opens a composed task's PR, it calls `crew ready <n>` as the session of the run on that branch. Without a claim, crew links the PR to the session's lane, so it counts as that lane's WIP until it merges. If the run's session has already stopped, a short-lived session in the same lane marks it and then stops (`done`). Core then calls `crew captain check <n> --enqueue`, which puts a PR on crew's captain list (a migration, a captain glob, a stack) on crew's captain queue. The result carries a note. Docs PRs stay drafts and are not marked (`crew ready` would make them ready for review). Merges are not automated: auto-merge waits for 035 and CI.
+
+**Controls**, on the operator's own action only: Home's Fleet section (Drain with an optional reason, Undrain, Stop all with a confirm, Lift stop-all), Telegram `/drain [reason]`, `/undrain`, `/stopall`, `/stopall off`, and the orchestrator's user-wake tools `crew_drain`, `crew_undrain`, `crew_stop_all` (audited as `operator_ask.acted`; the orchestrator cannot lift stop-all). Each is a `crew.control` event (who, via). Stop-all interrupts every running run, and while it is on only the operator's own messages reach a run. A stop-all turned on from the operator's shell is noticed within a second. crew v1.1 writes `$CREW_HOME/stop-all` while stop-all is on, and the daemon checks it every second with one `stat()`, without starting crew. The tick's status read is the fallback. Either way, each episode (its `at`) interrupts once.
+
+**The captain queue** on Home lists the PRs crew wants the captain to land, in crew's order (migrations by number, stacks bottom up, the rest), each with crew's reason (`GET /api/crew`, every 15 s).
+<!-- end 052 -->
+
+## 5h. The protocol loop: scorecard, knobs and versioned rules
+
+<!-- 054 -->
+Switchboard measures itself, lets crew tune its defaults within bounds, and has crew's rule proposals judged by 008's evals. crew is the engine: it picks the knob to try, keeps or reverts it, and drafts the proposals. Switchboard supplies the numbers, the bounds and the evals. Everything here is off unless `crew.enabled` is on, except the read-only `switchboard scorecard`. Spec: `docs/superpowers/specs/2026-11-03-054-protocol-loop-design.md`. Plan: `docs/superpowers/plans/2026-11-03-054-plan.md`.
+
+**The scorecard** (`core/scorecard.py`) covers one UTC day and is built from Core's rows only. It shows:
+- the gate k/n (each check's newest result before the day ended);
+- PRs merged that day (the PR watcher's merged notice);
+- fix rounds per delivery (PR-watch fix-ups per merged PR);
+- review findings by class (stack-review findings by kind, new PR review items as `pr_<kind>`);
+- restacks and conflicts (a stacked PR retargeted, or a retarget that failed);
+- stops by reason code (coded as 052 sends crew);
+- interrupts (034's count);
+- tokens per merged PR (the merged PR's task family);
+- time to merge (median minutes from the watch to the merge).
+
+It is the **Scorecard** tile on Home, next to the Gate (only while crew is on), `switchboard scorecard [--day D] [--json]` and `GET /api/scorecard`. The job `scorecard_report` sends the day to crew once, from 22:30 UTC, in one `crew metric put --batch` call (one JSON line per metric on stdin; crew v1.2), before crew's learner runs at 23:00. Examples: `switchboard.gate_rate`, `switchboard.fix_rounds`, `switchboard.stops.error_failed`. A row with no value (nothing merged) is not sent. crew down: tried again on the next pass.
+
+**Knobs** (`core/knobs.py`) are config keys crew may move within bounds:
+
+| Knob | Bounds |
+|---|---|
+| `agents.ask_per_day` | 10..100 |
+| `tasks.retry_limit` | 1..5 |
+| `compose.context_handoff_percent` | 50..80 |
+| `stall_minutes` | 10..40 |
+| `max_concurrent_runs` | 1..4 |
+| `pr_watch.judge_model` | haiku or sonnet |
+| `helpers.max_per_task` | 1..6 |
+| `helpers.max_open_per_task` | 1..3 |
+
+Some knobs also have a signal metric, which is what makes crew's learner pick them. Security, Rule-of-Two, credential, crew and budget settings are never knobs: a deny list refuses them, and a test checks it. Code reads every knob through `knobs.value`. That function returns crew's last value while crew is on, the knob is not pinned, and both the config value and crew's value are inside the bounds. Otherwise it returns the config value. It never calls crew. The job `knobs_sync` (every 10 minutes) registers each knob, then reads every value, pin and trial back with one `crew knob list --json`. **Settings → Advanced → Knobs** shows each knob read-only, with crew's latest trial (on trial until when, or kept or reverted with the numbers it was judged on) and **Pin**. A pin is crew's own (`crew knob pin`, crew v1.2): crew never tries the knob, and a trial running on it ends and reverts. A pinned knob is read as its config value.
+
+**Versioned rules ("protocol N").** `docs/protocol/protocol.yaml` holds `version` and the rule files (persona prompt seeds, the review checklist, the example config with Core's defaults), each with its 008 eval set. At start (crew on), Switchboard registers the manifest with crew (`crew rules register switchboard --repo <slug> --manifest docs/protocol/protocol.yaml`, the first repo with a GitHub slug and the file; tried again at each knob sync until it works), so crew's learner can open PRs that edit the listed files. The job `protocol_proposals` (every 30 minutes) lists every repo's open PRs with crew's `crew:proposal` label (the branch name is not used). It labels each one `protocol` and matches its changed files to the manifest. Then it comments once per PR head:
+- "touches no protocol file" (no eval runs); or
+- the eval result of each matched set.
+
+The evals run as `switchboard eval run --split dev` on the PR head, in a detached worktree, capped at `crew.protocol_eval_max_usd` (5.00). With no claude account the comment says "eval pending: no account". The same pending comment appears with no set configured in `crew.protocol_eval_sets`, or with `crew.protocol_eval: false`. A pending result is tried again later. Switchboard never merges, approves or closes a rule PR: you merge it. Migration 37 (`protocol_reviews`).
+<!-- end 054 -->
+
+## 5i. Token spend: who burns what, caps and budget mode
+
+<!-- 056 -->
+Spec: `docs/superpowers/specs/2026-11-03-056-token-spend-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-03-056-plan.md`, `2026-11-03-056-execution.md`.
+
+**Where the numbers come from.** Only from what the runtimes report, never an estimate:
+- every run: `run_usage`, one row per usage sample (M4R), with its source: `reported` (Claude), `estimated` (Codex priced at `budget.codex_usd_per_mtok`) or `none` (no price);
+- every agent session that is not a run (orchestrator turns, the PR judge, the labeller, Ask and Explain): `agent_usage` (migration 38), one row per call or turn from the SDK's result. Before 056 these kept a cost only, the judge kept nothing, and the orchestrator chat added the SDK's running total each turn (counted many times); now each chat turn records its share of the connection's totals.
+
+`core/spend.py` is the one read layer. It gives tokens (input, output, cache read, cache write) and dollars per agent, role, task (with its children), account and UTC day or week (from Monday). "Tokens" means input + output + cache write, as the task caps count them; cache reads are shown but not counted. A cost with no price is "no price", never $0, and the totals say how many rows had none.
+
+**Where you see it.** **Agents → Spend** (`/agents/spend`): totals, the top 10 spenders with links to their agent and task, by role, by account and the last 7 days, today or this week. `switchboard spend [--day|--week] [--json]` prints the same. `GET /api/spend?period=day|week`.
+
+**Notes.** The `spend_watch` job (every minute) gives a top-level task one quiet Unread note when its cost passes 3x the median cost of its kind (workflow and mode, tasks of the last 30 days, at least 5 of them priced).
+
+**Caps.** `budget.daily_usd` and `budget.weekly_usd` (0 is off, the default) cap all agents together per UTC day and week. Crossing one drains crew (`crew drain --reason "Daily spend cap $X reached"`) when crew is on; with crew off, or crew refusing, Core holds new starts itself the way a drain does (the queue waits, a start is refused, a helper request is refused). You are told once (an Unread note), and Home's **Spend** card shows the hold with **Lift**. Nothing in flight is stopped. Lift clears the hold, undrains crew if Core drained it, and keeps that cap quiet for the rest of the day or week. The hold does not end at midnight by itself.
+
+**Budget mode** (`budget_mode: frugal|normal|wild`, default `normal`; SENSITIVE in `change_config`). The switch on Home's Spend card overrides it until **Use config**. Frugal gives Claude helpers, the PR judge, the labeller and Ask `budget.frugal_model` (default `claude-haiku-5-5`) and starts no spare-quota job (backlog, Scout, labelling, UX review). Wild lets spare-quota jobs use the whole weekly window (any time before the reset, up to 100 % used); the other spare-quota rules stay. It never touches a task's caps, the spend caps or any security setting. The config's mode and frugal model are read at daemon start, like every config change.
+
+**For crew's learner.** The nightly `crew metric put --batch` (054) also sends `switchboard.spend_usd`, `switchboard.spend_usd.<role>` and `switchboard.tokens_per_merged_pr.<role>`.
+<!-- end 056 -->
+
+---
+
+<!-- 055 -->
+## 5j. The review conversation on GitHub
+
+Roadmap 055 ([spec](docs/superpowers/specs/2026-11-03-055-github-review-conversation-design.md), [plan](docs/superpowers/plans/2026-11-03-055-plan.md), [execution record](docs/superpowers/plans/2026-11-03-055-execution.md)). It is **off by default**: `review.github_conversation: true` turns it on. With it off, a review verdict reaches only the task's notebook, as before. The code is in `switchboard/src/switchboard/review_gh/` (`store`, `text`, `gh`, `flow`).
+
+**Who posts.** Core does, never an agent, and it posts as the operator's `gh` login, which also opens every PR. GitHub does not let you Approve or Request changes on your own PR, so each verdict is a **COMMENT review**. The review has a plain summary, one inline comment per finding (`finding #n · severity · path:line — text`), and a last line `verdict: approve at <sha>` or `verdict: changes at <sha>`. Core and crew read that line as the verdict. 036's GitHub App later gives the reviewer its own identity. The post happens once per (PR, reviewed SHA): the same verdict again posts nothing. A timeout is checked against the PR's reviews before any retry. If GitHub refuses an inline line outside the diff, Core posts the review again with the findings listed in its body only.
+
+**The loop.**
+1. A composed review agent calls `verdict` with `findings` (severity, path, line, text). Core posts the review on the task's PR. The verdict of a task with no PR yet stays in the notebook.
+2. Core sends the task's live build agent the open findings and the exact reply command. The builder fixes each one, commits, and answers in the finding's thread with `delta #n at <sha>: what changed` or `disagree #n: why`. The Pair guard lets a composed builder post that one reply on its own PR only, with a `body` field only.
+3. Core runs a conversation pass whenever the builder goes idle, a composed push lands, or the PR watcher reads a watched PR. Once every open finding has an answer and the fixes are pushed (the PR head moved), Core sends **the same review agent** the range `git diff <reviewed>..<head>` with each finding and its answer. That is CC9's delta rule, on for this flow. A reviewer that has ended is respawned at the head.
+4. The reviewer's next `verdict` carries `accept` (the numbers it accepts), `followups` (`{n, text}`) and any new findings. Core resolves the accepted threads, replies in the others, and posts the new verdict at the new head. An `approve` accepts everything still open.
+
+**Round cap.** `review.github_rounds` (default 3, range 1 to 5) is the number of `changes` verdicts the builder is asked to fix. It is also a 054 knob [1..5]. Past the cap, Core still posts the verdict but does not wake the builder. It asks you **one** question listing the open threads: *Fix it on GitHub myself*, *Merge with the open threads* or *Stop the task*.
+
+**Your comments are findings.** Any other comment on the PR after Core's first post becomes a finding (`source: operator`) and goes to the builder:
+- a new inline comment;
+- a PR comment;
+- a review with a body.
+
+A reply in a finding's thread opens that finding again. Comments that were already on the PR before the first post are not read. All writers share one login, so the roles are told apart by text: Core's posts carry a `<!-- switchboard: -->` marker, and the builder's answers start with `delta #n at` or `disagree #n`.
+
+**Finish and crew.** With the flow on, `finish(pr)` waits while findings are open or a recheck is pending, unless the round cap was reached. `open_pr` still runs `crew ready`, but the captain check (`crew captain check --enqueue`) waits for `verdict: approve at <head>` with nothing open. crew's own merge check reads review bodies: every `finding #n` line needs a `delta #n at <sha>`, and Core writes that line (`delta #n at <sha7> accepted`) only for an accepted delta. crew's approval-at-head check still wants a real `APPROVED` review. That comes with 036's App, or with a crew change that reads the verdict line.
+
+**Settings** (`review:` in the config; flagged for `change_config`):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `github_conversation` | false | post verdicts on the PR and run the loop |
+| `github_rounds` | 3 | `changes` verdicts the builder fixes before the operator is asked (1 to 5; a knob) |
+
+Migration 39 adds three tables:
+- `gh_review_rounds`: one row per posted verdict, unique per PR and SHA;
+- `gh_review_findings`: one row per finding, numbered per PR;
+- `gh_review_seen`: the PR items already read.
+<!-- end 055 -->
+
+<!-- 057 -->
+## 5k. What an orchestrator wake costs
+
+Spec: `docs/superpowers/specs/2026-11-04-057-orchestrator-wake-cost-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-057-plan.md`, `2026-11-04-057-execution.md`.
+
+On 2026-11-04 the orchestrator's 107 composed-task wakes cost $202 of the day's $308: each was a fresh Opus session of about 130k tokens a call (seven claude.ai connectors and the installs loaded into every wake, plus the whole-board `status`), and many wakes were not decisions. Every wake now goes through `ComposeWaker`, which decides whether and when it reaches the model; each rule has a switch that defaults to it:
+
+- **Coalesce** (`compose.wake_coalesce_s`, 90): a task's routine events are held and delivered as one wake per window (5 s settle after the first, so a burst lands together), named by the most decisive kind. An operator's answer, plan approval or resume is never held and carries the held events with it.
+- **A met wait wakes only for a decision** (`compose.wake_skip_routine`): no agent busy any more, the agent ended, or its turn ended with no summary. While others work, Core keeps waiting (`all_idle`, same deadline). `wait_for` takes `wake: true` (always wake), `continue: true` (Core tells an agent that ends a healthy turn to continue, up to 20 times, no model call) and `until: timeout` (time alone: CI, a reset). Each skip is a notebook line and `compose.wake_skipped`.
+- **A usage limit is not a crash** (`compose.limit_quiet`): a failure reported while a run waits for its limit's reset is the session's close and is ignored (this was the false `crash`, the resume on the limited account and the second crash that ended the agent). The wait wakes nothing; the next real wake's prompt has one "Since your last wake" line; Core resumes the run at the reset or moves it. The situation card says `limit`.
+- **Loop guard**: one wake per wait condition per task a minute (`compose.wake_rewake_s`, 60), and at most `compose.max_wakes_per_hour` (6) routine wakes a task; past it one operator question (`wakes`: Continue starts a fresh hour, Pause pauses the task) and nothing more until it is answered.
+- **A small, cheap session** (`compose.wake_slim`; `orchestrator_wake_model`, `claude-sonnet-5-5`): every task wake loads no connectors or installs, runs on the read-only egress, and its `status` returns only its tasks and the counts it needs; the system prompt and tool list are constant, so the prefix is read from the cache. Routine wakes run on Sonnet (frugal mode: `budget.frugal_model`); answers, plan approval and resume keep `orchestrator_model`. `compose.wake` records `prompt_tokens` (about 5k).
+- **Measured on Home**: the Spend card's "Orchestrator wakes" row (today's count, average $ each, events coalesced and skipped).
+
+Replaying the day's events: 106 wake events become 51 wakes from the limit, coalesce and loop-guard rules alone, at about 5k tokens a call instead of 130k: roughly $5 a day instead of $202 (the execution record has the numbers).
+
+<!-- end 057 -->
+
+<!-- 038 -->
+## 5l. A reviewer fallback when Codex is out
+
+Spec: `docs/superpowers/specs/2026-11-04-038-reviewer-fallback-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-038-plan.md`, `2026-11-04-038-execution.md`.
+
+`codex-a` is also the jo-reviewer bot's ChatGPT login, and that bot drains it daily, so a review spawned on Codex used to wait for its weekly reset. Now (`review.fallback: claude`, the default; `wait` keeps the old wait) a composed review agent that is not pinned to an account runs on Claude when Claude can run now and:
+
+- **every Codex account is out** (disabled, logged out, a flagged login, cooling down, or over `usage_skip_percent`): at once;
+- **Codex's only free accounts are shared** (`shared: true` in `accounts.yaml`): a shared account is never a review's first choice while Claude can review; doctor says so (`review fallback: codex-a: shared with another tool (…); reviews prefer Claude`);
+- **Codex is only busy** (at `max_runs`): after `review.fallback_after_min` (10) of waiting since the spawn;
+- **a running review waits for Codex's limit to reset** (057's quiet limit wait): after `review.fallback_after_min` of that wait the agent stops and a new review agent of the same commit runs on Claude, with Core's note in its brief (a Codex session cannot continue on Claude). Another free Codex account is still taken first.
+
+Every review prefers an account no build agent of its task ran on, and takes the author's only when no other is free. A fallback is marked **same-vendor review**: in the agent's title (the Agents page and Spend label), a `compose.review_fallback` event, a notebook Core line, the first line of the situation card's "done so far", and a line under the heading of the 055 GitHub review. Spend needs nothing new: the run is a Claude run on its Claude account. With every account out the review stays queued, quietly: one `task.no_capacity` and one notebook line per distinct wait (`Agent X (review) waits: no reviewer account can run now (…)`), no wake, no crash.
+
+<!-- end 038 -->
+
+<!-- CC8 -->
+## 5m. No "shall I…?" at turn end
+
+Spec: `docs/superpowers/specs/2026-11-04-cc8-turn-end-nudge-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-cc8-plan.md`, `2026-11-04-cc8-execution.md`.
+
+An agent whose turn ends "Shall I add tests?" sits idle until something wakes it, and since 057 that can be hours. So when a build or plan turn ends, Core reads the closing of its final message (`core/turn_end.classify`: deterministic patterns, no model call) for a closing permission question ("shall I", "should I", "want me to", "would you like me to", "let me know if", "do you want me to"), options listed with no choice made, or a recommendation it did not carry out. On a match Core sends **one** message into the same live session, and the turn goes on:
+
+> You ended by asking permission for work that's in scope. Decide and do it now, or say exactly what you need from the operator and why only they can decide.
+
+- **Who:** composed build agents, manual build runs and planners (plan mode). Never reviewers, read or research agents, helper children, jams, step runs or the orchestrator's own chat.
+- **Not routed twice:** a turn that asked through AskUserQuestion (or `ask_orchestrator`), a run with a pending question, and an agent the orchestrator already asked the operator about (`ask_operator`) are never nudged. Courtesy lines ("Let me know if you have any questions") and follow-up recommendations ("I recommend a follow-up PR…") do not match.
+- **Limits:** once per turn (the turn a nudge started is never nudged) and `turn_end.max_nudges_per_run` (3) per run, counted from `run.nudged` events, so a restart keeps the count. After that the turn ends as usual.
+- **Away:** with no dashboard open (the attention gate's presence) the text says the operator is away and will not answer for hours, and a run gets up to `turn_end.max_nudges_away` (5).
+- **Not a wake (057):** the run stays `running`; no idle, no `run_idle`, no compose wake, no turn source. The orchestrator hears only the idle that follows.
+- **Not a hook:** this is Core's own turn-end handling. Agents never register hooks; hooks stay in operator config behind the agent-config gate.
+
+`turn_end.nudge: false` turns it off; `turn_end` is flagged sensitive in `change_config`.
+
+<!-- end CC8 -->
+
+<!-- 029 -->
+## 5n. A pass that admits a failure is not a pass
+
+Spec: `docs/superpowers/specs/2026-11-04-029-admission-check-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-029-plan.md`, `2026-11-04-029-execution.md`.
+
+A reviewer may approve while its own text says it "could not verify the migration", or a builder may say "all tests pass" next to "fails on CI". Before Core accepts a composed review agent's `verdict(approve)` (038's same-vendor fallback reviews included), it scans the verdict's text with a fixed pattern list (`core/admissions.py`, version `029.1`, no model call): "could not verify", "cannot be verified", "not tested", "fails on", "pre-existing bug", "tests fail", "caveat", "skipped". Negations ("no caveats"), test counts ("2 skipped"), the bug being fixed ("fixes the crash that fails on…"), code and quotes do not count.
+
+- **Bounce, once:** an approval that admits a failure is not recorded: no notebook verdict line, no 055 post, no `verdict: approve` line. The verdict tool's answer, in the reviewer's own live turn, quotes the line and asks for a verdict that lists it as a finding or explains it. The next verdict is the answer and is never bounced again.
+- **Flagged, never looped:** an answer that still admits a failure, an admission past 2 bounces per task, or a bounce the reviewer leaves unanswered at its turn end is recorded flagged: the notebook line `review: approve, admits: "…"`, a situation-card line `Agent X (review) approved, but admits: "…"`, and on GitHub (055) `admits: …` lines with **no `verdict:` line** (crew sees no approve; the round is `done`: no captain, no builder wake).
+- **028:** a failure-type admission ("pre-existing", "fails on main") is fine when 028 classified a failure of the task as `inherited`, or when the line names the inherited check or failing test. "Could not verify" is never excused.
+- **Builders:** a composed build agent whose turn summary claims a pass and admits a failure gets one Core message in the same session (CC8's way: the run stays `running`), "Your summary says the tests pass but also admits a failure: …". The next turn end records `fixed` or `flagged` (a notebook line and the situation card). At most 2 per task.
+- **Not a wake (057):** a bounce is the tool's answer or a session message; the orchestrator is never woken by it.
+- **Measured:** `admission.bounced` and `admission.outcome` (`finding`, `explained`, `flagged`, `unanswered`, `fixed`, `clean`) events on the agent, for the review-outcome learning item.
+
+`review.admission_check: false` turns it off; `review` is flagged sensitive in `change_config`.
+
+<!-- end 029 -->
+
+<!-- 042 -->
+## 5o. A code graph for builders and planners
+
+Spec: `docs/superpowers/specs/2026-10-29-042-code-graph.md` and its addendum `2026-11-04-042-code-graph-addendum.md` (which wins). Plan and execution record: `docs/superpowers/plans/2026-11-04-042-code-graph.md`, `2026-11-04-042-execution.md`.
+
+Builders in an unfamiliar repo spend many tokens mapping it by grep. A structural graph answers "what calls this" and "how do these connect" in one tool call.
+
+- **What serves it.** graphify's own `graphify-mcp` (default `~/.local/bin/graphify-mcp`, `switchboard.yaml` `code_graph.server`) in multi-project mode: every tool takes `project_path`, and the server reads `<project_path>/graphify-out/graph.json`, reloading it when the file changes. Only the seven graph tools run; `list_prs`, `get_pr_impact` and `triage_prs` are denied.
+- **Graph mode.** `repos.yaml` `code_graph: true`, written by `add_repo` (chat and `repo add`) while `code_graph.enabled`; Core also writes `graphify-out/` into the clone's `info/exclude`. Existing repos opt in by hand.
+- **Pinned, one loader.** At daemon start Core pins the server per graph-mode repo with 049's `pin_one` under `@code_graph:<alias>` (command sha256, no arguments, env `GRAPHIFY_BACKEND=none`; refused inside any agent-writable directory). A run gets it as one more `RunSpec.installed_mcp` entry, verified at every open by the same loader as chat installs.
+- **Who.** Claude runs whose persona role and step are plan or build, and composed build and read agents. Never reviewers, helpers, Scout, jams, research agents, Codex runs or the orchestrator (057's wakes load no MCP).
+- **Fenced to the run's worktree.** `policy.decide` allows a graph call only when `project_path` is exactly the run's worktree, before skip permissions and full access: the server runs as the worker outside the Bash sandbox and would otherwise read another task's checkout. The prompt line tells the agent the path.
+- **Fresh.** Before each allowed graph call the hook asks Core (`code_graph_fresh`, at most 45 s): Core fingerprints the worktree (HEAD, `git status`, each changed path's size and mtime, the builder's) and, when it differs from `graphify-out/.switchboard-fingerprint` and no rebuild ran in the last `rebuild_debounce_s` (default 30, a crew knob), runs `graphify update --force <worktree>` under an `flock` in `<state>/code-graph/` with only `PATH`, a state-dir `HOME` and `GRAPHIFY_BACKEND=none`, capped at `build_timeout_s`. A failed build keeps the last good graph. The first build starts when the server loads.
+- **Quiet.** A missing, unpinned or changed server, or a failed build, never fails a run: `run.runtime.code_graph_unavailable` (or `_loaded`) on the timeline, and doctor's `code graph` line (WARN) says what to install.
+- **Measured.** Migration 41: `runs.code_graph` (NULL not offered, 0 unavailable, 1 loaded), so Spend can compare tokens per build with and without it (the addendum's measurement plan).
+
+<!-- end 042 -->
+
+## 5p. Review-outcome learning
+
+Spec: `docs/superpowers/specs/2026-11-04-review-outcome-learning-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-review-outcome-learning.md`, `2026-11-04-review-outcome-learning-execution.md`.
+
+What each 055 re-review says about the review before it is evidence of how good that review was. Switchboard records it, reports it to crew, and shows it to you; it never changes an instruction itself.
+
+- **An outcome per finding.** When a review conversation ends (the round is approved, capped or a flagged 029 approve), and again when the PR watcher sees the merge, `review_gh/learn.record` writes one `review_outcomes` row per finding (migration 42): `fixed` (accepted, the builder's last answer a `delta`), `withdrawn` (accepted after a `disagree`, or swept by an approve with no answer: a likely false positive), `stood` (still open), or `late` (first raised in round 2 or later on a file `git diff --name-only` shows unchanged since round 1: missed earlier). Withdrawn beats late; `resolution` keeps the underlying fixed/withdrawn/stood. Each row has the severity, the file kind (code, test, docs, config, none) and the reviewer of the round that raised it: runtime, account, and whether 038 moved it to Claude. `review_conversations` keeps rounds and the review agents' tokens per PR. Late detection is local git only; a SHA git does not have gives `late_basis = unknown`, never late.
+- **Metrics.** 054's nightly batch adds `switchboard.review.findings`, `.fp_rate` (withdrawn / all), `.miss_rate` (late / all), `.rounds_per_pr`, `.tokens_per_merged_pr`, each also per reviewer runtime (`.codex`, `.claude`), and 029's `review.admission.bounced.<role>` and `review.admission.outcome.<role>.<outcome>` (also per runtime), from that UTC day's rows. A rate with nothing to divide is left out.
+- **The weekly brief.** `switchboard review learn [--week YYYY-Www] [--json] [--out PATH]`, `GET /api/review/learning` and Home's Review learning card: counts per outcome, per runtime the false-positive and miss rate, rounds and tokens per PR, and the top five withdrawn and late patterns (severity on file kind) with examples linking their PRs. It is an artifact, not a Core PR: `--out docs/protocol/learning/<week>.md` in your checkout writes it where you can commit it if you want it kept.
+- **No automatic instruction change.** The module writes only its two tables. Instruction changes still come only as crew rule proposals (054) that you approve and merge; the E2E world checks the protocol manifest's rule files are unchanged.
+
+<!-- end review-outcome learning -->
+
+<!-- 015 -->
+## 5q. What a composed agent is held to (the Harness port)
+
+Spec: `docs/superpowers/specs/2026-11-04-015-harness-port-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-015-harness-port.md`, `2026-11-04-015-execution.md`.
+
+Roadmap 015 ports the Harness rules that cut correction rounds and idle turns into today's composed agents. A composed agent gets no persona instructions, so the rules live in `compose/agents.py`. The seeds carry the same lines for manual runs.
+
+- **A build agent** (`BUILD_RULES`) runs installs, builds and tests in the foreground with a timeout, and never ends a turn while a command is still running. It fixes the root cause with the smallest correct change that matches the surrounding code, and runs formatters only on the files it names. It is told the contract the review holds it to: entry point, state and transaction, identity checks, retry and recovery, a refusal writes nothing, only the cases that apply, an end-to-end run, and no silent removal. Its report names, per changed operation, the cases it skipped and why. When it writes a plan, the plan states the root cause or requirement, the exact files, the proving tests (E2E first) and the risks, splits the work in 013's `switchboard-tasks` block, and never broadens beyond the brief. Already Core's, not restated: 030's resume note and CC8's turn-end nudge.
+- **A review agent** (`REVIEW_RULES`) checks behaviour against the target documents themselves and reviews to the checklist. It never invents adversarial identities or hypothetical callers, and it reviews a candidate that names its skipped cases on that basis.
+- **The review documents.** When a build or review agent's run starts, Core reads the repo's `review.checklist` and up to three `review.target_documents` (`repos.yaml`) at the tip of the default branch, never the agent's branch, at most 20,000 bytes each. It keeps them as one task event (`compose.review_docs`). The first prompt fences them as `review_checklist` and `target_document`, both listed as inputs of the build and review roles in the Rule of Two. A missing file or a git error means no section, never a blocked start. `doctor` names a target document the default branch lacks. This repo's `docs/review-checklist.md` now ends with Harness's recurring defect classes and four worked examples.
+- **Model tiers (plumbing only).** `compose.model_tiers` {plan, build, fix} maps spawn_agent's optional `tier` to a Claude model; a build agent without a tier is `build`. Every tier is null by default (the runtime's default model), and a Codex agent keeps its own. Core never falls back to another model. A Retry keeps the tier. Judge a tier with 008's evals before setting one.
+- **Escalation.** The orchestrator's `ask_operator` question names the facts it turns on, each option's trade-off and what waits on the answer, so it can be answered from a phone in one reply.
+- **Cut:** queue sequencing (capacity orders the queue) and a pre-submit critic step: the orchestrator already spawns a review agent before `open_pr`, and 055, 029 and 038 cover the rest.
+- **Protocol 2.** `docs/protocol/protocol.yaml` is version 2 and adds `compose/agents.py`, `compose/prompt.py` and `orchestrator/tools.py` as rule files, so crew's proposals to them are judged by the `delivery` eval set.
+<!-- end 015 -->
 
 ## 6. Safety: the Rule of Two
 
@@ -1093,6 +1563,20 @@ The connectors you linked to your Claude account (claude.ai) or your ChatGPT acc
 - **How they load.** The Claude CLI drops claude.ai connectors under strict MCP, so a connector session runs without it and Switchboard checks what loaded right after the CLI starts: an unlisted claude.ai connector is switched off, and any other MCP server (or an unlisted connector that stays on) loads with a warning in the daemon log naming it (softer check, 2026-10-29: it used to close the session, and the orchestrator with it). A status the CLI cannot report still refuses. Codex threads turn `features.apps` on from Switchboard's own flags only, with every app off but the listed ones, and each of those with every tool off but its read tools (named from Codex's `app/read`); an app call that is not allowed fails the run at its first notification.
 - **Egress:** on a server, connector sessions run in `sb-mcp` (the model hosts plus `connectors.hosts`), and an opted-in repo's builder namespace gains the same hosts; `sb-ro` never changes.
 - **Rule of Two:** a connector adds untrusted input (`connector_untrusted`) and sensitive access (`connector_read`); its writes are gated by you (`connector_write_approval`; for Codex, turned off: `connector_writes_off`), and the evaluator calls a write through the real permission path to prove it. On a server it allows a gated session exactly the connector hosts its namespace was rendered with. Without that gate the role FAILs. Accepted risk: the orchestrator reads unfenced connector text in the session that can start and steer runs (writes still ask<!-- 031 Task 4 --> unless your own message is being handled, then they are logged with it<!-- end 031 Task 4 -->, and only your own message starts or steers a run), and an opted-in planner or builder could copy what it read into a commit. Doctor WARNs per opted-in repo. The [deploy README](switchboard/deploy/README.md#connectors-subscription-connectors) has the setup and the connectors live checklist.
+
+<!-- 049 -->
+### MCP servers installed from chat
+
+Ask the orchestrator to install an MCP server and Core does the rest; the orchestrator only drafts. Spec: `docs/superpowers/specs/2026-11-03-049-mcp-install-from-chat-design.md`. Plan and decisions: `docs/superpowers/plans/2026-11-03-049-plan.md`.
+
+- **Draft (`install_mcp`, `core/mcp_install_draft.py`).** Only while it handles your own message, and only when that stored message names the server, its URL's host or its package (a README or a tool result cannot start one). The forms: an `https` URL (plain `http` only for localhost; no credential in the URL or its query), an absolute command, a pasted `.mcp.json` snippet (values dropped, keys kept; the result tells you to rotate a pasted secret, and the audit's copy of your message has them cut out), or a package. A launcher line (`npx -y pkg`, `uvx pkg`) becomes an npm or PyPI package; docker, bun, `sh -c` and other unpinnable commands are refused. One row in `mcp_installs` (migration 33), audited with `operator_ask`.
+- **Scope.** `@orchestrator` by default; `@jam:<alias>` (that repo's jams) or `@builders:<alias>` (its build runs, never reviewers, planners, Scout, helpers or composed agents) when you name them. Repo `allow_mcp` is not needed: it governs `.mcp.json` servers only.
+- **Card.** In Chat: the exact URL or command, the package and version, one password field per env or header key, the tools, and for a re-pin what changes. Values go to `<state_dir>/mcp-secrets/<id>.json` (0600, inside the state dir that sandboxed commands cannot read) and never come back through the API.
+- **Install and probe (`core/mcp_packages.py`, `core/mcp_probe.py`).** A package is installed once under `<state_dir>/mcp-packages/<name>-<id>` at an exact version (npm `--ignore-scripts`; uv, wheels only), and the installed binary is what gets pinned. Core then starts the server once (cwd `/`, PATH/HOME/LANG plus its own values, its own process group, 30 s, 2 MB) or calls it over HTTP, and keeps each tool's name and `readOnlyHint` only: descriptions are never stored. An OAuth server fails with "needs OAuth sign-in". Error lines have the values redacted.
+- **Approve.** One transaction: `mcp_pins.pin_one` under the scope key (refused when the binary, its file arguments, the definition or the values changed since the probe: "Retry"), the install `active`, a previous one `superseded`. **Deny**, **Retry**, **Discard** do what they say; a check running when the daemon stops fails ("Retry"). `remove_mcp` drafts a removal that unpins on approve. Nothing is deleted.
+- **Load.** Every session open re-reads the scope's active installs and their values and verifies each against its live pin: the orchestrator's own session and its connector wakes (`claude_brain`), a jam or builder run (`RunSpec.installed_mcp`, verified by the Claude runtime). A mismatch skips that one server with an event or a run note. Read-only tools run unasked (inside the permission gate, never `allowed_tools`), any other tool asks: the connector card for the orchestrator (or runs audited on your own message), the run's usual ask for a builder, and a jam (a helper) is denied it. Codex runs get none and a note.
+- **Rule of Two.** An installed server counts as pinned, not external (C), like a pinned repo server. On a server its network reach is the scope's namespace; `switchboard doctor` WARNs for a URL host the namespace does not allow (a card-approved host list is a follow-up), and FAILs an active install whose pin no longer matches ("re-install it from chat").
+<!-- end 049 -->
 
 ---
 
@@ -1350,7 +1834,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- workspace Task 1 -->now version 28<!-- end workspace Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning --><!-- 013 -->composed plans' tasks (their state, builder, branch and PR), <!-- end 013 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 --><!-- 013 -->now version 43<!-- end 013 --><!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
@@ -1408,7 +1892,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
 The dashboard is about **tasks**. It works on a phone first, follows your device's light or dark setting (Settings, then General, then Appearance, can force one), and uses the same few words everywhere: *Needs you*, *Working*, *Waiting*, *Stuck*, *Failed*, *Done*, *Cancelled*.
 
 <!-- Pair Task 25 -->
-**Seven places** and a **+ New** button that starts a task. A desktop has a rail on the left: Home, Feed, Tasks, Issues, Worktrees, Chat and Settings. A phone has a bar at the bottom with four items, Home, Feed, Chat and **More**; More opens a sheet with Tasks, Issues, Worktrees and Settings, and is marked as the current place on those pages. Home's badge is the *Needs you* count and Feed's is its unread count (both update live); Tasks' pulse shows on More while Tasks is behind it. On a desktop, `g` then `h`, `f`, `t`, `i`, `w`, `c` or `s` goes to Home, Feed, Tasks, Issues, Worktrees, Chat or Settings (`g a` still opens Tasks; `g i` used to open Home). `web-ui/e2e/look-nav.spec.ts` checks every link, one current place at a time, the badge, the 44 px tap targets and that the bar leaves the page's last block clear.
+**Five places** and a **+ New** button that starts a task. A desktop has a rail on the left: Home, Agents, Chat, Jam and Settings. A phone has a bar at the bottom with four items, Home, Agents, Chat and **More**; More opens a sheet with Jam and Settings, and is marked as the current place on those pages. **Home** has two tabs, *Needs you* (the board) and *Activity* (the Feed below), kept in the URL as `/?view=activity`; `/feed` redirects there. **Agents** has five tabs, <!-- 048 -->*All agents* (every agent, [§5d](#5d-agents-every-agent-ask-and-the-terminal-look)), <!-- end 048 -->*Tasks*, *Sessions* (the Workspace), *Worktrees* and *Issues*; `/agents` opens <!-- 048 -->All agents (an old `/agents?view=` link opens Tasks)<!-- end 048 -->, and every old link (`/tasks`, `/tasks/<id>`, `/runs/<id>`, `/stack-reviews/<id>`, `/workspace/...`, `/worktrees`, `/issues`) still works, shown inside the Agents tabs and marking Agents as the current place. Home's badges are the *Needs you* count and Activity's unread count (both update live); Agents' pulse shows while tasks are moving. On a desktop, `g` then `h`, `a`, `c`, `j` or `s` goes to Home, Agents, Chat, Jam or Settings; `g t`, `g w` and `g i` open the Tasks, Worktrees and Issues tabs, and `g f` opens Activity. `web-ui/e2e/look-nav.spec.ts` checks every link, one current place at a time, the badge, the 44 px tap targets and that the bar leaves the page's last block clear.
 
 ![The phone's bar and its More sheet](switchboard/web-ui/e2e/screens/look-t25-more-light-phone.png)
 <!-- end Pair Task 25 -->
@@ -1446,7 +1930,7 @@ The places:
   ![Issues on a desktop](switchboard/web-ui/e2e/screens/look-t22-issues-dark-desktop.png)
   ![Issues on a phone](switchboard/web-ui/e2e/screens/look-t22-issues-light-phone.png)
 <!-- end Pair Task 22 -->
-- **Chat** is the orchestrator conversation. A decision it needs from you is docked above the composer, one at a time.
+- **Chat** is the orchestrator conversation. A decision it needs from you is docked above the composer, one at a time. <!-- 051 -->Its sessions are on the side (a drawer on a phone): **New session**, then the threads grouped Today / Yesterday / This week / Older, with search, a dot on the current one and Archived collapsed. `/chat` is the current session and `/chat/<id>` a past one. The thread's header has its title (click to rename), "current" or **Make current**, the message count, and Archive.<!-- end 051 -->
 
   <!-- Pair Task 24 -->
   Two tabs: **Chat** and **Decisions** (`?tab=decisions`). Decisions lists what the orchestrator did on its own, newest first (`GET /api/decisions`): the tasks it created (a delivery or a plain task; the dashboard's own tasks are not listed) and the questions it handed to you, each with a link to its task. It is read from the events that already exist, shown as plain text.
@@ -1469,7 +1953,7 @@ The places:
 Other things worth knowing:
 
 <!-- Pair Task 21 -->
-- **Feed** (`/feed`) is one stream threaded by task (Deliver and manual tasks): a turn finished ("Builder finished its turn"), waiting for you ("Waiting for you: Plan ready", shown only once it has waited a minute and only while it is still open, so a question you answer at once never appears), a worktree created, a PR opened or merged. Each thread shows its task card's dot, its newest five entries (with "and n more") and, under each, two plain-text lines of what the agent last said. Threads with a live run are pinned under *Running*, however old; the rest come newest first, with *Older* for more. Opening a thread counts as looking at the task (`POST /api/tasks/<id>/ack`), so its unread dot goes there, on its card and from the unread count (`GET /api/feed/unread`). It is read from the attention items and the `task.worktree` events (`GET /api/feed`). Checked by `web-ui/e2e/look-feed.spec.ts` and `tests/e2e/test_look_feed.py`.
+- **Feed** (Home's *Activity* tab, `/?view=activity`) is one stream threaded by task (Deliver and manual tasks): a turn finished ("Builder finished its turn"), waiting for you ("Waiting for you: Plan ready", shown only once it has waited a minute and only while it is still open, so a question you answer at once never appears), a worktree created, a PR opened or merged. Each thread shows its task card's dot, its newest five entries (with "and n more") and, under each, two plain-text lines of what the agent last said. Threads with a live run are pinned under *Running*, however old; the rest come newest first, with *Older* for more. Opening a thread counts as looking at the task (`POST /api/tasks/<id>/ack`), so its unread dot goes there, on its card and from the unread count (`GET /api/feed/unread`). It is read from the attention items and the `task.worktree` events (`GET /api/feed`). Checked by `web-ui/e2e/look-feed.spec.ts` and `tests/e2e/test_look_feed.py`.
 
   ![The Feed on a phone](switchboard/web-ui/e2e/screens/look-t21-feed-dark-phone.png)
 <!-- end Pair Task 21 -->

@@ -52,6 +52,7 @@ from claude_agent_sdk import ToolPermissionContext
 
 from switchboard.app import claude_brain_factory
 from switchboard.orchestrator import operator_ask
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4_harness import (
     World,
     asked,
@@ -213,7 +214,10 @@ def test_operator_reads(tmp_path, monkeypatch) -> None:
 
 def test_linear_fallback(tmp_path, monkeypatch) -> None:
     w = M4SWorld(tmp_path, monkeypatch)
-    w.edit_settings(connectors={"claude": ["Linear"]}, compose={"enabled": True})
+    # 057: legacy wakes
+    w.edit_settings(
+        connectors={"claude": ["Linear"]}, compose={"enabled": True, **LEGACY_WAKES}
+    )
     w.start()
     try:
         read = err(user_tool(w, "read ENG-12", "linear_read", {"ref": "ENG-12"}))
@@ -229,7 +233,8 @@ def test_linear_fallback(tmp_path, monkeypatch) -> None:
         w.stop()
     (tmp_path / "plain").mkdir()
     w2 = M4SWorld(tmp_path / "plain", monkeypatch)
-    w2.edit_settings(compose={"enabled": True})  # 031 Task 14: open_task's
+    # 057: legacy wakes; 031 Task 14: open_task's
+    w2.edit_settings(compose={"enabled": True, **LEGACY_WAKES})
     w2.start()
     try:
         plain = err(user_tool(w2, "deliver ENG-12", "open_task",

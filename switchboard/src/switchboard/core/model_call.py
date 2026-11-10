@@ -43,10 +43,45 @@ class NoAccount(Exception):
     """No Claude account can take the call now: the caller waits."""
 
 
+# 056 Task 1: the tokens a call reported (spec 2026-11-03-056 D1, D3)
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+
+    def minus(self, other: "Usage") -> "Usage | None":
+        """The difference, or None when any counter went down (a reset)."""
+        d = Usage(*(a - b for a, b in zip(self.counts(), other.counts(), strict=True)))
+        return None if min(d.counts()) < 0 else d
+
+    def counts(self) -> tuple[int, int, int, int]:
+        return (self.input_tokens, self.output_tokens, self.cache_read_tokens,
+                self.cache_write_tokens)  # fmt: skip
+
+
+def result_usage(msg: Any) -> Usage | None:
+    """A ResultMessage's tokens (`model_usage` summed over models, else the
+    per-turn `usage`), the same parse as a run's (claude_signals); None when
+    it reports none. Never an estimate."""
+    from switchboard.runtimes.claude_signals import usage_sample
+
+    s = usage_sample(msg, "call", 0)
+    if s is None:
+        return None
+    return Usage(s.input_tokens, s.output_tokens, s.cache_read_tokens,
+                 s.cache_write_tokens)  # fmt: skip
+
+
+# end 056 Task 1
+
+
 @dataclass(frozen=True)
 class ModelResult:
     text: str
     usage_usd: float = 0.0
+    usage: Usage | None = None  # 056 Task 1
 
 
 def resolve_account(core: Core, config: "Config") -> Any:
@@ -140,7 +175,9 @@ async def ask_isolated(
                         if msg.is_error:
                             raise RuntimeError("the model call failed")
                         return ModelResult(
-                            msg.result or "", float(msg.total_cost_usd or 0.0)
+                            msg.result or "",
+                            float(msg.total_cost_usd or 0.0),
+                            result_usage(msg),  # 056 Task 1
                         )
     raise RuntimeError("the model stream ended without a result")
 

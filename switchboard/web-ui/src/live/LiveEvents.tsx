@@ -8,6 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { agentKeys } from "../api/agents"; // 048 Task 5
+import { situationKeys } from "../api/situation"; // 050 Task 3
 import { ghIssueKeys, keys, linearKeys, prWatchKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 
@@ -28,8 +30,35 @@ const LiveContext = createContext<Live>({ status: "offline", subscribe: () => ()
 export function keysFor(event: ApiEvent): QueryKey[] {
   // Pair Task 17: Home's board is built from the same rows as Home
   const stale = keysForBoard(event);
-  return stale.some((k) => k[0] === keys.home[0]) ? [...stale, keys.boards] : stale;
+  const board = stale.some((k) => k[0] === keys.home[0]) ? [...stale, keys.boards] : stale;
+  // workspace Task 5: the tree (run.message has its own throttle, useWorkspaceTree)
+  const tree = movesTree(event) ? [...board, keys.workspaceTree] : board;
+  // 048 Task 5: the Agents list and views (an agent session started or
+  // ended, a run's status)
+  const agents = movesAgents(event) ? [...tree, agentKeys.all] : tree;
+  // 050 Task 3: the task card (plan Q13)
+  return movesSituation(event) ? [...agents, situationKeys.all] : agents;
 }
+
+// 050 Task 3: what can change a task's card: a run's status, a step, a
+// pause or resume, a question, any task event (the start-over links too)
+function movesSituation(event: ApiEvent): boolean {
+  if (event.subject_type === "run") return event.kind === "run.status";
+  if (event.subject_type === "question" || event.subject_type === "task") return true;
+  return event.kind.startsWith("step.") || event.kind === "workflow.paused" || event.kind === "workflow.resumed";
+}
+
+function movesAgents(event: ApiEvent): boolean {
+  return event.subject_type === "agent" || (event.subject_type === "run" && event.kind === "run.status");
+}
+
+// workspace Task 5
+function movesTree(event: ApiEvent): boolean {
+  if (event.subject_type === "run") return event.kind === "run.status";
+  if (event.subject_type === "task") return true;
+  return event.kind === "workflow.paused" || event.kind === "workflow.resumed";
+}
+// end workspace Task 5
 
 function keysForBoard(event: ApiEvent): QueryKey[] {
   // end Pair Task 17
@@ -106,7 +135,10 @@ function baseKeysFor(event: ApiEvent): QueryKey[] {
     case "queue":
       return [keys.overview];
     case "message":
-      return [keys.conversation];
+      return [keys.conversation, keys.chatSessions]; // 051 Task 4: counts, titles
+    // 051 Task 4: a session started, switched, renamed or archived
+    case "chat_session":
+      return [keys.conversation, keys.chatSessions];
     case "account":
       return [keys.accounts, keys.overview];
     case "repo": // M3c: a repo add (dashboard or CLI) progressed

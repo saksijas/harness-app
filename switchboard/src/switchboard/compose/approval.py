@@ -166,6 +166,12 @@ def record_plan_tx(
     records._need_tx(core, "record_plan_tx")
     if plan_ref.partition(":")[2] != path:
         raise ValueError(f"plan_ref {plan_ref!r} does not name {path!r}")
+    # 013 Task 1: the plan's switchboard-tasks block (ValueError: refused)
+    from switchboard.compose import plan_graph
+
+    specs = plan_graph.parse(data.decode("utf-8", errors="replace"))
+    plan_graph.record_tx(core, task_id, specs, gitops._sha(commit))
+    # end 013 Task 1
     records.update_tx(
         core,
         task_id,
@@ -178,7 +184,11 @@ def record_plan_tx(
     )
     kept = plan_keep.keep_plan_bytes(state_dir, task_id, data, core.clock())
     try:
-        core._event("task", task_id, "task.plan_saved", path=str(kept), bytes=len(data))
+        core._event(
+            "task", task_id, "task.plan_saved", path=str(kept), bytes=len(data),
+            # plan view: the version's commit and blob, for the dashboard
+            plan_ref=plan_ref, plan_commit=commit, plan_blob=blob,
+        )  # fmt: skip
     except BaseException:
         kept.unlink(missing_ok=True)  # the transaction rolls back: no copy
         raise
@@ -197,15 +207,45 @@ PLAN_CHANGED = (
 PLAN_NOT_IN_HISTORY = "this commit does not contain the approved plan commit"
 
 
-def _plan_refusal(c: records.ComposedTask, repo: RepoConfig, sha: str) -> str | None:
+def _landed(
+    repo: RepoConfig, landed: tuple[str, ...], path: str, blob: str, sha: str
+) -> bool:
+    """013 D6: one of `landed` (default-branch tips a plan task was restacked
+    onto) is an ancestor of `sha` and holds the approved plan blob at
+    `path`: the plan reached the default branch through a squash."""
+    for tip in landed:
+        try:
+            if not gitops.is_ancestor(repo, tip, sha):
+                continue
+        except (WorktreeError, ValueError):
+            continue
+        code, out, _ = gitops._git_raw(
+            repo, ["rev-parse", "--verify", "-q", f"{gitops._sha(tip)}:{path}"]
+        )
+        if code == 0 and out.strip() == blob:
+            return True
+    return False
+
+
+def _plan_refusal(
+    c: records.ComposedTask,
+    repo: RepoConfig,
+    sha: str,
+    landed: tuple[str, ...] = (),  # 013 D6
+) -> str | None:
     """Git only (blocking): None when `c`'s approved plan commit is an
-    ancestor of `sha` and the plan file's blob at `sha` is the approved one.
-    A git failure (an unknown SHA) refuses."""
+    ancestor of `sha` (or, 013, a landed tip holding the plan is) and the
+    plan file's blob at `sha` is the approved one. A git failure (an
+    unknown SHA) refuses. Direct mode: a plan the operator waived passes."""
+    if is_waived(c):  # direct mode
+        return None
     if not (c.plan_approved_at and c.plan_ref and c.plan_commit and c.plan_blob):
         return NO_PLAN.format(id=c.task_id)
     path = c.plan_ref.partition(":")[2]
     try:
-        if not gitops.is_ancestor(repo, c.plan_commit, sha):
+        if not gitops.is_ancestor(repo, c.plan_commit, sha) and not _landed(
+            repo, landed, path, c.plan_blob, sha
+        ):
             return PLAN_NOT_IN_HISTORY
     except (WorktreeError, ValueError):
         return PLAN_NOT_IN_HISTORY
@@ -223,7 +263,19 @@ def publish_refusal(
     """Why `sha` may not be published for `task_id` on a wake that is not
     the operator's message, or None (B-R4). Reads Core, then runs git
     (blocking: `publish_gate` keeps the git in a thread)."""
-    return _plan_refusal(records.get(core, task_id), repo, sha)
+    landed = _landed_tips(core, task_id)  # 013 D6
+    return _plan_refusal(records.get(core, task_id), repo, sha, landed)
+
+
+def _landed_tips(core: Core, task_id: str) -> tuple[str, ...]:
+    """013 D6: the default-branch tips the task's plan tasks landed on."""
+    from switchboard.compose import plan_graph
+
+    return tuple(
+        dict.fromkeys(
+            r.landed_sha for r in plan_graph.rows(core, task_id) if r.landed_sha
+        )
+    )
 
 
 async def publish_gate(
@@ -243,7 +295,8 @@ async def publish_gate(
             )
         return None
     c = records.get(core, task_id)
-    return await asyncio.to_thread(_plan_refusal, c, repo, sha)
+    landed = _landed_tips(core, task_id)  # 013 D6
+    return await asyncio.to_thread(_plan_refusal, c, repo, sha, landed)
 
 
 # end 031 Task 5
@@ -284,3 +337,108 @@ def auto_approve_tx(core: Core, task_id: str, *, alias: str, source: str) -> Non
 
 
 # end 031 Task 14
+
+
+# direct mode (spec 2026-11-05-direct-mode-design): the operator's own message
+# waives a composed task's plan; `_plan_refusal` then passes every publish of
+# it. The floor (secrets, force-push, main, the CI question) is untouched.
+WAIVED_BY = "operator_message"
+WAIVE_EVENT = "compose.plan_waived"
+WAIVE_REFUSED = (
+    "plan: skip is the operator's own message only (this wake: {kind}): "
+    "request_plan_approval instead"
+)
+WAIVE_LINE = (
+    "Plan waived on the operator's message {message_id} (direct mode): no plan "
+    "approval; gather context, note it, build and push"
+)
+PLAN_CHOICES = ("ask", "skip")
+
+
+def is_waived(c: records.ComposedTask) -> bool:
+    """The task's plan was waived on the operator's message (and no plan was
+    recorded since: `record_plan_tx` clears the approval)."""
+    return bool(c.plan_approved_at) and c.plan_approved_by == WAIVED_BY
+
+
+def waiver_refusal(wake: Any) -> str | None:
+    """None when this wake is the operator's own stored message, else why a
+    waiver is refused (an agent, a task event, an intake source, no wake)."""
+    from switchboard.orchestrator import operator_ask
+
+    if wake is not None and operator_ask.asked(wake):
+        return None
+    kind = getattr(wake, "kind", None) or "none"
+    return WAIVE_REFUSED.format(kind=kind)
+
+
+def waive_plan_tx(core: Core, task_id: str, *, message_id: str) -> bool:
+    """Inside core.tx(): the task's plan is waived on the operator's message
+    `message_id` (`plan_approved_by="operator_message"`, the event
+    `compose.plan_waived` with the message id, a Core line in the notebook).
+    False, writing nothing, when it is waived already. ValueError when the
+    message id is empty or the task is finished; NotFound when the message
+    is not stored or the task is not composed. The caller checks the wake
+    (`waiver_refusal`)."""
+    from switchboard.compose import notebook
+
+    records._need_tx(core, "waive_plan_tx")
+    if not message_id:
+        raise ValueError("a plan is waived only on the operator's stored message")
+    core.get_message(message_id)  # NotFound: not stored
+    c = records.get(core, task_id)
+    if c.finished_outcome:
+        raise ValueError(f"task {task_id} is finished ({c.finished_outcome})")
+    if is_waived(c):
+        return False
+    records.update_tx(
+        core, task_id, plan_approved_at=core.now(), plan_approved_by=WAIVED_BY
+    )
+    core._event("task", task_id, WAIVE_EVENT, message_id=message_id)
+    notebook.core_line_tx(core, task_id, WAIVE_LINE.format(message_id=message_id))
+    return True
+
+
+# 059 agents unblock: the operator's answer to a question on the task that
+# waives the plan ("Waive plan, push code only") is their own recorded act
+# (answered_by), so it waives too. The orchestrator's or an agent's never.
+OPERATOR_ANSWERED_BY = ("user", "operator")
+
+
+def waive_plan_on_answer_tx(core: Core, task_id: str, *, question_id: str) -> bool:
+    """Inside core.tx(): waive_plan_tx's waiver on the operator's answer to
+    `question_id`, a question of this task's workflow whose answer says
+    "waive". ValueError otherwise; NotFound for an unknown question."""
+    import json
+
+    from switchboard.compose import notebook
+
+    records._need_tx(core, "waive_plan_on_answer_tx")
+    q = core.get_question(question_id)  # NotFound
+    c = records.get(core, task_id)
+    if q.workflow_id is None or q.workflow_id != c.workflow_id:
+        raise ValueError(f"question {question_id} is not a question of {task_id}")
+    if q.status != "answered" or q.answered_by not in OPERATOR_ANSWERED_BY:
+        raise ValueError(f"question {question_id} was not answered by the operator")
+    if "waive" not in json.dumps(q.answer or {}).lower():
+        raise ValueError(f"the operator's answer to {question_id} does not waive")
+    if c.finished_outcome:
+        raise ValueError(f"task {task_id} is finished ({c.finished_outcome})")
+    if is_waived(c):
+        return False
+    records.update_tx(
+        core, task_id, plan_approved_at=core.now(), plan_approved_by=WAIVED_BY
+    )
+    core._event("task", task_id, WAIVE_EVENT, question_id=question_id)
+    notebook.core_line_tx(
+        core, task_id,
+        f"Plan waived on the operator's answer to {question_id} (direct mode): "
+        "no plan approval; gather context, note it, build and push",
+    )  # fmt: skip
+    return True
+
+
+# end 059 agents unblock
+
+
+# end direct mode

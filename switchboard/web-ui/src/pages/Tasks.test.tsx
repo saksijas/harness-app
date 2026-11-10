@@ -71,7 +71,7 @@ describe("Tasks (P2e Task 5)", () => {
 
   it("?view=moving (the old /agents link) opens Moving on a phone", async () => {
     mockMatchMedia(false);
-    renderApp(<App />, { route: "/agents", taskRows: rows, routes: shelf });
+    renderApp(<App />, { route: "/agents?view=moving", taskRows: rows, routes: shelf });
     expect(await screen.findByText("Search filters")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Moving/ })).toHaveAttribute("aria-expanded", "true");
   });

@@ -22,6 +22,7 @@ export const keys = {
   /** Prefix of every task view: run events refresh them all. */
   tasks: ["task"] as const,
   conversation: ["conversation"] as const,
+  chatSessions: ["chat-sessions"] as const, // 051 Task 4
   accounts: ["accounts"] as const,
   repos: ["repos"] as const,
   // M3c Task 12
@@ -57,6 +58,16 @@ export const keys = {
   feedUnread: ["feed", "unread"] as const,
   // end Pair Task 21
   connectorApprovals: ["connector-approvals"] as const, // Connectors Task 8
+  mcpInstalls: (state: string) => ["mcp-installs", state] as const, // 049 Task 10
+  workspaceTree: ["workspace-tree"] as const, // workspace Task 5
+  // workspace Task 7: under the task prefix, so run and workflow events refresh it
+  control: (id: string) => ["task", id, "control"] as const,
+  // workspace Task 8: a task's are under the task prefix (run events refresh them)
+  worktreeDetail: (taskId: string) => ["task", taskId, "worktree"] as const,
+  mainDetail: (alias: string) => ["worktree-main", alias] as const,
+  fileDiff: (taskId: string, path: string) => ["task", taskId, "diff", path] as const,
+  // workspace Task 9
+  fileView: (taskId: string, path: string, line: number | null) => ["task", taskId, "file", path, line] as const,
 };
 
 // chat approvals: the approval cards of the orchestrator chat
@@ -116,10 +127,11 @@ export const useTask = (taskId: string) =>
     enabled: taskId !== "",
   });
 
-export const useConversation = () =>
+// 051 Task 4: one chat session's thread (`session` undefined: the current one)
+export const useConversation = (session?: string) =>
   useQuery({
-    queryKey: keys.conversation,
-    queryFn: () => unwrap(api.GET("/api/conversation", { params: { query: { limit: 50 } } })),
+    queryKey: [...keys.conversation, session ?? "current"],
+    queryFn: () => unwrap(api.GET("/api/conversation", { params: { query: { limit: 50, session } } })),
   });
 
 /** How a check still running on the server is polled: every `baseMs` at
@@ -647,6 +659,26 @@ export const useTaskNotebook = (taskId: string, enabled = true) =>
   });
 // end 031 Task 10
 
+// plan view: a composed task's plan, one version (null: the latest). Its key
+// starts with `keys.task(id)`, so the task events that refresh the page
+// refresh it too. No retry: a 404 (no plan yet, no such version) is an answer.
+export const composedPlanKey = (id: string, version: number | null) =>
+  ["task", id, "plan", "composed", version] as const;
+
+export const useComposedPlan = (taskId: string, version: number | null, enabled = true) =>
+  useQuery({
+    queryKey: composedPlanKey(taskId, version),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/tasks/{task_id}/plan", {
+          params: { path: { task_id: taskId }, query: version == null ? {} : { version } },
+        }),
+      ),
+    enabled: enabled && taskId !== "",
+    retry: false,
+  });
+// end plan view
+
 // keep-plans: a task's saved plans (listed, then one's text). Keys start with
 // `keys.task(id)`, so the live events that refresh the task page refresh them
 // too. No retry: a 404 (an older server) is an answer.
@@ -1126,3 +1158,53 @@ export function useConnectorAnswer() {
   });
 }
 // end Connectors Task 8
+
+// 049 Task 10: MCP servers installed from chat (web/mcp_installs_api.py).
+// Polls every 2 s while a row is being installed or probed, else 5 s.
+export const useMcpInstalls = (state: "open" | "active" | "all" = "open") =>
+  useQuery({
+    queryKey: keys.mcpInstalls(state),
+    queryFn: () => unwrap(api.GET("/api/mcp-installs", { params: { query: { state } } })),
+    refetchInterval: (query) =>
+      query.state.data?.installs.some((i) => i.state === "installing" || i.state === "probing")
+        ? 2_000
+        : 5_000,
+  });
+
+export type McpInstallVerb = "approve" | "deny" | "retry" | "discard";
+
+export function useMcpInstallAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; verb: McpInstallVerb }) => {
+      const params = { params: { path: { install_id: args.id } } };
+      switch (args.verb) {
+        case "approve":
+          return unwrap(api.POST("/api/mcp-installs/{install_id}/approve", params));
+        case "deny":
+          return unwrap(api.POST("/api/mcp-installs/{install_id}/deny", params));
+        case "retry":
+          return unwrap(api.POST("/api/mcp-installs/{install_id}/retry", params));
+        default:
+          return unwrap(api.POST("/api/mcp-installs/{install_id}/discard", params));
+      }
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: ["mcp-installs"] }),
+  });
+}
+
+export function useMcpInstallSecrets() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; values: Record<string, string> }) =>
+      unwrap(
+        api.POST("/api/mcp-installs/{install_id}/secrets", {
+          params: { path: { install_id: args.id } },
+          body: { values: args.values },
+        }),
+      ),
+    onSettled: () => void client.invalidateQueries({ queryKey: ["mcp-installs"] }),
+  });
+}
+// end 049 Task 10
+

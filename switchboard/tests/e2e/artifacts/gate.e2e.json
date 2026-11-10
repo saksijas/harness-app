@@ -1,0 +1,25 @@
+{
+  "worlds": {
+    "gate_pass": [
+      {
+        "step": "1 interrupts today: two questions and one notice",
+        "target": 5,
+        "telegram_items": 3,
+        "today": 3
+      },
+      {
+        "gate": "6/8",
+        "step": "2 six of eight"
+      },
+      {
+        "gate": "8/8",
+        "passes": true,
+        "step": "3 two results recorded: the gate passes",
+        "vias": [
+          "web",
+          "telegram"
+        ]
+      }
+    ]
+  }
+}

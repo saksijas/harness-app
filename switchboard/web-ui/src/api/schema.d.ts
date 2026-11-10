@@ -45,6 +45,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Restart */
+        post: operations["admin_restart_api_admin_restart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agents List */
+        get: operations["agents_list_api_agents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Detail */
+        get: operations["agent_detail_api_agents__agent_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agent Ask Route */
+        post: operations["agent_ask_route_api_agents__agent_id__ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/asks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Asks
+         * @description The asks about this agent, oldest first (the view lists them
+         *     above the composer, newest last).
+         */
+        get: operations["agent_asks_api_agents__agent_id__asks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agent Explain Route */
+        post: operations["agent_explain_route_api_agents__agent_id__explain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Transcript */
+        get: operations["agent_transcript_api_agents__agent_id__transcript_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/transcript/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Transcript Stream */
+        get: operations["agent_transcript_stream_api_agents__agent_id__transcript_stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/transcript/{seq}/body": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Transcript Body */
+        get: operations["agent_transcript_body_api_agents__agent_id__transcript__seq__body_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/approvals": {
         parameters: {
             query?: never;
@@ -165,6 +322,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sessions */
+        get: operations["list_sessions_api_chat_sessions_get"];
+        put?: never;
+        /** New Session */
+        post: operations["new_session_api_chat_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Session */
+        patch: operations["patch_session_api_chat_sessions__session_id__patch"];
+        trace?: never;
+    };
+    "/api/chat/sessions/{session_id}/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make Current */
+        post: operations["make_current_api_chat_sessions__session_id__current_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ci-gate/{ask_id}/allow": {
         parameters: {
             query?: never;
@@ -261,6 +470,40 @@ export interface paths {
         get: operations["conversation_api_conversation_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Crew */
+        get: operations["read_crew_api_crew_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Control */
+        post: operations["control_api_crew__action__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -380,6 +623,40 @@ export interface paths {
         put?: never;
         /** Focus */
         post: operations["focus_api_focus_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/gate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Gate */
+        get: operations["read_gate_api_gate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/gate/{check_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Result */
+        post: operations["record_result_api_gate__check_id__results_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -896,6 +1173,233 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Jams */
+        get: operations["list_jams_api_jams_get"];
+        put?: never;
+        /** Create Jam */
+        post: operations["create_jam_api_jams_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Jam */
+        get: operations["get_jam_api_jams__jam_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Jam */
+        post: operations["archive_jam_api_jams__jam_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/distil": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Distil Jam */
+        post: operations["distil_jam_api_jams__jam_id__distil_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Message */
+        post: operations["send_message_api_jams__jam_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/outputs/{output_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish Output
+         * @description 409 detail {code, message} with code `refused` or `findings` (then
+         *     `findings` and `findings_digest`, sent back as `allow_findings`), as
+         *     the plan docs PR's; 502 `failed`.
+         */
+        post: operations["publish_output_api_jams__jam_id__outputs__output_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/outputs/{output_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Output */
+        post: operations["send_output_api_jams__jam_id__outputs__output_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/outputs/{output_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Output Versions */
+        get: operations["output_versions_api_jams__jam_id__outputs__output_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/outputs/{output_id}/versions/{version}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download */
+        get: operations["download_api_jams__jam_id__outputs__output_id__versions__version__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Jam */
+        post: operations["refresh_jam_api_jams__jam_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jams/{jam_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Jam */
+        post: operations["unarchive_jam_api_jams__jam_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Knobs */
+        get: operations["read_knobs_api_knobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knobs/{key}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pin */
+        post: operations["pin_api_knobs__key__pin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/linear": {
         parameters: {
             query?: never;
@@ -1007,6 +1511,108 @@ export interface paths {
          *     a poll, pump, Start or pick holds the lock: never two at once.
          */
         post: operations["linear_poll_api_linear_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-installs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Installs */
+        get: operations["list_installs_api_mcp_installs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-installs/{install_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve */
+        post: operations["approve_api_mcp_installs__install_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-installs/{install_id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny */
+        post: operations["deny_api_mcp_installs__install_id__deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-installs/{install_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard */
+        post: operations["discard_api_mcp_installs__install_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-installs/{install_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry */
+        post: operations["retry_api_mcp_installs__install_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp-installs/{install_id}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Secrets */
+        post: operations["secrets_api_mcp_installs__install_id__secrets_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1329,6 +1935,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/review/learning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Learning */
+        get: operations["read_learning_api_review_learning_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -1476,6 +2099,91 @@ export interface paths {
         get: operations["run_transcript_body_api_runs__run_id__transcript__seq__body_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scorecard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Scorecard */
+        get: operations["read_scorecard_api_scorecard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Spend */
+        get: operations["read_spend_api_spend_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spend/controls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Controls */
+        get: operations["read_controls_api_spend_controls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spend/lift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift */
+        post: operations["lift_api_spend_lift_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/spend/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Mode */
+        post: operations["set_mode_api_spend_mode_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1839,6 +2547,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Control */
+        get: operations["get_control_api_tasks__task_id__control_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/hand-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hand Back */
+        post: operations["hand_back_api_tasks__task_id__hand_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/health": {
         parameters: {
             query?: never;
@@ -1899,6 +2641,23 @@ export interface paths {
         };
         /** Task Plan */
         get: operations["task_plan_api_tasks__task_id__plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/plan-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Plan */
+        get: operations["read_plan_api_tasks__task_id__plan_tasks_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2014,6 +2773,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task Resume */
+        post: operations["task_resume_api_tasks__task_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task Retry */
+        post: operations["task_retry_api_tasks__task_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/situation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Situation */
+        get: operations["task_situation_api_tasks__task_id__situation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/start-delivery": {
         parameters: {
             query?: never;
@@ -2025,6 +2835,40 @@ export interface paths {
         put?: never;
         /** Start Draft */
         post: operations["start_draft_api_tasks__task_id__start_delivery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/start-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Task Start Over */
+        post: operations["task_start_over_api_tasks__task_id__start_over_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/take-over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take Over */
+        post: operations["take_over_api_tasks__task_id__take_over_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2167,6 +3011,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/worktrees/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Worktree Detail */
+        get: operations["worktree_detail_api_worktrees_detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/worktrees/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Worktree Diff */
+        get: operations["worktree_diff_api_worktrees_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/worktrees/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Worktree File */
+        get: operations["worktree_file_api_worktrees_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2302,6 +3197,91 @@ export interface components {
             /** Next Before */
             next_before: number | null;
         };
+        /** AgentDetailOut */
+        AgentDetailOut: {
+            /** Account */
+            account: string | null;
+            /** Can Steer */
+            can_steer: boolean;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Last Line */
+            last_line: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Repo */
+            repo: string | null;
+            /** Role */
+            role: string;
+            /** Run Id */
+            run_id: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "run" | "session";
+            /** Started At */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "quiet" | "waiting" | "idle" | "failed" | "ended";
+            /** Task Id */
+            task_id: string | null;
+            /** Worktree */
+            worktree: string | null;
+        };
+        /** AgentRowOut */
+        AgentRowOut: {
+            /** Account */
+            account: string | null;
+            /** Can Steer */
+            can_steer: boolean;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Last Line */
+            last_line: string;
+            /** Repo */
+            repo: string | null;
+            /** Role */
+            role: string;
+            /** Run Id */
+            run_id: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "run" | "session";
+            /** Started At */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "quiet" | "waiting" | "idle" | "failed" | "ended";
+            /** Task Id */
+            task_id: string | null;
+        };
+        /** AgentsOut */
+        AgentsOut: {
+            /** Agents */
+            agents: components["schemas"]["AgentRowOut"][];
+            /** Short */
+            short: components["schemas"]["AgentRowOut"][];
+        };
         /** AlwaysOut */
         AlwaysOut: {
             /** Answered Questions */
@@ -2347,6 +3327,16 @@ export interface components {
             groups: components["schemas"]["GroupOut"][];
             /** Notices */
             notices: components["schemas"]["NoticeOut"][];
+        };
+        /** AskIn */
+        AskIn: {
+            /** Question */
+            question: string;
+        };
+        /** AskOut */
+        AskOut: {
+            /** Ask Id */
+            ask_id: string;
         };
         /**
          * AttachmentOut
@@ -2601,8 +3591,36 @@ export interface components {
              * @default []
              */
             attachment_ids: string[];
+            /** Session */
+            session?: string | null;
             /** Text */
             text: string;
+        };
+        /** ChatSessionOut */
+        ChatSessionOut: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Current */
+            current: boolean;
+            /** Id */
+            id: string;
+            /** Last At */
+            last_at: string;
+            /** Messages */
+            messages: number;
+            /** Started At */
+            started_at: string;
+            /** Title */
+            title: string;
+            /** Title Set */
+            title_set: boolean;
+        };
+        /** ChatSessionPatch */
+        ChatSessionPatch: {
+            /** Archived */
+            archived?: boolean | null;
+            /** Title */
+            title?: string | null;
         };
         /** CleanupIn */
         CleanupIn: {
@@ -2623,6 +3641,34 @@ export interface components {
              * @enum {string}
              */
             status: "done" | "cancelled";
+        };
+        /** CommitOut */
+        CommitOut: {
+            /** At */
+            at: string;
+            /** Author */
+            author: string;
+            /** Sha */
+            sha: string;
+            /** Subject */
+            subject: string;
+        };
+        /** ComposedPlanVersionOut */
+        ComposedPlanVersionOut: {
+            /** Blob */
+            blob: string;
+            /** Bytes */
+            bytes: number;
+            /** Commit */
+            commit: string | null;
+            /** Path */
+            path: string;
+            /** Saved At */
+            saved_at: string;
+            /** State */
+            state: string;
+            /** Version */
+            version: number;
         };
         /** ConnectorAnswerOut */
         ConnectorAnswerOut: {
@@ -2667,6 +3713,19 @@ export interface components {
             runtime: "claude" | "codex";
             /** Scope */
             scope: string;
+        };
+        /** ControlOut */
+        ControlOut: {
+            /** By */
+            by: string | null;
+            /** Can Take Over */
+            can_take_over: boolean;
+            /** Paused */
+            paused: boolean;
+            /** Publishing */
+            publishing: boolean;
+            /** Task Id */
+            task_id: string | null;
         };
         /** ConversationPage */
         ConversationPage: {
@@ -2729,6 +3788,49 @@ export interface components {
             workflow: string;
             /** Worktree */
             worktree: string | null;
+        };
+        /** CrewCaptainOut */
+        CrewCaptainOut: {
+            /** Number */
+            number: number;
+            /** Position */
+            position: number;
+            /** Reason */
+            reason: string;
+            /** Repo */
+            repo: string;
+        };
+        /** CrewControlIn */
+        CrewControlIn: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /** CrewFlagOut */
+        CrewFlagOut: {
+            /** At */
+            at: string;
+            /** By */
+            by: string;
+            /** Reason */
+            reason: string | null;
+        };
+        /** CrewOut */
+        CrewOut: {
+            /**
+             * Available
+             * @default false
+             */
+            available: boolean;
+            /** Captain */
+            captain?: components["schemas"]["CrewCaptainOut"][];
+            drain?: components["schemas"]["CrewFlagOut"] | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Error */
+            error?: string | null;
+            /** Note */
+            note?: string | null;
+            stop_all?: components["schemas"]["CrewFlagOut"] | null;
         };
         /** DecisionRowOut */
         DecisionRowOut: {
@@ -3053,6 +4155,32 @@ export interface components {
             /** Untracked */
             untracked: boolean;
         };
+        /** FileDiffOut */
+        FileDiffOut: {
+            /** Binary */
+            binary: boolean;
+            /** Bytes */
+            bytes: number;
+            /** Diff */
+            diff: string;
+            /** Path */
+            path: string;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /** FileViewOut */
+        FileViewOut: {
+            /** Line */
+            line: number | null;
+            /** Path */
+            path: string;
+            /** Start Line */
+            start_line: number;
+            /** Text */
+            text: string;
+            /** Total Lines */
+            total_lines: number;
+        };
         /** FilesOut */
         FilesOut: {
             /** Base */
@@ -3117,6 +4245,74 @@ export interface components {
              * @enum {string}
              */
             source: "repo" | "inherited" | "server";
+        };
+        /** GateCheckOut */
+        GateCheckOut: {
+            /** History */
+            history: components["schemas"]["GateResultOut"][];
+            /** How */
+            how: string;
+            /** Id */
+            id: string;
+            latest: components["schemas"]["GateResultOut"] | null;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
+        };
+        /** GateOut */
+        GateOut: {
+            /** Checks */
+            checks: components["schemas"]["GateCheckOut"][];
+            interrupts: components["schemas"]["InterruptsOut"];
+            /** Passed */
+            passed: number;
+            /** Passes */
+            passes: boolean;
+            /** Total */
+            total: number;
+        };
+        /** GateRecordIn */
+        GateRecordIn: {
+            /** Evidence Url */
+            evidence_url?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Result */
+            result: string;
+        };
+        /** GateResultOut */
+        GateResultOut: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "operator" | "orchestrator";
+            /** Check Id */
+            check_id: string;
+            /** Evidence Url */
+            evidence_url: string | null;
+            /** Id */
+            id: number;
+            /** Message Id */
+            message_id: string | null;
+            /** Note */
+            note: string;
+            /** Recorded At */
+            recorded_at: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "pass" | "fail";
+            /**
+             * Via
+             * @enum {string}
+             */
+            via: "web" | "telegram" | "chat";
         };
         /** GhLineOut */
         GhLineOut: {
@@ -3467,6 +4663,10 @@ export interface components {
             child_task_id: string | null;
             /** Child Title */
             child_title: string | null;
+            /** Classes */
+            classes?: {
+                [key: string]: number;
+            } | null;
             /** Created At */
             created_at: string;
             /** Id */
@@ -3692,6 +4892,22 @@ export interface components {
             mcp: components["schemas"]["McpRowOut"][];
             telegram: components["schemas"]["TelegramOut"];
         };
+        /** InterruptDayOut */
+        InterruptDayOut: {
+            /** Count */
+            count: number;
+            /** Day */
+            day: string;
+        };
+        /** InterruptsOut */
+        InterruptsOut: {
+            /** Days */
+            days: components["schemas"]["InterruptDayOut"][];
+            /** Target */
+            target: number;
+            /** Today */
+            today: number;
+        };
         /** IssueRowOut */
         IssueRowOut: {
             /** Assignees */
@@ -3731,6 +4947,207 @@ export interface components {
             problems: string[];
             /** Rows */
             rows: components["schemas"]["IssueRowOut"][];
+        };
+        /** JamChipOut */
+        JamChipOut: {
+            /** Kind */
+            kind: string;
+            /** Output Id */
+            output_id: string;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Unformatted */
+            unformatted: boolean;
+            /** Version */
+            version: number;
+        };
+        /** JamDetailOut */
+        JamDetailOut: {
+            /** Distilling */
+            distilling: boolean;
+            jam: components["schemas"]["JamOut"];
+            /** Outputs */
+            outputs: components["schemas"]["JamOutputOut"][];
+            /** Run Id */
+            run_id: string | null;
+            /** Run Ids */
+            run_ids: string[];
+            /** State */
+            state: string | null;
+        };
+        /** JamDistilIn */
+        JamDistilIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "spec" | "note" | "roadmap";
+        };
+        /** JamIn */
+        JamIn: {
+            /** Repo */
+            repo: string;
+            /** Title */
+            title?: string | null;
+        };
+        /** JamMessageIn */
+        JamMessageIn: {
+            /** Revising */
+            revising?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** JamOut */
+        JamOut: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Base Sha */
+            base_sha: string;
+            /** Created At */
+            created_at: string;
+            /** Jam Id */
+            jam_id: string;
+            /** Last Active At */
+            last_active_at: string;
+            /** Repo */
+            repo: string;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+        };
+        /** JamOutputOut */
+        JamOutputOut: {
+            /** Branch */
+            branch: string | null;
+            /** Created At */
+            created_at: string;
+            /** Kind */
+            kind: string;
+            /** Markdown */
+            markdown: string;
+            /** Output Id */
+            output_id: string;
+            /** Path */
+            path: string | null;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Slug */
+            slug: string;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Unformatted */
+            unformatted: boolean;
+            /** Version */
+            version: number;
+        };
+        /** JamPublishIn */
+        JamPublishIn: {
+            /** Allow Findings */
+            allow_findings?: string | null;
+            /** Version */
+            version: number;
+        };
+        /** JamRowOut */
+        JamRowOut: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Base Sha */
+            base_sha: string;
+            /** Created At */
+            created_at: string;
+            /** Jam Id */
+            jam_id: string;
+            /** Last Active At */
+            last_active_at: string;
+            /** Last Line */
+            last_line: string;
+            /** Outputs */
+            outputs: components["schemas"]["JamChipOut"][];
+            /** Repo */
+            repo: string;
+            /** Run Id */
+            run_id: string | null;
+            /** State */
+            state: string | null;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+        };
+        /** JamSendIn */
+        JamSendIn: {
+            /** Version */
+            version: number;
+        };
+        /** JamSentOut */
+        JamSentOut: {
+            /** Status */
+            status: string;
+        };
+        /** KnobOut */
+        KnobOut: {
+            /** Choices */
+            choices: string[] | null;
+            /** Crew At */
+            crew_at: string | null;
+            /** Crew Value */
+            crew_value: number | string | null;
+            /** Default */
+            default: number | string;
+            /** Effective */
+            effective: number | string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Max */
+            max: number | null;
+            /** Min */
+            min: number | null;
+            /** Pinned */
+            pinned: boolean;
+            /** State */
+            state: string;
+            trial?: components["schemas"]["KnobTrialOut"] | null;
+        };
+        /**
+         * KnobTrialOut
+         * @description crew's latest trial of the knob (crew v1.2 `knob get --json`).
+         */
+        KnobTrialOut: {
+            /** Ended At */
+            ended_at?: string | null;
+            /** New Value */
+            new_value?: number | string | null;
+            numbers?: components["schemas"]["TrialNumbersOut"] | null;
+            /** Old Value */
+            old_value?: number | string | null;
+            /** Outcome */
+            outcome: string;
+            /** Reason */
+            reason?: string | null;
+            /** Signal */
+            signal?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Trial Until */
+            trial_until?: string | null;
+        };
+        /** KnobsOut */
+        KnobsOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Knobs */
+            knobs?: components["schemas"]["KnobOut"][];
+            /** Note */
+            note?: string | null;
         };
         /** LinearDeliverIn */
         LinearDeliverIn: {
@@ -3869,6 +5286,63 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** McpInstallOut */
+        McpInstallOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "install" | "remove";
+            /** Args */
+            args: string[];
+            /** Command */
+            command: string | null;
+            /** Created At */
+            created_at: string;
+            /** Diff */
+            diff: {
+                [key: string]: unknown;
+            } | null;
+            /** Env Keys */
+            env_keys: string[];
+            /** Error */
+            error: string | null;
+            /** Filled Keys */
+            filled_keys: string[];
+            /** Header Keys */
+            header_keys: string[];
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            package: components["schemas"]["McpPackageOut"] | null;
+            /** Scope */
+            scope: string;
+            /** Scope Label */
+            scope_label: string;
+            /** State */
+            state: string;
+            /** Tools */
+            tools: components["schemas"]["McpToolOut"][] | null;
+            /** Transport */
+            transport: string;
+            /** Url */
+            url: string | null;
+        };
+        /** McpInstallsOut */
+        McpInstallsOut: {
+            /** Installs */
+            installs: components["schemas"]["McpInstallOut"][];
+        };
+        /** McpPackageOut */
+        McpPackageOut: {
+            /** Manager */
+            manager: string;
+            /** Package */
+            package: string;
+            /** Version */
+            version?: string | null;
+        };
         /** McpRowOut */
         McpRowOut: {
             /** Allow Mcp */
@@ -3889,6 +5363,20 @@ export interface components {
              */
             runtime: "claude" | "codex";
         };
+        /** McpSecretsIn */
+        McpSecretsIn: {
+            /** Values */
+            values: {
+                [key: string]: string;
+            };
+        };
+        /** McpToolOut */
+        McpToolOut: {
+            /** Name */
+            name: string;
+            /** Read Only */
+            read_only: boolean;
+        };
         /** MeOut */
         MeOut: {
             /** Auth Enabled */
@@ -3905,6 +5393,8 @@ export interface components {
             attachments: components["schemas"]["AttachmentOut"][];
             /** Channel */
             channel: string;
+            /** Chat Session Id */
+            chat_session_id?: string | null;
             /** Created At */
             created_at: string;
             /** Direction */
@@ -4324,6 +5814,19 @@ export interface components {
             /** Skills */
             skills?: string[];
         };
+        /** PinIn */
+        PinIn: {
+            /** Pinned */
+            pinned: boolean;
+        };
+        /** PlanGraphOut */
+        PlanGraphOut: {
+            stats: components["schemas"]["PlanStatsOut"] | null;
+            /** Task Id */
+            task_id: string;
+            /** Tasks */
+            tasks: components["schemas"]["PlanTaskOut"][];
+        };
         /** PlanItemOut */
         PlanItemOut: {
             /**
@@ -4338,16 +5841,84 @@ export interface components {
         PlanOut: {
             /** Approved */
             approved: boolean;
+            /** Approved By */
+            approved_by: string | null;
             /** Asks */
             asks: {
                 [key: string]: unknown;
             }[];
+            /** Blob */
+            blob: string;
             /** Commit */
-            commit: string;
+            commit: string | null;
             /** Path */
             path: string;
+            /** Question Id */
+            question_id: string | null;
             /** Text */
             text: string;
+            /** Verified */
+            verified: boolean;
+            /** Version */
+            version: number;
+            /** Versions */
+            versions: components["schemas"]["ComposedPlanVersionOut"][];
+        };
+        /** PlanStatsOut */
+        PlanStatsOut: {
+            /** Built */
+            built: number;
+            /** Ended At */
+            ended_at: string | null;
+            /** Finished */
+            finished: boolean;
+            /** Merged */
+            merged: number;
+            /** Serial Min */
+            serial_min: number;
+            /** Started At */
+            started_at: string;
+            /** Task Id */
+            task_id: string;
+            /** Tasks */
+            tasks: number;
+            /** Title */
+            title: string;
+            /** Tokens */
+            tokens: number;
+            /** Tokens Per Merged Pr */
+            tokens_per_merged_pr: number | null;
+            /** Wall Min */
+            wall_min: number;
+        };
+        /** PlanTaskOut */
+        PlanTaskOut: {
+            /** Agent Id */
+            agent_id: string | null;
+            /** Base Key */
+            base_key: string | null;
+            /** Branch */
+            branch: string | null;
+            /** Built At */
+            built_at: string | null;
+            /** Depends On */
+            depends_on: string[];
+            /** Depth */
+            depth: number;
+            /** Key */
+            key: string;
+            /** Pr Number */
+            pr_number: number | null;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** State */
+            state: string;
+            /** Title */
+            title: string;
+            /** Why */
+            why: string | null;
         };
         /**
          * PlanVersionOut
@@ -4384,6 +5955,31 @@ export interface components {
             /** Usable */
             usable: boolean;
         };
+        /** PrCheckOut */
+        PrCheckOut: {
+            /** Name */
+            name: string;
+            /** State */
+            state: string;
+            /** Url */
+            url: string | null;
+        };
+        /** PrDetailOut */
+        PrDetailOut: {
+            /** Checks */
+            checks: components["schemas"]["PrCheckOut"][];
+            /** Number */
+            number: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "watch" | "github" | "none";
+            /** State */
+            state: string | null;
+            /** Url */
+            url: string;
+        };
         /** PrOut */
         PrOut: {
             /** Adopted */
@@ -4398,6 +5994,23 @@ export interface components {
             number: number;
             /** Url */
             url: string;
+        };
+        /** PrStackRowOut */
+        PrStackRowOut: {
+            /** Base */
+            base: string;
+            /** Draft */
+            draft: boolean;
+            /** Head */
+            head: string;
+            /** Number */
+            number: number | null;
+            /** Position */
+            position: number;
+            /** Url */
+            url: string;
+            /** Watch State */
+            watch_state: string | null;
         };
         /** PrWatchLineOut */
         PrWatchLineOut: {
@@ -4614,6 +6227,19 @@ export interface components {
             /** Timed Out */
             timed_out: boolean;
         };
+        /** RecoveryOut */
+        RecoveryOut: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** How */
+            how: string;
+            /** Of */
+            of?: string | null;
+            /** Question Id */
+            question_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+        };
         /**
          * RefusedStartOut
          * @description `intake.Admitted.refused_reply()`: created, start refused.
@@ -4727,6 +6353,85 @@ export interface components {
             /** Roles */
             roles: components["schemas"]["RoleMapOut"][];
             setup: components["schemas"]["RepoSetupOut"];
+        };
+        /** RestartOut */
+        RestartOut: {
+            /**
+             * Busy
+             * @default []
+             */
+            busy: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Request Id */
+            request_id: string;
+            /** Status */
+            status: string;
+        };
+        /** ReviewExampleOut */
+        ReviewExampleOut: {
+            /** N */
+            n: number;
+            /** Number */
+            number: number;
+            /** Path */
+            path: string | null;
+            /** Pr Url */
+            pr_url: string;
+            /** Runtime */
+            runtime: string;
+            /** Text */
+            text: string;
+        };
+        /** ReviewLearningOut */
+        ReviewLearningOut: {
+            /** Conversations */
+            conversations: number;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** End */
+            end: string;
+            /** Late */
+            late: components["schemas"]["ReviewPatternOut"][];
+            /** Note */
+            note: string;
+            /** Runtimes */
+            runtimes: {
+                [key: string]: components["schemas"]["ReviewRuntimeOut"];
+            };
+            /** Start */
+            start: string;
+            /** Week */
+            week: string;
+            /** Withdrawn */
+            withdrawn: components["schemas"]["ReviewPatternOut"][];
+        };
+        /** ReviewPatternOut */
+        ReviewPatternOut: {
+            /** Count */
+            count: number;
+            /** Examples */
+            examples: components["schemas"]["ReviewExampleOut"][];
+            /** Pattern */
+            pattern: string;
+        };
+        /** ReviewRuntimeOut */
+        ReviewRuntimeOut: {
+            /** Findings */
+            findings: number;
+            /** Fp Rate */
+            fp_rate: number | null;
+            /** Miss Rate */
+            miss_rate: number | null;
+            /** Rounds Per Pr */
+            rounds_per_pr: number | null;
+            /** Tokens Per Merged Pr */
+            tokens_per_merged_pr: number | null;
         };
         /** RoleMapOut */
         RoleMapOut: {
@@ -4860,6 +6565,47 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** ScorecardOut */
+        ScorecardOut: {
+            /** Conflicts */
+            conflicts: number;
+            /** Day */
+            day: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Findings */
+            findings: {
+                [key: string]: number;
+            };
+            /** Fix Rounds */
+            fix_rounds: number | null;
+            /** Gate Passed */
+            gate_passed: number;
+            /** Gate Total */
+            gate_total: number;
+            /** Interrupts */
+            interrupts: number;
+            /** Merged */
+            merged: number;
+            /** Plan Serial Min */
+            plan_serial_min?: number | null;
+            /** Plan Tokens Per Pr */
+            plan_tokens_per_pr?: number | null;
+            /** Plan Wall Min */
+            plan_wall_min?: number | null;
+            /** Reported Day */
+            reported_day: string | null;
+            /** Restacks */
+            restacks: number;
+            /** Stops */
+            stops: {
+                [key: string]: number;
+            };
+            /** Time To Merge Min */
+            time_to_merge_min: number | null;
+            /** Tokens Per Merged Pr */
+            tokens_per_merged_pr: number | null;
+        };
         /** SendBody */
         SendBody: {
             /**
@@ -4935,6 +6681,43 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /** SituationActionOut */
+        SituationActionOut: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "retry" | "resume" | "start_over";
+            /** Why Not */
+            why_not: string | null;
+        };
+        /** SituationOut */
+        SituationOut: {
+            /** Actions */
+            actions: components["schemas"]["SituationActionOut"][];
+            /** Doing Now */
+            doing_now: string;
+            /** Done So Far */
+            done_so_far: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "manual" | "composed" | "delivery" | "stack";
+            restarted_as: components["schemas"]["TaskLinkOut"] | null;
+            restarted_from: components["schemas"]["TaskLinkOut"] | null;
+            /** Status */
+            status: string;
+            /** Subject Run Id */
+            subject_run_id: string | null;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            why_stopped: components["schemas"]["WhyStoppedOut"] | null;
+        };
         /** SkipPermissionsOut */
         SkipPermissionsOut: {
             /** On */
@@ -4960,12 +6743,193 @@ export interface components {
             /** Until */
             until: string;
         };
+        /** SpendAccountOut */
+        SpendAccountOut: {
+            /** Account */
+            account: string;
+            /** Agents */
+            agents: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Tokens */
+            tokens: number;
+            /** Unpriced */
+            unpriced: number;
+        };
+        /** SpendAgentOut */
+        SpendAgentOut: {
+            /** Account */
+            account: string | null;
+            /** Agent Id */
+            agent_id: string;
+            /** Cache Read Tokens */
+            cache_read_tokens: number;
+            /** Cache Write Tokens */
+            cache_write_tokens: number;
+            /** Cost Source */
+            cost_source: string;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Label */
+            label: string;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Repo */
+            repo: string | null;
+            /** Role */
+            role: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "run" | "session";
+            /** Task Id */
+            task_id: string | null;
+            /** Tokens */
+            tokens: number;
+        };
+        /** SpendControlsOut */
+        SpendControlsOut: {
+            /** Crew */
+            crew: boolean;
+            /** Daily Usd */
+            daily_usd: number;
+            hold: components["schemas"]["SpendHoldOut"] | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "frugal" | "normal" | "wild";
+            /**
+             * Mode Source
+             * @enum {string}
+             */
+            mode_source: "home" | "config";
+            /** Note */
+            note?: string | null;
+            /** Today Usd */
+            today_usd: number;
+            wakes?: components["schemas"]["WakesOut"] | null;
+            /** Week Usd */
+            week_usd: number;
+            /** Weekly Usd */
+            weekly_usd: number;
+        };
+        /** SpendDayOut */
+        SpendDayOut: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Day */
+            day: string;
+            /** Tokens */
+            tokens: number;
+        };
+        /** SpendHoldOut */
+        SpendHoldOut: {
+            /** At */
+            at: string;
+            /** Cap */
+            cap: number;
+            /** Drained */
+            drained: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "daily" | "weekly";
+            /** Period */
+            period: string;
+            /** Used */
+            used: number;
+        };
+        /** SpendModeIn */
+        SpendModeIn: {
+            /** Mode */
+            mode?: ("frugal" | "normal" | "wild") | null;
+        };
         /** SpendOut */
         SpendOut: {
             /** Cap Usd */
             cap_usd: number;
             /** Week Usd */
             week_usd: number;
+        };
+        /** SpendRoleOut */
+        SpendRoleOut: {
+            /** Agents */
+            agents: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Role */
+            role: string;
+            /** Tokens */
+            tokens: number;
+            /** Unpriced */
+            unpriced: number;
+        };
+        /** SpendTaskOut */
+        SpendTaskOut: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Tokens */
+            tokens: number;
+        };
+        /** SpendTotalsOut */
+        SpendTotalsOut: {
+            /** Agents */
+            agents: number;
+            /** By Source */
+            by_source: {
+                [key: string]: number;
+            };
+            /** Cache Read Tokens */
+            cache_read_tokens: number;
+            /** Cache Write Tokens */
+            cache_write_tokens: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Tokens */
+            tokens: number;
+            /** Unpriced */
+            unpriced: number;
+        };
+        /** SpendViewOut */
+        SpendViewOut: {
+            /** By Account */
+            by_account: components["schemas"]["SpendAccountOut"][];
+            /** By Role */
+            by_role: components["schemas"]["SpendRoleOut"][];
+            /** By Task */
+            by_task: components["schemas"]["SpendTaskOut"][];
+            /** End */
+            end: string;
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "day" | "week";
+            /**
+             * Plans
+             * @default []
+             */
+            plans: components["schemas"]["PlanStatsOut"][];
+            /** Start */
+            start: string;
+            /** Top */
+            top: components["schemas"]["SpendAgentOut"][];
+            totals: components["schemas"]["SpendTotalsOut"];
+            /** Trend */
+            trend: components["schemas"]["SpendDayOut"][];
         };
         /** StackCombinedOut */
         StackCombinedOut: {
@@ -5303,6 +7267,24 @@ export interface components {
             /** Task Id */
             task_id: string;
         };
+        /** StartOverIn */
+        StartOverIn: {
+            /** Keep Plan */
+            keep_plan?: boolean | null;
+        };
+        /** StartOverOut */
+        StartOverOut: {
+            /** Closed Prs */
+            closed_prs: string[];
+            /** Plan Kept */
+            plan_kept: boolean;
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+            /** Warnings */
+            warnings: string[];
+        };
         /** StartedOut */
         StartedOut: {
             /**
@@ -5350,6 +7332,15 @@ export interface components {
             step: string;
             /** Usual Seconds */
             usual_seconds: number | null;
+        };
+        /** TakeOverOut */
+        TakeOverOut: {
+            /** By */
+            by: string;
+            /** Paused */
+            paused: boolean;
+            /** Task Id */
+            task_id: string;
         };
         /** TaskBudgetOut */
         TaskBudgetOut: {
@@ -5448,6 +7439,8 @@ export interface components {
             persona_id: string | null;
             /** Phase */
             phase: string;
+            /** Pr Stack */
+            pr_stack?: components["schemas"]["PrStackRowOut"][] | null;
             pr_watch?: components["schemas"]["PrWatchLineOut"] | null;
             /** Queue Pos */
             queue_pos: number | null;
@@ -5485,6 +7478,13 @@ export interface components {
             task_id: string;
             /** Top Runs */
             top_runs: components["schemas"]["TopRunOut"][];
+        };
+        /** TaskLinkOut */
+        TaskLinkOut: {
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
         };
         /** TaskListOut */
         TaskListOut: {
@@ -5692,6 +7692,19 @@ export interface components {
             /** Task Title */
             task_title: string | null;
         };
+        /** TrialNumbersOut */
+        TrialNumbersOut: {
+            /** Baseline */
+            baseline?: {
+                [key: string]: number;
+            };
+            /** Day */
+            day?: string | null;
+            /** Trial */
+            trial?: {
+                [key: string]: number;
+            };
+        };
         /** UsageOut */
         UsageOut: {
             /** Kind */
@@ -5801,10 +7814,59 @@ export interface components {
             /** Step Id */
             step_id?: string | null;
         };
+        /** WakesOut */
+        WakesOut: {
+            /** Avg Usd */
+            avg_usd: number | null;
+            /** Coalesced */
+            coalesced: number;
+            /** Count */
+            count: number;
+            /** Skipped */
+            skipped: number;
+        };
+        /** WhyStoppedOut */
+        WhyStoppedOut: {
+            /** At */
+            at: string | null;
+            /** By */
+            by: string | null;
+            /** Command */
+            command: string | null;
+            /** Exit Code */
+            exit_code: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "failed" | "stopped" | "stalled" | "paused" | "limit";
+            /** Text */
+            text: string;
+        };
         /** WorkspaceTreeOut */
         WorkspaceTreeOut: {
             /** Repos */
             repos: components["schemas"]["TreeRepoOut"][];
+        };
+        /** WorktreeDetailOut */
+        WorktreeDetailOut: {
+            /** Ahead */
+            ahead: number | null;
+            /** Base */
+            base: string | null;
+            /** Behind */
+            behind: number | null;
+            /** Branch */
+            branch: string | null;
+            /** Commits */
+            commits: components["schemas"]["CommitOut"][];
+            /** Error */
+            error: string | null;
+            /** Files */
+            files: components["schemas"]["FileChangeOut"][];
+            pr: components["schemas"]["PrDetailOut"] | null;
+            /** Total */
+            total: number;
         };
         /** WorktreeRowOut */
         WorktreeRowOut: {
@@ -5938,6 +8000,315 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_restart_api_admin_restart_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestartOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agents_list_api_agents_get: {
+        parameters: {
+            query?: {
+                role?: string | null;
+                repo?: string | null;
+                state?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_detail_api_agents__agent_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_ask_route_api_agents__agent_id__ask_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_asks_api_agents__agent_id__asks_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRowOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_explain_route_api_agents__agent_id__explain_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_transcript_api_agents__agent_id__transcript_get: {
+        parameters: {
+            query?: {
+                before?: number | null;
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_transcript_stream_api_agents__agent_id__transcript_stream_get: {
+        parameters: {
+            query?: {
+                after?: number | null;
+            };
+            header?: {
+                "last-event-id"?: string | null;
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_transcript_body_api_agents__agent_id__transcript__seq__body_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                agent_id: string;
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -6268,6 +8639,140 @@ export interface operations {
             };
         };
     };
+    list_sessions_api_chat_sessions_get: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSessionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_session_api_chat_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_session_api_chat_sessions__session_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatSessionPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_current_api_chat_sessions__session_id__current_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     allow_api_ci_gate__ask_id__allow_post: {
         parameters: {
             query?: never;
@@ -6492,6 +8997,7 @@ export interface operations {
             query?: {
                 before?: string | null;
                 limit?: number;
+                session?: string | null;
             };
             header?: {
                 "tailscale-user-login"?: string | null;
@@ -6508,6 +9014,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_crew_api_crew_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    control_api_crew__action__post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                action: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CrewControlIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewOut"];
                 };
             };
             /** @description Validation Error */
@@ -6744,6 +9318,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_gate_api_gate_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_result_api_gate__check_id__results_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GateRecordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GateResultOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -7922,6 +10564,494 @@ export interface operations {
             };
         };
     };
+    list_jams_api_jams_get: {
+        parameters: {
+            query?: {
+                repo?: string | null;
+                archived?: boolean;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamRowOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_jam_api_jams_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_jam_api_jams__jam_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_jam_api_jams__jam_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    distil_jam_api_jams__jam_id__distil_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamDistilIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamSentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_message_api_jams__jam_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamSentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_output_api_jams__jam_id__outputs__output_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+                output_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamPublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOutputOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_output_api_jams__jam_id__outputs__output_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+                output_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JamSendIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOutputOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    output_versions_api_jams__jam_id__outputs__output_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+                output_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOutputOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_api_jams__jam_id__outputs__output_id__versions__version__download_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+                output_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_jam_api_jams__jam_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_jam_api_jams__jam_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                jam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JamOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_knobs_api_knobs_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnobsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pin_api_knobs__key__pin_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnobsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     linear_status_api_linear_get: {
         parameters: {
             query?: never;
@@ -8146,6 +11276,285 @@ export interface operations {
                 };
             };
             /** @description Linear is off, or the action conflicts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_installs_api_mcp_installs_get: {
+        parameters: {
+            query?: {
+                state?: "open" | "active" | "all";
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpInstallsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_api_mcp_installs__install_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                install_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpInstallOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deny_api_mcp_installs__install_id__deny_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                install_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpInstallOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_api_mcp_installs__install_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                install_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpInstallOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_api_mcp_installs__install_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                install_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpInstallOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    secrets_api_mcp_installs__install_id__secrets_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                install_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpSecretsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpInstallOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8923,6 +12332,39 @@ export interface operations {
             };
         };
     };
+    read_learning_api_review_learning_get: {
+        parameters: {
+            query?: {
+                week?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewLearningOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_api_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -9221,6 +12663,167 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_scorecard_api_scorecard_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScorecardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_spend_api_spend_get: {
+        parameters: {
+            query?: {
+                period?: "day" | "week";
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendViewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_controls_api_spend_controls_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendControlsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lift_api_spend_lift_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendControlsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_mode_api_spend_mode_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpendModeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpendControlsOut"];
                 };
             };
             /** @description Validation Error */
@@ -10055,6 +13658,72 @@ export interface operations {
             };
         };
     };
+    get_control_api_tasks__task_id__control_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hand_back_api_tasks__task_id__hand_back_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeOverOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_task_health_api_tasks__task_id__health_get: {
         parameters: {
             query?: never;
@@ -10163,7 +13832,9 @@ export interface operations {
     };
     task_plan_api_tasks__task_id__plan_get: {
         parameters: {
-            query?: never;
+            query?: {
+                version?: number | null;
+            };
             header?: {
                 "tailscale-user-login"?: string | null;
             };
@@ -10183,12 +13854,45 @@ export interface operations {
                     "application/json": components["schemas"]["PlanOut"];
                 };
             };
-            /** @description not a composed task, or no plan */
+            /** @description not a composed task, no plan, or no such version */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_plan_api_tasks__task_id__plan_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanGraphOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -10404,6 +14108,105 @@ export interface operations {
             };
         };
     };
+    task_resume_api_tasks__task_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_retry_api_tasks__task_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_situation_api_tasks__task_id__situation_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SituationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     start_draft_api_tasks__task_id__start_delivery_post: {
         parameters: {
             query?: never;
@@ -10439,6 +14242,76 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    task_start_over_api_tasks__task_id__start_over_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartOverIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartOverOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_over_api_tasks__task_id__take_over_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeOverOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -10737,6 +14610,142 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    worktree_detail_api_worktrees_detail_get: {
+        parameters: {
+            query?: {
+                task_id?: string | null;
+                repo?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorktreeDetailOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    worktree_diff_api_worktrees_diff_get: {
+        parameters: {
+            query: {
+                task_id: string;
+                path: string;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileDiffOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    worktree_file_api_worktrees_file_get: {
+        parameters: {
+            query: {
+                task_id: string;
+                path: string;
+                line?: number | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileViewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

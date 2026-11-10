@@ -100,7 +100,25 @@ def _gone(core: Core, agent: Agent, run: Run | None) -> bool:
     """The agent's run ended (or is gone); with no run, its child closed."""
     if agent.run_id is None:
         return core.get_task(agent.agent_id).status in publish.CLOSED
+    # 030: a run stopped for a context hand-off whose next run has not
+    # started yet (queued for capacity) is not gone while the child is open
+    if run is not None and run.status == "stopped" and _handed_off(core, agent, run):
+        return core.get_task(agent.agent_id).status in publish.CLOSED
+    # end 030
     return run is None or run.status in RUN_ENDED
+
+
+# 030
+def _handed_off(core: Core, agent: Agent, run: Run) -> bool:
+    """The agent's latest `context.handoff` is from `run`."""
+    events = [
+        e for e in core.events_for("task", agent.agent_id)
+        if e["kind"] == "context.handoff"
+    ]  # fmt: skip
+    return bool(events) and events[-1].get("run_id") == run.id
+
+
+# end 030
 
 
 async def _reconcile(core: Core, waker: Any, c: records.ComposedTask) -> list[str]:

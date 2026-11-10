@@ -90,6 +90,8 @@ class Wait:
     armed_by: str
     fired_at: str | None
     fired_why: str | None
+    wake: int = 0  # 057 D2: wake whenever met
+    cont: int = 0  # 057 D2: Core continues a healthy turn
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
@@ -263,3 +265,105 @@ def pr_receipt(core: Core, workflow_id: str) -> dict[str, Any] | None:
 
 
 # end 031 Task 13
+
+
+# stacked PRs Task 1: the task's PRs in stack order (migration 29)
+STACK_MAX = 10  # PRs per task
+
+
+@dataclass(frozen=True)
+class StackPr:
+    task_id: str
+    position: int  # 1: the bottom PR, into the base branch
+    head: str
+    base: str
+    number: int | None  # None: an eval capture's PR
+    url: str
+    head_sha: str
+    draft: int
+    created_at: str
+    retargeted_at: str | None
+    recorded: bool = True  # False: read from composed_tasks (no row)
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> Self:
+        return cls(**dict(row))
+
+
+def pr_rows(core: Core, task_id: str) -> list[StackPr]:
+    """The task's `compose_prs` rows, bottom first."""
+    rows = core.conn.execute(
+        "SELECT * FROM compose_prs WHERE task_id = ? ORDER BY position", (task_id,)
+    )
+    return [StackPr.from_row(r) for r in rows]
+
+
+def pr_stack(core: Core, task_id: str) -> list[StackPr]:
+    """The task's PRs, bottom first. A task with no rows whose composed_tasks
+    row has a PR (opened before migration 29, or adopted, B-R28: a number
+    and no URL yet) reads as a one-PR stack: its branch into its workflow's
+    base, `recorded=False`."""
+    if rows := pr_rows(core, task_id):
+        return rows
+    c = get(core, task_id)
+    if c.pr_url is None and c.pr_number is None:
+        return []
+    base = None
+    if c.workflow_id is not None:
+        got = core.conn.execute(
+            "SELECT base_ref FROM workflows WHERE id = ?", (c.workflow_id,)
+        ).fetchone()
+        base = got["base_ref"] if got else None
+    legacy = StackPr(
+        task_id=task_id, position=1, head=str(c.branch), base=base or "",
+        number=c.pr_number, url=c.pr_url or "", head_sha="", draft=0,
+        created_at=c.updated_at, retargeted_at=None, recorded=False,
+    )  # fmt: skip
+    return [legacy]
+
+
+def add_pr_tx(
+    core: Core,
+    task_id: str,
+    *,
+    head: str,
+    base: str,
+    number: int | None,
+    url: str,
+    head_sha: str,
+    draft: bool,
+) -> StackPr:
+    """The next PR of the task's stack (position: one above its top). The
+    first one is also the task's `pr_url`/`pr_number` (compatibility: the
+    write-back and agents' own PR read those)."""
+    _need_tx(core, "add_pr_tx")
+    rows = pr_rows(core, task_id)
+    position = rows[-1].position + 1 if rows else 1
+    core.conn.execute(
+        "INSERT INTO compose_prs (task_id, position, head, base, number, url,"
+        " head_sha, draft, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (task_id, position, head, base, number, url, head_sha, int(draft), core.now()),
+    )
+    if position == 1:
+        update_tx(core, task_id, pr_url=url, pr_number=number)
+    return pr_rows(core, task_id)[-1]
+
+
+def set_pr_base_tx(core: Core, task_id: str, position: int, base: str) -> None:
+    """The PR moved to `base` on GitHub (Core's retarget, or GitHub's own)."""
+    _need_tx(core, "set_pr_base_tx")
+    core.conn.execute(
+        "UPDATE compose_prs SET base = ?, retargeted_at = ?"
+        " WHERE task_id = ? AND position = ?",
+        (base, core.now(), task_id, position),
+    )
+
+
+def stack_pr_of(core: Core, url: str) -> StackPr | None:
+    """The stack row whose PR is at `url`, or None."""
+    sql = "SELECT * FROM compose_prs WHERE url = ?"
+    row = core.conn.execute(sql, (url,)).fetchone()
+    return StackPr.from_row(row) if row else None
+
+
+# end stacked PRs Task 1

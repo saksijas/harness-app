@@ -304,6 +304,119 @@ def _dashboard(config: Config) -> Check:
     return Check("dashboard", True, f"built at {dist} (served under /app/)")
 
 
+# 042 Task 4: the code graph's server and builder (addendum A10). Never a
+# FAIL: without them a run just has no graph.
+def _graph_python(server: Path) -> str | None:
+    """The interpreter of a python console script (its shebang), or None."""
+    try:
+        with server.open("rb") as fh:
+            first = fh.readline(512).decode(errors="replace").strip()
+    except OSError:
+        return None
+    if not first.startswith("#!"):
+        return None
+    words = first[2:].split()
+    return words[0] if words and "python" in Path(words[0]).name else None
+
+
+def _graph_probe(python: str) -> tuple[bool, str]:
+    """(the mcp extra imports, graphifyy's version or the error)."""
+    code = (
+        "import importlib.metadata as m\n"
+        "v = m.version('graphifyy')\n"
+        "import mcp\n"
+        "print(v)"
+    )
+    try:
+        res = subprocess.run(
+            [python, "-I", "-c", code], capture_output=True, text=True, timeout=20,
+            env={"PATH": "/usr/bin:/bin"},
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)[:200]
+    if res.returncode != 0:
+        last = (res.stderr.strip().splitlines() or ["?"])[-1]
+        return False, last[:200]
+    return True, res.stdout.strip()
+
+
+def code_graph_check(
+    config: Config, probe: Callable[[str], tuple[bool, str]] | None = None
+) -> Check:
+    from switchboard.core import code_graph as cg
+    from switchboard.core import mcp_pins as mp
+
+    name = "code graph"
+    s = config.settings.code_graph
+    if not s.enabled:
+        return Check(name, True, "off (code_graph.enabled: false)")
+    repos = [r.alias for r in config.repos if cg.repo_on(config, r)]
+    if not repos:
+        return Check(name, True, "on; no repo sets code_graph: true (add_repo does)")
+    where = f"{len(repos)} repo(s) in graph mode ({', '.join(repos)})"
+    no = f"no graph for {where}: "
+    server, builder = s.server_path(), s.builder_path()
+    try:
+        mp.hash_files(cg.server_def(s), mp.forbidden_roots(config))
+    except mp.PinProblem as exc:
+        return Check(name, True, f"{no}{exc}; install: {cg.INSTALL_HINT}", warn=True)
+    if not builder.is_file():
+        return Check(
+            name, True, f"{no}builder {builder} is missing; install: {cg.INSTALL_HINT}",
+            warn=True,
+        )  # fmt: skip
+    python = _graph_python(server)
+    if python is None:
+        return Check(
+            name, True, f"{server} (not a python script: version unknown); {where}"
+        )  # fmt: skip
+    ok, text = (probe or _graph_probe)(python)
+    if not ok:
+        return Check(
+            name, True,
+            f"{no}{server} cannot serve ({text}); install: {cg.INSTALL_HINT}",
+            warn=True,
+        )  # fmt: skip
+    return Check(name, True, f"graphifyy {text} at {server}; {where}")
+
+
+# end 042 Task 4
+
+
+# 052 Task 1: whether crew is found, and which version (spec 2026-11-03-052)
+def crew_check(crew_settings: Any) -> Check:
+    """`crew --version` at `crew.bin`; `off` when crew is not enabled."""
+    from switchboard.core.crew import Crew, CrewUnavailable
+
+    if not crew_settings.enabled:
+        return Check("crew", True, "off (crew.enabled: false)")
+    try:
+        version = Crew(crew_settings).version_sync()
+    except CrewUnavailable as exc:
+        return Check(
+            "crew", False,
+            f"{exc}; nothing starts while crew.enabled is on: fix crew.bin "
+            "or set crew.enabled: false",
+        )  # fmt: skip
+    # 052 v1.1: the WIP cap holds per lane only with crew's `wip_scope: lane`
+    # (Switchboard joins one session per run); a session scope is reported.
+    try:
+        scope = Crew(crew_settings).wip_scope_sync()
+    except CrewUnavailable as exc:
+        return Check("crew", False, f"{version} at {crew_settings.bin}, but {exc}")
+    if scope != "lane":
+        return Check(
+            "crew", True,
+            f"{version} at {crew_settings.bin}; wip_scope is {scope}: set "
+            "`wip_scope: lane` in crew.yaml, or the WIP cap never fills for "
+            "Switchboard (one session per run)",
+        )  # fmt: skip
+    return Check("crew", True, f"{version} at {crew_settings.bin}, wip_scope lane")
+
+
+# end 052 Task 1
+
+
 # mockups Task 5
 def _mockup_renderer(config: Config) -> Check:
     """The headless Chrome or Chromium that turns SVG and HTML mockups into
@@ -1769,6 +1882,17 @@ def _repo_delivery(
                 f"review.checklist {checklist} does not exist at {ref}; fix: "
                 "commit it to the default branch or remove review.checklist"
             )
+    # 015 (W6): each target document, the same as the checklist
+    for target in repo.review.target_documents:
+        ref = f"refs/heads/{repo.default_branch}"
+        try:
+            _run_git(repo.path, ["cat-file", "-e", f"{ref}:{target}"])
+        except (WorktreeError, OSError):
+            problems.append(
+                f"review.target_documents {target} does not exist at {ref}; "
+                "fix: commit it to the default branch or remove it from the list"
+            )
+    # end 015
     if config.settings.gh_config_dir is None:
         problems.append(
             "GitHub is not configured (publication needs gh); fix: switchboard "
@@ -1933,6 +2057,7 @@ def security_checks(
     account_mcp, views = _codex_account_mcp(config)
     checks += [account_mcp] if account_mcp is not None else []
     checks.append(_mcp_pins(config))
+    checks += _mcp_installs(config)  # 049 Task 11
     if not server:
         checks.append(_git_config_guard(config))
     # yolo mode: the evaluator judges the grants in force; one WARN each.
@@ -2369,8 +2494,7 @@ def _validation_network(config: Config) -> Check:
     if online:
         offline = _validation_network_offline(with_validation)
         note = (
-            f"full access (online, unsandboxed, your environment): "
-            f"{', '.join(online)}"
+            f"full access (online, unsandboxed, your environment): {', '.join(online)}"
         )
         detail = f"{offline.detail}; {note}" if with_validation else note
         return Check(name, offline.ok, detail, warn=offline.warn)
@@ -2812,6 +2936,110 @@ def _mcp_pins(config: Config) -> Check:
     return Check(name, True, "; ".join(good + note))
 
 
+# 049 Task 11: MCP servers installed from chat (spec §10) -------------------------
+
+
+def _scope_hosts(config: Config, scope: str) -> frozenset[str] | None:
+    """The hosts the scope's sessions reach on a server (None: no namespace,
+    a laptop; the CLI reaches what it reaches)."""
+    from switchboard.core import mcp_installs as mi
+    from switchboard.runtimes.egress import plan_for
+
+    kind, repo = mi.parse_scope(scope)
+    try:
+        if kind == "orchestrator":
+            on = config.settings.connectors.on("claude")
+            plan = plan_for("read_only", None, config, connectors=on)
+        elif kind == "builders":
+            plan = plan_for("build", repo, config)
+        else:
+            plan = plan_for("read_only", repo, config)
+    except Exception:  # an unknown alias, a namespace that cannot be named
+        return frozenset()
+    return frozenset(plan.hosts) if plan.mode == "netns" else None
+
+
+def _reaches(host: str, hosts: frozenset[str]) -> bool:
+    return any(host == h or host.endswith("." + h.lstrip("*.")) for h in hosts)
+
+
+def _mcp_installs(config: Config) -> list[Check]:
+    """Every active install's pin is live and matches its definition, values
+    and files now (what the next session open would refuse). On a server, a
+    WARN names each url server's host its scope's namespace does not allow.
+    Read-only; no line at all while nothing is installed."""
+    from urllib.parse import urlsplit
+
+    from switchboard.core import mcp_installs as mi
+    from switchboard.core import mcp_pins as mp
+
+    name = "mcp installs"
+    path = config.settings.db_path
+    try:
+        db = _read_only_db(path)
+    except sqlite3.Error as exc:
+        why = f"the database {path} cannot be opened ({exc})"
+        return [Check(name, True, why, warn=True)]
+    if db is None:
+        return []
+    try:
+        try:
+            rows = mi.list_installs(db, {"active"})  # type: ignore[arg-type]
+        except sqlite3.Error:
+            return []  # before migration 33: nothing installed
+        if not rows:
+            return []
+        roots = mp.forbidden_roots(config)
+        good: list[str] = []
+        problems: list[str] = []
+        far: list[str] = []
+        for row in rows:
+            label = f"{row.scope} {row.name}"
+            try:
+                d = mi.server_def(config, row)
+            except PermissionError:
+                problems.append(
+                    f"{label}: its values cannot be read by this user; run doctor "
+                    "as the daemon's user"
+                )
+                continue
+            pin = mp.live_pins(db, row.scope, "claude").get(row.name)  # type: ignore[arg-type]
+            what = mp._mismatch(pin, d, roots, None)
+            if what is not None:
+                problems.append(f"{label} {what}; fix: {mi.FIX}")
+                continue
+            tools = len(row.tools or ())
+            when = (pin.pinned_at if pin else row.answered_at or "")[:10]
+            good.append(f"{label}: {tools} tools, pinned {when}")
+            if d.url and config.settings.worker_user:
+                hosts = _scope_hosts(config, row.scope)
+                host = (urlsplit(d.url).hostname or "").lower()
+                if hosts is not None and not _reaches(host, hosts):
+                    far.append(f"{label} ({host})")
+    finally:
+        db.conn.close()
+    wal = _wal_note(path)
+    out = [
+        Check(name, not problems, "; ".join(problems + good + ([wal] if wal else [])))
+    ]
+    if far:
+        out.append(
+            Check(
+                "mcp installs egress",
+                True,
+                "the scope's namespace does not allow the host of "
+                + ", ".join(far)
+                + "; its sessions cannot reach it (add the host to that scope's "
+                "egress; a card-approved host list is a follow-up)",
+                warn=True,
+            )
+        )
+    return out
+
+
+# end 049 Task 11
+
+
 # --- the laptop .git/config guard (spec §8) ----------------------------------------
 
 
@@ -3062,9 +3290,7 @@ def _rule_of_two(
 
     try:
         extra = {"grants": tuple(stored)} if stored else {}  # yolo mode
-        report = assess(
-            config, codex_config_read=codex_view, environ=environ, **extra
-        )
+        report = assess(config, codex_config_read=codex_view, environ=environ, **extra)
     except Exception as exc:  # the evaluator broke: no role is vouched for
         why = f"{type(exc).__name__}: {str(exc)[:160]}"
         return Check(
@@ -3087,7 +3313,8 @@ def _rule_of_two(
                 "`orchestrator_enabled: false` turns it off"
             )
         return Check(
-            name, False,
+            name,
+            False,
             f"{'; '.join(map(_legs_text, bad))}; {fix}"
             + _uncounted_text(report),  # 031 Task 10
         )
@@ -3108,15 +3335,18 @@ def _rule_of_two(
             name, True,
             f"no role to assess (no account, no orchestrator){yolo_note}",
         )  # fmt: skip
-    roles = ", ".join(
-        dict.fromkeys(
-            f"{v.role}/{v.runtime}"
-            for v in report.verdicts
-            if not getattr(v, "unconfined", False)  # fullaccess: own part
-            and not getattr(v, "unguarded", False)  # skip permissions: own part
-            and not getattr(v, "uncounted", False)  # 031 Task 10: own part
+    roles = (
+        ", ".join(
+            dict.fromkeys(
+                f"{v.role}/{v.runtime}"
+                for v in report.verdicts
+                if not getattr(v, "unconfined", False)  # fullaccess: own part
+                and not getattr(v, "unguarded", False)  # skip permissions: own part
+                and not getattr(v, "uncounted", False)  # 031 Task 10: own part
+            )
         )
-    ) or "none"  # fullaccess: every role may be a full-access one
+        or "none"
+    )  # fullaccess: every role may be a full-access one
     # M4S final fix A (product review): on a laptop the network limits the
     # evaluator reads are best effort (spec §10): the Claude Bash sandbox's
     # domains only; the CLIs, Codex and approved escapes are not confined.
@@ -3519,6 +3749,8 @@ def run_checks(
         _telegram(config, environ),
         _dashboard(config),
         _mockup_renderer(config),  # mockups Task 5
+        crew_check(config.settings.crew),  # 052 Task 1
+        code_graph_check(config),  # 042 Task 4
         *_repo_setups(config),
         _plugin_dir(config),
         *_codex_untrusted(config),  # M4S Task 19 (was _codex_trust)
@@ -4943,10 +5175,7 @@ def _compose_build() -> Check:
 
     name = "compose build"
     _, tools, _ = ceiling.profile("build", "claude")
-    web = sorted(
-        tool_profiles.WEB_TOOLS
-        & {*tool_profiles.COMPOSE_BUILD_TOOLS, *tools}
-    )
+    web = sorted(tool_profiles.WEB_TOOLS & {*tool_profiles.COMPOSE_BUILD_TOOLS, *tools})
     if web:
         fix = COMPOSE_CEILING_FIX.format(what="build")
         return Check(
@@ -4976,3 +5205,34 @@ def run_checks(  # the checks above, the GitHub rows promoted while composing
 
 
 # end 031 Task 10
+
+
+# 038: one `review fallback` line per shared account (spec 2026-11-04-038 D5)
+_run_checks_before_review_fallback = run_checks
+
+
+def review_fallback_checks(config: Config) -> list[Check]:
+    """Why a review passes over a shared account (or waits for it, with
+    `review.fallback: wait`); [] when no account is shared."""
+    claude = any(a.provider == "claude" for a in config.accounts)
+    if config.settings.review.fallback == "wait":
+        tail = "reviews wait for it (review.fallback: wait)"
+    elif not claude:
+        tail = "reviews wait for it (no Claude account to fall back to)"
+    else:
+        tail = "reviews prefer Claude"
+    return [
+        Check("review fallback", True, f"{a.alias}: {a.shared_label}; {tail}")
+        for a in config.accounts
+        if a.shared
+    ]
+
+
+def run_checks(  # the checks above, then the shared accounts (038)
+    config: Config, environ: Mapping[str, str], runner: Runner, **kwargs: Any
+) -> list[Check]:
+    checks = _run_checks_before_review_fallback(config, environ, runner, **kwargs)
+    return checks + review_fallback_checks(config)
+
+
+# end 038

@@ -88,6 +88,7 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.plan_ready", "compose.ask"}
 # 031 Task 8: a composed task's turn cap and a task with nothing to move it
 # (its budget question is `budget.cap`, already an interrupt)
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.cap", "compose.idle"}
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.wakes"}  # 057 D4
 # end 031 Task 8
 # 031 Task 4: what the operator's own message allowed (orchestrator/
 # operator_ask.py), a quiet line on the task's Feed
@@ -111,6 +112,14 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"repo.git_config_warned"}
 # (D3): quiet lines, never a push
 UNREAD_KINDS = UNREAD_KINDS | {"compose.plan_auto_approved", "deliver.retired"}
 # end 031 Task 14
+# 028 Task 3: a repo's checks fail at the base too (inherited); once per
+# (repo, base SHA), a quiet line, never a push
+UNREAD_KINDS = UNREAD_KINDS | {"check.inherited"}
+# end 028 Task 3
+# 056 Task 4: an unusually expensive task, and a spend cap reached (the Home
+# card shows the hold): quiet lines, never a push
+UNREAD_KINDS = UNREAD_KINDS | {"spend.expensive", "spend.cap"}
+# end 056 Task 4
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})
 # Orchestrator push_branch: a push question closed because its task closed

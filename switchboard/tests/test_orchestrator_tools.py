@@ -65,7 +65,9 @@ TOOL_NAMES = [
     "sync_repo", "github_read",
     # Orchestrator control, a deliberate change: pause, notes, timings (031
     # Task 14: amend_delivery went with Deliver).
-    "pause_delivery", "resume_delivery", "read_task_notes", "progress",
+    "pause_delivery", "resume_delivery",
+    "retry_task", "resume_task", "start_over_task",  # 050 Task 9
+    "read_task_notes", "progress",
     # Orchestrator push_branch, a deliberate change: Core pushes a task's
     # committed sb/ branch.
     "push_branch",
@@ -101,6 +103,21 @@ TOOL_NAMES = [
     # GETs a registered repo's API, and copies a file into an agent checkout
     "fetch_ref", "gh_api", "place_file",
     # end orchestrator first
+    # 049 Task 7, a deliberate change: Core drafts an MCP install or removal
+    # on the operator's message; the operator approves it on the card.
+    "install_mcp", "remove_mcp",
+    # end 049 Task 7
+    # 034 Task 5, a deliberate change: a gate check's result on the operator's
+    # message.
+    "record_gate_result",
+    # end 034 Task 5
+    # 052 Task 5, a deliberate change: crew's controls on the operator's message
+    "crew_drain", "crew_undrain", "crew_stop_all",
+    # end 052 Task 5
+    # direct mode, a deliberate change: a composed task's plan waived on the
+    # operator's message
+    "waive_plan",
+    # end direct mode
 ]  # fmt: skip
 
 
@@ -359,7 +376,7 @@ async def test_unexpected_exceptions_become_error_results(env) -> None:
     env.tools.send_to_user = boom
     assert "telegram down" in error_text(await env.tools.reply_to_user({"text": "x"}))
 
-    async def broken_stop(run_id: str):
+    async def broken_stop(run_id: str, **_kw):
         raise KeyError("account 'gone' not in config")
 
     env.manager.stop = broken_stop
@@ -592,3 +609,40 @@ async def test_a_repo_registered_mid_session_is_usable_and_listed(env, tmp_path)
     assert [r["alias"] for r in snapshot["repos"]] == ["app", "late"]
     # The task tool accepts it at once (it reads the live list).
     assert not (await tools.create_task(new_task(repo="late"))).get("is_error")
+
+
+# 059 agents unblock: a pause is never the way to respect a concurrency cap
+# (2026-11-06, jo-loans: ~10 tasks paused "5-at-once cap", none resumed for
+# 7 hours). Core queues starts over max_concurrent_runs / an account's
+# max_runs; the tool refuses a cap reason before it touches the task.
+async def test_pause_for_a_capacity_cap_is_refused(env) -> None:
+    for reason in (
+        "Operator: too many in motion, run 4-5 at a time",
+        "5-at-once cap: waits for the next free slot",
+        "over the concurrency limit",
+        "account at capacity",
+    ):
+        got = await env.tools.pause_delivery({"task_id": "t_nope", "reason": reason})
+        text = error_text(got)
+        assert "max_concurrent_runs" in text and "queues" in text, (reason, text)
+
+
+async def test_pause_with_an_operator_hold_reason_is_not_refused_for_cap(env) -> None:
+    got = await env.tools.pause_delivery(
+        {"task_id": "t_nope", "reason": "operator asked to hold this one until Monday"}
+    )
+    assert "max_concurrent_runs" not in error_text(got)
+    got = await env.tools.pause_delivery({"task_id": "t_nope"})
+    assert "max_concurrent_runs" not in error_text(got)
+
+
+def test_prompt_and_pause_doc_say_never_pause_for_a_cap() -> None:
+    from switchboard.orchestrator.prompt import CONTROL_RULE
+
+    doc = next(d for n, d, _ in TOOL_SPECS if n == "pause_delivery")
+    for text in (CONTROL_RULE, doc):
+        assert "max_concurrent_runs" in text and "max_runs" in text, text
+        assert "never pause" in text.lower(), text
+
+
+# end 059 agents unblock

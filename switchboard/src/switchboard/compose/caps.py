@@ -256,6 +256,14 @@ def _end_tx(
     armed = records.armed_wait(core, task_id)
     # 031 Task 8 fix: only busy agents keep the task moving
     busy = [a for a in live if a.state in BUSY_STATES]
+    # 013 D7: Core's plan builders are Core's; a running plan is moving
+    from switchboard.compose import plan_graph
+
+    if plan := plan_graph.agent_ids(core, task_id):
+        busy = [a for a in busy if a.agent_id not in plan]
+    if not busy and armed is None and plan_graph.active(core, task_id):
+        return None
+    # end 013 D7
     if busy:
         if armed is None:
             waker.arm_tx(task_id, IMPLICIT_UNTIL, WAIT_DEFAULT_SECONDS, by="core")
@@ -323,6 +331,16 @@ def answer_tx(engine: Any, task_id: str, q: Any, action: str, by: str) -> None:
         renew_tx(core, task_id, why="the operator extended it", question_id=q.id)
     elif compose == "idle" and action == "resume":
         notebook.core_line_tx(core, task_id, "The operator resumed the task.")
+    # 057 D4: Continue starts a fresh hour (ComposeWaker.answered delivers
+    # the held wakes); Pause is carried out by the waker after the commit
+    elif compose == "wakes" and action == "continue":
+        notebook.core_line_tx(core, task_id, "The operator let it continue.")
+        core._event("task", task_id, "compose.wake_cap_cleared", question_id=q.id)
+    elif compose == "wakes" and action == "pause":
+        notebook.core_line_tx(
+            core, task_id, "The operator paused it: it kept waking the orchestrator."
+        )
+    # end 057 D4
     elif compose == "budget" and action == "extend":
         core_caps.extend_tx(
             core, task_id=task_id, extend=q.body.get("extend"), question_id=q.id,

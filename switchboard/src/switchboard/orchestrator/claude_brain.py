@@ -5,7 +5,7 @@ import copy  # M4S final fix C
 import logging
 import re
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from claude_agent_sdk import (
 from switchboard.activity import summarize_tool
 from switchboard.config import ConnectorsSettings, RepoConfig, SandboxConfig
 from switchboard.core import connector_approvals  # Connectors Task 4
+from switchboard.core.mcp_pins import to_sdk  # 049 Task 8
 from switchboard.orchestrator import operator_ask  # 031 Task 4
 from switchboard.orchestrator import policy as orch_policy  # Connectors Task 4
 from switchboard.orchestrator.agent import (
@@ -239,8 +240,13 @@ class ClaudeBrain:
         # starts in bypassPermissions; reads go anywhere, a connector write
         # still asks (or runs on the operator's own message)
         skip_permissions: bool = False,
+        # 049 Task 8: the `@orchestrator` installs, read and verified at each
+        # open (mcp_installs.load); None: none.
+        installed: Callable[[], Awaitable[Any]] | None = None,
     ) -> None:
         self.skip_permissions = skip_permissions  # skip permissions
+        self.installed = installed  # 049 Task 8
+        self._installed: list[Any] = []  # 049 Task 8: this session's
         self.read_roots = (attachments_dir,) if attachments_dir else ()
         self.operator_read_roots = operator_read_roots  # fullaccess
         self.read_denied = tuple(read_denied)  # fullaccess
@@ -277,6 +283,12 @@ class ClaudeBrain:
         self.wake: WakeContext = WakeContext()
         # end 031 Task 4
         self.compose = compose  # 031 Task 10
+        # 048 Task 2: set by the Orchestrator around one turn (an
+        # agent_sessions.Recorder); None records nothing.
+        self.recorder: Any = None
+        # 057 D5: a routine task wake's session: no connectors, no
+        # `@orchestrator` installs, the read-only egress (`ephemeral`)
+        self.slim = False
 
     # fullaccess
     def _operator_roots(self) -> tuple[Path, ...]:
@@ -292,7 +304,9 @@ class ClaudeBrain:
         self.keep_env = tuple(keep_env)
 
     # M4S final fix C
-    def ephemeral(self, kind: str) -> "ClaudeBrain":
+    def ephemeral(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> "ClaudeBrain":
         """A brain for one non-user wake of `kind`: the same account,
         sandbox, egress and repos, its own client (the user's stays
         connected; the conversation is never shared), shown only
@@ -301,7 +315,11 @@ class ClaudeBrain:
         the wake."""
         twin = copy.copy(self)
         twin._client = None
+        twin._installed = []  # 049 Task 8: its own open loads them
         twin.session_kind = kind
+        # 057 D5, D6: a routine task wake's model and slim session
+        twin.model = model or self.model
+        twin.slim = slim
         # Connectors Task 4: no connector, and the read-only egress
         # 031 Task 4: but an agent (task-event) wake loads them, so it keeps
         # the user egress (sb-mcp on a server reaches the connector hosts).
@@ -322,7 +340,9 @@ class ClaudeBrain:
         wake."""
         twin = copy.copy(self)
         twin._client = None
+        twin._installed = []  # 049 Task 8
         twin.session_kind = None
+        twin.slim = False  # 057: a user session is never slim
         twin.egress = self.egress
         return twin
 
@@ -334,7 +354,8 @@ class ClaudeBrain:
         agent wake's, F7), with a connector listed and a way to ask the
         operator about writes."""
         return (
-            self.session_kind in (None, *_CONNECTOR_WAKES)  # 031 Task 4
+            not self.slim  # 057 D5
+            and self.session_kind in (None, *_CONNECTOR_WAKES)  # 031 Task 4
             and self.connectors is not None
             and self.connectors.on("claude")
             and self.approvals is not None
@@ -389,7 +410,12 @@ class ClaudeBrain:
             # M4S final fix C: the switchboard tools this session is not
             # shown are removed from the model's context.
             disallowed_tools=[t for t in self.allowed_tools if t not in visible],
-            mcp_servers={SERVER_NAME: self.server},
+            # 049 Task 8: plus this session's verified installs (their tools
+            # are never in allowed_tools: can_use_tool decides each call)
+            mcp_servers={
+                SERVER_NAME: self.server,
+                **{x.server.name: to_sdk(x.server) for x in self._installed},
+            },
             # Connectors Task 4: the CLI drops claude.ai connectors under
             # strict MCP, so the user's connector session runs without it and
             # `open` checks what loaded (runtimes/connector_session).
@@ -417,6 +443,17 @@ class ClaudeBrain:
         if on and self.egress is not None and self.egress_check is not None:
             await asyncio.to_thread(self.egress_check, self.egress)
         # end Connectors Task 4
+        # 049 Task 8: the operator's own session and the connector wakes load
+        # the `@orchestrator` installs, each verified against its pin now.
+        self._installed = []
+        if self.installed is not None and not self.slim and self.session_kind in (
+            None, *_CONNECTOR_WAKES,
+        ):  # fmt: skip
+            try:
+                self._installed = list(await self.installed())
+            except Exception:
+                log.exception("could not load the installed MCP servers; none")
+        # end 049 Task 8
         self.cwd.mkdir(parents=True, exist_ok=True)
         with warnings.catch_warnings():
             warnings.filterwarnings(
@@ -447,9 +484,11 @@ class ClaudeBrain:
             assert self.connectors is not None
             try:
                 await check_servers(
-                    client, own={SERVER_NAME}, connectors=self.connectors.claude,
+                    client,
+                    own={SERVER_NAME, *self.installed_names()},  # 049 Task 8
+                    connectors=self.connectors.claude,
                     status=status,  # plan-approval wake tools: read once
-                )  # fmt: skip
+                )
             except ConnectorsRefused as exc:
                 self._refused(exc)
                 await self.close()
@@ -544,11 +583,56 @@ class ClaudeBrain:
 
     # end 031 Task 4
 
+    # 049 Task 8
+    def installed_names(self) -> list[str]:
+        return [x.server.name for x in self._installed]
+
+    def _installed_tool(self, tool_name: str) -> tuple[str, bool] | None:
+        """(server, read-only at probe) for a tool of a loaded install."""
+        for x in self._installed:
+            prefix = f"mcp__{x.server.name}__"
+            if tool_name.startswith(prefix):
+                return x.server.name, tool_name[len(prefix) :] in x.read_only
+        return None
+
+    async def _installed_write(
+        self, tool_name: str, tool_input: dict[str, Any], server: str
+    ) -> bool:
+        """A call of an installed tool the probe did not see as read-only:
+        on the operator's own message it runs, audited (031 Task 4 rule);
+        otherwise the operator's Allow on the connector card decides."""
+        if operator_ask.asked(self.wake) and self.approvals is not None:
+            try:
+                operator_ask.record(
+                    self.approvals.core, self.wake, action="mcp_tool", task_id=None,
+                    detail={
+                        "tool": tool_name[:200], "server": server,
+                        "input_sha256": connector_approvals.input_sha256(tool_input),
+                    },
+                )  # fmt: skip
+                return True
+            except Exception:
+                log.exception("no operator_ask row for %s; asking", tool_name)
+        if self.approvals is None:
+            return False
+        try:
+            return bool(await self.approvals.request(tool_name, tool_input, server))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("approval of %s failed; denied", tool_name)
+            return False
+
+    # end 049 Task 8
+
     async def ask(self, prompt: str) -> BrainReply:
         if self._client is None:
             raise RuntimeError("orchestrator session is not open")
         await self._client.query(prompt)
         async for msg in self._client.receive_response():
+            # 048 Task 2: the turn into the agent registry; never raises
+            if self.recorder is not None:
+                self.recorder.message(msg)
             if isinstance(msg, ResultMessage):
                 return BrainReply(
                     session_id=msg.session_id,
@@ -635,6 +719,10 @@ class ClaudeBrain:
             kind, hidden = "write", False  # fail closed: _can_use_tool decides
         if kind == "write":
             return _hook_output("ask", "a connector write: the operator decides")
+        # 049 Task 8: an installed tool not read-only at probe asks too
+        inst = self._installed_tool(name)
+        if inst is not None and not inst[1]:
+            return _hook_output("ask", "an installed MCP tool: the operator decides")
         if hidden:
             self._record(name, tool_input, False)
             return _hook_output("deny", DENIED)
@@ -688,6 +776,18 @@ class ClaudeBrain:
                 await self._approve(tool_name, tool_input)
             )
         # end Connectors Task 4
+        # 049 Task 8: an installed server's tool (D11)
+        inst = None
+        try:
+            inst = self._installed_tool(tool_name)
+        except Exception:
+            log.exception("installed tool check failed for %s; denied", tool_name)
+        if inst is not None:
+            kind = "write"  # the connector card's denial text
+            allowed = inst[1] or await self._installed_write(
+                tool_name, tool_input, inst[0]
+            )
+        # end 049 Task 8
         self._record(tool_name, tool_input, allowed)
         if allowed:
             return PermissionResultAllow()

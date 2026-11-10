@@ -44,6 +44,21 @@ class UsageSample:
 # end M4R Task 1
 
 
+# 030: how full the agent's context window is at its last model call (030
+# spec §3). Not a running total: each report stands alone.
+@dataclass(frozen=True)
+class ContextUse:
+    used_tokens: int  # tokens in the window at the last model call
+    window_tokens: int  # the model's context window
+
+    @property
+    def percent(self) -> float:
+        return 100 * self.used_tokens / self.window_tokens
+
+
+# end 030
+
+
 @dataclass(frozen=True)
 class RunSpec:
     run_id: str
@@ -106,6 +121,18 @@ class RunSpec:
     # session flags, unless allow_mcp and the server is pinned.
     mcp_pins: Any = None
     # end M4S Task 12
+    # 049 Task 9: the run's scope's active MCP installs (core/mcp_installs.
+    # Loaded: the server with its values, its read-only tool names) and the
+    # scope's live pins; the runtime verifies each at open and loads those
+    # that match (Claude only; RunManager._spec).
+    installed_mcp: tuple[Any, ...] = ()
+    installed_pins: Any = None
+    # end 049 Task 9
+    # 042 Task 2: the worktree the `code_graph` server (one more entry of
+    # installed_mcp) answers for; None: the run is offered no graph.
+    # policy.decide allows its graph tools for this path only.
+    code_graph: Path | None = None
+    # end 042 Task 2
     # P5a final (ruling R16): the SDK's hard spend limit for this session
     # (`ClaudeAgentOptions.max_budget_usd`); None = no limit. Only Scout's
     # runs carry one: what is left of its weekly budget.
@@ -167,8 +194,19 @@ class RunSpec:
     gh: "GhAccess | None" = None
     gh_fallback: bool = False
     # end agents gh
+    # agents push: a composed build agent's own-branch `git push` is Core's
+    # push of its branch (config.repo_agents_push; runtimes/policy.
+    # AGENT_PUSH). Never any other run's, however the spec was built.
+    agents_push: bool = False
+    # end agents push
 
     def __post_init__(self) -> None:
+        # agents push
+        if self.agents_push and not (
+            self.compose_child and self.capability == "build" and not self.helper
+        ):
+            object.__setattr__(self, "agents_push", False)
+        # end agents push
         if self.yolo and self.pair_role is not None:
             object.__setattr__(self, "yolo", False)
         # fullaccess
@@ -262,6 +300,11 @@ class RuntimeCallbacks(Protocol):
     async def request_agent(self, run_id: str, kind: str, brief: str) -> str: ...
 
     # end P2c Task 2
+    # 042 Task 2: before a graph call, Core makes the run's graph current
+    # (bounded wait); the outcome word. Never raises.
+    async def code_graph_fresh(self, run_id: str) -> str: ...
+
+    # end 042 Task 2
     # M4R Task 1: tool open/close and usage (spec §2.3). Both never raise.
     # `tool_use` stays as it is (M4's timeline); `tool_state` carries the
     # runtime's own tool id (Claude ToolUseBlock.id, Codex item id), and a
@@ -283,6 +326,12 @@ class RuntimeCallbacks(Protocol):
 
     # end workspace Task 1
 
+    # 030: the context window's use after a main-loop model call (spec §3).
+    # Never raises; a callbacks object without it is not told.
+    async def context_use(self, run_id: str, use: ContextUse) -> None: ...
+
+    # end 030
+
     # Pair Task 1: the pair server's tools and the push scan (Tasks 6-8 fill
     # them in; a callbacks object that does not override them refuses).
     async def pair_tool(self, run_id: str, name: str, body: dict[str, Any]) -> str:
@@ -303,6 +352,14 @@ class RuntimeCallbacks(Protocol):
         return "Core cannot check GitHub writes here"
 
     # end agents gh
+
+    # agents push: Core pushes a composed build agent's branch for its own
+    # `git push` (RunManager); the text the agent is told. A callbacks
+    # object that does not override it pushes nothing.
+    async def agent_push(self, run_id: str, command: str) -> str:
+        return "not pushed: Core cannot push agents' branches here"
+
+    # end agents push
 
 
 class WorkerRuntime(Protocol):

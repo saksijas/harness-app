@@ -35,7 +35,7 @@
         "fix the readme in app"
       ]
     ],
-    "worker_prompt": "# Task: Fix the README\n\nThe user asked: fix the readme in app.\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. When finished, summarize what you changed."
+    "worker_prompt": "# Task: Fix the README\n\nThe user asked: fix the readme in app.\n\nWork in the current directory (a git worktree on its own branch). Commit your work with clear messages. Ask with AskUserQuestion when a product decision is needed. Decide routine choices yourself (tests you cannot run, test fallout, findings outside the task, repo conventions) and list them in your summary; ask only for scope, risk, money or taste. When finished, summarize what you changed."
   },
   {
     "brain_wakes": [

@@ -91,6 +91,9 @@ PROVIDER_CREDENTIAL_ENVS = {
 # end M4S Task 19
 
 
+SHARED_TEXT = "shared with another tool"  # 038
+
+
 class AccountConfig(BaseModel):
     alias: str
     provider: Literal["claude", "codex"]
@@ -99,6 +102,17 @@ class AccountConfig(BaseModel):
     # M4S Task 19: the one model-credential env name this account's runs may
     # inherit from the daemon (None: the account dir's login only).
     model_key_env: str | None = None
+    # 038: an account another tool also drains (e.g. a PR-review bot on the
+    # same ChatGPT login); reviews prefer another runtime while one can run.
+    shared: bool = False
+    shared_reason: str | None = Field(default=None, max_length=200)
+
+    @property
+    def shared_label(self) -> str:
+        why = (self.shared_reason or "").strip()
+        return f"{SHARED_TEXT} ({why})" if why else SHARED_TEXT
+
+    # end 038
 
     @model_validator(mode="after")
     def _own_provider_key(self) -> Self:
@@ -228,6 +242,21 @@ class ReviewConfig(BaseModel):
     @classmethod
     def _checklist(cls, v: str | None) -> str | None:
         return None if v is None else _relative_inside(v, "review.checklist")
+
+    # 015 (W6): the documents a candidate is held to (a spec, a lifecycle
+    # doc), read with the checklist at the default branch's tip and fenced
+    # into composed build and review agents' prompts (compose/review_docs)
+    target_documents: list[str] = Field(default_factory=list, max_length=3)
+
+    @field_validator("target_documents")
+    @classmethod
+    def _targets(cls, v: list[str]) -> list[str]:
+        out = [_relative_inside(x, "review.target_documents") for x in v]
+        if len(set(out)) != len(out):
+            raise ValueError("review.target_documents lists a path twice")
+        return out
+
+    # end 015
 
 
 class PublishConfig(BaseModel):
@@ -390,6 +419,13 @@ class BudgetSettings(BaseModel):
     max_task_cost_usd: float = Field(default=60.0, ge=0)
     extend_percent: int = Field(default=50, ge=10, le=500)
     codex_usd_per_mtok: CodexPrices | None = None  # None: Codex cost unknown
+    # 056 Task 3: fleet spend caps per UTC day and week (0 is off): crossing
+    # one drains crew (or holds new starts); and budget_mode frugal's model
+    # for helpers, judges and asks (spec 2026-11-03-056 D10, D12)
+    daily_usd: float = Field(default=0.0, ge=0)
+    weekly_usd: float = Field(default=0.0, ge=0)
+    frugal_model: str = Field(default="claude-haiku-5-5", min_length=1)
+    # end 056 Task 3
 
 
 HookPhase = Literal[
@@ -825,6 +861,12 @@ class RepoConfig(BaseModel):
     # (worker_user) ignores it (`repo_full_access`).
     full_access: bool | None = None
     # end fullaccess
+    # agents push: this repo's composed build agents push their own task
+    # branch through Core (`git push origin HEAD[:<branch>]`: Core scans and
+    # performs it). None inherits switchboard.yaml `agents_push`
+    # (`repo_agents_push`: unset, on for a laptop and off on a server).
+    agents_push: bool | None = None
+    # end agents push
     # skip permissions: every Claude run of this repo starts in
     # `bypassPermissions` (`claude --dangerously-skip-permissions`): nothing
     # is asked but AskUserQuestion and connector writes, and Switchboard
@@ -837,6 +879,11 @@ class RepoConfig(BaseModel):
     # `auto_approve_plan` (off by default; `repo_auto_approve_plan`).
     auto_approve_plan: bool | None = None
     # end 041
+    # 062 stack on built: a plan task's dependents start once its PR is open
+    # (built), without waiting for review approval. None inherits
+    # switchboard.yaml `plan_stack_on_built` (`repo_plan_stack_on_built`).
+    plan_stack_on_built: bool | None = None
+    # end 062
     # P1 Task 3: files a new build worktree copies from the checkout; "serial":
     # at most one open delivery of this repo (admission holds the next).
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
@@ -851,11 +898,20 @@ class RepoConfig(BaseModel):
     # Plan docs PR: where "Open docs PR" commits a plan-mode task's plan
     # (None: docs/superpowers/specs when the base has it, else docs/plans).
     plan_docs_dir: str | None = None
+    # 063 agent notes: the operator's standing notes for this repo's composed
+    # agents (where the database is, what never to run), in every first
+    # prompt after Core's rules. Operator text, never an agent's.
+    agent_notes: str | None = Field(default=None, max_length=4000)
+    # end 063
     # Connectors Task 2: this repo's planner and builder runs get the
     # subscription connectors `switchboard.yaml` lists for their runtime
     # (never a reviewer, helper, Scout or Pair run). Doctor WARNs per repo.
     connectors: bool = False
     # end Connectors Task 2
+    # 042 Task 1: builders and planners get the code graph (addendum A4);
+    # `add_repo` writes true while code_graph.enabled. None/false: off.
+    code_graph: bool | None = None
+    # end 042 Task 1
 
     @field_validator("plan_docs_dir")
     @classmethod
@@ -1061,6 +1117,21 @@ class PrWatchSettings(BaseModel):
 # end P2 Task 2
 
 
+# 060 self-restart: the daemon pulls its own checkout and restarts itself
+# (core/self_update.py). `enabled` unset: on for a macOS laptop only
+# (`self_update_enabled`, the default_full_access pattern).
+class SelfUpdateSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool | None = None
+    poll_seconds: int = Field(default=120, ge=10, le=86400)
+    # how long a restart waits for a starting run or a push/publish to clear
+    max_wait_minutes: int = Field(default=10, ge=0, le=1440)
+
+
+# end 060 self-restart
+
+
 # P2b Task 1: GitHub issues intake (sb/github_issues).
 class GitHubIssuesSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1169,6 +1240,31 @@ class MockupSettings(BaseModel):
 # end mockups Task 4
 
 
+# 048 Task 4: Ask, a side question about an agent (spec 2026-11-03-048-050
+# §3.5): a tool-less call on the account the capacity scheduler picks.
+class AgentsSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ask_model: str = "claude-sonnet-5-5"
+    # asks and explains across all agents per UTC day; past it a 429
+    ask_per_day: int = Field(default=40, ge=0)
+
+
+# end 048 Task 4
+
+
+# 050 Task 4: Retry, Resume, Start over on the task card (spec §6, D8)
+class TasksSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Retries per task (the card's Retry and the retry_task tool); past it
+    # the button is disabled: start over or ask in Chat
+    retry_limit: int = Field(default=3, ge=0)
+
+
+# end 050 Task 4
+
+
 # 031 Task 14: Pair mode (Pair Task 1, dormant) is retired with B (B-R21):
 # its `pair:` block is accepted and ignored for one release, so a
 # switchboard.yaml that has one still loads; doctor WARNs (`pair`).
@@ -1181,6 +1277,12 @@ PAIR_RETIRED = "pair.* is retired; remove it"
 class ComposeSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # 067 finish drafts: `finish` accepts a draft PR (the operator marks it
+    # ready, which sends it to review; a repo with CODEOWNERS requests
+    # reviews on ready). False: a draft is refused, as before.
+    finish_accepts_draft: bool = True
+    # end 067
+
     # 031 Task 14: unset reads as on for a laptop and off for a server
     # (Settings resolves it: no worker_user); an explicit `true` with
     # worker_user set is still refused until roadmap 036.
@@ -1190,9 +1292,154 @@ class ComposeSettings(BaseModel):
     # task. 031 Task 14: on by default; off, those sources admit nothing.
     intake: bool = True
     # end 031 Task 13
+    # 030: a composed build agent past this share of its context window is
+    # asked to commit, write a resume note and hand off to a fresh session
+    # of itself. 0 turns the hand-off off; at most 95 (below auto-compact).
+    context_handoff_percent: int = Field(default=60, ge=0, le=95)
+    # end 030
+    # 057 (spec 2026-11-04-057): what a task wake costs. Each defaults to
+    # the new behaviour; setting it back restores the old path.
+    # D1: at most one routine wake per task per window (0: every event wakes)
+    wake_coalesce_s: int = Field(default=90, ge=0, le=3600)
+    # D2: a met wait wakes only when a decision is needed
+    wake_skip_routine: bool = True
+    # D3: a capacity wait (usage limit) wakes nothing
+    limit_quiet: bool = True
+    # D4: the same wait condition re-wakes a task after this (0: off), and a
+    # task's routine wakes per hour before one operator question (0: off)
+    wake_rewake_s: int = Field(default=60, ge=0, le=3600)
+    max_wakes_per_hour: int = Field(default=6, ge=0, le=1000)
+    # D5: a routine wake's status is its task's, with no connectors
+    wake_slim: bool = True
+    # end 057
+    # 013 (spec 2026-11-04-013 D3): at most this many plan builders of one
+    # task at once (also bounded by capacity and crew); a 054 knob [1..4]
+    max_parallel_builders: int = Field(default=2, ge=1, le=4)
+    # 015 (W5): the Claude model per kind of agent work, picked by
+    # spawn_agent's `tier` (a build agent without one is `build`); null is
+    # the runtime's default. No fallback: a run on a model that is not
+    # available fails as any run does. Judge a change with 008's evals.
+    model_tiers: "ModelTiers" = Field(default_factory=lambda: ModelTiers())
+
+
+# 015 (W5)
+class ModelTiers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    plan: str | None = Field(default=None, min_length=1)  # plans
+    build: str | None = Field(default=None, min_length=1)  # implementation
+    fix: str | None = Field(default=None, min_length=1)  # bounded fixes
+
+
+ComposeSettings.model_rebuild()
+# end 015
 
 
 # end 031 Task 1
+
+
+# 055 Task 1: the review conversation on GitHub (spec 2026-11-03-055). Off
+# by default: off, no verdict is posted and nothing changes.
+class ReviewSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    github_conversation: bool = False
+    # `changes` verdicts the builder is asked to fix; the next goes to the
+    # operator as one question (D10). Also a 054 knob [1..5].
+    github_rounds: int = Field(default=3, ge=1, le=5)
+    # 038 (spec 2026-11-04-038): a review whose runtime's accounts are all
+    # out runs on Claude, on an account the build did not use (`wait`: it
+    # waits, as before); one waiting longer than `fallback_after_min` moves
+    # too (compose/review_fallback.py).
+    fallback: Literal["claude", "wait"] = "claude"
+    fallback_after_min: int = Field(default=10, ge=0, le=10080)
+    # end 038
+    # 029 (spec 2026-11-04-029): an approval (or a builder's "tests pass")
+    # that admits a failure goes back to the same session once, then is
+    # flagged "admits" (compose/admission_check.py)
+    admission_check: bool = True
+
+
+# end 055 Task 1
+
+
+# CC8: a build or plan turn that ends asking permission gets one Core
+# message in the same session (spec 2026-11-04-cc8, core/turn_nudge.py).
+class TurnEndSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nudge: bool = True
+    max_nudges_per_run: int = Field(default=3, ge=0, le=20)
+    # the operator is away (no dashboard open): the stronger text, more nudges
+    max_nudges_away: int = Field(default=5, ge=0, le=20)
+
+
+# end CC8
+
+
+# 042 Task 1: the code graph (spec 2026-11-04-042 addendum A2). graphify's
+# own MCP server, pinned per repo; Core rebuilds the graph (A7).
+class CodeGraphSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    server: Path | None = None  # graphify-mcp; None: ~/.local/bin/graphify-mcp
+    builder: Path | None = None  # graphify; None: ~/.local/bin/graphify
+    build_timeout_s: int = Field(default=120, ge=10, le=1800)
+    rebuild_debounce_s: int = Field(default=30, ge=0, le=3600)  # a 054 knob
+
+    @model_validator(mode="after")
+    def _absolute(self) -> Self:
+        for key in ("server", "builder"):
+            p = getattr(self, key)
+            if p is not None and not p.is_absolute():
+                raise ValueError(f"code_graph.{key} must be an absolute path, not {p}")
+        return self
+
+    def server_path(self) -> Path:
+        return self.server or Path.home() / ".local/bin/graphify-mcp"
+
+    def builder_path(self) -> Path:
+        return self.builder or Path.home() / ".local/bin/graphify"
+
+
+# end 042 Task 1
+
+
+# 052 Task 1: Switchboard runs under crew (spec 2026-11-03-052). Off by
+# default: with it off nothing calls crew and nothing changes.
+class CrewSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    bin: Path | None = None  # the `crew` executable, absolute
+    timeout_s: float = Field(default=5.0, ge=0.5, le=60)
+    home: Path | None = None  # CREW_HOME for crew; None: crew's own (~/.crew)
+    # 054 Task 4: crew's rule proposals judged by 008's evals (spec 054 §3).
+    # The runner adds a worktree of the PR head and runs `eval run --split
+    # dev` on the set the manifest names, capped at protocol_eval_max_usd.
+    protocol_eval: bool = True
+    protocol_eval_max_usd: float = Field(default=5.0, ge=0.5, le=50)
+    protocol_eval_sets: dict[str, Path] = Field(default_factory=dict)  # name: dir
+    # end 054 Task 4
+
+    @model_validator(mode="after")
+    def _bin_when_enabled(self) -> Self:
+        if self.bin is not None and not self.bin.is_absolute():
+            raise ValueError(f"crew.bin must be an absolute path, not {self.bin}")
+        if self.enabled and self.bin is None:
+            raise ValueError("crew.enabled needs crew.bin (the absolute path of crew)")
+        if self.home is not None and not self.home.is_absolute():
+            raise ValueError(f"crew.home must be an absolute path, not {self.home}")
+        for name, path in self.protocol_eval_sets.items():  # 054 Task 4
+            if not path.is_absolute():
+                raise ValueError(
+                    f"crew.protocol_eval_sets.{name} must be an absolute path"
+                )
+        return self
+
+
+# end 052 Task 1
 
 
 class Settings(BaseModel):
@@ -1205,6 +1452,9 @@ class Settings(BaseModel):
     port_range: tuple[int, int] = (20000, 29999)
     port_block: int = 10
     pr_watch: PrWatchSettings = Field(default_factory=PrWatchSettings)  # P2 Task 2
+    self_update: SelfUpdateSettings = Field(  # 060 self-restart
+        default_factory=SelfUpdateSettings
+    )
     # P2b Task 1
     github_issues: GitHubIssuesSettings = Field(default_factory=GitHubIssuesSettings)
     # end P2b Task 1
@@ -1213,8 +1463,16 @@ class Settings(BaseModel):
     pair: Any = None  # 031 Task 14: retired, ignored (PAIR_RETIRED)
     # 031 Task 1
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
+    crew: CrewSettings = Field(default_factory=CrewSettings)  # 052 Task 1
+    review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
+    turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
+    code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
+    agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
+    tasks: TasksSettings = Field(default_factory=TasksSettings)  # 050 Task 4
+    # 056 Task 3 (043): frugal | normal | wild; Home can override it
+    budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its
     # repos.yaml entry sets `yolo` (config.repo_yolo).
     yolo: bool = True
@@ -1227,6 +1485,11 @@ class Settings(BaseModel):
     full_access: bool | None = None
     # end fullaccess fixes
     # end fullaccess
+    # agents push: the default every repo inherits unless its repos.yaml
+    # entry sets `agents_push` (config.repo_agents_push). Unset: on for a
+    # laptop, off with worker_user set (a server opts in explicitly).
+    agents_push: bool | None = None
+    # end agents push
     # skip permissions: the global default every repo inherits unless its
     # repos.yaml entry sets `skip_permissions` (config.repo_skip_permissions);
     # also the orchestrator's own session. Laptop and server alike.
@@ -1236,6 +1499,10 @@ class Settings(BaseModel):
     # `auto_approve_plan` (config.repo_auto_approve_plan). Off by default.
     auto_approve_plan: bool = False
     # end 041
+    # 062 stack on built: the default every repo inherits (operator
+    # 2026-11-06: "we dont need approvals on specs, we can build on top")
+    plan_stack_on_built: bool = True
+    # end 062
 
     # 031 Task 14: compose.enabled unset is on for a laptop, off for a server
     @model_validator(mode="after")
@@ -1283,6 +1550,9 @@ class Settings(BaseModel):
     telegram_token_file: Path | None = None
     orchestrator_enabled: bool | None = None
     orchestrator_model: str = "claude-opus-5-5"
+    # 057 D6: the model of routine task wakes (empty: orchestrator_model);
+    # the chat, answers, plan approval and resume keep orchestrator_model
+    orchestrator_wake_model: str | None = "claude-sonnet-5-5"
     orchestrator_account: str | None = None
     worker_user: str | None = None
     worker_cli: Path | None = None
@@ -1557,6 +1827,19 @@ class Settings(BaseModel):
         return self.db_path.parent / "mockups"
 
     # end mockups Task 4
+
+    # 049 Task 1: an installed MCP server's secret values (one 0600 file per
+    # install) and the packages Core installs instead of a launcher. Both in
+    # the state dir, outside every agent-writable root.
+    @property
+    def mcp_secrets_dir(self) -> Path:
+        return self.db_path.parent / "mcp-secrets"
+
+    @property
+    def mcp_packages_dir(self) -> Path:
+        return self.db_path.parent / "mcp-packages"
+
+    # end 049 Task 1
 
     @property
     def base_url(self) -> str:
@@ -2047,6 +2330,18 @@ def repo_yolo(config: "Config", alias: str) -> bool:
 
 
 # 041
+# 062 stack on built
+def repo_plan_stack_on_built(config: "Config", alias: str | None) -> bool:
+    """The repo's `plan_stack_on_built` when set, else switchboard.yaml's."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is not None and repo.plan_stack_on_built is not None:
+        return repo.plan_stack_on_built
+    return config.settings.plan_stack_on_built
+
+
+# end 062
+
+
 def repo_auto_approve_plan(config: "Config", alias: str | None) -> bool:
     """The repo's `auto_approve_plan` when its repos.yaml entry sets it, else
     switchboard.yaml's (off by default). False for an unknown alias (fail
@@ -2093,6 +2388,18 @@ def default_full_access(settings: "Settings") -> bool:
 # end fullaccess fixes
 
 
+# 060 self-restart
+def self_update_enabled(settings: "Settings") -> bool:
+    """`self_update.enabled` when set, else on for a macOS laptop (no
+    worker_user) only, like `default_full_access`."""
+    if settings.self_update.enabled is not None:
+        return settings.self_update.enabled
+    return MACOS and not settings.worker_user
+
+
+# end 060 self-restart
+
+
 def repo_full_access(config: "Config", alias: str | None) -> bool:
     """Full-access mode for the repo's build runs and validation: False
     whenever `worker_user` is set (a server keeps its isolation) or the
@@ -2107,6 +2414,25 @@ def repo_full_access(config: "Config", alias: str | None) -> bool:
     if repo.full_access is not None:
         return repo.full_access
     return default_full_access(config.settings)  # fullaccess fixes
+
+
+# agents push
+def repo_agents_push(config: "Config", alias: str | None) -> bool:
+    """A composed build agent of the repo pushes its own task branch through
+    Core: the repo's `agents_push` when set, else switchboard.yaml's, else on
+    for a laptop (no worker_user) and off on a server. An unknown alias is
+    off (fail closed)."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        return False
+    if repo.agents_push is not None:
+        return repo.agents_push
+    if config.settings.agents_push is not None:
+        return config.settings.agents_push
+    return not config.settings.worker_user
+
+
+# end agents push
 
 
 def full_access_source(config: "Config", alias: str) -> FullAccessSource:

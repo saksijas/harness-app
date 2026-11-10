@@ -120,9 +120,33 @@ def claude_brain_factory(config: Config) -> BrainFactory:
             # end fullaccess
             compose=s.compose.enabled,  # 031 Task 10
             skip_permissions=s.skip_permissions,  # skip permissions
+            installed=_installed_loader(tools),  # 049 Task 8
         )
 
     return factory
+
+
+# 049 Task 8
+def _installed_loader(tools: OrchestratorTools) -> Any:
+    """The brain's `installed`: the `@orchestrator` installs, verified at
+    each open (None when the daemon has no installer)."""
+    from switchboard.core import mcp_installs
+
+    manager = getattr(tools, "manager", None)
+    installer = getattr(manager, "mcp_installer", None)
+    if installer is None:
+        return None
+
+    async def load() -> list[mcp_installs.Loaded]:
+        loaded, _notes = await mcp_installs.load(
+            installer.core, installer.config, mcp_installs.SCOPE_ORCHESTRATOR
+        )
+        return loaded
+
+    return load
+
+
+# end 049 Task 8
 
 
 async def _stop(task: asyncio.Task[None]) -> None:
@@ -243,6 +267,23 @@ def build(
     connector_approvals.expire_pending()
     manager.connector_approvals = connector_approvals
     # end Connectors Task 3
+    # 049 Task 6: MCP servers installed from chat; a check that was running
+    # when the daemon stopped fails (Retry on the card).
+    from switchboard.core.mcp_installs import McpInstaller
+
+    mcp_installer = McpInstaller(core, config)
+    mcp_installer.expire_on_start()
+    manager.mcp_installer = mcp_installer
+    # end 049 Task 6
+    # 042 Task 1: each graph-mode repo's code_graph server pinned (a repo
+    # that cannot be is noted and runs without the graph; doctor says why)
+    from switchboard.core import code_graph
+
+    try:
+        code_graph.pin_repos(core, config)
+    except Exception:
+        log.exception("code graph pins could not be written")
+    # end 042 Task 1
     # M4R Task 5: the heartbeat (check_stalls in the tick) measures process
     # CPU with the host's probe unless one is injected.
     manager.heartbeat.probe = (
@@ -484,7 +525,7 @@ def build(
     # end M3c Task 3
 
     orchestrator: Orchestrator | None = None
-    chat: Callable[[str, list[str]], Awaitable[None]] | None = None
+    chat: Callable[..., Awaitable[None]] | None = None  # 051 Task 3: session=
     if settings.orchestrator_on:
         factory = brain_factory or claude_brain_factory(config)
         # M4 Task 16: one wake context, set by the Orchestrator around each
@@ -532,13 +573,21 @@ def build(
         # event-loop step, so the wake queue is in rowid order.
         if telegram is not None:
             telegram.on_user_text = orch.user_message
+            telegram.on_new_session = orch.new_session  # 051 Task 3: /new
 
         # attachments Task 2: the staged files the message sends are claimed
         # with its row (ValueError: an id refused, nothing recorded). Empty by
         # default: the Issues page's "Start work" message carries no files.
         async def chat_to_orchestrator(
-            text: str, attachment_ids: Sequence[str] = ()
+            text: str,
+            attachment_ids: Sequence[str] = (),
+            session: str | None = None,  # 051 Task 3
         ) -> None:
+            # 051 Task 3: the session on screen becomes current first (§4)
+            # (NotFound for an unknown one; waits for a running turn)
+            if session is not None:
+                await orch.switch_session(session)
+            # end 051 Task 3
             row = core.record_message(
                 "user_to_orch", "api", text, attachment_ids=attachment_ids
             )
@@ -552,13 +601,20 @@ def build(
     if orchestrator is not None and settings.compose.enabled:
         from switchboard.compose.wakes import ComposeWaker
 
-        compose_waker = ComposeWaker(core, orchestrator, core.clock)
+        compose_waker = ComposeWaker(
+            core, orchestrator, core.clock, settings.compose  # 057
+        )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
         engine.compose_waker = compose_waker
         # 031 Task 8: it notifies the questions a turn's end raises
         compose_waker.engine = engine
         # end 031 Task 8
+        # 057 D5, D6: a routine task wake's session (model, slim)
+        from switchboard.compose.wakes import wake_choice
+
+        orchestrator.wake_choice = lambda event: wake_choice(core, settings, event)
+        compose_waker.repos = config.repos
     # end 031 Task 7
 
     # M4 Task 11b: after the orchestrator's listener (never awaits advance).
@@ -594,6 +650,19 @@ def build(
     from switchboard.jobs.runner import Job, JobRunner
 
     job_runner = JobRunner(core)
+    # 056 Task 3: the config's budget mode and frugal model, for every reader
+    from switchboard.core import spend
+
+    spend.remember_config(core, config.settings)
+    # end 056 Task 3
+    # 056 Task 4: the expensive-task notes and the spend caps, every minute
+    from switchboard.core import spend_watch
+
+    async def run_spend_watch(job_core: Any, now: Any) -> None:
+        await spend_watch.check(job_core, config.settings, manager)
+
+    job_runner.register(Job("spend_watch", spend_watch.EVERY, run_spend_watch))
+    # end 056 Task 4
 
     async def run_spare_quota(job_core: Any, now: Any) -> None:
         await spare_quota.run(job_core, now, manager=manager, config=config)
@@ -668,7 +737,31 @@ def build(
     )
     restarted = core_restart.on_start(core, config)
     # end fullaccess
+    # 060 self-restart: the daemon pulls its checkout and restarts itself
+    from switchboard.config import self_update_enabled
+    from switchboard.core import self_update as core_self_update
+
+    updater = (
+        core_self_update.build(core, config, restarter)
+        if self_update_enabled(settings)
+        else None
+    )
+    # end 060 self-restart
     prwatch_delta.bind(core, config)  # P2 Task 8
+    # 055 Task 5: the review conversation on GitHub
+    from switchboard.review_gh import flow as review_flow
+
+    review_flow.bind(core, manager, config, gh_runner or run_cmd)
+    # end 055 Task 5
+    manager.gh_runner = gh_runner or run_cmd  # agents push
+    # 013: Core runs an approved plan's tasks (compose/plan_run.py)
+    from switchboard.compose import plan_run
+
+    plan_run.bind(
+        core, manager, config, gh_runner or run_cmd, engine=engine,
+        waker=compose_waker,
+    )  # fmt: skip
+    # end 013
     prwatch_poller.bind(
         core,
         settings=lambda: config.settings.pr_watch,
@@ -702,8 +795,11 @@ def build(
 
     async def run_pr_judge(job_core: Any, now: Any) -> None:
         if config.settings.pr_watch.judge_enabled:
+            from switchboard.core import knobs  # 054 Task 2: the review model
+
             await prwatch_judge.run_next(
-                job_core, judge, config.settings.pr_watch, now=now
+                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
+                now=now,
             )
 
     job_runner.register(Job("pr_watch_judge", prwatch_judge.EVERY, run_pr_judge))
@@ -734,6 +830,13 @@ def build(
     improve_jobs = ImproveJobs(core, engine, config)
     improve_jobs.register(job_runner)
     # end P5a Task 9
+    # 054 Task 3: the nightly scorecard report and the knob sync (crew on only)
+    from switchboard.jobs import crew_jobs
+
+    crew_rules_start = crew_jobs.register(
+        job_runner, config, gh_runner=gh_runner or run_cmd
+    )
+    # end 054 Task 3
 
     async def tick_forever() -> None:
         while True:
@@ -762,6 +865,12 @@ def build(
                 # end M5 Task 18
             except Exception:
                 log.exception("switchboard tick failed; will retry")
+            # 052 Task 3: crew stops not sent yet, and stop-all from outside
+            try:
+                await manager.crew_tick()
+            except Exception:
+                log.exception("crew tick failed; will retry")
+            # end 052 Task 3
             # P2c Task 3: helper requests waiting for capacity are retried;
             # one past its wait or timeout (from its created_at) ends.
             try:
@@ -769,6 +878,14 @@ def build(
             except Exception:
                 log.exception("helper tick failed; will retry")
             # end P2c Task 3
+            # 047 Task 3: a jam quiet for a week has its idle run stopped
+            try:
+                from switchboard.jams import service as jam_service
+
+                await jam_service.tick(manager)
+            except Exception:
+                log.exception("jam tick failed; will retry")
+            # end 047 Task 3
             # M4 Task 13a: its own try, so a failed tick above never keeps a
             # routine question from the operator (and vice versa).
             try:
@@ -806,6 +923,9 @@ def build(
                 except Exception:
                     log.exception("composed task wait timeouts failed; will retry")
             # end 031 Task 7
+            # 013 D3: running plans start what capacity now allows
+            await plan_run.tick(core)
+            # end 013
             # Pair Task 3: held Telegram texts whose burst or focus ended (the
             # channel's own timers do this too; the tick is the backstop)
             if telegram is not None:
@@ -870,6 +990,14 @@ def build(
         except Exception:
             log.exception("resetting starting improvement findings failed")
         # end P5a Task 9
+        # 048 Task 2: agent sessions a crash left running end `failed`
+        try:
+            from switchboard.core import agent_sessions
+
+            agent_sessions.recover(core)
+        except Exception:
+            log.exception("ending the agent sessions left running failed")
+        # end 048 Task 2
         # P1 Task 2: closed tasks' leftover worktrees and port blocks.
         try:
             await workspace_sweep.sweep_closed_workspaces(
@@ -897,14 +1025,27 @@ def build(
         if telegram is not None:
             telegram.resend_undelivered()
         background = [asyncio.create_task(tick_forever())]
+        # 054 v1.2: Switchboard's rule files registered with crew at start
+        # (crew on only); a failure is tried again at each knob sync
+        if crew_rules_start is not None:
+            background.append(asyncio.create_task(crew_rules_start()))
+        # end 054 v1.2
+        # 052 v1.1: crew's stop-all file, one stat() a second, so a stop-all
+        # from the operator's shell interrupts at once, not at the next tick
+        if manager.crew is not None:
+            background.append(asyncio.create_task(manager.crew.watch_forever(manager)))
+        # end 052 v1.1
         # fullaccess: a pending restart goes once idle; a restart says so
         background.append(asyncio.create_task(restarter.watch_forever()))
         if restarted is not None:
             try:
-                await send_to_user(core_restart.RESTARTED_TEXT)
+                # 060 self-restart: what changed, when the restart says
+                await send_to_user(core_restart.restarted_text(core))
             except Exception:
                 log.exception("could not say the daemon restarted")
         # end fullaccess
+        if updater is not None:  # 060 self-restart
+            background.append(asyncio.create_task(updater.forever()))
         # attachments Task 2: staged uploads a day old (never sent) go, once,
         # beside the startup work (it never delays recovery or the queue).
         background.append(asyncio.create_task(sweep_attachments_once()))
@@ -994,6 +1135,7 @@ def build(
             config_hint=config_hint,  # M3c Task 10 fixes
             engine=engine,  # M4 Task 17
             linear=lambda: getattr(app.state, "linear", None),  # M4L Task 11
+            ask_client=lambda: getattr(app.state, "ask_client", None),  # 048 Task 4
         ),
         prefix="/api",
     )
@@ -1016,6 +1158,15 @@ def build(
         dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
     )
     # end Connectors Task 3
+    # 049 Task 6: the MCP install cards, behind the same guards
+    from switchboard.web.mcp_installs_api import mcp_installs_router
+
+    app.include_router(
+        mcp_installs_router(mcp_installer),
+        prefix="/api",
+        dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
+    )
+    # end 049 Task 6
     # Orchestrator push_branch: the agent/CI push question's Allow / Deny
     from switchboard.web.push_ci_api import push_ci_router
 
@@ -1025,6 +1176,15 @@ def build(
         dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
     )
     # end Orchestrator push_branch
+    # 051 Task 3: the chat's sessions, behind the same guards
+    from switchboard.web.chat_sessions_api import chat_sessions_router
+
+    app.include_router(
+        chat_sessions_router(core, orchestrator),
+        prefix="/api",
+        dependencies=[Depends(require_login(settings)), Depends(require_same_origin)],
+    )
+    # end 051 Task 3
     dist = settings.dashboard_path
     built = dashboard_built(dist)
     if built:
@@ -1041,6 +1201,7 @@ def build(
     app.state.transcript_streams = run_live  # workspace Task 2
     app.state.presence = presence  # Pair Task 3
     app.state.connector_approvals = connector_approvals  # Connectors Task 3
+    app.state.mcp_installer = mcp_installer  # 049 Task 6
     app.state.health = monitor  # M3c Task 3
     # P1 Task 7: later tasks register their jobs on it
     app.state.jobs = job_runner

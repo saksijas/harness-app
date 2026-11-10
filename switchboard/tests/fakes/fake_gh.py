@@ -48,6 +48,11 @@ M4b Task 4 (read-only stack reviews):
   append their argv to `state["forbidden"]` and exit 1. With
   `"read_only": true` (every M4b world) `pr create` is forbidden too, and so
   is anything but `api user`, `auth status|git-credential`, `pr view|list`.
+- stacked PRs Task 4: with `"pr_edit": true`, `pr edit <n> --repo=<slug>
+  --base=<b>` (that shape only) moves the PR's `base` (and its pr_reads
+  row's baseRefName); `fail.edit` "error" exits 1 and changes nothing.
+  `view_faults: {"<n>": k}` makes the next k `pr view <n>` calls fail as
+  `fail.view` "error" does (an HTTP 500).
 
 P2 Task 1 (PR watcher reads; the module is prwatch/gh_reads.py):
 - State key `pr_reads["<slug>#<n>"]` (the old `prs` list is unchanged):
@@ -95,6 +100,22 @@ agents gh (core/agent_gh.verify_write and agents' own writes), opt-in with
   recorded in `agent_calls` and answer `{}`;
 - `agent_fail`: "error" (exit 1, a token-looking line on stderr) or
   "timeout" (sleeps 120 s) for the two lookups.
+055 Task 3 (Core's review writes; the module is review_gh/gh.py), opt-in
+with `"review_writes": true`, on the P2 `pr_reads["<slug>#<n>"]` rows:
+- `api -X POST repos/<slug>/pulls/<n>/reviews --input <file>` adds a review
+  (`review_state` COMMENTED) and one review comment per `comments[]` entry
+  (fresh ids from `next_gh_id`, default 9001), each the root of a thread in
+  `review_threads["<slug>#<n>"]` = [{id, isResolved, root}]; prints {id}.
+- `api -X POST repos/<slug>/pulls/<n>/comments/<id>/replies -f body=..`
+  adds a review comment with `in_reply_to`; `api -X POST
+  repos/<slug>/issues/<n>/comments -f body=..` an issue comment (a PR row).
+- `api graphql` with `reviewThreads` lists the threads (first comment's
+  databaseId); with `resolveReviewThread` (`-f id=<thread>`) resolves one.
+- `fail.review_post`: "timeout_after_post" (adds it, then sleeps 120 s),
+  "422_inline" (exit 1 when the review has inline comments), "error".
+Every write is also appended to `review_calls`. A `pr_reads` row with
+`live_head: <branch>` answers `pr view` with that branch's tip on the bare
+remote (FAKE_GH_REMOTES), as GitHub follows a PR's pushes.
 P3 Task 2 (eval harvest; the module is evals/gh_allow.py):
 - State key `merged_prs["<slug>"]` = [{number, title, body, author, mergeCommit:
   {"oid"}, baseRefName, files: [{"path"}], mergedAt}]. `pr list --repo
@@ -343,6 +364,12 @@ def pr_view(state: dict, argv: list[str]) -> int:
     repo = flag(argv, "--repo")
     # end M4b Task 4
     target = argv[2] if len(argv) > 2 else ""
+    # stacked PRs review M1: a read of one PR fails k times
+    faults = state.get("view_faults") or {}
+    if faults.get(target, 0) > 0:
+        faults[target] -= 1
+        save(state)
+        return error()
     # P2 Task 1
     row = p2_row(state, repo, target)
     if row is not None or fail_p2(state, "pr_view") or "pr_reads" in state:
@@ -405,8 +432,74 @@ def api_method(argv: list[str]) -> str:
     return "GET"
 
 
+def base_edit(state: dict, argv: list[str]) -> bool:
+    """stacked PRs Task 4: Core's one allowed PR write (see the docstring)."""
+    return (
+        bool(state.get("pr_edit"))
+        and argv[:2] == ["pr", "edit"]
+        and len(argv) == 5
+        and argv[2].isdigit()
+        and argv[3].startswith("--repo=")
+        and argv[4].startswith("--base=")
+    )
+
+
+# 050 Task 8: Core's close of a started-over task's PR, allowed only when
+# the world sets `pr_close` (like `pr_edit`); the PR's state is CLOSED and
+# the comment kept in `closed_comments`.
+def pr_close_allowed(state: dict, argv: list[str]) -> bool:
+    return (
+        bool(state.get("pr_close"))
+        and argv[:2] == ["pr", "close"]
+        and len(argv) == 5
+        and argv[2].isdigit()
+        and argv[3].startswith("--repo=")
+        and argv[4].startswith("--comment=")
+    )
+
+
+def pr_close(state: dict, argv: list[str]) -> int:
+    if fail(state, "close") == "error":
+        return error()
+    slug, number = flag(argv, "--repo"), int(argv[2])
+    for pr in state["prs"]:
+        if pr["number"] == number and same(pr.get("repo", slug), slug):
+            pr["state"] = "CLOSED"
+            state.setdefault("closed_comments", []).append(
+                {"number": number, "comment": flag(argv, "--comment")}
+            )
+            save(state)
+            return 0
+    print("no pull requests found", file=sys.stderr)
+    return 1
+
+
+# end 050 Task 8
+
+
+def pr_edit(state: dict, argv: list[str]) -> int:
+    if fail(state, "edit") == "error":
+        return error()
+    slug, base, number = flag(argv, "--repo"), flag(argv, "--base"), int(argv[2])
+    for pr in state["prs"]:
+        if pr["number"] == number and same(pr.get("repo", slug), slug):
+            pr["base"] = base
+            row = (state.get("pr_reads") or {}).get(f"{slug}#{number}")
+            if row is not None:
+                row["baseRefName"] = base
+            save(state)
+            print(pr["url"])
+            return 0
+    print("no pull requests found", file=sys.stderr)
+    return 1
+
+
 def forbidden(state: dict, argv: list[str]) -> bool:
     cmd = argv[:2]
+    if base_edit(state, argv):  # stacked PRs Task 4
+        return False
+    if pr_close_allowed(state, argv):  # 050 Task 8
+        return False
     # P2b Task 2
     if p2b_post(argv) is not None:
         return not state.get("issues_write")
@@ -506,6 +599,11 @@ def p2_view(state: dict, argv: list[str], row: dict | None) -> int:
             return code
         print(json.dumps({"files": row.get("files", [])}))
         return 0
+    # 055 Task 3: a row with `live_head` (a branch) follows the bare remote
+    if row.get("live_head") and state.get("FAKE_GH_REMOTES"):
+        sha = branch_sha(state, flag(argv, "--repo") or "", row["live_head"])
+        row = {**row, "headRefOid": sha or row.get("headRefOid")}
+    # end 055 Task 3
     print(json.dumps({n: row.get(n) for n in fields.split(",")}))
     return 0
 
@@ -551,8 +649,10 @@ def p2_api(state: dict, argv: list[str]) -> int:
     if len(rest) == 3 and rest[0] in ("issues", "pulls"):
         row = (state.get("pr_reads") or {}).get(f"{slug}#{rest[1]}")
         name = {"comments": "issue_comments", "reviews": "reviews"}[rest[2]]
-        kind = "issue_comment" if rest[0] == "issues" else (
-            "review" if rest[2] == "reviews" else "review_comment"
+        kind = (
+            "issue_comment"
+            if rest[0] == "issues"
+            else ("review" if rest[2] == "reviews" else "review_comment")
         )
         if rest[0] == "pulls" and rest[2] == "comments":
             name = "review_comments"
@@ -930,6 +1030,127 @@ def agent_writes(state: dict, argv: list[str]) -> int | None:
 # end agents gh
 
 
+# 055 Task 3
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _gh_id(state: dict) -> int:
+    n = int(state.get("next_gh_id") or 9001)
+    state["next_gh_id"] = n + 1
+    return n
+
+
+def _field(argv: list[str], name: str) -> str | None:
+    for i, a in enumerate(argv):
+        if a in ("-f", "-F", "--field", "--raw-field") and i + 1 < len(argv):
+            key, _, value = argv[i + 1].partition("=")
+            if key == name:
+                return value
+    return None
+
+
+def review_writes(state: dict, argv: list[str]) -> int | None:
+    login = state.get("login", "sb-bot")
+    if argv[:2] == ["api", "graphql"]:
+        query = _field(argv, "query") or ""
+        if "resolveReviewThread" in query:
+            ident = _field(argv, "id")
+            for threads in (state.get("review_threads") or {}).values():
+                for t in threads:
+                    if t["id"] == ident:
+                        t["isResolved"] = True
+            state.setdefault("review_calls", []).append(["resolve", ident])
+            save(state)
+            print(json.dumps({"data": {"resolveReviewThread": {
+                "thread": {"isResolved": True}}}}))  # fmt: skip
+            return 0
+        if "reviewThreads" in query:
+            owner, name = _field(argv, "owner"), _field(argv, "name")
+            key = f"{owner}/{name}#{_field(argv, 'number')}"
+            nodes = [
+                {"id": t["id"], "isResolved": t["isResolved"],
+                 "comments": {"nodes": [{"databaseId": t["root"]}]}}
+                for t in (state.get("review_threads") or {}).get(key, [])
+            ]  # fmt: skip
+            print(json.dumps({"data": {"repository": {"pullRequest": {
+                "reviewThreads": {"nodes": nodes}}}}}))  # fmt: skip
+            return 0
+        return None
+    if argv[:1] != ["api"] or api_method(argv) != "POST":
+        return None
+    path = next((a for a in argv[1:] if a.startswith("repos/")), "")
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/(pulls|issues)/(\d+)/(.+)", path)
+    if m is None:
+        return None
+    key = f"{m[1]}#{m[3]}"
+    row = (state.get("pr_reads") or {}).get(key)
+    if row is None:
+        return None
+    rest = m[4]
+    if m[2] == "pulls" and rest == "reviews":
+        payload = json.loads(Path(flag(argv, "--input") or "").read_text())
+        mode = fail(state, "review_post")
+        if mode == "error":
+            return error()
+        if mode == "422_inline" and payload.get("comments"):
+            print("HTTP 422: Unprocessable Entity (line must be part of the diff)",
+                  file=sys.stderr)  # fmt: skip
+            return 1
+        rid = _gh_id(state)
+        row.setdefault("reviews", []).append({
+            "gh_id": rid, "author": login, "association": "OWNER",
+            "body": payload.get("body", ""), "created_at": _now(),
+            "commit_id": payload.get("commit_id"), "review_state": "COMMENTED",
+        })  # fmt: skip
+        for c in payload.get("comments") or []:
+            cid = _gh_id(state)
+            row.setdefault("review_comments", []).append({
+                "gh_id": cid, "author": login, "association": "OWNER",
+                "body": c["body"], "created_at": _now(), "path": c["path"],
+                "line": c["line"], "commit_id": payload.get("commit_id"),
+                "in_reply_to": None,
+            })  # fmt: skip
+            state.setdefault("review_threads", {}).setdefault(key, []).append(
+                {"id": f"PRRT_{cid}", "isResolved": False, "root": cid}
+            )
+        state.setdefault("review_calls", []).append(["review", key, payload])
+        save(state)
+        if mode == "timeout_after_post":
+            unlock()
+            time.sleep(120)
+            return 1
+        print(json.dumps({"id": rid}))
+        return 0
+    body = _field(argv, "body") or ""
+    reply = re.fullmatch(r"comments/(\d+)/replies", rest)
+    if m[2] == "pulls" and reply:
+        cid = _gh_id(state)
+        row.setdefault("review_comments", []).append({
+            "gh_id": cid, "author": login, "association": "OWNER", "body": body,
+            "created_at": _now(), "path": None, "line": None, "commit_id": None,
+            "in_reply_to": int(reply[1]),
+        })  # fmt: skip
+        state.setdefault("review_calls", []).append(["reply", key, int(reply[1]), body])
+        save(state)
+        print(json.dumps({"id": cid}))
+        return 0
+    if m[2] == "issues" and rest == "comments":
+        cid = _gh_id(state)
+        row.setdefault("issue_comments", []).append({
+            "gh_id": cid, "author": login, "association": "OWNER", "body": body,
+            "created_at": _now(),
+        })  # fmt: skip
+        state.setdefault("review_calls", []).append(["comment", key, body])
+        save(state)
+        print(json.dumps({"id": cid}))
+        return 0
+    return None
+
+
+# end 055 Task 3
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -939,6 +1160,11 @@ def main(argv: list[str]) -> int:
         state.setdefault("prs", [])
         save(state)
         cmd = argv[:2]
+        # 055 Task 3
+        code = review_writes(state, argv) if state.get("review_writes") else None
+        if code is not None:
+            return code
+        # end 055 Task 3
         # agents gh
         code = agent_writes(state, argv) if state.get("agent_writes") else None
         if code is not None:
@@ -979,6 +1205,10 @@ def main(argv: list[str]) -> int:
             return 0
         if cmd == ["pr", "create"]:
             return pr_create(state, argv)
+        if base_edit(state, argv):  # stacked PRs Task 4
+            return pr_edit(state, argv)
+        if pr_close_allowed(state, argv):  # 050 Task 8
+            return pr_close(state, argv)
         # P3 Task 2
         if (
             cmd == ["pr", "list"]

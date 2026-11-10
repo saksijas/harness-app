@@ -198,6 +198,10 @@ class Measured:
     remote_sha: str | None  # the target on GitHub; None: it does not exist
     commits: int
     dirty: int | None  # uncommitted + untracked paths (None: status timed out)
+    # 065 scan skips what GitHub holds: commits GitHub advertises that the
+    # repo has (gitops.held_commits); () when ls-remote failed.
+    held: tuple[str, ...] = ()
+    # end 065
 
 
 def _count(repo: RepoConfig, head: str, nots: list[str]) -> int:
@@ -273,7 +277,8 @@ def measure(
             f"{commits} commits to push: more than the {MAX_COMMITS} the pre-PR "
             "scan reads; open a composed task (open_task) for it instead"
         )
-    return Measured(source, default_sha, remote_sha, commits, dirty)
+    held = gitops.held_commits(remote, repo, slug)  # 065 scan skips what GitHub holds
+    return Measured(source, default_sha, remote_sha, commits, dirty, held)
 
 
 @dataclass(frozen=True)
@@ -298,7 +303,11 @@ def check_range(repo: RepoConfig, m: Measured, *, adopted: bool = False) -> Chec
     paths = gitops.delta_files(repo, base, m.source)
     agent, ci = gitops.config_paths_by_kind(repo, base, m.source, paths)
     scan = exfil_scan.scan_candidate(
-        repo, m.remote_sha or m.default_sha, m.source, target=m.default_sha
+        repo,
+        m.remote_sha or m.default_sha,
+        m.source,
+        target=m.default_sha,
+        held=m.held,  # 065 scan skips what GitHub holds
     )
     return Checked(agent, ci, list(scan.findings))
 

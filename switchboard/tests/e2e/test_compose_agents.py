@@ -38,6 +38,12 @@ Failure modes, written down before the code:
     once: a daemon that stops between the hand-over and the mark sends it
     again after the restart (correction vd_b4bdc4bdac08/p1).
 
+builders decide (spec 2026-11-02-builders-decide-routine-questions), before
+the code:
+19. a build agent's first prompt that does not say which choices are its own
+    (tests it cannot run, test fallout, findings outside the brief, repo
+    conventions), or that lets it ask without a recommendation.
+
 `test_compose_agents` runs every scenario in one world and writes
 `compose_agents.e2e.json`; the other tests run one scenario each (the
 capacity one in its own world), so a failure names its scenario.
@@ -416,6 +422,30 @@ def test_composed_agents_never_ask_the_operator(w):
     never_ask_facts(w, t)
 
 
+# builders decide: the agent's first prompt says what it decides itself
+def test_a_build_agents_prompt_says_to_decide_routine_choices(w):
+    fake = w.fake("claude")
+    t = w.open_composed("Add login", "g")
+    ag = w.spawn(t, "build", "claude")
+    w.settle()
+    prompt = next(p for s, p in fake.started if s.run_id == w.agent(ag).run_id)
+    assert compose_agents.DECIDE in prompt, prompt
+    text = " ".join(prompt.split())
+    for phrase in (
+        "Decide routine choices yourself",
+        "tests you cannot run",
+        "test fallout from a change the brief asks for",
+        "findings outside the brief",
+        "record each under Decisions in your report",
+        "Ask the orchestrator only for scope, risk, money or taste",
+        "with your recommendation and what you will do meanwhile",
+    ):
+        assert phrase in text, phrase
+
+
+# end builders decide
+
+
 # --- 5. message_agent, interrupt, a queued agent's postscript, PAUSED ---------------
 
 
@@ -437,7 +467,9 @@ def message_facts(w: ComposeWorld, t: str) -> dict:
     )
     assert not hard["is_error"], hard
     assert fake.interrupted[-1] == run_id
-    assert [x[2] for x in fake.sent if x[0] == run_id][-1] == "interrupt"
+    # 059 agents unblock, a deliberate change: interrupted once, then queued
+    # (a second interrupt timed out and the run crashed)
+    assert [x[2] for x in fake.sent if x[0] == run_id][-1] == "queue"
     bad = w.tool_call("message_agent", {"agent_id": a, "text": "x", "mode": "now"})
     assert bad["is_error"], bad
     # a queued agent (both claude accounts busy): the text waits for its run

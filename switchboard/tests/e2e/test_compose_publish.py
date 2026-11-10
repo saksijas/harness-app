@@ -243,6 +243,9 @@ def test_no_publish_path_without_a_matching_plan(w, setup, action):
 
 
 def test_agents_never_publish(w):
+    # agents push, a deliberate change: with agents_push off (on by default
+    # on a laptop; tests/test_agents_push.py covers it on)
+    w.config.settings.agents_push = False
     a = w.agents
     t, agent = w.composed_with_build_agent(a)
     commands = (

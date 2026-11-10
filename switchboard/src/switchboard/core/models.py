@@ -136,6 +136,8 @@ class Run:
     # manual runs.
     step_id: str | None = None
     # end M4 Task 1
+    # 042 Task 2 (migration 41): NULL not offered, 0 not loaded, 1 loaded
+    code_graph: int | None = None
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:
@@ -236,6 +238,10 @@ class Message:
     # select of explicit columns still builds.
     kind: str | None = None
     # end repolish Task 18
+    # 051 Task 1: the chat session a chat row is filed under (None for
+    # core_to_user rows and a select without the column)
+    chat_session_id: str | None = None
+    # end 051 Task 1
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:

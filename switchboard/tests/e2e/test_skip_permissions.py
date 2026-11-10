@@ -469,7 +469,9 @@ def test_skip_permissions_workers(tmp_path, monkeypatch) -> None:
 
 def test_skip_permissions_composed_agents(tmp_path, monkeypatch) -> None:
     w = ComposeWorld(tmp_path, monkeypatch)
-    w.edit_settings(skip_permissions=True)
+    # agents push, a deliberate change: the push denial below is with
+    # agents_push off (on by default on a laptop: tests/test_agents_push.py)
+    w.edit_settings(skip_permissions=True, agents_push=False)
     w.start()
     try:
         t, build = w.composed_with_build_agent(w.agents)

@@ -54,6 +54,11 @@ KINDS["composed"] = "switchboard.compose.kind:ComposeKind"
 KIND_STEPS["composed"] = ()
 FAILURE_ACTIONS["composed"] = ("cancel", "extend_budget")
 # end 031 Task 1
+# 050 Task 4 (spec §6, plan Q5): a composed task's Retry respawns its failed
+# agent (core/recovery.retry -> compose/agents.respawn). Its agents' failures
+# raise no workflow question (031 B-R11), so this is the declaration.
+FAILURE_ACTIONS["composed"] += ("retry_step",)
+# end 050 Task 4
 # The `workflows.personas` slot of each agent step kind of a kind (M4's own
 # kinds are `engine.PERSONA_SLOT`).
 PERSONA_SLOTS: dict[str, str] = {"review_pr": "pr", "review_combined": "stack"}

@@ -187,6 +187,23 @@ def test_cached_for_60s(tmp_path, monkeypatch):
     write_world_artifact(w, ARTIFACT, "cache")
 
 
+def test_new_sources_are_read_inside_the_cache(tmp_path, monkeypatch):
+    """053: an answer cached from the daemon's sources is not served once the
+    test seam sets its own (the Look world's Issues page read empty when
+    another spec opened /issues before issues_world was seeded)."""
+    w = start(tmp_path, monkeypatch)
+    try:
+        seed_all(w)
+        assert len(w.get()["rows"]) == 3
+        w.app.state.issues_sources = lambda: (None, None, [])
+        assert w.get()["rows"] == []  # read again, inside the 60 s
+        assert w.get()["rows"] == []  # and cached for these sources
+        assert w.issue_list_calls() == 1
+    finally:
+        w.app.state.issues_sources = None
+        w.stop()
+
+
 def test_untrusted_text_is_cleaned_and_never_steers(tmp_path, monkeypatch):
     w = start(tmp_path, monkeypatch)
     try:

@@ -12,27 +12,20 @@ import { Toaster } from "sonner"; // repolish Task 15
 import { useResolvedTheme } from "../lib/theme"; // P2e Task 1
 import { useFocusReporting } from "../lib/focus"; // Pair Task 17
 
-// repolish Task 4: four places. Detail pages keep their parent tab active.
-// P2e Task 5: Home · Tasks · Chat · Settings. A question belongs to Home
-// (what needs you); runs, plans and stack reviews are drill-downs of Tasks.
-// Pair Task 25: seven places on a desktop rail; the phone's bar holds Home,
-// Feed, Chat and More (Tasks, Issues, Worktrees and Settings).
+// nav reorganize: five places on a desktop rail, Home, Agents, Chat, Jam and
+// Settings; the phone's bar holds Home, Agents, Chat and More (Jam, Settings).
+// Home has the tabs Needs you and Activity; Agents has Tasks, Sessions,
+// Worktrees and Issues. Detail pages keep their parent place active.
 export type Tab = { to: string; label: string; icon: IconName; owns: (p: string) => boolean };
 const HOME: Tab = { to: "/", label: "Home", icon: "inbox", owns: (p) => p === "/" || p.startsWith("/questions") || p.startsWith("/tasks/new") };
-const FEED: Tab = { to: "/feed", label: "Feed", icon: "feed", owns: (p) => p.startsWith("/feed") };
-const TASKS: Tab = {
-  to: "/tasks",
-  label: "Tasks",
-  icon: "agents",
-  owns: (p) => /^\/(tasks|runs|stack-reviews)(\/|$)/.test(p) && !p.startsWith("/tasks/new"),
-};
-const ISSUES: Tab = { to: "/issues", label: "Issues", icon: "issues", owns: (p) => p.startsWith("/issues") };
-const WORKTREES: Tab = { to: "/worktrees", label: "Worktrees", icon: "worktree", owns: (p) => p.startsWith("/worktrees") };
+export const AGENTS_PATHS = /^\/(agents|tasks|runs|stack-reviews|workspace|worktrees|issues)(\/|$)/;
+const AGENTS: Tab = { to: "/agents", label: "Agents", icon: "agents", owns: (p) => AGENTS_PATHS.test(p) && !p.startsWith("/tasks/new") };
 const CHAT: Tab = { to: "/chat", label: "Chat", icon: "chat", owns: (p) => p.startsWith("/chat") };
+const JAM: Tab = { to: "/jam", label: "Jam", icon: "lightbulb", owns: (p) => /^\/jam(\/|$)/.test(p) }; // 047 Task 8
 const SETTINGS: Tab = { to: "/settings", label: "Settings", icon: "settings", owns: (p) => p.startsWith("/settings") };
-const TABS: Tab[] = [HOME, FEED, TASKS, ISSUES, WORKTREES, CHAT, SETTINGS];
-const PHONE_TABS: Tab[] = [HOME, FEED, CHAT];
-export const MORE_TABS: Tab[] = [TASKS, ISSUES, WORKTREES, SETTINGS];
+const TABS: Tab[] = [HOME, AGENTS, CHAT, JAM, SETTINGS];
+const PHONE_TABS: Tab[] = [HOME, AGENTS, CHAT];
+export const MORE_TABS: Tab[] = [JAM, SETTINGS];
 // end Pair Task 25
 
 export function useIsDesktop(): boolean {
@@ -73,18 +66,18 @@ function Tabs({ phone = false }: { phone?: boolean }) {
                 {pending}
               </span>
             )}
-            {/* Pair Task 25 */}
-            {t.to === "/feed" && unread > 0 && (
+            {/* nav reorganize: Activity's unread count is Home's second badge */}
+            {t.to === "/" && unread > 0 && (
               <span className="count" aria-label={`${unread} unread`}>
                 {unread}
               </span>
             )}
             {/* end Pair Task 25 */}
-            {t.to === "/tasks" && working && <span className="pulse-dot" aria-label="Tasks moving" />}
+            {t.to === "/agents" && working && <span className="pulse-dot" aria-label="Tasks moving" />}
           </Link>
         );
       })}
-      {/* Pair Task 25: More is a button; Tasks' pulse shows on it while Tasks is behind it */}
+      {/* Pair Task 25: More is a button (Jam and Settings) */}
       {phone && (
         <>
           <button
@@ -97,7 +90,6 @@ function Tabs({ phone = false }: { phone?: boolean }) {
           >
             <NamedIcon name="more" size={22} />
             <span>More</span>
-            {working && <span className="pulse-dot" aria-label="Tasks moving" />}
           </button>
           <MoreSheet open={more} onOpenChange={setMore} />
         </>
@@ -132,21 +124,22 @@ function useBanner(status: "connecting" | "live" | "offline"): boolean {
 // end repolish final fix
 
 // repolish Task 25: g then a letter (global, never while typing)
-// P2e Task 5: g h Home, g t Tasks, g c Chat, g s Settings
-// Pair Task 25: g f Feed, g i Issues, g w Worktrees (g i was Inbox, now Issues)
+// nav reorganize: g h Home, g a Agents, g c Chat, g j Jam, g s Settings;
+// g t Tasks, g w Worktrees, g i Issues (Agents tabs); g f Activity (a Home tab)
 function GoToKeys() {
   const navigate = useNavigate();
   useEffect(() => {
     const offs = [
       { keys: "g h", label: "Go to Home", to: "/" },
-      { keys: "g f", label: "Go to Feed", to: "/feed" }, // Pair Task 25
-      { keys: "g i", label: "Go to Issues", to: "/issues" }, // Pair Task 25
-      { keys: "g w", label: "Go to Worktrees", to: "/worktrees" }, // Pair Task 25
-      { keys: "g t", label: "Go to Tasks", to: "/tasks" },
-      { keys: "g a", label: "Go to Tasks (was Agents)", to: "/tasks" },
+      { keys: "g a", label: "Go to Agents", to: "/agents" },
       { keys: "g c", label: "Go to Chat", to: "/chat" },
+      { keys: "g j", label: "Go to Jam", to: "/jam" },
       { keys: "g s", label: "Go to Settings", to: "/settings" },
-    ].map(({ keys, label, to }) =>
+      { keys: "g f", label: "Go to Activity", to: "/?view=activity" },
+      { keys: "g t", label: "Go to Tasks", to: "/tasks" },
+      { keys: "g w", label: "Go to Worktrees", to: "/worktrees" },
+      { keys: "g i", label: "Go to Issues", to: "/issues" },
+  ].map(({ keys, label, to }) =>
       registerHotkey({ keys, label, scope: "global", handler: () => void navigate(to) }),
     );
     return () => offs.forEach((off) => off());

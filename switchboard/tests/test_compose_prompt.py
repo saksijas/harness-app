@@ -48,7 +48,14 @@ REPOS = [
 # orchestrator first, a deliberate change: decision and failure questions come
 # to it first; the routine bullet's verify-and-fix rule; fetch_ref, gh_api and
 # place_file in the GitHub bullet.
-CHAT_PROMPT_SHA256 = "80696bef3fe448bb66ec8e6774faa11e3bdcb0c4791f14478241b62672603efc"
+# 034 Task 5, a deliberate change: record_gate_result in the tool list and the
+# gate rule after the MCP rule.
+# 052 Task 5, a deliberate change: the crew tools in the list and the crew
+# rule after the gate rule.
+# direct mode, a deliberate change: waive_plan in the tool list.
+# 059 agents unblock, a deliberate change: never pause for a concurrency cap
+# in the task-control rule.
+CHAT_PROMPT_SHA256 = "d00140ddeaef94911a93431612e53251fed63ad7c84ad99fa6addb385ff6a487"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip
@@ -89,6 +96,52 @@ def test_prompt_states_every_rule() -> None:
     for step in ("request_plan_approval", "spawn_agent", "push_branch", "open_pr"):
         assert step in example, step
     assert "finish" in example and "not a recipe" in example
+
+
+# direct mode: the operator's message points at the work, no plan
+def test_prompt_states_direct_mode() -> None:
+    text = " ".join(COMPOSE_RULES.split()).lower()
+    for rule in (
+        "request_plan_approval before any push_branch or open_pr, unless the "
+        "plan is waived",
+        "direct mode: when the operator's message holds a github pr or issue link",
+        '"look at this", "just fix", "no plan" or "go"',
+        "open_task with plan: skip",
+        "waive_plan",
+        "the description, diff, review comments, ci status and linked issue",
+        "note a short context note: the change, the files, what done means",
+        "several in parallel when the pieces are independent",
+        "a review agent on their commits",
+        "push_branch to that pr's branch",
+        "never a new pr",
+        "without the trigger, plan as below",
+        "the floor still holds on a waived task",
+    ):
+        assert rule in text, rule
+    # direct mode comes before the worked example (which still plans)
+    assert text.index("direct mode") < text.index("example (one way")
+
+
+# end direct mode
+
+
+# builders decide: routine agent questions stay off the operator
+def test_prompt_keeps_routine_agent_questions_off_the_operator() -> None:
+    text = " ".join(COMPOSE_RULES.split()).lower()
+    for rule in (
+        "answer an agent's routine question yourself (message_agent, and note "
+        "the decision)",
+        "a suite it cannot run locally",
+        "test fallout from a removal the brief asks for",
+        "a review finding outside the brief (a follow-up, not a question)",
+        "a choice a repo convention settles",
+        "are not scope",
+        "check it sent a recommendation, and pass it on",
+    ):
+        assert rule in text, rule
+
+
+# end builders decide
 
 
 def test_the_chat_prompt_is_unchanged_while_compose_is_off() -> None:
@@ -183,3 +236,19 @@ class _Tools:
             return {}
 
         return handler
+
+
+# 015 (W7): an escalation the operator can answer from a phone, in one reply;
+# W5: the tier names the kind of work
+def test_prompt_shapes_an_escalation_and_names_the_tier() -> None:
+    text = " ".join(COMPOSE_RULES.split()).lower()
+    for rule in (
+        "the facts it turns on",
+        "each option with its trade-off",
+        "what waits on the answer",
+        "tier (plan, build or fix)",
+    ):
+        assert rule in text, rule
+
+
+# end 015

@@ -342,24 +342,28 @@ def issues_router(
     is off); `config()` the live config."""
     router = APIRouter()
     daemon = daemon_sources(config, github, gh_runner, linear)
-    cache: dict[str, Any] = {"at": None, "out": None}
+    cache: dict[str, Any] = {"at": None, "out": None, "from": None}
     lock = asyncio.Lock()
 
     async def fetch(request: Request) -> IssuesOut:
-        """The cached list (one read per ISSUES_CACHE_S, shared by callers)."""
+        """The cached list (one read per ISSUES_CACHE_S, shared by callers).
+        053: kept for the sources that gave it: an answer read before the
+        test seam set its sources is not served after."""
         async with lock:
             now = core.clock()
-            at: datetime | None = cache["at"]
-            if at is not None and 0 <= (now - at).total_seconds() < ISSUES_CACHE_S:
-                return cache["out"]
             override = getattr(request.app.state, "issues_sources", None)
-            gh, client, problems = (override or daemon)()
+            sources = override or daemon
+            at: datetime | None = cache["at"]
+            fresh = at is not None and 0 <= (now - at).total_seconds() < ISSUES_CACHE_S
+            if fresh and cache["from"] is sources:
+                return cache["out"]
+            gh, client, problems = sources()
             try:
                 out = await issue_rows(core, config(), gh, client, problems=problems)
             finally:
                 if client is not None:
                     await client.aclose()
-            cache["at"], cache["out"] = now, out
+            cache["at"], cache["out"], cache["from"] = now, out, sources
             return out
 
     @router.get("/issues")

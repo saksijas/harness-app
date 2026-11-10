@@ -58,6 +58,7 @@ from datetime import UTC, datetime  # P1 Task 5
 from typing import Any, Literal
 
 from claude_agent_sdk import (
+    AssistantMessage,  # 030
     ConversationResetMessage,
     RateLimitEvent,
     ResultMessage,
@@ -67,7 +68,7 @@ from claude_agent_sdk import (
 )
 
 from switchboard.core import account_state as st  # P1 Task 5
-from switchboard.runtimes.base import UsageSample
+from switchboard.runtimes.base import ContextUse, UsageSample  # 030: ContextUse
 
 log = logging.getLogger(__name__)
 
@@ -194,6 +195,54 @@ def usage_sample(msg: ResultMessage, segment: str, seq: int) -> UsageSample | No
     )
 
 
+# 030: context use per model call (030 spec §3.1). The keys of the API
+# `usage` of one AssistantMessage; their sum is what sat in the window.
+CONTEXT_USAGE_KEYS = (
+    "input_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "output_tokens",
+)
+DEFAULT_WINDOW = 200_000
+LONG_WINDOW = 1_000_000
+LONG_WINDOW_SUFFIX = "[1m]"
+
+
+def fallback_window(model: str | None) -> int:
+    """The window a model name implies when nothing better is known."""
+    if isinstance(model, str) and model.endswith(LONG_WINDOW_SUFFIX):
+        return LONG_WINDOW
+    return DEFAULT_WINDOW
+
+
+def context_use_of(msg: AssistantMessage, window: int) -> ContextUse | None:
+    """One main-loop model call's use of the window, or None for a sub-agent
+    (it has its own window), no usage, all-zero usage or no window."""
+    if msg.parent_tool_use_id is not None:
+        return None
+    usage = msg.usage
+    if not isinstance(usage, Mapping) or window <= 0:
+        return None
+    used = sum(_count(usage.get(key)) for key in CONTEXT_USAGE_KEYS)
+    return ContextUse(used, window) if used > 0 else None
+
+
+def result_window(msg: ResultMessage) -> int | None:
+    """The largest positive `contextWindow` across the result's models."""
+    mu = msg.model_usage
+    if not isinstance(mu, Mapping):
+        return None
+    windows = [
+        _count(entry.get("contextWindow"))
+        for entry in mu.values()
+        if isinstance(entry, Mapping)
+    ]
+    return max((w for w in windows if w > 0), default=None)
+
+
+# end 030
+
+
 def rate_limit_data(msg: RateLimitEvent) -> dict[str, Any]:
     """Status, reset time, and (P1 Task 5) which window and how full it is.
     An unknown status is "unknown"; `utilization` is the SDK's 0.0-1.0
@@ -290,6 +339,11 @@ class ConnectionSignals:
         # saw reset without the CLI changing the id.
         self._rolled: dict[str, str] = {}
         self._nonce = uuid.uuid4().hex[:8]  # for a result with no session id
+        # 030: the model's window: the latest result's `contextWindow`, or
+        # the background `get_context_usage` until a result has one.
+        self.window: int | None = None
+        self._window_from_result = False
+        # end 030
 
     async def observe(self, cb: Any, msg: Any) -> None:
         """Everything but tool opens, before the runtime's own handling of
@@ -321,7 +375,18 @@ class ConnectionSignals:
                             )
                         # end workspace Task 1
                         await self._tool_state(cb, block.tool_use_id, "closed", name)
+            # 030: each main-loop model call, mid-turn
+            elif isinstance(msg, AssistantMessage):
+                window = self.window or fallback_window(msg.model)
+                use = context_use_of(msg, window)
+                if use is not None and hasattr(cb, "context_use"):
+                    await self._guard(cb, "context_use", self.run_id, use)
+            # end 030
             elif isinstance(msg, ResultMessage):
+                # 030: the window the CLI reports wins over the others
+                if (window := result_window(msg)) is not None:
+                    self.window, self._window_from_result = window, True
+                # end 030
                 sample = usage_sample(msg, self.segment(msg.session_id), next_seq())
                 if sample is not None:
                     await self._guard(cb, "usage", self.run_id, sample)
@@ -346,6 +411,15 @@ class ConnectionSignals:
         """A tool started (after the M4 `tool_use` of the same block)."""
         self.open_tools[block.id] = block.name
         await self._tool_state(cb, block.id, "open", block.name)
+
+    # 030
+    def set_window(self, window: int) -> None:
+        """The background `get_context_usage` answer; a result's window,
+        once seen, stays first."""
+        if window > 0 and not self._window_from_result:
+            self.window = window
+
+    # end 030
 
     def segment(self, session_id: str | None) -> str:
         sid = session_id or f"c{self._nonce}"

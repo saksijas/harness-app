@@ -191,6 +191,7 @@ class MessageOut(BaseModel):
     created_at: str
     kind: str | None = None  # repolish Task 18: "notice" or null (chat)
     attachments: list["AttachmentOut"] = []  # attachments Task 1
+    chat_session_id: str | None = None  # 051 Task 3
 
 
 # attachments Task 1
@@ -274,6 +275,12 @@ class TaskDetailOut(TaskOut):
         default=None, exclude_if=lambda v: v is None
     )
     # end P2 Task 4
+    # stacked PRs Task 5: a composed task's PRs (left out of the JSON when it
+    # has none, so every other task's detail keeps its shape)
+    pr_stack: "list[PrStackRowOut] | None" = Field(
+        default=None, exclude_if=lambda v: not v
+    )
+    # end stacked PRs Task 5
     # P2b Task 9: the GitHub issue of a GitHub delivery. Left out of the JSON
     # when None, like `linear`. (Not the task's own `github_issue` label.)
     github_issue: "GitHubIssueLinkOut | None" = Field(
@@ -900,6 +907,20 @@ class LinearIssueOut(BaseModel):
 
 
 # P2 Task 4
+# stacked PRs Task 5: a composed task's PR stack, bottom first
+class PrStackRowOut(BaseModel):
+    position: int
+    number: int | None
+    url: str
+    head: str
+    base: str
+    draft: bool
+    watch_state: str | None  # None: not watched (yet)
+
+
+# end stacked PRs Task 5
+
+
 class PrWatchLineOut(BaseModel):
     id: str
     state: str
@@ -1174,6 +1195,10 @@ class HelperOut(BaseModel):
     child_title: str | None
     seen_sha7: str | None
     created_at: str
+    # 028 Task 4: a `test` request's failed required checks per class
+    # (regression, inherited, flaky, broken, unclassified); None otherwise
+    classes: dict[str, int] | None = None
+    # end 028 Task 4
 
 
 class HelperOfOut(BaseModel):

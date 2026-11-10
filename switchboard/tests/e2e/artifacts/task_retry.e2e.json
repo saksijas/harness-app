@@ -1,0 +1,26 @@
+{
+  "worlds": {
+    "failed_composed_agent_retry": [
+      {
+        "capability": "build",
+        "from_old_branch": true,
+        "note": true,
+        "step": "1 Retry respawned the failed agent on its branch"
+      },
+      {
+        "agents": 4,
+        "detail": "3 retries used: start over or ask in Chat",
+        "status": 409,
+        "step": "2 the fourth Retry is refused"
+      }
+    ],
+    "failed_manual_run_retry": [
+      {
+        "how": "answered",
+        "prompt": "The previous attempt failed (crash: the CLI exited with 1)",
+        "runs": 1,
+        "step": "1 Retry answered the failure; the same run resumed its session"
+      }
+    ]
+  }
+}

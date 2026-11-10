@@ -26,16 +26,20 @@ session as above.
 """
 
 import asyncio
+import contextlib  # 048 Task 2
 import dataclasses
 import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta  # 051 Task 2
 from pathlib import Path  # attachments Task 3
 from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
 from switchboard.core import (
+    agent_sessions,  # 048 Task 2
+    chat_sessions,  # 051 Task 2
     cooldowns,  # limit failover
     persona_store,  # P5a final
     restart,  # fullaccess fixes
@@ -65,6 +69,8 @@ from switchboard.workflow.prompting import fence  # M4S final fix C
 log = logging.getLogger(__name__)
 
 SESSION_KEY = "orchestrator.session_id"
+# 048 Task 2: {"agent_id", "sid"}: the chat session's Agents row (plan P3)
+AGENT_CHAT_KEY = "agents.chat_session"
 LAST_USER_MSG_KEY = "orchestrator.last_user_msg"
 WAKE_TIMEOUT_SECONDS = 600.0
 # While degraded each event gets one short attempt: the session is known bad.
@@ -83,6 +89,24 @@ RETRY_NOTE = (
     "The previous attempt at this event may have partly run; check the status "
     "snapshot before acting again.\n\n"
 )
+# 051 Task 2: chat sessions (spec 2026-11-03-051 §5, §6; plan P5, P6, P7)
+NEW_SESSION_NOTE = (
+    "This is a new chat session. The status snapshot below is the current state.\n\n"
+)
+CONTINUE_NOTE = (
+    "This chat session could not be resumed, so it continues in a new session. "
+    "Core's copy of the thread so far, oldest first:\n{seed}\n"
+    "The status snapshot below is the current state.\n\n"
+)
+STALE_NOTE = (
+    "You are back in an earlier chat session last active at {at}; the status "
+    "snapshot below is the current state, and anything older in this "
+    "conversation may be stale.\n\n"
+)
+STALE_AFTER = timedelta(hours=1)
+CONTINUED_LINE = "continued in a new session"
+TELEGRAM_LINE = "Telegram now talks to this session"
+# end 051 Task 2
 
 
 @dataclass(frozen=True)
@@ -177,6 +201,10 @@ class WakeContext:
     wake_id: str | None = None
     touched: dict[str, set[str]] = dataclasses.field(default_factory=dict)
     # end 031 Task 8
+    # 057 D5, D6: a routine task wake's slim session and its model (None:
+    # the orchestrator's); `status` answers a slim wake with its task only
+    slim: bool = False
+    model: str | None = None
 
 
 # end M4 Task 16
@@ -316,6 +344,19 @@ class Orchestrator:
         # which keeps every wake exactly as it was.
         self.compose: Any = None
         # end 031 Task 7
+        # 057 D5, D6: (model, slim) of a non-user wake's fresh session
+        # (compose.wakes.wake_choice, app.build); None: as before
+        self.wake_choice: Callable[[WakeEvent], tuple[str | None, bool]] | None = None
+        # 051 Task 2: one turn at a time (`handle`); New session and a switch
+        # wait for it. `_lead` heads the next user prompt (a new session);
+        # `_switched` is the session switched into until its first good turn,
+        # `_switched_last` its last activity before the switch.
+        self._turn = asyncio.Lock()
+        self._lead = ""
+        self._switched: str | None = None
+        self._switched_last: str | None = None
+        self._continued = False  # the "continued" line is recorded
+        # end 051 Task 2
 
     # M4 Task 13a
     @property
@@ -588,7 +629,8 @@ class Orchestrator:
         # fullaccess fixes: a restart waits for the whole wake (the reply
         # sent, the message marked handled below): core/restart.in_flight
         with restart.in_flight(restart.ORCH_TURN):
-            await self._handle_one(event)
+            async with self._turn:  # 051 Task 2
+                await self._handle_one(event)
 
     async def _handle_one(self, event: WakeEvent) -> None:
         # end fullaccess fixes
@@ -795,17 +837,20 @@ class Orchestrator:
             await self._close_brain()
         if not sid or holder == alias:
             return
+        current = chat_sessions.current(self.core).id  # 051 Task 2
         try:
             await accounts.move(sid, holder, alias)
         except (session_move.SessionMoveError, KeyError) as exc:
             log.warning("orchestrator session not copied to %s: %s", alias, exc)
-            self.core.set_kv(SESSION_KEY, None)
+            sid = None
             self._fresh = True
-            self._note = (
-                "Your earlier session could not move to this account; you "
-                "start fresh from the status snapshot below.\n\n"
-            )
-        self.core.set_kv(SESSION_ACCOUNT_KEY, alias)
+            # 051 Task 2: a switched-to thread continues with its seed instead
+            if self._switched is None:
+                self._note = (
+                    "Your earlier session could not move to this account; you "
+                    "start fresh from the status snapshot below.\n\n"
+                )
+        chat_sessions.set_runtime(self.core, current, sid, alias)  # 051 Task 2
 
     async def _outage(self, until: Any) -> None:
         """No Claude account is ready: one message with when the first
@@ -944,8 +989,10 @@ class Orchestrator:
         # end 031 Task 7
         if self._ephemeral(event):  # M4S final fix C
             return await self._attempt_fresh(event, retry=retry, timeout=timeout)
+        resume: str | None = None  # 051 Task 2
         try:
             prompt = self._prompt(event, retry=retry, reset=reset)
+            prompt = self._session_lead(event) + prompt  # 051 Task 2
             if self._note:  # orchestrator failover: a session that did not move
                 prompt = self._note + prompt
             async with asyncio.timeout(timeout or self.wake_timeout):
@@ -963,31 +1010,129 @@ class Orchestrator:
                 )
                 self.wake.question_ids = event.question_ids  # final review (I2)
                 self.wake.task_ids = event.task_ids  # 031 Task 4
+                rec = self._agent_chat(self.brain, prompt)  # 048 Task 2
                 try:
                     reply = await self.brain.ask(prompt)
                 finally:
                     self.wake.kind = self.wake.message_id = None
                     self.wake.question_ids = ()
                     self.wake.task_ids = ()  # 031 Task 4
+                    self._agent_unhook(self.brain)  # 048 Task 2
                 # end M4 Task 16
+                self._agent_chat_end(rec, reply)  # 048 Task 2
             self._note = ""
             if reply.session_id:
-                self.core.set_kv(SESSION_KEY, reply.session_id)
-                if self.accounts is not None:  # the transcript is in this account
-                    self.core.set_kv(SESSION_ACCOUNT_KEY, self.accounts.current())
+                # 051 Task 2: the current session's runtime ids (and the kv
+                # mirror); the transcript is in this account
+                account = (
+                    self.accounts.current()
+                    if self.accounts is not None
+                    else self.core.get_kv(SESSION_ACCOUNT_KEY)
+                )
+                chat_sessions.set_runtime(
+                    self.core,
+                    chat_sessions.current(self.core).id,
+                    reply.session_id,
+                    account,
+                )
+                # end 051 Task 2
                 self._fresh = False
         except Exception:
             log.exception("orchestrator wake for %s failed", event.kind)
             await self._close_brain()
+            await self._resume_failed(resume)  # 051 Task 2
             return False
         if reply.is_error:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
             self._note_limit(reply)  # limit failover
+            # 051 Task 2: only a switched-to session's refused resume
+            if self._limited is None and resume and self._switched is not None:
+                await self._close_brain()
+                await self._resume_failed(resume)
             return False
+        self._lead = ""  # 051 Task 2: the session is under way
+        self._switched = self._switched_last = None
+        self._continued = False
         return True
 
+    # 051 Task 2
+    def _session_lead(self, event: WakeEvent) -> str:
+        """What heads a user prompt for the session's sake: the new-session
+        note, or for a switched-to thread its seed (a fresh session, with the
+        "continued" line once) or the stale note (resumed, over an hour)."""
+        if self._switched is None:
+            return self._lead
+        if self._fresh:
+            seed = chat_sessions.thread_seed(
+                self.core, self._switched, before_rowid=event.message_rowid
+            )
+            if seed is None:
+                return ""
+            if not self._continued:
+                self._continued = True
+                self._dim(CONTINUED_LINE)
+            return CONTINUE_NOTE.format(seed=seed)
+        last = self._switched_last
+        if last and self.core.clock() - datetime.fromisoformat(last) > STALE_AFTER:
+            return STALE_NOTE.format(at=last)
+        return ""
+
+    async def _resume_failed(self, resume: str | None) -> None:
+        """A switched-to session's stored id was refused (at open, or its
+        first turn ended in error): its thread continues in a fresh session
+        on the retry (plan P5). Any other failure is the usual retry/reset."""
+        if resume is None or self._switched is None:
+            return
+        log.warning("chat session %s could not resume %s", self._switched, resume)
+        self._fresh = True
+        account = self.core.get_kv(SESSION_ACCOUNT_KEY)
+        chat_sessions.set_runtime(self.core, self._switched, None, account)
+
+    def _dim(self, text: str) -> None:
+        """A dim line in the current thread (web only, plan P7)."""
+        try:
+            self.core.record_message("orch_to_user", "web", text, kind="notice")
+        except Exception:
+            log.exception("could not record the chat line %r", text)
+
+    async def new_session(self) -> "chat_sessions.ChatSession":
+        """Spec §5: after the running turn, close the brain and make a new,
+        empty session current; the next user wake opens fresh with the note."""
+        async with self._turn:
+            if self._open:
+                await self._close_brain()
+            session = chat_sessions.new(self.core)
+            self._fresh = True
+            self._note = ""
+            self._lead = NEW_SESSION_NOTE
+            self._switched = self._switched_last = None
+            self._continued = False
+            return session
+
+    async def switch_session(self, session_id: str) -> "chat_sessions.ChatSession":
+        """Spec §4, §6: after the running turn, make `session_id` current;
+        the next user wake resumes its stored id (or continues fresh with its
+        seed). NotFound for an unknown id; a no-op for the current one."""
+        async with self._turn:
+            target = chat_sessions.get(self.core, session_id)
+            if target.current:
+                return target
+            if self._open:
+                await self._close_brain()
+            session = chat_sessions.switch(self.core, session_id)
+            self._fresh = session.runtime_session_id is None
+            self._note = self._lead = ""
+            self._switched, self._switched_last = session.id, target.last_at
+            self._continued = False
+            self._dim(TELEGRAM_LINE)
+            return chat_sessions.get(self.core, session.id)
+
+    # end 051 Task 2
+
     # M4S final fix C
-    async def _session_for(self, kind: str) -> OrchestratorBrain:
+    async def _session_for(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> OrchestratorBrain:
         """A brain for one non-user wake of `kind`, its session not yet
         opened. A brain that cannot make one (no `ephemeral`) is reused, and
         the user's session closed first: the next user wake reopens and
@@ -997,7 +1142,9 @@ class Orchestrator:
             if self._open:
                 await self._close_brain()
             return self.brain
-        return make(kind)
+        if model is None and not slim:
+            return make(kind)
+        return make(kind, model=model, slim=slim)  # 057 D5, D6
 
     async def _attempt_fresh(
         self, event: WakeEvent, *, retry: bool, timeout: float | None
@@ -1007,16 +1154,22 @@ class Orchestrator:
         stored (`SESSION_KEY` is the user's alone), never resumed."""
         reply: BrainReply | None = None
         brain: OrchestratorBrain | None = None
+        rec: agent_sessions.Recorder | None = None  # 048 Task 2
         try:
             prompt = self._prompt(event, retry=retry, reset=False)
+            model, slim = self._choice(event)  # 057 D5, D6
             async with asyncio.timeout(timeout or self.wake_timeout):
-                brain = self._live = await self._session_for(event.kind)
+                brain = self._live = await self._session_for(
+                    event.kind, model=model, slim=slim
+                )
                 await brain.open(None)
                 self.wake.kind = event.kind
+                self.wake.slim, self.wake.model = slim, model  # 057
                 self.wake.message_id = None
                 self.wake.question_ids = event.question_ids
                 self.wake.about_question = event.about_question  # chat approvals
                 self.wake.task_ids = event.task_ids  # 031 Task 4
+                rec = self._agent_wake(brain, event, prompt)  # 048 Task 2
                 try:
                     reply = await brain.ask(prompt)
                 finally:
@@ -1024,18 +1177,35 @@ class Orchestrator:
                     self.wake.question_ids = ()
                     self.wake.about_question = None  # chat approvals
                     self.wake.task_ids = ()  # 031 Task 4
-        except Exception:
+                    self.wake.slim, self.wake.model = False, None  # 057
+        except BaseException as exc:
+            self._agent_wake_end(rec, reply, exc)  # 048 Task 2
+            if not isinstance(exc, Exception):
+                raise
             log.exception("orchestrator wake for %s failed", event.kind)
             return False
         finally:
             if brain is not None:
+                self._agent_unhook(brain)  # 048 Task 2
                 await self._close_session(brain)
+        self._agent_wake_end(rec, reply, None)  # 048 Task 2
         assert reply is not None
         if reply.is_error:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
             self._note_limit(reply)  # limit failover
             return False
         return True
+
+    def _choice(self, event: WakeEvent) -> tuple[str | None, bool]:
+        """057 D5, D6: the session's (model, slim); (None, False) on any
+        error, the session as before."""
+        if self.wake_choice is None:
+            return None, False
+        try:
+            return self.wake_choice(event)
+        except Exception:
+            log.exception("the session of a %s wake was not chosen", event.kind)
+            return None, False
 
     # 031 Task 7
     async def _user_session(self) -> OrchestratorBrain:
@@ -1062,6 +1232,7 @@ class Orchestrator:
         message resumes the chat session."""
         reply: BrainReply | None = None
         brain: OrchestratorBrain | None = None
+        rec: agent_sessions.Recorder | None = None  # 048 Task 2
         try:
             prompt = self._prompt(event, retry=retry, reset=False)
             async with asyncio.timeout(timeout or self.wake_timeout):
@@ -1072,6 +1243,7 @@ class Orchestrator:
                 self.wake.question_ids = event.question_ids
                 self.wake.about_question = event.about_question
                 self.wake.task_ids = ()
+                rec = self._agent_wake(brain, event, prompt)  # 048 Task 2
                 try:
                     reply = await brain.ask(prompt)
                 finally:
@@ -1079,12 +1251,17 @@ class Orchestrator:
                     self.wake.question_ids = ()
                     self.wake.about_question = None
                     self.wake.task_ids = ()
-        except Exception:
+        except BaseException as exc:
+            self._agent_wake_end(rec, reply, exc)  # 048 Task 2
+            if not isinstance(exc, Exception):
+                raise
             log.exception("orchestrator wake for %s failed", event.kind)
             return False
         finally:
             if brain is not None:
+                self._agent_unhook(brain)  # 048 Task 2
                 await self._close_session(brain)
+        self._agent_wake_end(rec, reply, None)  # 048 Task 2
         assert reply is not None
         if reply.is_error:
             log.warning("orchestrator turn ended in error: %s", reply.text[:500])
@@ -1093,6 +1270,134 @@ class Orchestrator:
         return True
 
     # end 031 Task 7
+
+    # 048 Task 2: every orchestrator turn has a slot in Agents (spec
+    # 2026-11-03-048-050 §3.3; plan P3-P5). None of these raises into a turn.
+    def _agent_account(self) -> str | None:
+        try:
+            return self.accounts.current() if self.accounts is not None else None
+        except Exception:
+            return None
+
+    def _agent_hook(
+        self, brain: OrchestratorBrain, agent_id: str, prompt: str
+    ) -> agent_sessions.Recorder:
+        rec = agent_sessions.Recorder(self.core, agent_id)
+        rec.user(prompt, source="core")
+        try:
+            brain.recorder = rec  # type: ignore[attr-defined]
+        except Exception:
+            log.debug("this brain takes no recorder")
+        return rec
+
+    def _agent_unhook(self, brain: OrchestratorBrain) -> None:
+        with contextlib.suppress(Exception):
+            brain.recorder = None  # type: ignore[attr-defined]
+
+    def _agent_chat(
+        self, brain: OrchestratorBrain, prompt: str
+    ) -> agent_sessions.Recorder | None:
+        """The chat session's row: the stored one when this turn resumes the
+        session it was made for, else a new one (the old one ends). The
+        runtime id comes from the current chat session (051), so a switched-to
+        thread gets its own row."""
+        try:
+            sid = (
+                None
+                if self._fresh
+                else chat_sessions.current(self.core).runtime_session_id
+            )
+            raw = self.core.get_kv(AGENT_CHAT_KEY)
+            held = json.loads(raw) if raw else None
+            agent_id: str | None = None
+            if held is not None:
+                running = self.core.conn.execute(
+                    "SELECT 1 FROM agent_sessions WHERE id = ? AND status = 'running'",
+                    (held["agent_id"],),
+                ).fetchone()
+                if running and sid is not None and held.get("sid") == sid:
+                    agent_id = held["agent_id"]
+                elif running:
+                    agent_sessions.finish(self.core, held["agent_id"], status="done")
+            if agent_id is None:
+                agent_id = agent_sessions.start(
+                    self.core, kind="orchestrator", label="Orchestrator chat",
+                    account=self._agent_account(),
+                )  # fmt: skip
+                self.core.set_kv(
+                    AGENT_CHAT_KEY, json.dumps({"agent_id": agent_id, "sid": sid})
+                )
+            return self._agent_hook(brain, agent_id, prompt)
+        except Exception:
+            log.exception("the chat turn was not registered")
+            return None
+
+    def _agent_chat_end(
+        self, rec: agent_sessions.Recorder | None, reply: BrainReply
+    ) -> None:
+        if rec is None:
+            return
+        try:
+            if not rec.said and reply.text:
+                rec.assistant(reply.text)  # plan P5
+            # 056 Task 1: the turn's share of the connection's running totals
+            # (adding each turn's total counted a long chat many times)
+            usage, cost = agent_sessions.running_delta(
+                self.core, agent_sessions.CHAT_USAGE_KEY, reply.session_id,
+                rec.usage, rec.cost_usd, rec.running,
+            )  # fmt: skip
+            agent_sessions.add_usage(self.core, rec.agent_id, usage, cost)
+            # end 056 Task 1
+            if reply.session_id:
+                self.core.set_kv(
+                    AGENT_CHAT_KEY,
+                    json.dumps({"agent_id": rec.agent_id, "sid": reply.session_id}),
+                )
+        except Exception:
+            log.exception("the chat turn's end was not registered")
+
+    def _agent_wake(
+        self, brain: OrchestratorBrain, event: WakeEvent, prompt: str
+    ) -> agent_sessions.Recorder | None:
+        """A fresh wake's own row, ended with the wake."""
+        try:
+            tasks = event.task_ids or event.named
+            agent_id = agent_sessions.start(
+                self.core, kind="orchestrator",
+                label=f"Orchestrator wake: {event.kind}",
+                task_id=tasks[0] if len(tasks) == 1 else None,
+                account=self._agent_account(),
+            )  # fmt: skip
+            return self._agent_hook(brain, agent_id, prompt)
+        except Exception:
+            log.exception("the %s wake was not registered", event.kind)
+            return None
+
+    def _agent_wake_end(
+        self,
+        rec: agent_sessions.Recorder | None,
+        reply: BrainReply | None,
+        exc: BaseException | None,
+    ) -> None:
+        if rec is None:
+            return
+        try:
+            if reply is not None and not rec.said and reply.text:
+                rec.assistant(reply.text)  # plan P5
+            failed = exc is not None or reply is None or reply.is_error
+            error = (
+                type(exc).__name__ if exc is not None
+                else "the turn ended in error" if failed else None
+            )  # fmt: skip
+            agent_sessions.finish(
+                self.core, rec.agent_id, status="failed" if failed else "done",
+                cost_usd=rec.cost_usd, error=error,
+                usage=rec.usage,  # 056 Task 1
+            )  # fmt: skip
+        except Exception:
+            log.exception("the wake's end was not registered")
+
+    # end 048 Task 2
 
     async def _close_session(self, brain: OrchestratorBrain) -> None:
         """Close a non-user wake's session; never raises."""
@@ -1112,7 +1417,13 @@ class Orchestrator:
         await self._close_brain()
         self._fresh = True
         try:
-            self.core.set_kv(SESSION_KEY, None)
+            # 051 Task 2: the current session forgets its runtime id
+            chat_sessions.set_runtime(
+                self.core,
+                chat_sessions.current(self.core).id,
+                None,
+                self.core.get_kv(SESSION_ACCOUNT_KEY),
+            )
         except Exception:
             log.exception("could not clear the orchestrator session id")
         try:

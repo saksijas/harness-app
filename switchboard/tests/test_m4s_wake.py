@@ -231,10 +231,27 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # 041, a deliberate change: add_repo last, a user-wake tool.
     # orchestrator first, a deliberate change: the read and fetch tools last,
     # ungated (every wake that handles a worker's question has them).
+    # 049 Task 7, a deliberate change: install_mcp and remove_mcp last,
+    # user-wake tools.
+    # 052 Task 5, a deliberate change: the crew tools last, user wake.
+    # direct mode, a deliberate change: waive_plan last, user wake.
+    assert policy.TOOL_NAMES[-1:] == ("waive_plan",) and "waive_plan" in user
+    names_ = policy.TOOL_NAMES[:-1]
+    crew = ("crew_drain", "crew_undrain", "crew_stop_all")
+    assert names_[-3:] == crew and set(crew) <= user
+    # 034 Task 5, a deliberate change: record_gate_result last, user wake.
+    assert names_[-4:-3] == ("record_gate_result",)
+    assert "record_gate_result" in user
+    tail = names_[:-4]
+    # end direct mode
+    mcp = ("install_mcp", "remove_mcp")
+    assert tail[-2:] == mcp and set(mcp) <= user
     fetch = ("fetch_ref", "gh_api", "place_file")
-    assert policy.TOOL_NAMES[-3:] == fetch and set(fetch) <= set(ungated)
-    assert policy.TOOL_NAMES[-4:-3] == ("add_repo",) and "add_repo" in user
-    names = policy.TOOL_NAMES[:-4]
+    assert tail[-5:-2] == fetch and set(fetch) <= set(ungated)
+    assert tail[-6:-5] == ("add_repo",) and "add_repo" in user
+    names = tail[:-6]
+    # end 034 Task 5
+    # end 049 Task 7
     # end 041
     assert names[-5:] == (
         "host_command", "trust_git_config", "restart_daemon", "integrations_status",
@@ -261,12 +278,18 @@ def test_every_orchestrator_tool_is_classified() -> None:
     assert tail[-4:-2] == ("note", "notebook_read")
     assert tail[-5] == "push_branch"
     # 031 Task 14, a deliberate change: amend_delivery went with Deliver.
-    assert tail[-9:-5] == (
+    # 050 Task 9, a deliberate change: the card's three actions after resume,
+    # user-wake tools (D12).
+    assert tail[-12:-5] == (
         "pause_delivery",
         "resume_delivery",
+        "retry_task",
+        "resume_task",
+        "start_over_task",
         "read_task_notes",
         "progress",
     )
+    assert {"retry_task", "resume_task", "start_over_task"} <= policy.USER_WAKE_TOOLS
     # end 031 Task 3
     # end 031 Task 2
     # end Orchestrator control

@@ -42,6 +42,7 @@ from switchboard.core import usage
 from switchboard.core.store import iso
 from switchboard.orchestrator import push_ci
 from switchboard.orchestrator.agent import WakeEvent
+from switchboard.workflow import records as wrecords
 from tests.e2e.compose_harness import (
     ComposeWorld,
     Rule,
@@ -604,3 +605,69 @@ def test_budget_question_waits_for_an_open_question(w, a):
     tick_budgets(w)
     assert [i["event_kind"] for i in w.interrupts(t)] == ["compose.ask", "budget.cap"]
     assert state(w, t).open_kinds == ["budget.cap"]
+
+
+# --- the limit questions' plain words (compose limit questions fix) -----------------
+# Failure modes: a limit question reaches the dashboard with no sentence (a
+# blank card); the sentence lacks the task, the turns and cap, or the spend
+# and limit; the old keys (turns, turn_cap, actions, detail) go missing.
+
+
+def pending_body(w: ComposeWorld, t: str) -> dict:
+    """The task's pending question's body, as the API shows it, with its
+    Home row's title under `inbox_title`."""
+    wf = w.call(records.get, w.core, t).workflow_id
+    q = w.call(wrecords.pending_question, w.core, wf)
+    assert q is not None, t
+    items = w.api("GET", "/api/inbox/items").json()["items"]
+    title = next(i["title"] for i in items if i["question_id"] == q.id)
+    body = w.api("GET", f"/api/questions/{q.id}").json()["body"]
+    return {**body, "inbox_title": title}
+
+
+def test_limit_questions_carry_a_plain_summary_and_their_task(w, a):
+    # idle
+    t, (agent,) = fresh_task(w, 1)
+    a.idle(agent, "done")
+    task_wake(w, t, [("note", {"task": t, "text": "the agent is done"})])
+    title = w.task(t)["title"]
+    body = pending_body(w, t)
+    assert body["compose"] == "idle" and body["actions"] == ["resume", "stop"]
+    assert body["inbox_title"] == "A task is idle"
+    assert body["task_id"] == t and body["task_title"] == title
+    assert body["summary_plain"] == (
+        f"Every agent on {title} is idle and nothing is waiting."
+        " Resume the task or stop it?"
+    )
+    # cap
+    t, (agent,) = fresh_task(w, 1)
+    rule = keep_acting(w, t, agent)
+    try:
+        burn_turns(w, t, 41)
+    finally:
+        w.compose_script.remove(rule)
+    title = w.task(t)["title"]
+    body = pending_body(w, t)
+    assert body["compose"] == "cap" and body["actions"] == ["extend", "stop"]
+    assert body["inbox_title"] == "A task reached its turn limit"
+    assert (body["turns"], body["turn_cap"]) == (41, 40)
+    assert body["task_id"] == t and body["task_title"] == title
+    assert body["summary_plain"] == (
+        f"{title} used 41 of its 40 orchestrator turns."
+        " Extend the turn limit or stop the task?"
+    )
+    # budget
+    w.config.settings.budget.max_task_cost_usd = 1.0
+    t, (agent,) = fresh_task(w, 1)
+    a.spend(agent, usd=1.2)
+    tick_budgets(w)
+    title = w.task(t)["title"]
+    body = pending_body(w, t)
+    assert body["compose"] == "budget" and body["actions"] == ["extend", "stop"]
+    assert body["inbox_title"] == "Over its budget"
+    assert body["detail"] and body["cap"]["kind"] == "cost_usd"
+    assert body["task_id"] == t and body["task_title"] == title
+    assert body["summary_plain"] == (
+        f"{title} spent $1.20 of its $1.00 cost cap."
+        " Extend the budget or stop the task?"
+    )

@@ -125,7 +125,7 @@
           "Open task",
           "Snooze 1 hour"
         ],
-        "preview": "Waiting for your approval",
+        "preview": "Every agent on Add login is idle and nothing is waiting. Resume the task or stop it?",
         "preview_kind": "question",
         "primary": [
           "Answer",
@@ -142,7 +142,7 @@
         "menu": [
           "Open task"
         ],
-        "preview": "Waiting for your approval",
+        "preview": "Every agent on Add login is idle and nothing is waiting. Resume the task or stop it?",
         "preview_kind": "question",
         "primary": [
           "Open",
@@ -159,7 +159,7 @@
         "menu": [
           "Open task"
         ],
-        "preview": "Waiting for your approval",
+        "preview": "Every agent on Add login is idle and nothing is waiting. Resume the task or stop it?",
         "preview_kind": "question",
         "primary": [
           "Open",

@@ -97,6 +97,14 @@ def open_account(
 ) -> str | None:
     """An account of `provider` that the weekly window favors and that a run
     could start on right now."""
+    # 056 Task 3: the budget mode sizes the window (frugal: closed)
+    from switchboard.core import spend
+
+    limits = spend.window_limits(spend.mode(core))
+    if limits is None:
+        return None
+    lead, max_used = limits
+    # end 056 Task 3
     states = account_state.list_states(core)
     for state in states:
         if state.provider != provider:
@@ -106,8 +114,9 @@ def open_account(
         age = account_state.window_age(core, state.alias, "weekly", now)
         weekly = next((w for w in state.usage if w.kind == "weekly"), None)
         if weekly is None or not window_open(
-            now, weekly.resets_at, weekly.used_percent, age
-        ):
+            now, weekly.resets_at, weekly.used_percent, age,
+            lead=lead, max_used=max_used,  # 056 Task 3
+        ):  # fmt: skip
             continue
         # end P1 Task 6
         others = [s.alias for s in states if s.alias != state.alias]

@@ -92,6 +92,14 @@ def main(argv: list[str] | None = None) -> int:
         "serve", help="run the daemon: API, dashboard, queue, Telegram, health checks"
     )
     add_config_argument(serve)  # M3c Task 6 fixes
+    # 060 self-restart
+    restart_cmd = sub.add_parser(
+        "restart",
+        help="ask the running daemon to restart itself in place (running "
+        "agents are re-attached)",
+    )
+    add_config_argument(restart_cmd)
+    # end 060 self-restart
     task = sub.add_parser("task", help="create tasks").add_subparsers(
         dest="task_command", required=True
     )
@@ -220,6 +228,26 @@ def main(argv: list[str] | None = None) -> int:
 
     grants_cli.add_parsers(sub)
     # end yolo mode
+    # 034 Task 4: gate [--json] (gate_cli.py).
+    from switchboard import gate_cli
+
+    gate_cli.add_parsers(sub)
+    # end 034 Task 4
+    # 054 Task 1: scorecard [--day] [--json] (scorecard_cli.py).
+    from switchboard import scorecard_cli
+
+    scorecard_cli.add_parsers(sub)
+    # end 054 Task 1
+    # 056 Task 5: spend [--day|--week] [--json] (spend_cli.py).
+    from switchboard import spend_cli
+
+    spend_cli.add_parsers(sub)
+    # end 056 Task 5
+    # review-outcome learning Task 3: review learn [--week] (review_cli.py).
+    from switchboard import review_cli
+
+    review_cli.add_parsers(sub)
+    # end review-outcome learning Task 3
     # P1 Task 7: backlog add|list|move|rm (jobs/backlog.py).
     from switchboard.jobs import backlog as backlog_module
 
@@ -366,6 +394,11 @@ def main(argv: list[str] | None = None) -> int:
             sock = serve_module.bind_unix_socket(config.settings.bind_socket)
         try:
             app, _ = app_module.build(config)  # pops the Telegram token
+            # 064: uvicorn re-raises our restart's SIGTERM after shutdown
+            from switchboard.core import restart as core_restart
+
+            core_restart.install_sigterm(getattr(app.state, "restarter", None))
+            # end 064
             serve_module.serve(app, config.settings, sock=sock)
         finally:
             if sock is not None:
@@ -376,6 +409,21 @@ def main(argv: list[str] | None = None) -> int:
             restarter.exec_if_requested()
         # end fullaccess
         return 0
+
+    # 060 self-restart: a request file the daemon's restart watcher takes
+    if args.command == "restart":
+        from switchboard.core import restart as core_restart
+
+        request_id = core_restart.write_request(config.settings.db_path.parent)
+        minutes = config.settings.self_update.max_wait_minutes
+        print(
+            f"restart requested ({request_id}): the daemon restarts within "
+            f"{core_restart.WATCH_SECONDS:.0f} s once no run is starting and no "
+            f"push or publish is in flight (at most {minutes} min); nothing "
+            "happens until a daemon on this config runs"
+        )
+        return 0
+    # end 060 self-restart
 
     if args.command == "doctor":
         from switchboard import doctor
@@ -537,6 +585,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "grants":
         return grants_cli.run(args, config)
     # end yolo mode
+    # 034 Task 4
+    if args.command == "gate":
+        return gate_cli.run(args, config)
+    # end 034 Task 4
+    # 054 Task 1
+    if args.command == "scorecard":
+        return scorecard_cli.run(args, config)
+    # end 054 Task 1
+    # 056 Task 5
+    if args.command == "spend":
+        return spend_cli.run(args, config)
+    # end 056 Task 5
+    # review-outcome learning Task 3
+    if args.command == "review":
+        return review_cli.run(args, config)
+    # end review-outcome learning Task 3
     # P2 Task 4
     if args.command == "pr":
         return pr_cli.run(args, config)

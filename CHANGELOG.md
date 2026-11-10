@@ -8,6 +8,122 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **055 review conversation on GitHub** (off by default, `review.github_conversation`). Core posts
+  a composed task's review verdict on its PR as a COMMENT review: one inline comment per finding
+  and a `verdict: approve|changes at <sha>` line, once per PR and reviewed SHA. The builder answers
+  in each thread with `delta #n at <sha>` or `disagree #n`. The same reviewer then rechecks only the
+  deltas, and Core resolves the threads it accepts and replies where it follows up. After
+  `review.github_rounds` rounds (default 3, a crew knob [1..5]) the operator gets one question.
+  The operator's own PR comments count as findings. `finish(pr)` waits while findings are open,
+  and the crew captain check waits for the approval. Migration 39.
+- **056 token spend.** Agents → Spend and `switchboard spend [--day|--week]`: tokens and dollars
+  per agent, role, task, account and UTC day or week, each with its source, the top spenders
+  with their task links and a 7-day trend. Orchestrator turns, the PR judge, the labeller and
+  Ask now record their tokens (migration 38, `agent_usage`); the judge recorded nothing before,
+  and the orchestrator chat no longer adds the SDK's running total every turn. A task at 3x
+  the median cost of its kind gets one quiet note. `budget.daily_usd` / `budget.weekly_usd`
+  (off by default) drain crew when crossed (or hold new starts with crew off); lift it on Home.
+  `budget_mode: frugal|normal|wild`, also a switch on Home. crew's nightly metrics gain spend
+  per role and tokens per merged PR by role.
+
+### Changed
+
+- **054 on crew v1.2 (`crew 0.1.2`, saksijas/crew#7).** A knob's Pin is now crew's own pin, not
+  collapsed bounds, so a trial running on it ends. The Knobs card shows crew's latest trial
+  (on trial until when, or kept or reverted with its numbers). At start Switchboard registers
+  `docs/protocol/protocol.yaml` with `crew rules register`, so crew's learner can propose edits
+  to the rule files. Proposals are matched by crew's `crew:proposal` label, not the branch. The
+  nightly scorecard is one `crew metric put --batch` call. `switchboard doctor` needs crew
+  0.1.2 or later while crew is on.
+
+### Added
+
+- **The protocol loop (054).** With crew on, Switchboard reports a daily scorecard to crew at
+  22:30 UTC (`crew metric put switchboard.<name>`). The scorecard covers the gate k/n, fix
+  rounds per delivery, findings by class, restacks and conflicts, stops by reason, interrupts,
+  tokens per merged PR and time to merge. It is shown on Home's Scorecard tile and by
+  `switchboard scorecard`. Eight defaults are registered with crew as knobs with bounds:
+  - the Ask cap;
+  - the retry limit;
+  - the 030 hand-off;
+  - stall minutes;
+  - `max_concurrent_runs`;
+  - the PR judge's model;
+  - two helper caps.
+
+  crew can trial them, and code reads each one through `knobs.value`. Security and Rule-of-Two
+  settings can never be knobs. Settings → Advanced → Knobs lists them, with a Pin.
+  `docs/protocol/protocol.yaml` versions the rule files. crew's rule-proposal PRs are labelled
+  `protocol` and get one comment with the 008 eval result, or "eval pending: no account".
+  Switchboard never merges them. Migration 37.
+- **Switchboard runs under crew (052).** Off by default (`crew: {enabled, bin, timeout_s,
+  home}`; doctor reports crew's version). With it on, every run joins crew as a session, starts,
+  compose spawns and helper requests ask crew first (drain, stop-all, the lane's WIP cap; a
+  refusal is a plain reason, crew down refuses), every stop and failure sends crew its reason
+  code (`done`, `rotate:context`, `stale`, `limit`, `manual`, `error:<kind>`), and a PR Core
+  opens is marked `crew ready`. Drain, Undrain and Stop all are on Home (with crew's captain
+  queue), Telegram (`/drain`, `/undrain`, `/stopall`) and the orchestrator (`crew_drain`,
+  `crew_undrain`, `crew_stop_all`, on your own message only). Stop-all interrupts every running
+  run. Merges stay manual. Migration 36. It needs crew v1.1 (`crew 0.1.1`, saksijas/crew#6) with
+  `wip_scope: lane`. crew counts each lane's WIP, a PR on crew's captain list goes to its captain
+  queue, and a stop-all from your shell interrupts within a second (crew's stop-all file).
+- **The 034 gate and interrupts per day (034).** Switchboard keeps the gate's eight live checks
+  (034's six plus 030's L1 and L3), each with pass or fail, a note, an evidence link, who and
+  when. You record them on Home's new Gate tab, with Telegram `/gate`, or by telling the
+  orchestrator (on your own message only). A Gate tile on Home shows "Gate k/n" and today's
+  interrupts against the target of 5, with the last 7 days. `switchboard gate` prints the same.
+  Migration 35.
+- **Context hand-off before auto-compact (030).** A composed build agent whose session
+  passes `compose.context_handoff_percent` (60 by default, 0 turns it off) of its context
+  window is asked once to commit and end its turn with a `RESUME NOTE`. Core then stops
+  that run (`rotate:context`) and continues the same agent in a fresh session with its
+  own prompt, the diff and the note. Claude reports context use per model call; Codex
+  only when its app-server reports the window. At most 5 hand-offs per agent.
+- **Install an MCP server from chat (049).** Ask the orchestrator to install one (a URL, a
+  command, a pasted `.mcp.json` snippet or an npm/PyPI package; `npx`/`uvx` lines become
+  packages Core installs and pins). A card in Chat takes the keys as password fields, lists the
+  tools Core's probe found and installs on one **Approve**; the orchestrator, a repo's jams or its
+  builders load it at their next session, checked against its pin every time. Read-only tools run
+  unasked, the rest ask. Values never reach chat, the database, events or the API. `remove_mcp`,
+  Settings → Integrations and `switchboard doctor` cover the rest. Claude only. Migration 33.
+- **Failures classified against the base commit (028).** A required check that fails in a
+  `test` helper is run once at the base commit (cached per repo, base and command) and, when the
+  base passes, once more at the head. It reads as a regression, inherited ("not yours to fix"),
+  flaky or a broken command; only regressions read as failures to fix. The operator is told once
+  per base about inherited failures (a quiet line) and once about a broken command (a config
+  error). The task page's helper card shows the counts. Migration 34.
+
+- **Every task explains itself (050).** Each task page and agent view opens with Core's card:
+  what it is doing, what it has done, and why it stopped (the error in plain words, the failing
+  command and its exit code, who stopped it). **Explain** adds a model summary. **Retry** reruns
+  the failed part (a composed task's failed agent is respawned on its branch), 3 per task.
+  **Resume** continues a stopped run in its session or unpauses a task. **Start over** opens a
+  new attempt from fresh main, keeps the approved plan by default, and closes the old task and
+  its PRs. The orchestrator has the same three as tools, on your message only. No migration.
+
+- **Orchestrator chat sessions (051).** New session (in Chat, or `/new` on Telegram) starts a
+  clean thread; earlier threads sit on the side, grouped by day, with search, rename and archive.
+  Sending in a past thread makes it current and resumes its own Claude session, or continues in a
+  fresh one seeded with the thread's last 40 messages. Telegram always talks to the current
+  session. Tasks, decisions and notices stay global. The old chat is "Before sessions".
+  Migration 31.
+
+- **Agents for every agent (048).** Agents' first tab, **All agents**, lists every agent
+  Switchboard starts. Runs are listed, and so are the new agent sessions (migration 32):
+  orchestrator turns, asks, and the PR judge and labeller folded under *Short runs*. Each agent
+  opens to its live transcript. **Ask** answers a side question about any agent in its own
+  session, with packed, fenced context, and never interrupts it. Limits: one open ask per
+  agent, 40 a day. **Steer** messages a live run after a confirm. Settings > General > **Chat
+  look** adds a terminal look (monospace, `●` / `❯` / `⎿` markers): Auto makes it the look on a
+  desktop, and phones stay hybrid.
+
+- **Jam (047).** A chat about one repo with a read-only agent, apart from the orchestrator
+  chat. Spec / Note / Roadmap item buttons turn the conversation into versioned drafts;
+  Publish opens a draft PR through Core (the plan docs PR's path), Send as task posts the
+  draft to the orchestrator, Download .md saves it. Stored jams sit on the side, grouped by
+  repo; reopening one resumes its session, or continues in a fresh one seeded with the
+  recap and drafts. Archive is read-only until Unarchive. Migration 30.
+
 - **Workers' questions go to the orchestrator first.** A manual run's decision and failure
   questions, like routine ones, wait for the orchestrator while it is up (body
   `orchestrator_first`) and reach you only when it escalates them, with a one-line `why`

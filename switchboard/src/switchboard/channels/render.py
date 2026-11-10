@@ -460,6 +460,7 @@ LIMIT_LABELS = {
     "cap": {"extend": "Extend", "stop": "Stop"},
     "idle": {"resume": "Resume", "stop": "Stop"},
     "budget": {"extend": "Extend", "stop": "Stop"},
+    "wakes": {"continue": "Continue", "pause": "Pause"},  # 057 D4
 }
 COMPOSE_LABELS |= LIMIT_LABELS
 LIMIT_HINTS = {
@@ -467,6 +468,8 @@ LIMIT_HINTS = {
     " its agents.",
     "idle": "No agent is running and nothing is armed. Resume wakes the"
     " orchestrator on it; Stop cancels the task.",
+    "wakes": "It woke the orchestrator {wakes} times in the last hour. Continue"
+    " lets it wake again; Pause holds it until you resume it.",
 }
 
 
@@ -477,6 +480,8 @@ def _limit_first(q: Question, title: str) -> str:
         return f"Turn cap: {title} used {turns} orchestrator turns"
     if compose == "idle":
         return f"Nothing running: {title}"
+    if compose == "wakes":  # 057 D4
+        return f"Waking the orchestrator often: {title}"
     return f"Budget cap: {title} — {_flat(q.body.get('detail', ''), MAX_SUMMARY)}"
 
 
@@ -485,7 +490,9 @@ def _render_limit_question(q: Question, task: Task, link: str) -> Rendered:
 
     compose = str(q.body.get("compose"))
     first = _limit_first(q, _flat(task.title, 200))
-    hint = LIMIT_HINTS.get(compose, "").format(renew=TURN_RENEW)
+    hint = LIMIT_HINTS.get(compose, "").format(
+        renew=TURN_RENEW, wakes=_flat(q.body.get("wakes", "?"), 10)  # 057 D4
+    )
     rows: Buttons = []
     shared: list[dict[str, str]] = []
     for i, a in enumerate(q.body.get("actions", [])):
@@ -517,6 +524,10 @@ def _render_compose_question(q: Question, task: Task, link: str) -> Rendered:
     open_row = [{"text": "Open", "url": link}]
     rows: Buttons = []
     if q.body.get("compose") == "plan":
+        # plan view: the button and the link open the plan itself
+        link = f"{link}/plan"
+        open_row = [{"text": "Read the plan", "url": link}]
+        # end plan view
         summary = _flat(q.body.get("summary_plain", ""), MAX_SUMMARY)
         first = f"Plan ready: {title} ({_flat(task.repo, 100)}) — {summary}".rstrip()
         hint = "Tap Comment, or reply to this message, to comment on the plan."

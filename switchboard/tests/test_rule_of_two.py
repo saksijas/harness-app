@@ -266,6 +266,11 @@ def _compose_labels(capability: str) -> set[str]:
                     brief_digest="0" * 64,
                 )  # fmt: skip
             core.record_task_event(child.id, compose_agents.NOTE_EVENT, text="n")
+            # 015: the review documents Core read for a build or review agent
+            core.record_event(
+                "task", child.id, "compose.review_docs", sha="a" * 40,
+                checklist="c", targets=[{"path": "d.md", "text": "t"}],
+            )  # fmt: skip
             agent = compose_records.agent(core, child.id)
             text = compose_agents.prompt_for(core, agent)
         finally:
@@ -317,8 +322,11 @@ def test_compose_roles_are_pinned() -> None:
     assert set(r2.COMPOSE_ROLES) <= set(r2.ROLES)
     for label in ("orchestrator_brief", "orchestrator_note"):
         assert label not in r2.TRUSTED_LABELS and label not in r2.UNFENCED_INPUTS
-    for role in ("compose_build", "compose_review", "compose_read"):
-        assert ROLE_INPUTS[role] == ("orchestrator_brief", "orchestrator_note", "repo")
+    base = ("orchestrator_brief", "orchestrator_note", "repo")
+    docs = ("review_checklist", "target_document")  # 015
+    for role in ("compose_build", "compose_review"):
+        assert ROLE_INPUTS[role] == (*base, *docs), role
+    assert ROLE_INPUTS["compose_read"] == base
     assert ROLE_INPUTS["compose_research"] == (
         "orchestrator_brief", "orchestrator_note", "web",
     )  # fmt: skip

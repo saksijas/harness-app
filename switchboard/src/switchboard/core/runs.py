@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses  # 047 Task 2
 import json
 import logging
 import os  # M4 final security review (M6)
@@ -15,6 +16,7 @@ from switchboard.config import (  # Pair Task 20: repo_yolo
     Config,
     RepoConfig,
     full_access_source,  # fullaccess
+    repo_agents_push,  # agents push
     repo_full_access,  # fullaccess
     repo_skip_permissions,  # skip permissions
     repo_yolo,
@@ -27,6 +29,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     caps,  # M4R Task 12
     cooldowns,
     hook_guard,
+    knobs,  # 054 Task 2
     mcp_pins,  # M4S Task 12
     mockups,  # mockups Task 3
     persona_resolve,
@@ -67,6 +70,7 @@ from switchboard.evals import digests as evals_digests  # P3 Task 8
 # M4R Task 1: ToolState, UsageSample; M4S Task 11: RunRefused
 from switchboard.runtimes.base import (
     REQUEST_WITHDRAWN,
+    ContextUse,  # 030
     RunRefused,
     RunSpec,
     ToolState,
@@ -413,7 +417,13 @@ def build_prompt(task: Task, capability: str = "build", gh: str | None = None) -
         parts.append(
             "Work in the current directory (a git worktree on its own branch). "
             "Commit your work with clear messages. Ask with AskUserQuestion when a "
-            "product decision is needed. When finished, summarize what you changed."
+            "product decision is needed. "
+            # builders decide (spec 2026-11-02)
+            "Decide routine choices yourself (tests you cannot run, test "
+            "fallout, findings outside the task, repo conventions) and list "
+            "them in your summary; ask only for scope, risk, money or taste. "
+            # end builders decide
+            "When finished, summarize what you changed."
         )
     if gh:  # agents gh
         parts.append(gh)
@@ -452,9 +462,21 @@ HELPER_QUESTION_PENDING = "a question to the operator is already pending for thi
 HELPER_REVIEW_ROLES = ("review", "review_stack")
 # Connectors Task 5: the persona roles and step kinds that may get connectors
 CONNECTOR_ROLES = ("plan", "build")
+# 042 Task 2
+GRAPH_WAIT_S = 45.0  # how long a graph call waits for its build
+GRAPH_EVENTS = {
+    "run.runtime.code_graph_loaded": 1,
+    "run.runtime.code_graph_unavailable": 0,
+}
+# end 042 Task 2
 HELPER_WAITING_ON = "helper:"  # + the request id: the run.status event's waiting_on
 HELPER_RESTATED = "helpers.restated."  # + the request id: the kv key, set once
 HELPER_EVENT = "run.runtime.helper_tool"  # runtimes/codex.HELPER_EVENT
+# 049 Task 9
+CODEX_INSTALLED_NOTE = (
+    "[switchboard] installed MCP servers load in Claude runs only; this Codex "
+    "run has none of them"
+)
 HELPER_SHADOWED = (
     "[switchboard] the repo's .mcp.json declares a server named "
     "switchboard_worker (or cannot be read): request_agent is off for this run"
@@ -518,6 +540,8 @@ class RunManager:
         self._held: dict[str, list[tuple[str, Literal["queue", "interrupt"]]]] = {}
         self._opening: dict[str, int] = {}
         self._refused_kind: dict[str, str] = {}
+        self._handing_off: set[str] = set()  # 030: runs whose hand-off runs
+        self._turn_asked: set[str] = set()  # CC8: asked in this turn (turn_nudge)
         # end M3c Task 7 fixes
         # fullaccess: the daemon's host commands and restarter (app.build;
         # None in a bare RunManager)
@@ -556,6 +580,9 @@ class RunManager:
         # None: no orchestrator, every question goes to the operator as built
         self.orchestrator_first: Callable[[], bool] | None = None
         # end 031 Task 7
+        # agents push: the gh runner of Core's push of an agent's branch
+        # (app.build sets it; None: core.github.run_cmd)
+        self.gh_runner: Any = None
         # Connectors Task 3: the orchestrator's connector write approvals
         # (core/connector_approvals.ConnectorApprovals, set by app.build).
         self.connector_approvals: Any = None
@@ -583,6 +610,8 @@ class RunManager:
         # Pair Task 11: runs waiting quietly for a usage limit's reset (run
         # id -> the reset); runs Core is moving to another account itself.
         self._limit_waits: dict[str, datetime] = {}
+        # 057 D3: runs whose session run_recovery._wait is closing
+        self._limit_closing: set[str] = set()
         self._core_moves: set[str] = set()
         # end Pair Task 11
         self.notify_operator: Callable[[str], None] | None = None
@@ -591,6 +620,12 @@ class RunManager:
         # interrupted turn (spec §7.4: 30 s; tests shorten it).
         self.cap_interrupt_seconds: float = caps.CAP_INTERRUPT_SECONDS
         # end M4R Task 12
+        # 052 Task 3: crew's rules (core/crew_link.py); None while
+        # crew.enabled is off, and then nothing below calls crew.
+        from switchboard.core import crew_link
+
+        self.crew: crew_link.CrewLink | None = crew_link.for_config(core, config)
+        # end 052 Task 3
 
     # --- helpers ---------------------------------------------------------
 
@@ -768,6 +803,7 @@ class RunManager:
         connectors, never a helper's or routine tool; the model is the
         runtime's default. A build agent on Claude is the Pair author, with
         the PARENT's PairContext (its gh calls pinned to the task's PR)."""
+        from switchboard.compose import agents as compose_agents  # 015
         from switchboard.compose import records as compose_records
         from switchboard.compose.ceiling import ceiling_for
 
@@ -804,7 +840,9 @@ class RunManager:
             run_id=run.id,
             cwd=cwd,
             config_dir=account.config_dir,
-            model=self.config.settings.default_model(run.runtime),
+            # 015 (W5): the tier's model when the operator set one
+            model=compose_agents.tier_model(self.core, self.config, agent)
+            or self.config.settings.default_model(run.runtime),
             session_id=run.session_id,
             auto_allow_commands=() if research else tuple(repo.auto_allow_commands),
             git_dir=None if research else repo.path / ".git",
@@ -828,7 +866,167 @@ class RunManager:
             and repo_skip_permissions(self.config, parent.repo),
             gh=gh,  # agents gh
             gh_fallback=gh_fallback,  # agents gh
+            agents_push=self.agent_pushes(agent),  # agents push
         )
+
+    # 063 agent notes
+    def _repo_agent_notes(self, agent: Any) -> str | None:
+        """The repo's `agent_notes` for a composed agent's first prompt."""
+        try:
+            task = self.core.get_task(agent.agent_id)
+            return self.config.repo(task.repo).agent_notes
+        except Exception:
+            return None
+
+    # end 063
+
+    # agents push
+    def agent_pushes(self, agent: Any) -> bool:
+        """A composed Claude build agent of a repo with `agents_push` on:
+        its own `git push` of HEAD is Core's push of its branch."""
+        try:
+            parent = self.core.get_task(agent.task_id)
+        except Exception:
+            return False
+        return (
+            agent.capability == "build"
+            and agent.runtime == "claude"
+            and repo_agents_push(self.config, parent.repo)
+        )
+
+    async def agent_push(self, run_id: str, command: str) -> str:
+        """RuntimeCallbacks: a composed build agent ran `git push` of HEAD
+        (runtimes/policy.AGENT_PUSH). Core pushes the agent's committed
+        branch itself, through push_branch's composed path (compose.publish.
+        push_composed: the target is the task's branch or sb/<task>-<name>,
+        never the default branch; the plan gate, fast-forward, protection
+        and the secret scan), with its own credentials. Returns what the
+        agent is told; never raises."""
+        from types import SimpleNamespace
+
+        from switchboard.compose import publish
+        from switchboard.compose import records as compose_records
+        from switchboard.core.github import run_cmd
+        from switchboard.runtimes.policy import agent_push_target
+
+        try:
+            agent = compose_records.agent_for_run(self.core, run_id)
+            target = agent_push_target(command)
+            if agent is None or agent.capability != "build" or target is None:
+                return "not pushed: only a build agent's plain push of HEAD"
+            wake = SimpleNamespace(kind="agent_push", message_id=None)
+            got = await publish.push_composed(
+                self.core, self.config, self.gh_runner or run_cmd, wake,
+                agent.task_id, agent_id=agent.agent_id,
+                target_branch=target or None,
+            )  # fmt: skip
+        except Exception as exc:  # Refused, NotFound, a git failure
+            log.info("agent push of run %s refused: %s", run_id, exc)
+            text = str(exc) or type(exc).__name__
+            return text if text.startswith("not pushed") else f"not pushed: {text}"
+        if got.get("status") == "asked":
+            return (
+                "not pushed yet: the operator is asked first "
+                f"({got.get('message', '')}). Finish and report; do not retry."
+            )
+        warn = got.get("warnings") or []
+        return (
+            f"Core pushed your branch (your git push did not run): "
+            f"{got.get('target_branch', '')} at {str(got.get('sha', ''))[:12]}"
+            + ("; uncommitted changes were not pushed" if got.get(
+                "uncommitted_ignored") else "")
+            + (f"; scan warnings: {warn}" if warn else "")
+        )
+
+    # end agents push
+
+    # 047 Task 2: jams (switchboard/jams)
+    def _jam_of(self, task_id: str) -> Any:
+        """The jam whose task is `task_id`, or None."""
+        from switchboard.jams import store as jam_store
+
+        return jam_store.for_task(self.core, task_id)
+
+    async def _jam_workspace(
+        self, task: Task, jam: Any, repo: RepoConfig, git_config: str | None
+    ) -> tuple[Path, str]:
+        """The jam's detached, read-only checkout of its `base_sha` where the
+        task's worktree would be (closing the task removes it); made again
+        when it is gone (cleanup, Refresh, the idle stop)."""
+        path = self.config.settings.worktree_root / repo.alias / task.id
+        if not path.exists():
+            path = await asyncio.to_thread(
+                worktrees.helper_checkout, repo, self.config.settings.worktree_root,
+                task.id, jam.base_sha, git_config=git_config,
+            )  # fmt: skip
+        self.core.set_task_worktree(task.id, str(path), "")
+        return path, ""
+
+    def _jam_previous(self, task_id: str, run_id: str | None = None) -> Any:
+        """The jam's newest earlier run that opened a session, or None."""
+        for r in self.core.list_runs(task_id=task_id):
+            if r.id != run_id and r.session_id:
+                return r
+        return None
+
+    def _jam_open(self, jam: Any, run: Run) -> tuple[str, str | None, list[Any]]:
+        """(the prompt, the session to resume or None, the messages it
+        carries). The messages no run got yet are this run's from now on.
+        Operator 2026-11-03: the jam's stored session is resumed when the run
+        landed on the account that holds it; else (or the first time) a fresh
+        session starts with Core's seed."""
+        from switchboard.jams import store as jam_store
+
+        pending = jam_store.undelivered(self.core, jam.jam_id)
+        with self.core.tx():
+            jam_store.deliver_tx(self.core, [m.id for m in pending], run.id)
+        # the jam's stored conversation shows what this run was given
+        for m in pending:
+            who = "operator" if m.kind == "operator" else "core"
+            self._transcribe(run.id, "user", m.text, source=who)
+        self.core.record_event("run", run.id, "jam.base", base_sha=jam.base_sha)
+        prev = self._jam_previous(run.task_id, run.id)
+        same = prev is not None and prev.account == run.account
+        if prev is not None and same and prev.runtime == run.runtime:
+            from switchboard.jams.prompt import REOPENED
+
+            text = "\n\n".join(m.text for m in pending) or REOPENED
+            # 047 Task 7: the checkout moved (Refresh) since that session
+            if self._jam_base_of(prev.id) not in (None, jam.base_sha):
+                from switchboard.jams.prompt import moved_line
+
+                text = f"{moved_line(jam)}\n\n{text}"
+            # end 047 Task 7
+            return text, prev.session_id, pending
+        text = self._jam_fresh(jam, run.id, pending, continued=prev is not None)
+        return text, None, pending
+
+    def _jam_base_of(self, run_id: str) -> str | None:
+        """The jam commit the run's checkout was at (its `jam.base` event)."""
+        for e in reversed(self.core.events_for("run", run_id)):
+            if e["kind"] == "jam.base":
+                return str(e.get("base_sha"))
+        return None
+
+    def _jam_fresh(
+        self, jam: Any, run_id: str, pending: list[Any], *, continued: bool
+    ) -> str:
+        """Core's seeded first prompt; `continued`: the jam had a session
+        before, and the transcript says it went on in a new one."""
+        from switchboard.jams import prompt as jam_prompt
+
+        if continued:
+            self._transcribe(run_id, "system", jam_prompt.CONTINUED, source="core")
+            self.core.record_event("run", run_id, "jam.continued_fresh")
+        return jam_prompt.first_prompt(self.core, jam, pending, exclude_run=run_id)
+
+    def _jam_clear_session(self, run_id: str) -> None:
+        with self.core.tx():
+            self.core.conn.execute(
+                "UPDATE runs SET session_id = NULL WHERE id = ?", (run_id,)
+            )
+
+    # end 047 Task 2
 
     async def _agent_workspace(
         self, task: Task, agent: Any, repo: RepoConfig, git_config: str | None
@@ -851,11 +1049,24 @@ class RunManager:
 
         await prefetch(self.core, self.config, agent.agent_id)
         # end orchestrator first
+        # 015 (W1, W6): the checklist and target documents at the default
+        # branch's tip, for a build or review agent's prompt (never blocking)
+        from switchboard.compose import review_docs
+
+        await review_docs.capture(self.core, self.config, agent.agent_id)
+        # end 015
         if agent.capability == "build":
+            fresh = not (root / repo.alias / task.id).exists()  # 059 agents unblock
             path, branch = await asyncio.to_thread(
                 worktrees.ensure_worktree_at, repo, root, task.id, sha,
                 git_config=git_config,
             )  # fmt: skip
+            # 059 agents unblock: its own new worktree gets the repo's
+            # copy-list, as a manual run's does (after_create hooks still
+            # run only for a delivery step: they need its step and workspace)
+            if repo.workspace.copy:
+                await self._copy_for_manual_run(task.id, repo, path, fresh)
+            # end 059 agents unblock
         else:
             path, branch = root / repo.alias / task.id, ""
             if not path.exists():
@@ -945,6 +1156,161 @@ class RunManager:
     # end 031 Task 6
 
     def _spec(self, run: Run, *, resuming: bool = False) -> RunSpec:
+        spec = self._spec_of(run, resuming=resuming)
+        # 047 Task 2: a jam run is locked down whatever its persona row says
+        if self._jam_of(run.task_id) is not None:
+            spec = dataclasses.replace(
+                spec, tools=HELPER_TOOLS, helper=True, gh=None, gh_fallback=False,
+                mcp_pins=None, allow_mcp=False, connectors=(),
+                connector_read_tools=(), full_access=False, routine_tool=False,
+                helper_tool=False, plugins=(), skills=(),
+            )  # fmt: skip
+        # end 047 Task 2
+        # 049 Task 9: the scope's MCP installs (Claude only; the runtime
+        # verifies each against its pin at open)
+        scope = self._installed_scope(run, spec)
+        if scope is not None and spec.runtime == "claude":
+            spec = self._with_installed(spec, scope)
+        # end 049 Task 9
+        # 042 Task 2: builders and planners get the code graph, through the
+        # same loader as the installs above (addendum A3, A5)
+        if self._code_graph_for(run, spec):
+            spec = self._with_code_graph(spec)
+        # end 042 Task 2
+        return spec
+
+    # 042 Task 2
+    def _code_graph_for(self, run: Run, spec: RunSpec) -> bool:
+        """A Claude builder or planner of a graph-mode repo with a worktree:
+        a plan or build run (persona role and step, the connectors' rule),
+        or a composed build or read agent. Never a helper, jam, Scout,
+        reviewer, research agent or Codex run."""
+        from switchboard.core import code_graph
+
+        if spec.runtime != "claude" or not spec.repo_alias or spec.helper:
+            return False
+        if str(spec.cwd) in ("", "."):
+            return False
+        repo = next((r for r in self.config.repos if r.alias == spec.repo_alias), None)
+        if repo is None or not code_graph.repo_on(self.config, repo):
+            return False
+        if spec.compose is not None:
+            return spec.compose.capability in ("build", "read")
+        if self._jam_of(run.task_id) is not None:
+            return False
+        snap = self._snapshot(run)
+        if snap.persona_id in persona_store.scout_persona_ids(self.core):
+            return False
+        return self._connector_role(run, snap)
+
+    def _with_code_graph(self, spec: RunSpec) -> RunSpec:
+        from switchboard.core import code_graph, mcp_installs
+
+        assert spec.repo_alias is not None
+        loaded = mcp_installs.Loaded(
+            server=code_graph.server_def(self.config.settings.code_graph),
+            read_only=frozenset(code_graph.GRAPH_TOOLS),
+            install_id=code_graph.SERVER,
+        )
+        graph_pins = code_graph.pin_set(self.core, self.config, spec.repo_alias)
+        had = spec.installed_pins
+        pins = mcp_pins.PinSet(
+            repo=had.repo if had is not None else graph_pins.repo,
+            runtime="claude",
+            pins=(*(had.pins if had is not None else ()), *graph_pins.pins),
+            roots=graph_pins.roots,
+        )
+        return dataclasses.replace(
+            spec, installed_mcp=(*spec.installed_mcp, loaded),
+            installed_pins=pins, code_graph=spec.cwd,
+        )  # fmt: skip
+
+    async def code_graph_fresh(self, run_id: str, wait: float = GRAPH_WAIT_S) -> str:
+        """RuntimeCallbacks: the run's graph made current (code_graph.ensure
+        in a thread, one build per worktree at a time); waits at most `wait`
+        seconds ("building" then: the build goes on). Never raises."""
+        import time
+
+        from switchboard.core import code_graph, knobs
+
+        try:
+            run = self.core.get_run(run_id)
+            if not run.worktree:
+                return "none"
+            task = self.core.get_task(run.task_id)
+            repo = self.config.repo(task.repo)
+            wt = Path(run.worktree)
+            s = self.config.settings
+            builds = self.__dict__.setdefault("_graph_builds", {})
+            last = self.__dict__.setdefault("_graph_last", {})
+            job = builds.get(str(wt))
+            if job is None or job.done():
+                job = asyncio.ensure_future(
+                    asyncio.to_thread(
+                        code_graph.ensure, repo.path, wt, s.code_graph,
+                        s.db_path.parent / "code-graph", last=last,
+                        now=time.monotonic(),
+                        debounce_s=knobs.value(
+                            self.core, s, "code_graph.rebuild_debounce_s"
+                        ),
+                    )
+                )  # fmt: skip
+                builds[str(wt)] = job
+            return await asyncio.wait_for(asyncio.shield(job), wait)
+        except TimeoutError:
+            return "building"
+        except Exception:
+            log.exception("code graph refresh of %s failed", run_id)
+            return "failed"
+
+    # end 042 Task 2
+
+    # 049 Task 9 (spec §3): which installs a run loads. A jam run: its
+    # repo's `@jam:` installs; a build-capability run that is no helper and
+    # no composed agent: `@builders:`. Never review, plan, Scout or helpers.
+    def _installed_scope(self, run: Run, spec: RunSpec) -> str | None:
+        from switchboard.core import mcp_installs
+
+        if not spec.repo_alias:
+            return None
+        if self._jam_of(run.task_id) is not None:
+            return mcp_installs.scope_key("jam", spec.repo_alias)
+        if spec.capability == "build" and not spec.helper and spec.compose is None:
+            return mcp_installs.scope_key("builders", spec.repo_alias)
+        return None
+
+    def _with_installed(self, spec: RunSpec, scope: str) -> RunSpec:
+        from switchboard.core import mcp_installs
+
+        rows = mcp_installs.active(self.core, scope)
+        if not rows:
+            return spec
+        loaded = tuple(
+            mcp_installs.Loaded(
+                server=mcp_installs.server_def(self.config, r),
+                read_only=frozenset(
+                    t["name"] for t in r.tools or () if t.get("read_only")
+                ),
+                install_id=r.id,
+            )
+            for r in rows
+        )
+        pins = mcp_pins.pin_set(self.core, self.config, scope, "claude")
+        return dataclasses.replace(spec, installed_mcp=loaded, installed_pins=pins)
+
+    def _installed_note(self, run: Run, spec: RunSpec) -> None:
+        """A Codex run in a scope with installs: one run note (D4)."""
+        from switchboard.core import mcp_installs
+
+        if spec.runtime == "claude":
+            return
+        scope = self._installed_scope(run, spec)
+        if scope is not None and mcp_installs.active(self.core, scope):
+            self.core.record_run_message(run.id, CODEX_INSTALLED_NOTE)
+
+    # end 049 Task 9
+
+    def _spec_of(self, run: Run, *, resuming: bool = False) -> RunSpec:
         task = self.core.get_task(run.task_id)
         # 031 Task 6: a composed child's spec comes from its ceiling only
         if (agent := self._compose_agent(task.id)) is not None:
@@ -966,6 +1332,12 @@ class RunManager:
         # P5a final (ruling R16): a Scout session runs on the capped model and
         # effort of `improve` and carries the SDK's hard budget.
         model = snap.model or self.config.settings.default_model(run.runtime)
+        # 056 Task 3: frugal gives a Claude helper the cheaper model
+        if helper and run.runtime == "claude":
+            from switchboard.core import spend
+
+            model = spend.model_for(self.core, model)
+        # end 056 Task 3
         effort, budget = snap.effort, None
         scout_run = snap.persona_id in persona_store.scout_persona_ids(self.core)
         if scout_run:
@@ -1122,6 +1494,7 @@ class RunManager:
         from switchboard.core import agent_gh
 
         spec = self._spec(run, resuming=resuming)
+        self._installed_note(run, spec)  # 049 Task 9
         if spec.gh is not None:
             self.core.record_event(
                 "run", run.id, agent_gh.ACCESS_EVENT, **spec.gh.event_data()
@@ -1358,7 +1731,12 @@ class RunManager:
                 elif (agent := self._compose_agent(run.task_id)) is not None:
                     from switchboard.compose.agents import prompt_for
 
-                    text = f"{prompt_for(self.core, agent)}\n\n{text}"
+                    push = self.agent_pushes(agent)  # agents push
+                    first = prompt_for(
+                        self.core, agent, push=push,
+                        notes=self._repo_agent_notes(agent),  # 063
+                    )  # fmt: skip
+                    text = f"{first}\n\n{text}"
                 # end 031 Task 6
                 else:
                     task = self.core.get_task(run.task_id)
@@ -1519,6 +1897,64 @@ class RunManager:
         self._compose_running(run.id)  # 031 Task 7
         await self._deliver(run, prompt, failure_prefix=failure_prefix, by_move=by_move)
 
+    # 050 Task 5 (spec §6 Resume): a stopped manual run continues in a new
+    # run of its task that resumes its session.
+    RESUME_STOPPED_PROMPT = "You were stopped; continue from where you were."
+    STOPPED_TAIL_MAX = 20 * 1024
+
+    def _stopped_fallback(self, task: Task, capability: str, old: Run) -> str:
+        """The fresh session's prompt: the task restated, the resume line,
+        and the stopped run's transcript tail fenced as data."""
+        from switchboard.core import agent_ask
+        from switchboard.workflow.prompting import fence
+
+        asked = agent_ask.Asked(
+            id=old.id, source="run", role="task", label=task.title,
+            task_id=task.id, repo=task.repo, worktree=old.worktree,
+        )  # fmt: skip
+        lines = agent_ask.tail(self.core, asked)
+        tail = agent_ask._cut("\n\n".join(lines), self.STOPPED_TAIL_MAX)
+        parts = [build_prompt(task, capability), self.RESUME_STOPPED_PROMPT]
+        if tail:
+            parts.append(
+                "The previous session could not be resumed. The newest part of "
+                "its transcript, oldest first:"
+            )
+            parts.append(fence("transcript_tail", tail))
+        return "\n\n".join(parts)
+
+    async def resume_stopped(self, run_id: str) -> Run | None:
+        """A new run of the stopped run's manual task that resumes its
+        session with RESUME_STOPPED_PROMPT (another account, or a session
+        the runtime refuses: a fresh one, `_stopped_fallback`). None: queued
+        for capacity. ValueError (Core's words) when it cannot: a closed
+        task, a run that is not stopped or has no session, a task with a
+        live run, or a task that is not a plain manual one."""
+        old = self.core.get_run(run_id)  # NotFound
+        task = self.core.get_task(old.task_id)
+        if task.status in ("done", "cancelled"):
+            raise ValueError("closed: use Start over")
+        if old.status != "stopped":
+            raise ValueError(f"run {run_id} is {old.status}, not stopped")
+        if not old.session_id:
+            raise ValueError(f"run {run_id} has no session to resume")
+        if task.workflow != "manual" or self._compose_agent(task.id) is not None:
+            raise ValueError("only a manual task's stopped run is resumed here")
+        if self._jam_of(task.id) is not None:
+            raise ValueError("a jam resumes with its next message")
+        live = [
+            r for r in self.core.list_runs(task_id=task.id)
+            if r.status not in ("done", "stopped", "failed")
+        ]  # fmt: skip
+        if live:
+            raise ValueError("the task has a live run")
+        return await self.start_task(
+            task.id, runtime=old.runtime, prompt=self.RESUME_STOPPED_PROMPT,
+            resume_from=old,
+        )  # fmt: skip
+
+    # end 050 Task 5
+
     RESTART_PROMPT = (
         "The daemon restarted and your previous turn was interrupted. "
         "Check the state of the worktree and continue the task."
@@ -1573,9 +2009,12 @@ class RunManager:
         role: str | None = None,
         prompt: str | None = None,
         account: str | None = None,  # P1 Task 7
+        resume_from: Run | None = None,  # 050 Task 5: resume_stopped
     ) -> Run | None:
         """Start a run now, or queue the task and return None (no capacity).
-        `account` (P1 Task 7): run only on that account, never another."""
+        `account` (P1 Task 7): run only on that account, never another.
+        `resume_from` (050 Task 5): a stopped run of this task whose session
+        the new run resumes (see `resume_stopped`)."""
         # M4 Task 8: a task its delivery workflow drives starts only through
         # its steps; refused before any claim, worktree or run.
         guard = self.workflow_guard
@@ -1595,6 +2034,7 @@ class RunManager:
             role=role,
             prompt=prompt,
             account=account,  # P1 Task 7
+            resume_from=resume_from,  # 050 Task 5
         )
         return out if isinstance(out, Run) else None
 
@@ -1685,10 +2125,18 @@ class RunManager:
         prompt: str | None = None,
         launch: StepLaunch | None = None,  # M4 Task 8
         account: str | None = None,  # P1 Task 7: pin the run to this account
+        resume_from: Run | None = None,  # 050 Task 5
     ) -> Run | _Waiting:
         task = self.core.get_task(task_id)
         # 031 Task 6: a composed agent (never a step)
         agent = self._compose_agent(task_id) if launch is None else None
+        # 038: a queued review whose runtime is out moves to Claude first
+        if agent is not None and account is None and resume_from is None:
+            agent = self._review_fallback(agent)
+        # end 038
+        # 047 Task 2: a jam's task (never a step or a composed agent)
+        jam = self._jam_of(task_id) if launch is None and agent is None else None
+        # end 047 Task 2
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -1751,6 +2199,13 @@ class RunManager:
                 if launch is not None
                 else snap.preferred_accounts
             )
+            # 047 Task 3: a jam goes back to the account that holds its session
+            if jam is not None and (prev := self._jam_previous(task_id)) is not None:
+                preferred = (prev.account, *preferred)
+            # end 047 Task 3
+            # 050 Task 5: a resumed stop goes back to its session's account
+            if resume_from is not None and resume_from.account:
+                preferred = (resume_from.account, *preferred)
             excluded = launch.exclude_accounts if launch is not None else ()
             # P1 Task 7: a pinned start excludes every other account
             if account is not None:
@@ -1769,6 +2224,14 @@ class RunManager:
                 if fallback and launch is not None
                 else frozenset()
             )
+            # 038 D4: an unpinned review prefers an account no build used
+            if agent is not None and agent.capability == "review" and not excluded:
+                from switchboard.compose import review_fallback
+
+                avoid = frozenset(
+                    review_fallback.author_accounts(self.core, agent.task_id)
+                )
+            # end 038
             choice = capacity.choose_account(
                 self.core,
                 runtimes,
@@ -1785,7 +2248,13 @@ class RunManager:
             account = selection.alias
             full = not self.global_slot_free()  # gate: the shared slot rule
             if account is None or full:
-                self._record_no_capacity(task_id, runtime, selection, not full)
+                wrote = self._record_no_capacity(
+                    task_id, runtime, selection, not full
+                )
+                # 038 D7: one plain line per distinct wait of a review
+                if wrote and agent is not None and agent.capability == "review":
+                    self._review_wait_line(agent, selection)
+                # end 038
                 self.core.release_workspace(task_id, run_id=None, reason="no capacity")
                 # P2c Task 3: a helper child is never queued (the tick retries)
                 helper = launch is not None and launch.helper
@@ -1793,6 +2262,27 @@ class RunManager:
                     self.core.queue_task(task_id)
                 # A full daemon outranks a missing account: nothing can start.
                 return _Waiting(runtime, "slot" if full else "account")
+            # 052 Task 3: crew's gate (drain, stop-all, the lane's WIP) once
+            # the account is known, before any worktree or run; fail closed.
+            crew_role = None
+            if self.crew is not None:
+                from switchboard.core.crew_link import CrewRefused, role_of
+
+                crew_role = role_of(
+                    agent.capability if agent is not None else snap.capability
+                )
+                if (refusal := await self.crew.check(crew_role, account)) is not None:
+                    raise CrewRefused(refusal.text, hold_all=refusal.hold_all)
+            # end 052 Task 3
+            # 056 Task 4: a spend cap Core holds itself (crew off or refusing
+            # the drain) holds starts the way a drain does
+            from switchboard.core import spend_watch
+
+            if (held_text := spend_watch.hold_text(self.core)) is not None:
+                from switchboard.core.crew_link import CrewRefused
+
+                raise CrewRefused(held_text, hold_all=True)
+            # end 056 Task 4
             # fullaccess accounts: another runtime runs with its own defaults
             fell = None
             if choice.runtime != runtime or (account in avoid):
@@ -1836,12 +2326,16 @@ class RunManager:
             # ensure_worktree, never repointing the task's worktree).
             if launch is not None:
                 path, branch = launch.workspace, launch.branch or ""
-            # 031 Task 6: no copy-list, no port lease
+            # 031 Task 6: no port lease (059: a build agent gets the copy-list)
             elif agent is not None:
                 path, branch = await self._agent_workspace(
                     task, agent, repo, git_config
                 )
             # end 031 Task 6
+            # 047 Task 2: a detached checkout at the jam's commit
+            elif jam is not None:
+                path, branch = await self._jam_workspace(task, jam, repo, git_config)
+            # end 047 Task 2
             else:
                 # P1 Task 3: a manual run's new worktree gets the operator's
                 # copy-list (a delivery's build worktree gets it in
@@ -1869,28 +2363,44 @@ class RunManager:
             if (
                 launch is None
                 and agent is None  # 031 Task 6
+                and jam is None  # 047 Task 2: a jam writes no plan file
                 and task.mode == "plan"
                 and task.workflow == "manual"
                 and snap.capability == "read_only"
             ):
                 eff = agent_setup.with_plan_docs(eff)
             # end Plan docs PR
-            run = self.core.create_run(
-                task.id,
-                runtime,
-                role,
-                account,
-                str(path),
-                branch,
-                bind_reservation=True,
-                persona_json=snap.to_json(),
-                setup_json=eff.to_json(),
-                step_id=launch.step_id if launch is not None else None,  # M4 Task 8
-                # P3 Task 8: the prompt labels on the run's first event.
-                prompt_digest=evals_digests.prompt_files_digest(),
-                persona_digest=evals_digests.persona_digest(snap.to_json()),
-                # end P3 Task 8
-            )
+            # 052 Task 3: the run's crew session (and its issue's claim)
+            crew_session = None
+            if self.crew is not None and crew_role is not None:
+                crew_session = await self.crew.join_and_claim(
+                    task, crew_role, account, branch or None, repo.github, gate=False
+                )
+            try:
+                run = self.core.create_run(
+                    task.id,
+                    runtime,
+                    role,
+                    account,
+                    str(path),
+                    branch,
+                    bind_reservation=True,
+                    persona_json=snap.to_json(),
+                    setup_json=eff.to_json(),
+                    # M4 Task 8
+                    step_id=launch.step_id if launch is not None else None,
+                    # P3 Task 8: the prompt labels on the run's first event.
+                    prompt_digest=evals_digests.prompt_files_digest(),
+                    persona_digest=evals_digests.persona_digest(snap.to_json()),
+                    # end P3 Task 8
+                )
+            except BaseException:
+                if crew_session is not None and self.crew is not None:
+                    await self.crew.abort_join(crew_session)
+                raise
+            if crew_session is not None and self.crew is not None:
+                self.crew.record_join(run.id, crew_session, str(crew_role), account)
+            # end 052 Task 3
         except BaseException:
             # Unbound claims only: a bound reservation belongs to its run.
             self.core.release_workspace(task_id, run_id=None, reason="start aborted")
@@ -1947,8 +2457,33 @@ class RunManager:
         if agent is not None:
             from switchboard.compose.agents import prompt_for
 
-            text = core_text = prompt_for(self.core, agent)
+            text = core_text = prompt_for(
+                self.core, agent, push=self.agent_pushes(agent),  # agents push
+                notes=self._repo_agent_notes(agent),  # 063
+            )
+            # 030: the first run after a context hand-off gets its text
+            if (handoff := self._pending_handoff(task.id, run.id)) is not None:
+                text = f"{text}\n\n{handoff}"
+            # end 030
         # end 031 Task 6
+        # 047 Task 2: Core's jam prompt with what no run got yet (plan D3)
+        jam_pending: list[Any] = []
+        if jam is not None and prompt is None:
+            text, jam_resume, jam_pending = self._jam_open(jam, run)
+            core_text = text
+            if jam_resume is not None:  # operator 2026-11-03: the stored session
+                resume = jam_resume
+                self.core.set_session(run.id, jam_resume)
+        # end 047 Task 2
+        # 050 Task 5: the stopped run's session, when this run landed on its
+        # account and runtime; else a fresh session told what it had done
+        if resume_from is not None and resume_from.session_id:
+            if resume_from.account == account and resume_from.runtime == runtime:
+                resume = resume_from.session_id
+                self.core.set_session(run.id, resume)
+            else:
+                text = self._stopped_fallback(task, snap.capability, resume_from)
+        # end 050 Task 5
         if launch is not None:
             text = launch.prompt
             if launch.resume_session and account == launch.resume_account:
@@ -2011,7 +2546,35 @@ class RunManager:
                     source=skip_permissions_source(self.config, task.repo),
                 )  # fmt: skip
             # end skip permissions
-            if resume:
+            if resume and jam is not None:
+                # 047 Task 3: a session that cannot be resumed continues in a
+                # fresh one, seeded from what is stored (nothing is lost)
+                try:
+                    await self.runtimes[runtime].resume(spec, text)
+                except RunRefused:
+                    raise
+                except Exception:
+                    log.warning("jam run %s could not resume; fresh session", run.id)
+                    text = self._jam_fresh(jam, run.id, jam_pending, continued=True)
+                    self._jam_clear_session(run.id)
+                    spec = self._open_spec(self.core.get_run(run.id))
+                    await self.runtimes[runtime].start(spec, text)
+                # end 047 Task 3
+            elif resume and resume_from is not None:
+                # 050 Task 5: a session that cannot be resumed continues in a
+                # fresh one, the prompt restated with the old transcript tail
+                try:
+                    await self.runtimes[runtime].resume(spec, text)
+                except RunRefused:
+                    raise
+                except Exception:
+                    log.warning("run %s could not resume; fresh session", run.id)
+                    text = self._stopped_fallback(task, snap.capability, resume_from)
+                    self._jam_clear_session(run.id)
+                    spec = self._open_spec(self.core.get_run(run.id))
+                    await self.runtimes[runtime].start(spec, text)
+                # end 050 Task 5
+            elif resume:
                 await self.runtimes[runtime].resume(spec, text)
             else:
                 await self.runtimes[runtime].start(spec, text)
@@ -2068,7 +2631,7 @@ class RunManager:
 
     def _record_no_capacity(
         self, task_id: str, provider: str, selection: capacity.Selection, slot: bool
-    ) -> None:
+    ) -> bool:
         """One `task.no_capacity` event per distinct wait (M3c Task 5): the
         pump retries every tick, so an unchanged (reasons, global_slot) since
         the task's last wait is not written again. A wait after the task's
@@ -2089,7 +2652,7 @@ class RunManager:
             old = json.loads(last["data_json"])
             same = old.get("reasons") == reasons and old.get("global_slot") == slot
             if same and (started is None or started < last["id"]):
-                return
+                return False
         self.core.record_event(
             "task",
             task_id,
@@ -2098,6 +2661,41 @@ class RunManager:
             reasons=reasons,
             global_slot=slot,
         )
+        return True  # 038: written (a new wait)
+
+    # 038 (spec 2026-11-04-038)
+    def _review_fallback(self, agent: Any) -> Any:
+        """The composed agent, moved to Claude first when it is a queued
+        review whose runtime's accounts are out (compose/review_fallback)."""
+        from switchboard.compose import records as compose_records
+        from switchboard.compose import review_fallback
+
+        if agent.capability != "review":
+            return agent
+        if self.unavailable_reason(review_fallback.FALLBACK):
+            return agent
+        route = review_fallback.decide(
+            self.core, self.config, agent, now=self.core.clock()
+        )
+        if not route.move:
+            return agent
+        with self.core.tx():
+            review_fallback.apply_tx(self.core, self.config, agent, route)
+        log.info("review %s moves to claude: %s", agent.agent_id, route.cause)
+        return compose_records.agent(self.core, agent.agent_id)
+
+    def _review_wait_line(self, agent: Any, selection: capacity.Selection) -> None:
+        from switchboard.compose import notebook as compose_notebook
+        from switchboard.compose import review_fallback
+
+        try:
+            line = review_fallback.wait_line(self.core, self.config, agent, selection)
+            with self.core.tx():
+                compose_notebook.core_line_tx(self.core, agent.task_id, line)
+        except Exception:
+            log.exception("the wait line of review %s was not written", agent.agent_id)
+
+    # end 038
 
     def unavailable_reason(self, runtime: str) -> str | None:
         """Why tasks for `runtime` can never start with this config, or None."""
@@ -2162,7 +2760,26 @@ class RunManager:
         waiting: set[str] = set()  # runtimes with no pickable account
         skipped: set[str] = set()  # M4 Task 8: guarded, nothing to start now
         async with self._pump_lock:
-            await self._send_held()  # 031 Task 6 fix: idle agents' turns first
+            # 052 Task 3: while stop-all is on, no held message restarts a turn
+            if self.crew is None or not self.crew.stop_all_on:
+                await self._send_held()  # 031 Task 6 fix: idle agents' turns first
+            # 052 Task 3: drain, stop-all or crew down hold the whole queue
+            # (nothing parked, nothing started); read once per pump.
+            if self.crew is not None and self.core.list_tasks(("queued",)):
+                held = await self.crew.check()
+                if held is not None and held.hold_all:
+                    log.info("queue held by crew: %s", held.text)
+                    return started
+            # end 052 Task 3
+            # 056 Task 4: a spend cap Core holds itself holds the queue too
+            from switchboard.core import spend_watch
+
+            if self.core.list_tasks(("queued",)) and (
+                spend_text := spend_watch.hold_text(self.core)
+            ):
+                log.info("queue held: %s", spend_text)
+                return started
+            # end 056 Task 4
             while (task := self._next_in_turn(waiting, skipped)) is not None:
                 # M4 Task 8: a task its delivery workflow drives starts its
                 # waiting step through the guard (never the default start
@@ -2207,10 +2824,20 @@ class RunManager:
                 # _start checks the runtime the persona resolves to and
                 # raises RuntimeUnavailable (parked below) when it can never
                 # run (no configured account, locked to another runtime).
+                from switchboard.core.crew_link import CrewRefused
+
                 try:
                     # final-fix 1: a queued backlog task keeps its pin
                     pinned = self._pinned_account(task.id)
                     out = await self._start(task.id, account=pinned)
+                # 052 Task 3: crew refused this start: the task stays queued
+                except CrewRefused as exc:
+                    if exc.hold_all:
+                        break
+                    log.info("queued task %s waits: %s", task.id, exc)
+                    skipped.add(task.id)
+                    continue
+                # end 052 Task 3
                 except (
                     worktrees.WorktreeError,
                     persona_resolve.PersonaMismatch,
@@ -2375,6 +3002,12 @@ class RunManager:
             run_id, "tool_use", tool_input, tool=tool[:100], tool_id=_tid(tool_id)
         )
         # end workspace Task 1
+        # CC8: a routed question in this turn is never nudged at its end
+        from switchboard.core import turn_nudge
+
+        if tool in turn_nudge.ROUTED_TOOLS:
+            turn_nudge.mark_asked(self, run_id)
+        # end CC8
         # repolish Task 9: TodoWrite's list is the run's plan; best effort.
         if tool == "TodoWrite":
             try:
@@ -2493,6 +3126,17 @@ class RunManager:
             except Exception:
                 log.exception("could not record the publish refusal of %s", run_id)
         # end 031 Task 5
+        # 042 Task 2: the run's code graph, for Spend (runs.code_graph)
+        if event_kind in GRAPH_EVENTS:
+            try:
+                with self.core.tx():
+                    self.core.conn.execute(
+                        "UPDATE runs SET code_graph = ? WHERE id = ?",
+                        (GRAPH_EVENTS[event_kind], run_id),
+                    )
+            except Exception:
+                log.exception("could not record the code graph of %s", run_id)
+        # end 042 Task 2
         # P1 Task 5: a Claude rate-limit event is also a usage reading.
         if event_kind == "run.runtime.rate_limit":
             try:
@@ -2686,9 +3330,251 @@ class RunManager:
 
     # end M4R Task 4
 
+    # 030: context hand-off before auto-compact (030 spec §5; plan decisions
+    # A1-A6: the old run stops `rotate:context` and the agent continues in a
+    # new run of its own child task, in a fresh session)
+    MAX_HANDOFFS = 5
+    HANDOFF_ASKED = "run.context_handoff_asked"
+    HANDOFF_RUN_EVENT = "run.context_handoff"
+    HANDOFF_TASK_EVENT = "context.handoff"
+    HANDOFF_STOP_REASON = "rotate:context"
+    HANDOFF_FAILED_WHY = "could not continue after a context hand-off"
+
+    def _handoff_agent(self, run_id: str) -> Any:
+        """The live composed build agent whose current run is `run_id`."""
+        from switchboard.compose import records as compose_records
+
+        agent = compose_records.agent_for_run(self.core, run_id)
+        if (
+            agent is None
+            or agent.capability != "build"
+            or agent.state in compose_records.ENDED_STATES
+            or agent.run_id != run_id
+        ):
+            return None
+        return agent
+
+    def _handoff_generation(self, agent_id: str) -> int:
+        """The hand-offs the agent made so far (its `context.handoff`
+        task events): the generation of its current run."""
+        row = self.core.conn.execute(
+            "SELECT COUNT(*) FROM events WHERE subject_type = 'task'"
+            " AND subject_id = ? AND kind = ?",
+            (agent_id, self.HANDOFF_TASK_EVENT),
+        ).fetchone()
+        return int(row[0])
+
+    def _handoff_asked(self, run_id: str) -> dict[str, Any] | None:
+        """The run's ask (one per run, so one per generation), or None."""
+        for event in self.core.events_for("run", run_id):
+            if event["kind"] == self.HANDOFF_ASKED:
+                return event
+        return None
+
+    def _pending_handoff(self, agent_id: str, run_id: str) -> str | None:
+        """The fresh-session text of the agent's latest hand-off when
+        `run_id` is the first run after it (no other run of the agent was
+        made after the handed-off one), else None."""
+        events = [
+            e for e in self.core.events_for("task", agent_id)
+            if e["kind"] == self.HANDOFF_TASK_EVENT
+        ]  # fmt: skip
+        if not events or not isinstance(events[-1].get("text"), str):
+            return None
+        row = self.core.conn.execute(
+            "SELECT id FROM runs WHERE task_id = ? AND id != ?"
+            " ORDER BY rowid DESC LIMIT 1",
+            (agent_id, run_id),
+        ).fetchone()
+        if row is None or row["id"] != events[-1].get("run_id"):
+            return None
+        return str(events[-1]["text"])
+
+    async def context_use(self, run_id: str, use: ContextUse) -> None:
+        """A runtime's context-use report (RuntimeCallbacks); never raises.
+        Past `compose.context_handoff_percent`, a live composed build
+        agent's running session is asked once to commit, write its resume
+        note and end its turn (spec §5.1)."""
+        from switchboard.workflow import checkpoint
+
+        try:
+            limit = knobs.value(  # 054 Task 2: crew may tune it
+                self.core, self.config.settings, "compose.context_handoff_percent"
+            )
+            if limit <= 0 or use.window_tokens <= 0 or use.used_tokens <= 0:
+                return
+            percent = use.percent
+            if percent < limit:
+                return
+            if (agent := self._handoff_agent(run_id)) is None:
+                return
+            run = self.core.get_run(run_id)
+            runtime = self.runtimes[run.runtime]
+            if run.status != "running" or not runtime.has_session(run_id):
+                return
+            if self._handoff_asked(run_id) is not None:
+                return
+            generation = self._handoff_generation(agent.agent_id)
+            if generation >= self.MAX_HANDOFFS:
+                return
+            # no await since the checks: one ask, even for parallel reports
+            self.core.record_event(
+                "run", run_id, self.HANDOFF_ASKED, generation=generation,
+                used_tokens=use.used_tokens, window_tokens=use.window_tokens,
+                percent=round(percent, 1),
+            )  # fmt: skip
+            try:
+                await runtime.send(run_id, checkpoint.handoff_ask(percent), "queue")
+            except Exception:
+                log.warning("the context hand-off ask to %s failed", run_id)
+        except Exception:
+            log.exception("the context use of run %s was not read", run_id)
+
+    def _handoff_note(self, run_id: str, summary: str) -> str | None:
+        """The turn's resume note when this turn ends a hand-off: the run
+        was asked, the summary holds the marker line, the agent is a live
+        build agent and no hand-off of the run runs or ran."""
+        from switchboard.workflow import checkpoint
+
+        try:
+            if run_id in self._handing_off or self._handoff_asked(run_id) is None:
+                return None
+            if self._handoff_agent(run_id) is None:
+                return None
+            if any(
+                e["kind"] == self.HANDOFF_RUN_EVENT
+                for e in self.core.events_for("run", run_id)
+            ):
+                return None
+            return checkpoint.resume_note(summary)
+        except Exception:
+            log.exception("the hand-off check of run %s failed", run_id)
+            return None
+
+    async def _read_diff(self, run: Run) -> Any:
+        """The run's worktree against its base (checkpoint.capture_diff, in
+        a thread). Unreadable: every part "could not read" and a
+        `run.checkpoint_unread` event, never an exception."""
+        from switchboard.workflow import checkpoint
+
+        try:
+            if not run.worktree:
+                raise worktrees.WorktreeError("the run has no worktree")
+            repo = self.config.repo(self.core.get_task(run.task_id).repo)
+            return await asyncio.to_thread(
+                checkpoint.capture_diff, repo, Path(run.worktree), None
+            )
+        except Exception as exc:
+            log.warning("checkpoint of run %s not read: %s", run.id, exc)
+            self.core.record_event(
+                "run", run.id, "run.checkpoint_unread", reason=str(exc)[:300]
+            )
+            return checkpoint.DiffFacts(
+                stat="",
+                status="",
+                diff="",
+                omitted_bytes=0,
+                changed_files=0,
+                unread=("base", "stat", "status", "diff"),
+            )
+
+    def _handoff_plan_path(self, agent: Any) -> str | None:
+        """The approved plan's path when the task's `plan_ref` names this
+        agent; None otherwise, and on any error."""
+        from switchboard.compose import approval
+        from switchboard.compose import records as compose_records
+
+        try:
+            c = compose_records.get(self.core, agent.task_id)
+            if not c.plan_ref:
+                return None
+            ref = approval.parse_ref(self.core, agent.task_id, c.plan_ref)
+            return ref.path if ref.agent_id == agent.agent_id else None
+        except Exception:
+            return None
+
+    async def _context_handoff(self, run_id: str, summary: str, note: str) -> None:
+        """The hand-off (a background task: `turn_finished` runs inside the
+        runtime's reader). Records it, stops the run (`by="core"`, reason
+        `rotate:context`), then starts the agent's next run, whose first
+        prompt is its own prompt and `handoff_checkpoint` (`_start`,
+        `_pending_handoff`). A stopped agent or run gets nothing; a next run
+        that cannot start ends the agent with a Core line. A live run that
+        cannot hand off now (moving, a question pending) goes idle with the
+        turn's summary, as a turn without the note does."""
+        from switchboard.compose import agents as compose_agents
+        from switchboard.compose import notebook
+        from switchboard.workflow import checkpoint
+
+        self._handing_off.add(run_id)
+        try:
+            run = self.core.get_run(run_id)
+            if self._handoff_agent(run_id) is None or run.status in (
+                "done", "stopped", "failed"
+            ):  # fmt: skip
+                return
+            facts = await self._read_diff(run)
+            # after the await: the agent may have been stopped meanwhile
+            run = self.core.get_run(run_id)
+            agent = self._handoff_agent(run_id)
+            if run.status in ("done", "stopped", "failed"):
+                return
+            if (
+                agent is None
+                or run_id in self._moving
+                or self.core.pending_question_for(run_id) is not None
+            ):
+                # still in _handing_off: turn_finished takes the idle path
+                await self.turn_finished(run_id, summary)
+                return
+            asked = self._handoff_asked(run_id) or {}
+            percent = asked.get("percent")
+            generation = self._handoff_generation(agent.agent_id)
+            text = checkpoint.handoff_checkpoint(
+                note=note, diff=facts, plan_path=self._handoff_plan_path(agent)
+            )
+            shown = f"{int(percent)}%" if isinstance(percent, int | float) else "its"
+            with self.core.tx():
+                self.core._event(
+                    "run", run_id, self.HANDOFF_RUN_EVENT, generation=generation,
+                    session_id=run.session_id, note_chars=len(note),
+                )  # fmt: skip
+                self.core._event(
+                    "task", agent.agent_id, self.HANDOFF_TASK_EVENT,
+                    run_id=run_id, generation=generation, percent=percent,
+                    text=text,
+                )  # fmt: skip
+                notebook.core_line_tx(
+                    self.core, agent.task_id,
+                    f"Agent {agent.agent_id} handed off to a fresh session at "
+                    f"{shown} context",
+                )  # fmt: skip
+            await self.stop(run_id, by="core", reason=self.HANDOFF_STOP_REASON)
+            try:
+                await self.start_task(
+                    agent.agent_id, runtime=run.runtime, account=agent.account
+                )
+            except Exception as exc:
+                log.warning("agent %s did not continue: %s", agent.agent_id, exc)
+                await compose_agents._end(
+                    self, self.core, self.config,
+                    compose_agents.records.agent(self.core, agent.agent_id),
+                    self.HANDOFF_FAILED_WHY,
+                )  # fmt: skip
+        except Exception:
+            log.exception("the context hand-off of run %s failed", run_id)
+        finally:
+            self._handing_off.discard(run_id)
+
+    # end 030
+
     async def question(
         self, run_id: str, kind: str, body: dict[str, Any]
     ) -> dict[str, Any]:
+        if kind == "decision":  # CC8: an AskUserQuestion is never nudged
+            from switchboard.core import turn_nudge
+
+            turn_nudge.mark_asked(self, run_id)
         # 031 Task 6 (F11): a composed agent never asks the operator
         agent = self._compose_agent(self.core.get_run(run_id).task_id)
         if agent is not None:
@@ -2769,6 +3655,15 @@ class RunManager:
             raise ValueError("request_agent needs a known kind and a brief")
         if not self._helper_allowed(self.core.get_run(run_id)):
             return HELPER_NOT_ALLOWED
+        # 052 Task 3: crew's drain and stop-all hold helpers too (fail closed)
+        if self.crew is not None and (refused := await self.crew.refusal()):
+            return f"No helper started: {refused}"
+        # 056 Task 4: so does a spend cap Core holds itself
+        from switchboard.core import spend_watch
+
+        if (spend_text := spend_watch.hold_text(self.core)) is not None:
+            return f"No helper started: {spend_text}"
+        # end 056 Task 4
         # P2c Task 7 fix round 1: the configured cap (the tool's schema holds
         # the fixed 4000 too; the smaller of the two wins)
         cap = self.config.settings.helpers.brief_cap_chars
@@ -2982,7 +3877,7 @@ class RunManager:
         ask the same question as a task start."""
         return capacity.has_global_slot(
             self.core,
-            self.config.settings.max_concurrent_runs
+            knobs.value(self.core, self.config.settings, "max_concurrent_runs")
             + self._lent_slots()
             + self._lent_waits(),
         )
@@ -3022,6 +3917,15 @@ class RunManager:
         self._helper_tasks.add(task)
         task.add_done_callback(self._helper_tasks.discard)
 
+    # 052 Task 3
+    async def crew_tick(self) -> None:
+        """The daemon tick: unsent crew stops, and a stop-all turned on
+        outside Switchboard (core/crew_link.CrewLink.sweep)."""
+        if self.crew is not None:
+            await self.crew.sweep(self)
+
+    # end 052 Task 3
+
     async def tick_helpers(self) -> None:
         """The daemon's tick: retry, time out (helpers/start.tick)."""
         from switchboard.helpers import start as helper_start
@@ -3033,6 +3937,24 @@ class RunManager:
     async def turn_finished(self, run_id: str, summary: str) -> None:
         if self._closed(run_id):
             return
+        # 030: a turn that ends a context hand-off is not idle (spec §5.2)
+        if (note := self._handoff_note(run_id, summary)) is not None:
+            self._handing_off.add(run_id)
+            self._spawn_helper(self._context_handoff(run_id, summary, note))
+            return
+        # end 030
+        # CC8: a build or plan turn that ends asking permission goes on once
+        from switchboard.core import turn_nudge
+
+        if await turn_nudge.maybe_nudge(self, run_id, summary):
+            return
+        # end CC8
+        # 029 D7: a builder's "tests pass" next to an admitted failure, once
+        from switchboard.compose import admission_check
+
+        if await admission_check.maybe_bounce_builder(self, run_id, summary):
+            return
+        # end 029
         self.core.set_run_status(run_id, "idle", summary=summary[:2000])
         # 031 Task 6: a composed agent's idle is its notebook's (B-R9, F15):
         # no plan notice and no run_idle wake; the queue goes on.
@@ -3049,6 +3971,18 @@ class RunManager:
             await self.pump_queue()
             return
         # end 031 Task 6
+        # 047 Task 3: a jam's idle is the operator's to read in the jam: no
+        # plan notice, no run_idle (the orchestrator never hears of a jam)
+        if self._jam_of(self.core.get_run(run_id).task_id) is not None:
+            # 047 Task 4: a draft asked for is this turn's answer
+            from switchboard.jams import distil as jam_distil
+
+            await jam_distil.on_turn(self, run_id, summary)
+            # end 047 Task 4
+            self._turn_finished_item(run_id)
+            await self.pump_queue()
+            return
+        # end 047 Task 3
         # P2c Task 3: a helper child's turn is its result (the whole text).
         from switchboard.helpers import start as helper_start
 
@@ -3112,6 +4046,15 @@ class RunManager:
             log.info("run %s failed (%s) while its stall stop ran", run_id, error_kind)
             return
         # end M4R Task 9
+        # 057 D3: the run waits for a limit's reset (or its session is being
+        # closed for that wait): a failure now is that close (the SDK's
+        # ClosedResourceError), never a crash to retry on the limited account
+        from switchboard.core import run_recovery
+
+        if run_id in self._limit_closing or run_recovery.waiting(self, run_id):
+            log.info("run %s waits for a limit reset; %s ignored", run_id, error_kind)
+            return
+        # end 057 D3
         limit: cooldowns.Limit | None = None
         until: datetime | None = None
         kind: str | None = None
@@ -3163,6 +4106,8 @@ class RunManager:
         # A failed session is dead or hung; retry reopens it by session_id.
         await self.runtimes[run.runtime].close(run_id)
         self.core.set_run_status(run_id, "failed", error_kind=error_kind)
+        if self.crew is not None:  # 052 Task 3: the failure's crew stop
+            await self.crew.stopped(run_id)
         if (pending := self.core.pending_question_for(run_id)) is not None:
             self.core.cancel_question(pending.id)
             waiter = self._waiters.get(pending.id)
@@ -3276,7 +4221,16 @@ class RunManager:
                 return
             with self.core.tx():
                 compose_records.set_agent_state_tx(self.core, agent.agent_id, "waiting")
-            if self.compose_waker is not None:
+            # 057 D3: quiet by default: a notebook line, read at the next real
+            # wake; Core resumes it at the reset (run_recovery.tick)
+            quiet = self.config.settings.compose.limit_quiet
+            if self.compose_waker is not None and quiet:
+                self.compose_waker.quiet(
+                    agent.task_id,
+                    f"Agent {agent.agent_id} hit its account's usage limit: Core"
+                    " resumes it when the limit resets (no wake)",
+                )
+            elif self.compose_waker is not None:
                 self.compose_waker.invariant(
                     agent.task_id, "compose.agent_waiting",
                     f"Agent {agent.agent_id} hit its account's usage limit and could "
@@ -3943,26 +4897,7 @@ class RunManager:
         `run.checkpoint_unread` event, never a failed restart."""
         from switchboard.workflow import checkpoint
 
-        try:
-            if not run.worktree:
-                raise worktrees.WorktreeError("the run has no worktree")
-            repo = self.config.repo(self.core.get_task(run.task_id).repo)
-            facts = await asyncio.to_thread(
-                checkpoint.capture_diff, repo, Path(run.worktree), None
-            )
-        except Exception as exc:
-            log.warning("checkpoint of run %s not read: %s", run.id, exc)
-            self.core.record_event(
-                "run", run.id, "run.checkpoint_unread", reason=str(exc)[:300]
-            )
-            facts = checkpoint.DiffFacts(
-                stat="",
-                status="",
-                diff="",
-                omitted_bytes=0,
-                changed_files=0,
-                unread=("base", "stat", "status", "diff"),
-            )
+        facts = await self._read_diff(run)  # 030: factored out
         prev = checkpoint.previous_session(self.core, run.id)
         return checkpoint.manual_checkpoint(
             cause=cause,
@@ -4554,6 +5489,15 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             raise RunClosed(run_id)
+        # 052 Task 3: under stop-all only the operator's own words reach a run
+        if self.crew is not None and self.crew.stop_all_on and source != "operator":
+            from switchboard.core.crew_link import StopAllOn
+
+            raise StopAllOn(
+                f"{run_id} (stop-all is on: only the operator's own messages "
+                "reach a run until it is lifted)"
+            )
+        # end 052 Task 3
         # 031 Task 6 fix: a composed agent's idle run starts no turn past a
         # run slot or its account's max_runs: what was sent waits (B-R24)
         if run.status == "idle" and self._held_for_room(run, text, mode, source):
@@ -4584,12 +5528,16 @@ class RunManager:
         run_id: str,
         *,
         reason: str | None = None,  # M4 Task 8 (w1b I4b)
+        by: str = "core",  # 050 Task 1: operator | orchestrator | core
     ) -> Run:
         """Stop the run. Notifies `run_stopped` with `{"run_id"}`, plus
         `{"reason": reason}` when given: close_task passes
         STOP_REASON_CLOSE ("close"), and the delivery engine must not treat
         such a stop as the operator stopping the step (the task is closing;
-        `after_close` follows)."""
+        `after_close` follows).
+        050 Task 1 (spec §5, D11): the stop's `run.status` event records `by`
+        (who stopped it) and the `reason` when given; a caller that passes
+        no `by` is Core's own stop."""
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             return run
@@ -4600,7 +5548,12 @@ class RunManager:
                 waiter.cancel()
         # Mark stopped before close() yields, so a parallel question queued on
         # the per-run lock sees a closed run instead of raising an orphan.
-        stopped = self.core.set_run_status(run_id, "stopped")
+        # 050 Task 1: who stopped it, and why when given
+        why: dict[str, Any] = {"by": by}
+        if reason is not None:
+            why["reason"] = reason
+        stopped = self.core.set_run_status(run_id, "stopped", **why)
+        # end 050 Task 1
         await self.runtimes[run.runtime].close(run_id)
         # M4 Task 8: the delivery engine fails the step of a stopped step run.
         stopped_data: dict[str, Any] = {"run_id": run_id}
@@ -4617,10 +5570,16 @@ class RunManager:
         except Exception:
             log.exception("ending the helpers of run %s failed", run_id)
         # end P2c Task 3
+        if self.crew is not None:  # 052 Task 3: the reason-coded crew stop
+            await self.crew.stopped(run_id)
         return stopped
 
     async def close_task(
-        self, task_id: str, status: Literal["done", "cancelled"]
+        self,
+        task_id: str,
+        status: Literal["done", "cancelled"],
+        *,
+        by: str = "core",  # 050 Task 1: recorded on each run it stops
     ) -> Task:
         """Close the task: stop its open runs, release its worktree, set the
         status, then (a workflow task) `after_close`.
@@ -4643,7 +5602,7 @@ class RunManager:
         # end M4 Task 8
         for run in self.core.list_runs(task_id=task_id):
             if run.status not in ("done", "stopped", "failed"):
-                await self.stop(run.id, reason=STOP_REASON_CLOSE)  # M4 Task 8
+                await self.stop(run.id, reason=STOP_REASON_CLOSE, by=by)  # M4 Task 8
         # 031 Task 6: a research agent's scratch cwd is no worktree
         agent = self._compose_agent(task_id)
         if agent is not None and agent.capability == "research":

@@ -1,0 +1,23 @@
+{
+  "worlds": {
+    "start_over_composed": [
+      {
+        "new_branch": true,
+        "old_status": "cancelled",
+        "plan_kept": true,
+        "step": "1 a new task on a new branch, the plan kept and approved",
+        "title": "Add login (attempt 2)"
+      },
+      {
+        "comment_links_new": true,
+        "pr_state": "CLOSED",
+        "step": "2 the old PR closed with the comment"
+      },
+      {
+        "new_links_old": true,
+        "old_links_new": true,
+        "step": "3 both cards link each other"
+      }
+    ]
+  }
+}

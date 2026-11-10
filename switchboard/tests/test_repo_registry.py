@@ -232,8 +232,11 @@ async def test_add_clones_registers_and_the_daemon_config_sees_it(
             "path": str(tmp_path / "repos" / "app"),
             "default_branch": "main",
             "github": "octo/app",  # M4 Task 12: the slug that was cloned
+            "code_graph": True,  # 042 Task 1: graph mode, set by Core
         }
     ]
+    exclude = (tmp_path / "repos" / "app" / ".git" / "info" / "exclude").read_text()
+    assert "graphify-out/" in exclude.splitlines()  # 042 Task 1
     assert config.repo("app").github == "octo/app"  # M4 Task 12
     assert [k for k, _ in events(core)] == ["repo.clone_started", "repo.added"]
     # Nothing but the clone in repos_root: no staging dir left behind.

@@ -175,6 +175,7 @@ export type ConnectorRow = Schemas["ConnectorRowOut"];
 export type ConnectorApprovals = Schemas["ConnectorApprovalsOut"];
 export type ConnectorApproval = Schemas["ConnectorApprovalOut"];
 // end Connectors Task 8
+export type McpInstall = Schemas["McpInstallOut"]; // 049 Task 10
 // end Pair Task 24
 // Pair Task 23
 export type WorktreeRow = Schemas["WorktreeRowOut"];
@@ -184,3 +185,23 @@ export type Feed = Schemas["FeedOut"];
 export type FeedThread = Schemas["FeedThreadOut"];
 export type FeedEntry = Schemas["FeedEntryOut"];
 // end Pair Task 21
+// workspace Task 5: the workspace tree (sb/web/workspace_api.py)
+export type WorkspaceTree = Schemas["WorkspaceTreeOut"];
+export type TreeRepo = Schemas["TreeRepoOut"];
+export type TreeWorktree = Schemas["TreeWorktreeOut"];
+export type TreeSession = Schemas["SessionOut"];
+// end workspace Task 5
+// workspace Task 6: a run's transcript (sb/web/transcript_api.py)
+export type TranscriptEntry = Schemas["TranscriptEntryOut"];
+export type TranscriptPage = Schemas["TranscriptPage"];
+// end workspace Task 6
+// workspace Task 7: Take over and Hand back (sb/web/workspace_api.py)
+export type Control = Schemas["ControlOut"];
+// end workspace Task 7
+// workspace Task 8: the worktree panel (sb/web/worktree_detail_api.py)
+export type WorktreeDetail = Schemas["WorktreeDetailOut"];
+export type WorktreeFileDiff = Schemas["FileDiffOut"];
+// end workspace Task 8
+// workspace Task 9: a file's window (sb/web/worktree_detail_api.py)
+export type FileView = Schemas["FileViewOut"];
+// end workspace Task 9

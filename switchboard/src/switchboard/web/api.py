@@ -41,13 +41,16 @@ from switchboard.core.snapshot import OPEN_RUN_STATUSES
 from switchboard.inbox import needs_you_count  # repolish Task 14
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
 from switchboard.steps import mark_failed_tools, step_dict  # repolish Task 8
-from switchboard.web import executor_api as xapi  # M5 Task 9
-from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import (
+    admin_api,  # 060 self-restart
+    agents_api,  # 048 Task 3
     helpers_api,  # P2c Task 7
     linear_api,  # M4L Task 11
+    situation_api,  # 050 Task 2
     transcript_api,  # workspace Task 2
 )
+from switchboard.web import executor_api as xapi  # M5 Task 9
+from switchboard.web import health_api as hapi  # M4R Task 13
 from switchboard.web import stack_api as sapi  # M4b Task 12
 from switchboard.web import workflow_api as wapi  # M4 Task 17
 from switchboard.web.attachments_api import attachment_out  # attachments Task 2
@@ -89,6 +92,7 @@ from switchboard.web.models import (
 )
 from switchboard.web.personas_api import error_item, persona_router, setup_out
 from switchboard.web.plans_api import docs_pr_of  # Plan docs PR
+from switchboard.web.prwatch_api import pr_stack_out  # stacked PRs Task 5
 from switchboard.web.prwatch_api import watch_line as prwatch_line  # P2 Task 4
 from switchboard.web.stream import EventStreams
 from switchboard.web.task_stage import task_out  # P2e Task 3
@@ -145,6 +149,9 @@ class ChatBody(BaseModel):
     # attachments Task 2: staged uploads this message sends (the text may
     # then be empty).
     attachment_ids: list[str] = Field(default=[], max_length=MAX_PER_MESSAGE)
+    # 051 Task 3: the session on screen (default: the current one); a
+    # different one is made current first (spec §4).
+    session: str | None = Field(default=None, max_length=64)
 
 
 class ReorderBody(BaseModel):
@@ -200,7 +207,8 @@ def api_router(
     manager: RunManager,
     *,
     # attachments Task 2: (text, attachment ids); ValueError: refused ids.
-    chat: Callable[[str, list[str]], Awaitable[None]] | None = None,
+    # 051 Task 3: chat(text, attachment_ids, session=None)
+    chat: Callable[..., Awaitable[None]] | None = None,
     streams: EventStreams | None = None,
     # workspace Task 2: the per-run transcript streams' own pool (16 slots
     # when None)
@@ -222,6 +230,10 @@ def api_router(
     # `app.state.linear`), None or returning None: Linear is off.
     linear: Callable[[], Any] | None = None,
     # end M4L Task 11
+    # 048 Task 4: the Ask model boundary per request (the daemon's
+    # `app.state.ask_client`; tests: a fake); None or None returned: a
+    # ModelClient on this daemon's config.
+    ask_client: Callable[[], Any] | None = None,
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
     when the orchestrator is off. The only locks are the Tailscale header and
@@ -282,6 +294,9 @@ def api_router(
         return response
 
     transcript_api.add_routes(router, core, run_live, found)  # workspace Task 2
+    agents_api.add_routes(router, manager, run_live, found, ask_client)  # 048
+    situation_api.add_routes(router, manager, found)  # 050 Task 2
+    admin_api.add_routes(router, manager)  # 060 self-restart
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:
@@ -474,6 +489,7 @@ def api_router(
                 delivery=wapi.delivery_out(core, engine, wf),
                 linear=linear_api.link_out(core, task_id),  # M4L Task 11
                 pr_watch=prwatch_line(core, task_id),  # P2 Task 4
+                pr_stack=pr_stack_out(core, task_id),  # stacked PRs Task 5
                 github_issue=github_link(core, task_id),  # P2b Task 9
                 **helpers_api.detail_extras(core, task_id),  # P2c Task 7
             )
@@ -523,7 +539,7 @@ def api_router(
         found(core.get_task, task_id)
         # M4 Task 8: refused while a publication operation is attempted.
         try:
-            closed = await manager.close_task(task_id, body.status)
+            closed = await manager.close_task(task_id, body.status, by="operator")
         except PublicationInProgress as exc:
             raise HTTPException(409, str(exc)) from exc
         # end M4 Task 8
@@ -656,6 +672,25 @@ def api_router(
     @router.post("/runs/{run_id}/send")
     async def send(run_id: str, body: SendBody) -> SentOut:
         found(core.get_run, run_id)
+        # workspace Task 7: a composed agent's current run goes through
+        # compose_agents.message (an ended agent is refused, an opening run
+        # holds it), as the operator's own message
+        from switchboard.compose import agents as compose_agents
+        from switchboard.compose import records as compose_records
+
+        agent = compose_records.agent_for_run(core, run_id)
+        if agent is not None:
+            try:
+                await compose_agents.message(
+                    manager, core, agent.agent_id, body.text, body.mode,
+                    source="operator",
+                )  # fmt: skip
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except RunClosed as exc:
+                raise HTTPException(409, "run is closed") from exc
+            return SentOut(status="sent")
+        # end workspace Task 7
         try:
             await manager.send(run_id, body.text, body.mode)
         except RunClosed as exc:
@@ -674,15 +709,25 @@ def api_router(
     @router.post("/runs/{run_id}/stop")
     async def stop(run_id: str) -> RunOut:
         found(core.get_run, run_id)
-        return RunOut(**asdict(await manager.stop(run_id)))
+        return RunOut(**asdict(await manager.stop(run_id, by="operator")))
 
     @router.get("/conversation")
     async def conversation(
         before: str | None = None,
         limit: int = Query(default=50, ge=1, le=PAGE_MAX),
+        session: str | None = None,  # 051 Task 3: default the current one
     ) -> ConversationPage:
+        # 051 Task 3
+        from switchboard.core import chat_sessions
+
         try:
-            messages = core.conversation(before=before, limit=limit)
+            sid = (
+                chat_sessions.get(core, session).id
+                if session is not None
+                else chat_sessions.current(core).id
+            )
+            messages = core.conversation(before=before, limit=limit, session=sid)
+            # end 051 Task 3
         except NotFound as exc:
             raise HTTPException(404, f"not found: {exc}") from exc
         # attachments Task 2: every message's files in one query.
@@ -707,7 +752,10 @@ def api_router(
         if not text and not body.attachment_ids:  # attachments Task 2
             raise HTTPException(422, "text is empty")
         try:
-            await chat(text, list(body.attachment_ids))
+            # 051 Task 3: the session on screen
+            await chat(text, list(body.attachment_ids), session=body.session)
+        except NotFound as exc:  # 051 Task 3: an unknown session
+            raise HTTPException(404, f"not found: {exc}") from exc
         except ValueError as exc:  # attachments Task 2: an id refused
             raise HTTPException(422, str(exc)) from exc
         return SentOut(status="queued")
@@ -886,6 +934,36 @@ def api_router(
 
     router.include_router(home_router(core))
     # end P2e Task 5
+    # 034 Task 3: the gate checklist and the interrupt counter
+    from switchboard.web.gate_api import gate_router
+
+    router.include_router(gate_router(core))
+    # end 034 Task 3
+    # 052 Task 4: Home's Fleet section (crew's drain, stop-all, captain queue)
+    from switchboard.web.crew_api import crew_router
+
+    router.include_router(crew_router(manager))
+    # end 052 Task 4
+    # 054 Task 5: the scorecard and the knobs
+    from switchboard.web.protocol_api import protocol_router
+
+    router.include_router(protocol_router(manager))
+    # end 054 Task 5
+    # 056 Task 5: token spend, the caps' hold and the budget mode
+    from switchboard.web.spend_api import spend_router
+
+    router.include_router(spend_router(manager))
+    # 013 Task 4: a composed plan's tasks
+    from switchboard.web.plan_api import plan_router
+
+    router.include_router(plan_router(manager))
+    # end 013 Task 4
+    # end 056 Task 5
+    # review-outcome learning Task 3: the week's brief (Home's card)
+    from switchboard.web.review_learning_api import review_learning_router
+
+    router.include_router(review_learning_router(manager))
+    # end review-outcome learning Task 3
     # Pair Task 24: Chat's Decisions tab and Settings -> Integrations.
     from switchboard.web.decisions_api import decisions_router
     from switchboard.web.integrations_api import integrations_router
@@ -916,15 +994,26 @@ def api_router(
     # Pair Task 23: the Worktrees page (GET /api/worktrees, POST .../cleanup).
     from switchboard.web.worktrees_api import worktrees_router
 
-    router.include_router(
-        worktrees_router(manager, getattr(engine, "hooks", None))
-    )
+    router.include_router(worktrees_router(manager, getattr(engine, "hooks", None)))
     # end Pair Task 23
     # workspace Task 3: the workspace tree (GET /api/workspace/tree).
     from switchboard.web.workspace_api import workspace_router
 
-    router.include_router(workspace_router(manager))
+    # workspace Task 7: the engine, for Take over and Hand back
+    router.include_router(workspace_router(manager, engine=engine))
     # end workspace Task 3
+    # 047 Task 3: jams (POST/GET /api/jams, messages, archive)
+    from switchboard.web.jams_api import jams_router
+
+    router.include_router(jams_router(manager, engine=engine, chat=chat))
+    # end 047 Task 3
+    # workspace Task 8: the worktree panel (GET /api/worktrees/detail, /diff).
+    from switchboard.web.worktree_detail_api import worktree_detail_router
+
+    router.include_router(
+        worktree_detail_router(manager, github=github, gh_runner=gh_runner)
+    )
+    # end workspace Task 8
     # P1 Task 10: the work report and the digest.
     from switchboard.web.report_api import report_router
 
