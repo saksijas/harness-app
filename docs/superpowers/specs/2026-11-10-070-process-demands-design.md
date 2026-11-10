@@ -30,22 +30,27 @@ the task exactly as a missing auth check does.
 
 ### D1. One classifier in Core (`core/process_demands.py`)
 
-`of(text) -> Demand | None`, pure, versioned (`VERSION = 1`), like 029's
-`core/admissions.scan`. A text is a process demand only when all hold:
+`of(text) -> Demand | None`, pure, versioned (`VERSION = "070.2"`), like
+029's `core/admissions.scan`. When unsure, it is not a process demand. A
+text is one only when all hold:
 
-- it asks for one of: **split** (split / break up the PR or change into
-  smaller or separate PRs, "too large to review"), **spec** (add or write a
-  spec, design doc, RFC, ADR or plan; "no spec", "spec first", spec
-  approval), **docs** (documentation as a gate: "document this before
-  merging", "needs docs first", docs approval);
-- it names no defect: no bug, failure, crash, regression, security, leak,
-  race, wrong/incorrect behaviour, missing test, data loss;
-- it is short (at most 600 characters): a long finding is rarely *only* a
-  process demand.
+- every clause (split on `. ! ? ; : ,`, "and", "then") is, **in full**, one
+  of a closed set of templates: **split** ("split this PR (into smaller
+  PRs)", "split the config change out into its own PR", "break this PR
+  up", "this PR is too large to review"), **spec** ("add a spec for this
+  before building it", "there is no design doc for this change", "needs
+  spec approval before merging", "write a plan first"), **docs** with a
+  gate ("document this in the README before merging", "needs documentation
+  first"), or a filler ("please", "get it approved");
+- it names no code: no backticks, call, path, `file:line`, identifier with
+  `_` or `.`, or digit; and the finding carries no `path` or `line`;
+- it names no defect: no bug, failure, wrong, missing, test, check, never,
+  twice, lock, retry, refusal and the like;
+- it is short (at most 300 characters).
 
-Conservative on purpose: a miss blocks as today; a false hit would hide a
-real finding. A documentation finding about wrong content ("the lifecycle
-doc says X, the code does Y") names no gate and is not matched.
+Review fix (tip fe6fa278): the first version matched on substrings and
+declined real defects that named "split", "spec" or "docs" in passing; the
+templates are matched whole now, and the table test holds 20 such defects.
 
 `split(findings)` partitions a verdict's findings; `passes(body)` is true
 for a `changes` verdict whose findings are all process demands (at least

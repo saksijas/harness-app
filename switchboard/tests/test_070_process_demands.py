@@ -6,6 +6,8 @@ Failure modes, written before the code (AGENTS.md):
 1. a real defect that happens to say "split" or "docs" is declined;
 2. a documentation finding about wrong content (no gate) is declined;
 3. a long finding that mixes a demand with a defect is declined;
+   (review fix, tip fe6fa278: any sentence that is not itself the demand,
+   a code reference, a path or a line makes it not a demand);
 4. a mention of a spec, with no demand, is declined;
 5. a plain split, spec or docs-gate request is missed;
 6. a verdict with a real finding, a follow-up or no demand passes;
@@ -44,7 +46,32 @@ NOT_DEMANDS = [
     "Matches the spec, D3.",
     "The spec says 3 rounds; the code allows 4.",
     "",
+    # 8 review fix (tip fe6fa278): realistic defects that name split, spec,
+    # docs, plan, "separate" or "first" in passing
+    "split_ids() changes the order of the shared ids",
+    "The split of the plan graph changes which task runs first.",
+    "No plan for what happens when the push is refused mid-way.",
+    "There is no spec check on the refusal path, so a bad ref is written.",
+    "Write the spec'd refusal text: today it says nothing about the command.",
+    "The docs path is checked first, so a code file under docs/ is skipped.",
+    "Document ids are compared before merging the rows, not inside the tx.",
+    "Add a spec test for the new state, the lifecycle has none.",
+    "The separate PRs path in stack/export.py drops the base.",
+    "Split the retry into its own function and hold the lock across it.",
+    "This PR is too large and the rollback does not reuse the forward path.",
+    "The design doc says D3 is idempotent; insert-or-ignore reports success.",
+    "publish_gate is called before the transaction, outside the compare-and-set.",
+    "Needs a spec for the timeout; it never fires when the run is paused.",
+    "Split this PR: `flow._post` stores the finding twice.",
+    "Split this PR. The cap counts approves as changes rounds.",
+    "Please split this PR; also the notebook line is written twice per verdict.",
+    "Add docs before merging, and handle the None answer_kind in learn.classify.",
+    "Get the spec approved first, then fix the off-by-one in next_n.",
+    "Break this PR up; process_pass ignores accept on the second round.",
 ]
+# A finding pinned to a code line is a concrete code problem, never a demand.
+PINNED = {"severity": "Important", "path": "app/login.py", "line": 2,
+          "text": "Please split this PR into smaller PRs."}  # fmt: skip
 
 
 @pytest.mark.parametrize(("text", "kind"), DEMANDS)
@@ -60,6 +87,11 @@ def test_anything_else_is_not(text) -> None:
 
 def f(text: str, severity: str = "Important") -> dict:
     return {"severity": severity, "path": None, "line": None, "text": text}
+
+
+def test_a_finding_with_a_path_is_never_a_demand() -> None:
+    demands, rest = pd.split([PINNED, {**PINNED, "line": None}])
+    assert demands == [] and len(rest) == 2
 
 
 def test_split_keeps_order_and_the_real_findings() -> None:
