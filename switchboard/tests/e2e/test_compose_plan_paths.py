@@ -18,13 +18,20 @@ Ways it could fail (each is asserted below), written before the code:
    plans);
 7. request_plan_approval accepts a plan outside the told folder, or refuses
    one inside it;
-8. the docs PR folder and the approval folder disagree.
+8. the docs PR folder and the approval folder disagree;
+9. the agent's own commits change the folder approval expects: a spec it
+   commits under docs/superpowers/specs, or an edit to its AGENTS.md rule,
+   moves the check away from the folder it was told (approval checks the
+   paths recorded at spawn);
+10. an agent with no recorded paths (spawned before they were recorded) is
+   judged at its HEAD rather than at its start commit.
 
 The artifact is tests/e2e/artifacts/compose_plan_paths.e2e.json.
 """
 
 import pytest
 
+from switchboard.compose import agents as compose_agents
 from switchboard.workflow import docs_pr, plan_paths
 from tests.e2e.compose_harness import ComposeWorld
 from tests.e2e.m4_harness import commit_files, git
@@ -136,10 +143,82 @@ def hostile_rule_is_ignored(w: ComposeWorld) -> None:
     w.record("3 a rule naming folders outside the repo is ignored", builder=line)
 
 
+def own_spec_keeps_the_told_folder(w: ComposeWorld) -> None:
+    # 9: no rule at the start, so docs/plans; the agent's own spec under
+    # docs/superpowers/specs would make HEAD's default that folder
+    t = w.open_composed("Add export", "Add export, tested")
+    builder = w.spawn(t, "build")
+    line = told(first_prompt(w, builder))
+    assert line is not None and line.startswith(f"{LINE} docs/plans/,"), line
+    w.agents.commit(builder, {"docs/superpowers/specs/export.md": "# Spec\n"})
+    w.agents.commit_plan(builder, "docs/plans/export.md", PLAN)
+    got = ask(w, t, builder, "docs/plans/export.md")
+    assert not got["is_error"], got
+    w.record(
+        "4 the agent's own spec does not move the told folder",
+        builder=line, accepted=f"{builder}:docs/plans/export.md",
+    )  # fmt: skip
+
+
+def own_rule_edit_keeps_the_told_folder(w: ComposeWorld) -> None:
+    # 9: the agent rewrites AGENTS.md's rule after spawn; the recorded
+    # folder still wins
+    sha = base_with(w, "rule-edit", {"AGENTS.md": RULE})
+    t = w.open_composed("Add import", "Add import, tested")
+    builder = w.spawn(t, "build", checkout_ref=sha)
+    w.agents.commit(builder, {"AGENTS.md": "Plans go under docs/other/plans/.\n"})
+    w.agents.commit_plan(builder, "docs/other/plans/import.md", PLAN)
+    refused = ask(w, t, builder, "docs/other/plans/import.md")
+    assert refused["is_error"], refused
+    assert "under docs/superpowers/plans/" in refused["result"], refused
+    w.agents.commit_plan(builder, "docs/superpowers/plans/import.md", PLAN)
+    got = ask(w, t, builder, "docs/superpowers/plans/import.md")
+    assert not got["is_error"], got
+    w.record(
+        "5 the agent's own AGENTS.md edit does not move the told folder",
+        refused=refused["result"],
+        accepted=f"{builder}:docs/superpowers/plans/import.md",
+    )
+
+
+def unrecorded_is_judged_at_the_start(w: ComposeWorld) -> None:
+    # 10: an agent spawned before plan paths were recorded: its start commit
+    # decides, not its HEAD
+    sha = base_with(w, "unrecorded", {"AGENTS.md": RULE})
+    t = w.open_composed("Add sync", "Add sync, tested")
+    builder = w.spawn(t, "build", checkout_ref=sha)
+
+    def forget() -> None:
+        w.core.conn.execute(
+            "DELETE FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = ?",
+            (builder, compose_agents.PLAN_PATHS_EVENT),
+        )
+
+    w.call(forget)
+    assert w.call(compose_agents.approval.recorded_paths, w.core, builder) is None
+    w.agents.commit(builder, {"AGENTS.md": "Plans go under docs/other/plans/.\n"})
+    w.agents.commit_plan(builder, "docs/other/plans/sync.md", PLAN)
+    refused = ask(w, t, builder, "docs/other/plans/sync.md")
+    assert refused["is_error"], refused
+    assert "under docs/superpowers/plans/" in refused["result"], refused
+    w.agents.commit_plan(builder, "docs/superpowers/plans/sync.md", PLAN)
+    got = ask(w, t, builder, "docs/superpowers/plans/sync.md")
+    assert not got["is_error"], got
+    w.record(
+        "6 no recorded paths: judged at the agent's start commit",
+        refused=refused["result"],
+        accepted=f"{builder}:docs/superpowers/plans/sync.md",
+    )
+
+
 def test_compose_plan_paths(w):
     repo_rule_is_told_and_checked(w)
     no_rule_is_the_default(w)
     hostile_rule_is_ignored(w)
+    own_spec_keeps_the_told_folder(w)
+    own_rule_edit_keeps_the_told_folder(w)
+    unrecorded_is_judged_at_the_start(w)
     w.write_artifact("compose_plan_paths")
 
 

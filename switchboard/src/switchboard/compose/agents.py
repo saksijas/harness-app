@@ -25,7 +25,7 @@ from dataclasses import dataclass  # 031 Task 6 fix
 from pathlib import Path
 from typing import Any, Literal
 
-from switchboard.compose import admit, notebook, publish, records
+from switchboard.compose import admit, approval, notebook, publish, records
 from switchboard.compose.ceiling import ceiling_for, resolve_start
 from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
@@ -54,7 +54,7 @@ AGENT_STOPPED = "agent {id} has stopped"
 REPORTED = "reported to the orchestrator"
 NOT_SERVED = "The {tool} tool is not available to a {capability} agent."
 NOTE_EVENT = "compose.agent_note"  # a message to an agent with no run yet
-PLAN_PATHS_EVENT = "compose.plan_paths"  # a build agent's plans folder
+PLAN_PATHS_EVENT = approval.PLAN_PATHS_EVENT  # a build agent's plans folder
 BRIEF_LABEL, NOTE_LABEL = "orchestrator_brief", "orchestrator_note"
 # The child task's mode per capability (core/personas.MODES).
 CAPABILITY_MODE = {
@@ -442,18 +442,14 @@ def prompt_for(
     if (line := fetched_line(core, agent.agent_id)) is not None:
         parts.insert(2, line)
     # end orchestrator first
-    events = core.events_for("task", agent.agent_id)
     # Plan paths: a build agent's plans folder, Core's own words
+    paths = None
     if agent.capability == "build":
-        for event in events:
-            if event["kind"] == PLAN_PATHS_EVENT:
-                paths = plan_paths.PlanPaths(
-                    event["plans_dir"], event.get("specs_dir"), event["source"]
-                )
-                parts.insert(2, plan_paths.brief_line(paths))
-                break
+        paths = approval.recorded_paths(core, agent.agent_id)
+    if paths is not None:
+        parts.insert(2, plan_paths.brief_line(paths))
     # end Plan paths
-    for event in events:
+    for event in core.events_for("task", agent.agent_id):
         if event["kind"] == NOTE_EVENT and isinstance(event.get("text"), str):
             parts.append(fence(NOTE_LABEL, event["text"]))
     return "\n\n".join(parts)

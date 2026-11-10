@@ -313,9 +313,12 @@ anything else is refused before it is stored.
 
 - `request_plan_approval {task, plan_ref}`: `plan_ref` is `<agent_id>:<path>`, a plan
   file committed in one of the task's build agents' worktrees, under the repo's plans
-  folder (`plan_paths.resolve_plan_paths`) judged at that commit. A build agent's
-  first prompt names that folder, resolved at its start commit ("Write plan files
-  under <plans_dir>/ ..."); review, read and research agents get no such line.
+  folder (`plan_paths.resolve_plan_paths`). Spawn resolves it at the build agent's
+  start commit and records it (`compose.plan_paths`); its first prompt names it
+  ("Write plan files under <plans_dir>/ ...") and approval checks that recorded
+  folder, never the agent's HEAD, so its own commits (a spec, an `AGENTS.md` edit)
+  do not move it. An agent with nothing recorded is judged at its start commit.
+  Review, read and research agents get no such line.
   Another task's agent, a non-build agent, an absolute path or one with `..`, an
   uncommitted path or one outside that folder is refused, with nothing written. Core records `plan_commit` (the
   worktree's HEAD) and `plan_blob` (`HEAD:<path>`), clears any earlier approval, keeps
