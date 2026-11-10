@@ -31,7 +31,7 @@ and why). It runs in parallel from 8 files. A shared module (`core/runs.py`,
 `core/service.py`, `config.py`, ...) is capped to its key suites and the smoke set (the
 run prints `capped:`). The full suite is `uv run sb-test full`: the whole pytest suite in
 parallel (pytest-xdist, one isolated HOME/TMPDIR per worker, longest files first), then
-ruff, in about 10 minutes (035). It is the controller's gate, not a per-task check.
+ruff, in about 20 minutes on a busy machine (035). It is the controller's gate, not a per-task check.
 Exit 3 means the change is escalated (conftest, `m4_harness`, project config): report
 it; the controller runs `sb-test full`. CI (`.github/workflows/ci.yml`) is manual-only
 (`gh workflow run ci`). Flakes are fixed at their cause, never retried, skipped or given
