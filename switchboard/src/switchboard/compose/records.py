@@ -90,6 +90,8 @@ class Wait:
     armed_by: str
     fired_at: str | None
     fired_why: str | None
+    wake: int = 0  # 057 D2: wake whenever met
+    cont: int = 0  # 057 D2: Core continues a healthy turn
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Self:

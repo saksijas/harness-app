@@ -222,7 +222,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # 049 Task 7, a deliberate change: + install_mcp, remove_mcp
     # 034 Task 5, a deliberate change: + record_gate_result
     # 052 Task 5, a deliberate change: + crew_drain, crew_undrain, crew_stop_all
-    assert len(options.allowed_tools) == 54
+    # direct mode, a deliberate change: + waive_plan
+    assert len(options.allowed_tools) == 55
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

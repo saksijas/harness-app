@@ -32,6 +32,7 @@ import functools
 import json
 import logging
 import os  # M4S Task 21
+import re  # 059 agents unblock
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from pathlib import Path  # orchestrator first
 from typing import Any
@@ -130,6 +131,21 @@ ID_MAX = 64  # question, message and task ids are short
 REPO_MAX = 200
 BRANCH_MAX = 200  # Orchestrator push_branch (gitops.BRANCH_RE's bound)
 NO_ENGINE = "delivery workflows are not running in this daemon"
+# 059 agents unblock: a pause whose reason is a concurrency cap (2026-11-06:
+# ~10 tasks paused "5-at-once cap", nothing resumed them for 7 hours)
+_CAP_REASON = re.compile(
+    r"\b(?:caps?|capacity|concurren\w*|slots?|at a time|at once|in motion"
+    r"|too many|max_concurrent_runs|max_runs)\b",
+    re.IGNORECASE,
+)
+PAUSE_FOR_CAP = (
+    "not paused: never pause a task to respect a concurrency or capacity "
+    "limit. Core queues starts over max_concurrent_runs and each account's "
+    "max_runs and starts them as slots free; a pause holds until "
+    "resume_delivery and nothing resumes it. Pause only when the user asks to "
+    "hold this specific task (give that as the reason)."
+)
+# end 059 agents unblock
 USER_WAKE = "user_message"
 # M4 final security review (I2): what a routine question's wake may run.
 # M4S final fix C: reply_to_user no longer (the question's session sees its
@@ -676,7 +692,12 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "starts and its agents at work are interrupted (their sessions kept). "
         "It holds until resume_delivery: it never times out and survives a "
         "restart. Questions stay answerable. Only while you handle a user "
-        "message.",
+        "message. "
+        # 059 agents unblock
+        "Never pause to respect a concurrency or capacity limit: Core queues "
+        "starts over max_concurrent_runs and each account's max_runs; a cap "
+        "reason is refused. Pause only to hold specific work the user names.",
+        # end 059 agents unblock
         _schema(
             {
                 "task_id": {"type": "string", "maxLength": ID_MAX},
@@ -870,6 +891,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "built in its own repo. Core captures the issue as the goal, fenced, "
         "links it, and finishing writes back to it. "
         # end 031 Task 14
+        # direct mode
+        "plan, optional: ask (the default: a plan is approved before a "
+        "push) or skip (direct mode: the operator's message points at the "
+        "work; Core records the waiver with their message). "
+        # end direct mode
         "Returns task_id, branch and pr_number (and issue). Only while you "
         "handle a user message.",
         _schema(
@@ -893,6 +919,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                     "maxProperties": 1,
                     "additionalProperties": False,
                 },
+                "plan": {"type": "string", "enum": ["ask", "skip"]},  # direct mode
             },
             [],  # 031 Task 14: repo, title and goal; or issue (repo optional)
         ),
@@ -967,8 +994,9 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "and checkout_ref (a SHA or ref; default the task branch's tip) are "
         "optional. There is no agent cap: an agent waits queued for a free run "
         "slot and account, and starts in turn. Agents never publish, never ask "
-        "the operator and report back with send_to_peer. Returns agent_id and "
-        "state.",
+        "the operator and report back with send_to_peer. tier (plan, build or "
+        "fix; optional) names the kind of work, and the operator's model for it "
+        "runs a claude agent. Returns agent_id and state.",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
@@ -980,6 +1008,7 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                 },
                 "account": {"type": "string", "maxLength": ID_MAX},
                 "checkout_ref": {"type": "string", "maxLength": 200},
+                "tier": {"type": "string", "enum": ["plan", "build", "fix"]},  # 015
             },
             ["task", "brief", "runtime", "capability"],
         ),
@@ -1011,15 +1040,23 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "wait_for",
         "Be woken about a composed task when until holds: any_idle (an agent "
         "is idle, or none is left), all_idle (every live agent is idle) or "
-        "agent:<agent_id> (that agent of the task is idle or ended), or when "
-        "timeout seconds pass (60 to 14400, default 1800; clamped, and said "
-        "so). One wait per task: a new one replaces the one armed. The wake "
-        "is a fresh turn with the task's notebook.",
+        "agent:<agent_id> (that agent of the task is idle or ended), or "
+        "timeout (time alone: a CI run, a reset), or when timeout seconds "
+        "pass (60 to 14400, default 1800; clamped, and said so). One wait "
+        "per task: a new one replaces the one armed. The wake "
+        "is a fresh turn with the task's notebook. Core wakes you only when "
+        "a decision is needed (no agent busy any more, an agent ended or "
+        "ended a turn with no summary, the timeout); while other agents work "
+        "it keeps waiting. wake: true wakes you whenever until holds; "
+        "continue: true has Core tell an agent that ends a healthy turn to "
+        "continue, with no wake.",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
                 "until": {"type": "string", "maxLength": ID_MAX + 8},
                 "timeout": {"type": "integer"},
+                "wake": {"type": "boolean"},  # 057 D2
+                "continue": {"type": "boolean"},  # 057 D2
             },
             ["task", "until"],
         ),
@@ -1299,6 +1336,26 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({}, []),
     ),
     # end 052 Task 5
+    # direct mode
+    (
+        "waive_plan",
+        "Waive a composed task's plan approval (direct mode) when the user's "
+        "own message points at the work (a GitHub PR or issue link, 'look at "
+        "this', 'just fix', 'no plan', 'go'): Core records the waiver with "
+        "their message, and its pushes need no approved plan. The floor stays "
+        "(secrets, force-push, main, the CI question). Only while you handle "
+        "a user message, or (059) with question_id: the operator's own answer "
+        "to a question of this task that waives the plan (e.g. 'Waive plan, "
+        "push code only'); Core checks who answered and what.",
+        _schema(
+            {
+                "task": {"type": "string", "maxLength": ID_MAX},
+                "question_id": {"type": "string", "maxLength": ID_MAX},  # 059
+            },
+            ["task"],
+        ),
+    ),
+    # end direct mode
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1339,6 +1396,7 @@ class OrchestratorTools(ComposeTools):
     # end 031 Task 3
     # 031 Task 4
     open_task = _guarded(ComposeTools.open_task)
+    waive_plan = _guarded(ComposeTools.waive_plan)  # direct mode
     # fullaccess: with the Linear connector fallback (was: ComposeTools')
     linear_read = _guarded(_linear_read_or_connector)
     # end fullaccess
@@ -1527,7 +1585,12 @@ class OrchestratorTools(ComposeTools):
             # 031 Task 8: a worker wake's acting call on a composed task over
             # its turn cap (B-R14); the operator's message never is
             if acting and composed and task_id is not None:
-                why = compose_caps.refusal(self.core, task_id, name, self.wake)
+                # 068 Task 4: the budget is read for new work only
+                new_work = name in compose_caps.NEW_WORK_TOOLS
+                budget = self.manager.config.settings.budget if new_work else None
+                why = compose_caps.refusal(
+                    self.core, task_id, name, self.wake, budget=budget
+                )
                 if why is not None:
                     return _error(why)
             # end 031 Task 8
@@ -1573,6 +1636,11 @@ class OrchestratorTools(ComposeTools):
         # session only (never a non-user session's: a question's session
         # must not see another run's text).
         notes = worker_notes(self.core) if self._user_wake() is not None else {}
+        # 057 D5: a slim task wake sees its own tasks and the counts only
+        if self.wake.kind == "task_event" and self.wake.slim and self.wake.task_ids:
+            from switchboard.core.snapshot import task_snapshot
+
+            return _ok(task_snapshot(self.core, self.wake.task_ids))
         return _ok({**status_snapshot(self.core), **repos, **notes})
 
     @_guarded
@@ -2884,8 +2952,12 @@ class OrchestratorTools(ComposeTools):
     async def pause_delivery(self, args: dict[str, Any]) -> ToolResult:
         if refused := self._needs_user_message("pause_delivery runs"):
             return refused
-        task_id = self._task_arg(args)
+        # 059 agents unblock: a cap is Core's queue, never a pause
         reason = _str_arg(args, "reason", "paused by the orchestrator", max_length=500)
+        if _CAP_REASON.search(reason):
+            return _error(PAUSE_FOR_CAP)
+        # end 059 agents unblock
+        task_id = self._task_arg(args)
         if self.engine is None:
             return _error(NO_ENGINE)
         try:

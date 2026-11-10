@@ -63,6 +63,7 @@ from switchboard.runtimes.egress import EgressPlan, RunEgress, egress_for_run
 from switchboard.runtimes.env import model_key_envs  # M4S Task 19
 from switchboard.runtimes.home_confine import HomeConfinement, home_confinement
 from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
+    AGENT_PUSH,  # agents push
     AGENTS_NEVER_PUBLISH,  # 031 Task 5
     CORE_PUBLISHES,  # agents gh
     DENY_PAIR_OUTSIDE,
@@ -104,6 +105,12 @@ class _Session:
     # 030: the one background `get_context_usage` of the connection
     window: asyncio.Task[None] | None = None
     # end 030
+    # 059 agents unblock: an interrupt is in flight (the CLI ends that turn
+    # with an is_error result, never a crash), and whether a query followed
+    # it (that query's own result ends the turn)
+    interrupting: bool = False
+    followed: bool = False
+    # end 059 agents unblock
 
 
 # M4R final fix S-B (finding 3): on the laptop there is no PID namespace per
@@ -267,6 +274,8 @@ def _capability_hooks(
     *,
     # 031 Task 5: a composed agent's publish deny, recorded once per call
     publish_refused: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    # 042 Task 3: Core makes the graph current before an allowed graph call
+    graph_fresh: Callable[[], Awaitable[Any]] | None = None,
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -310,6 +319,8 @@ def _capability_hooks(
             gh=spec.gh,  # agents gh
             pair_role=spec.pair_role,  # agents gh: no Pair run's verdict changes
             installed_read=_installed_read(spec),  # 049 Task 9
+            code_graph=spec.code_graph,  # 042 Task 3
+            agents_push=spec.agents_push,  # agents push
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -345,6 +356,21 @@ def _capability_hooks(
         if d.kind == "allow" and d.reason == GH_WRITE:
             d = Decision("ask", "gh write: confirmed by Core in can_use_tool")
         # end agents gh
+        # agents push: Core performs the push in `can_use_tool`
+        if d.kind == "allow" and d.reason == AGENT_PUSH:
+            d = Decision("ask", "agent push: performed by Core in can_use_tool")
+        # end agents push
+        # 042 Task 3
+        if (
+            graph_fresh is not None
+            and d.kind == "allow"
+            and str(data.get("tool_name", "")).startswith(GRAPH_PREFIX)
+        ):
+            try:
+                await graph_fresh()
+            except Exception:
+                log.exception("code graph refresh failed for %s", spec.run_id)
+        # end 042 Task 3
         if d.kind == "allow":
             return {}
         return {
@@ -502,13 +528,18 @@ class ClaudeRuntime:
     async def send(
         self, run_id: str, text: str, mode: Literal["queue", "interrupt"]
     ) -> None:
-        client = self._sessions[run_id].client
+        session = self._sessions[run_id]
+        client = session.client
         if mode == "interrupt":
+            session.interrupting, session.followed = True, False  # 059
             await client.interrupt()
+        session.followed = session.interrupting  # 059 agents unblock
         await client.query(text)
 
     async def interrupt(self, run_id: str) -> None:
-        await self._sessions[run_id].client.interrupt()
+        session = self._sessions[run_id]
+        session.interrupting, session.followed = True, False  # 059
+        await session.client.interrupt()
 
     async def close(self, run_id: str) -> None:
         self._live_session_ids.pop(run_id, None)  # Pair Task 7
@@ -719,6 +750,19 @@ class ClaudeRuntime:
             loaded = await self._installed_servers(spec)
             extra["mcp_servers"] = {**loaded, **extra.get("mcp_servers", {})}
         # end 049 Task 9
+        # 042 Task 3: the graph loaded: one prompt line, and its first build
+        # starts now (a graph call waits for it, bounded)
+        graph = spec.code_graph is not None and GRAPH_SERVER in (
+            extra.get("mcp_servers") or {}
+        )
+        if graph:
+            assert spec.code_graph is not None
+            sp = extra.get("system_prompt")
+            if isinstance(sp, dict):
+                line = graph_prompt_line(spec.code_graph)
+                sp["append"] = f"{sp['append']}\n\n{line}" if sp.get("append") else line
+            self._graph_warm(spec)
+        # end 042 Task 3
         # M4S Task 5: the role's closed list of built-in tools (`--tools`),
         # from the persona snapshot: WebFetch, WebSearch and Task do not exist
         # in the session, whatever the repo's settings allow. MCP tools are
@@ -803,6 +847,16 @@ class ClaudeRuntime:
                 publish_refused=partial(self._publish_refused, spec),
             )  # fmt: skip
         # end 031 Task 5
+        # 042 Task 3: and a graph run's hook refreshes the graph first
+        if graph:
+            options.hooks = _capability_hooks(
+                spec, allow_git, own,
+                publish_refused=partial(self._publish_refused, spec)
+                if spec.compose_child or spec.gh is not None
+                else None,
+                graph_fresh=partial(self._graph_fresh, spec),
+            )  # fmt: skip
+        # end 042 Task 3
         # skip permissions: the SDK warns that bypassPermissions shadows
         # can_use_tool; the hook's `ask` still reaches it (tests/live)
         with warnings.catch_warnings():
@@ -888,6 +942,22 @@ class ClaudeRuntime:
                 elif isinstance(msg, ResultMessage):
                     self._live_session_ids[run_id] = msg.session_id  # Pair Task 7
                     await cb.session_started(run_id, msg.session_id)
+                    # 059 agents unblock: the interrupted turn's own result
+                    s = self._sessions.get(run_id)
+                    if (
+                        msg.is_error
+                        and s is not None
+                        and s.client is client
+                        and s.interrupting
+                    ):
+                        s.interrupting = False
+                        if not s.followed:  # nothing queued: the turn ended
+                            await cb.turn_finished(run_id, "")
+                        s.followed = False
+                        continue
+                    if s is not None and s.client is client and not msg.is_error:
+                        s.interrupting = s.followed = False  # nothing was cut
+                    # end 059 agents unblock
                     if msg.is_error:
                         await cb.failed(run_id, _error_kind(msg), msg.result or "")
                     else:
@@ -904,6 +974,13 @@ class ClaudeRuntime:
                 await client.disconnect()
             if dropped is not None:  # M4R final fix S-B: reaped just above
                 await self._end_group(dropped)
+            # 059 agents unblock: a session closed or replaced already (a
+            # crash retry closes it from inside this pump, then resumes) is
+            # not the run's any more: its stream's error fails nothing
+            if dropped is None:
+                log.warning("run %s: a closed session's stream ended: %r", run_id, exc)
+                return
+            # end 059 agents unblock
             await cb.failed(run_id, "crash", repr(exc))
 
     @staticmethod
@@ -1031,6 +1108,20 @@ class ClaudeRuntime:
 
     # end Pair Task 7
 
+    # agents push
+    async def _agent_push(self, spec: RunSpec, tool_input: dict[str, Any]) -> str:
+        """RunManager.agent_push: Core's push of the agent's branch, and
+        what the agent is told. Fails closed (nothing pushed)."""
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")
+            return await self.callbacks.agent_push(spec.run_id, command)
+        except Exception:
+            log.exception("agent push of %s failed", spec.run_id)
+            return "not pushed: Core could not push your branch; report it"
+
+    # end agents push
+
     # 031 Task 5
     async def _publish_refused(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
         """`run.runtime.publish_refused` on the run's timeline; Core records
@@ -1062,6 +1153,20 @@ class ClaudeRuntime:
 
     # end agents gh
 
+    # 042 Task 3
+    async def _graph_fresh(self, spec: RunSpec) -> Any:
+        assert self.callbacks is not None
+        return await self.callbacks.code_graph_fresh(spec.run_id)
+
+    def _graph_warm(self, spec: RunSpec) -> None:
+        """The first build, in the background (a reference is kept)."""
+        tasks = self.__dict__.setdefault("_graph_tasks", set())
+        task = asyncio.ensure_future(self._graph_fresh(spec))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    # end 042 Task 3
+
     # 049 Task 9
     async def _installed_servers(self, spec: RunSpec) -> dict[str, dict[str, Any]]:
         from switchboard.core import mcp_installs
@@ -1071,6 +1176,24 @@ class ClaudeRuntime:
             spec.installed_pins,
             [(x.server, x) for x in spec.installed_mcp],
         )
+        # 042 Task 3: the graph is quiet either way (never a failed run)
+        if spec.code_graph is not None:
+            graph = [x for x in spec.installed_mcp if x.install_id == GRAPH_SERVER]
+            lost = [what for x, what in refused if x.install_id == GRAPH_SERVER]
+            refused = [(x, w) for x, w in refused if x.install_id != GRAPH_SERVER]
+            if graph:
+                kind, data = (
+                    ("run.runtime.code_graph_unavailable",
+                     {"reason": lost[0][:300], "fix": GRAPH_FIX})
+                    if lost
+                    else ("run.runtime.code_graph_loaded", {})
+                )  # fmt: skip
+                try:
+                    assert self.callbacks is not None
+                    await self.callbacks.record_runtime_event(spec.run_id, kind, data)
+                except Exception:
+                    log.exception("could not note the code graph of %s", spec.run_id)
+        # end 042 Task 3
         for x, what in refused:
             try:
                 assert self.callbacks is not None
@@ -1148,6 +1271,8 @@ class ClaudeRuntime:
             gh=spec.gh,  # agents gh
             pair_role=spec.pair_role,  # agents gh: no Pair run's verdict changes
             installed_read=_installed_read(spec),  # 049 Task 9
+            code_graph=spec.code_graph,  # 042 Task 3
+            agents_push=spec.agents_push,  # agents push
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (
@@ -1164,6 +1289,14 @@ class ClaudeRuntime:
                 return PermissionResultDeny(message=refused)
             return PermissionResultAllow()
         # end agents gh
+        # agents push: Core performs the agent's own-branch push (its checks
+        # and scan, its credentials); the agent's command never runs and its
+        # answer is Core's result
+        if decision.kind == "allow" and decision.reason == AGENT_PUSH:
+            return PermissionResultDeny(
+                message=await self._agent_push(spec, tool_input)
+            )
+        # end agents push
         # Pair Task 7: the scan before every allowed push (spec §4.3).
         if decision.kind == "allow" and decision.reason == PAIR_PUSH:
             refused = await self._push_scan(spec)
@@ -1190,6 +1323,25 @@ class ClaudeRuntime:
         if answer.get("allow"):
             return PermissionResultAllow()
         return PermissionResultDeny(message=answer.get("message", "Denied by operator"))
+
+
+# 042 Task 3
+GRAPH_SERVER = "code_graph"
+GRAPH_PREFIX = "mcp__code_graph__"
+GRAPH_FIX = "run `switchboard doctor` (its `code graph` line says what is missing)"
+
+
+def graph_prompt_line(worktree: Path) -> str:
+    """The one line a run with the graph gets (addendum A9)."""
+    return (
+        "A code graph of this checkout is served by the `code_graph` MCP tools "
+        "(query_graph, get_node, get_neighbors, get_community, god_nodes, "
+        f'graph_stats, shortest_path). Pass project_path "{worktree}" on every '
+        "call. Use it before wide greps."
+    )
+
+
+# end 042 Task 3
 
 
 # 049 Task 9

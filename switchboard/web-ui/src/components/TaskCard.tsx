@@ -201,6 +201,22 @@ export function TaskCard({
       {card.step && <p className="card-step small">{stepLine(card.step)}</p>}
       {/* Pair Task 11 fix round 1: a quiet limit wait, not "running" */}
       {waiting && <p className="card-waiting small">{waiting}</p>}
+      {/* 068 Task 5: why a composed task waits; its evidence (Core's words,
+          text nodes) behind "Why stuck" */}
+      {card.why && (
+        <div className="card-why small" data-kind={card.why.kind}>
+          <span className="card-why-label">{card.why.label}</span>
+          <details className="card-why-detail">
+            <summary>Why stuck</summary>
+            <ul>
+              {card.why.evidence.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          </details>
+        </div>
+      )}
+      {/* end 068 Task 5 */}
       {/* Agent text: a text node, clamped to two lines by CSS. */}
       {card.preview && <p className={`card-preview card-preview-${card.preview_kind}`}>{card.preview}</p>}
       <p className="card-meta small muted">{cardMeta(card)}</p>

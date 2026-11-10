@@ -162,6 +162,12 @@ def _subject(core: Core, task: Task, kind: str) -> tuple[Run | None, Any]:
             key=lambda a: a.ordinal,
             reverse=True,
         )
+        # 057 D3: an agent waiting for a limit's reset is what the card is about
+        for a in agents:
+            if a.state == "waiting" and a.run_id is not None:
+                run = core.get_run(a.run_id)
+                if _limit_wait(core, run) is not None:
+                    return run, a
         for a in agents:
             assert a.run_id is not None
             if core.get_run(a.run_id).status == "failed":
@@ -192,6 +198,7 @@ def _failed(
     ev = _status_event(core, run.id, "failed") or {}
     kind = (body or {}).get("error_kind") or ev.get("error_kind")
     stalled = kind == "stalled"
+    limited = kind == "rate_limit"  # 057 D3: a limit is never a crash
     words = error_words(kind)
     if stalled and isinstance((body or {}).get("stall"), dict):
         minutes = body["stall"].get("quiet_minutes") or body["stall"].get("minutes")
@@ -207,18 +214,52 @@ def _failed(
         if agent is not None
         else ("Stalled" if stalled else "Failed")
     )
+    if limited:  # 057 D3
+        head = head.replace("Failed", "Stopped", 1)
     text = f"{head}: {words}"
     if isinstance(detail, str) and detail.strip():
         text += f" ({_cut(' '.join(detail.split()))})"
     command, code = failing_command(core, run.id)
     return {
-        "kind": "stalled" if stalled else "failed",
+        "kind": "stalled" if stalled else "limit" if limited else "failed",
         "text": text,
         "command": command,
         "exit_code": code,
         "by": None,
         "at": ev.get("at") or run.last_activity_at,
     }
+
+
+# 057 D3: a run waiting for its account's usage limit to reset
+def _limit_wait(core: Core, run: Run) -> datetime | None:
+    from switchboard.core import run_recovery
+
+    if run.status not in ("starting", "running"):
+        return None
+    return run_recovery.open_wait(core, run.id)
+
+
+def _hhmm(at: datetime) -> str:
+    from datetime import UTC
+
+    return at.astimezone(UTC).strftime("%H:%M UTC")
+
+
+def _limited(run: Run, agent: Any, until: datetime) -> dict[str, Any]:
+    who = f"agent {agent.agent_id}" if agent is not None else "the run"
+    on = f" of {run.account}" if run.account else ""
+    return {
+        "kind": "limit",
+        "text": f"Waiting for the usage limit{on} to reset at {_hhmm(until)}"
+        f" ({who} resumes by itself)",
+        "command": None,
+        "exit_code": None,
+        "by": None,
+        "at": run.last_activity_at,
+    }
+
+
+# end 057 D3
 
 
 def _stopped(core: Core, run: Run) -> dict[str, Any]:
@@ -301,13 +342,43 @@ def _doing_now(
     return f"{who} has stopped; nothing is running."
 
 
+def _limit_now(agent: Any, until: datetime) -> str:
+    who = (
+        f"Agent {agent.agent_id} ({agent.capability})"
+        if agent is not None
+        else "The agent"
+    )
+    return (
+        f"{who} is waiting for its account's usage limit to reset"
+        f" ({_hhmm(until)}); it resumes by itself."
+    )
+
+
 def _done_so_far(core: Core, task: Task, kind: str) -> list[str]:
     from switchboard.compose import records
 
     lines: list[str] = []
     if kind == "composed":
         c = records.get(core, task.id)
-        if c.plan_approved_at:
+        # 038 D8: a review that fell back to Claude says so first
+        from switchboard.compose import review_fallback
+
+        for a in records.agents(core, task.id):
+            if a.capability == "review" and (
+                said := review_fallback.note(core, a.agent_id)
+            ):
+                lines.append(f"Agent {a.agent_id} (review): {said}")
+        # end 038
+        # 029 D5: an approval (or a builder's pass) that admits a failure
+        from switchboard.compose import admission_check
+
+        for a in records.agents(core, task.id):
+            if flagged := admission_check.flag_line(core, a):
+                lines.append(flagged)
+        # end 029
+        if c.plan_approved_at and c.plan_approved_by == "operator_message":
+            lines.append("Plan waived on the operator's message")  # direct mode
+        elif c.plan_approved_at:
             lines.append(f"Plan approved by {c.plan_approved_by or 'the operator'}")
         for a in records.agents(core, task.id):
             if a.state == "done":
@@ -368,8 +439,11 @@ def situation(
     wq = _pending_workflow_question(core, wf.id) if wf is not None else None
     record = control.paused(core, wf.id) if wf is not None and open_ else None
     why: dict[str, Any] | None = None
+    limit_until = _limit_wait(core, run) if run is not None and open_ else None
     if open_ and record is not None:
         why = _paused(record)
+    elif limit_until is not None and run is not None:  # 057 D3
+        why = _limited(run, agent, limit_until)
     elif open_ and pending is not None and pending.kind == "failure":
         why = _failed(core, pending_run(core, pending, run), agent, pending.body)
     elif open_ and wq is not None and wq["kind"] == "failure" and run is not None:
@@ -392,7 +466,9 @@ def situation(
         "kind": kind,
         "doing_now": _doing_now(
             core, task, run, agent, waiting, record is not None, now
-        ),
+        )
+        if limit_until is None or record is not None or waiting
+        else _limit_now(agent, limit_until),  # 057 D3
         "done_so_far": _done_so_far(core, task, kind),
         "why_stopped": why,
         "subject_run_id": run.id if run is not None else None,

@@ -280,7 +280,11 @@ def ceiling_facts(w: ComposeWorld, t: str, cap: str, rt: str) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("cap,rt,check", CEILING, ids=lambda c: str(c))
+# 035: ids from the capability and runtime only: a function's repr carries
+# its address, and xdist needs every worker to collect the same ids.
+@pytest.mark.parametrize(
+    "cap,rt,check", CEILING, ids=[f"{cap}-{rt}" for cap, rt, _ in CEILING]
+)
 def test_spawned_agents_never_exceed_the_ceiling(w, cap, rt, check):
     t = w.open_composed("Add login", "goal")
     ceiling_facts(w, t, cap, rt)
@@ -308,7 +312,11 @@ def tool_facts(w: ComposeWorld, t: str, cap: str, rt: str, tools: set[str]) -> d
     return {"capability": cap, "runtime": rt, "served": sorted(served)}
 
 
-@pytest.mark.parametrize("cap,rt,tools", TOOLS, ids=lambda c: str(c))
+@pytest.mark.parametrize(  # 035: a set's order changes with the hash seed
+    "cap,rt,tools",
+    TOOLS,
+    ids=[f"{cap}-{rt}-{'+'.join(sorted(t))}" for cap, rt, t in TOOLS],
+)
 def test_agent_tools_follow_b_r8(w, cap, rt, tools):
     t = w.open_composed("Add login", "g")
     tool_facts(w, t, cap, rt, tools)
@@ -467,7 +475,9 @@ def message_facts(w: ComposeWorld, t: str) -> dict:
     )
     assert not hard["is_error"], hard
     assert fake.interrupted[-1] == run_id
-    assert [x[2] for x in fake.sent if x[0] == run_id][-1] == "interrupt"
+    # 059 agents unblock, a deliberate change: interrupted once, then queued
+    # (a second interrupt timed out and the run crashed)
+    assert [x[2] for x in fake.sent if x[0] == run_id][-1] == "queue"
     bad = w.tool_call("message_agent", {"agent_id": a, "text": "x", "mode": "now"})
     assert bad["is_error"], bad
     # a queued agent (both claude accounts busy): the text waits for its run

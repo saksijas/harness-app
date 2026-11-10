@@ -1,0 +1,51 @@
+{
+  "worlds": {
+    "learning": [
+      {
+        "outcomes": [
+          [
+            1,
+            "fixed"
+          ],
+          [
+            2,
+            "withdrawn"
+          ],
+          [
+            3,
+            "late"
+          ]
+        ],
+        "step": "1 approve: fixed, withdrawn, late"
+      },
+      {
+        "conversations": 1,
+        "step": "2 the merge re-records once"
+      },
+      {
+        "sent": [
+          "switchboard.review.findings",
+          "switchboard.review.findings.claude",
+          "switchboard.review.fp_rate",
+          "switchboard.review.fp_rate.claude",
+          "switchboard.review.miss_rate",
+          "switchboard.review.miss_rate.claude",
+          "switchboard.review.rounds_per_pr",
+          "switchboard.review.rounds_per_pr.claude",
+          "switchboard.review.tokens_per_merged_pr",
+          "switchboard.review.tokens_per_merged_pr.claude"
+        ],
+        "step": "3 the nightly batch carries them"
+      },
+      {
+        "late": "Important on code",
+        "step": "4 the brief",
+        "withdrawn": "Minor on code"
+      },
+      {
+        "rule_files": 4,
+        "step": "5 no instruction changed"
+      }
+    ]
+  }
+}

@@ -82,6 +82,31 @@ class CardChildOut(BaseModel):
     age_seconds: int
 
 
+# 068 Task 5: why a composed task waits (compose/why.py; spec 2026-11-10-068 D5)
+class CardWhyOut(BaseModel):
+    kind: Literal["waits", "needs_you", "loop"]
+    who: str | None  # reviewer, CI or a person for `waits`
+    label: str  # "⏳ Waits: reviewer", "⚠ Needs your call", "⚠ Loop"
+    evidence: list[str]  # Core's words, never agent text
+
+
+def why_of(core: Core, task_id: str) -> CardWhyOut | None:
+    """A composed task's waiting reason, or None (working, idle, closed or
+    not composed). The caller knows the task is composed (`_Reads.composed`:
+    one query for the board)."""
+    from switchboard.compose import why
+
+    got = why.classify(core, task_id)
+    if got is None:
+        return None
+    return CardWhyOut(
+        kind=got.kind, who=got.who, label=got.label, evidence=list(got.evidence)
+    )
+
+
+# end 068 Task 5
+
+
 class TaskCardOut(BaseModel):
     """`CardOut` (below). Its schema name is TaskCardOut: approvals_api has a
     CardOut of its own, and two models of one name rename both in the
@@ -106,6 +131,7 @@ class TaskCardOut(BaseModel):
     # usage limit, no other account; UTC ISO), else None
     waiting_until: str | None = None
     # end Pair Task 11
+    why: CardWhyOut | None = None  # 068 Task 5
 
 
 CardOut = TaskCardOut
@@ -269,6 +295,13 @@ class _Reads:
         # end Pair Task 17
         # Pair Task 17 x 11 merge: every live run's wait, one query
         self.waits = run_recovery.waiting_untils(core, list(self.tasks))
+        # 068 Task 5: the composed tasks among them, one query
+        self.composed: set[str] = {
+            r["task_id"]
+            for r in core.conn.execute(
+                f"SELECT task_id FROM composed_tasks WHERE task_id IN ({marks})", ids
+            )
+        }
         # end Pair Task 17 x 11 merge
 
     def message(self, run_id: str) -> str:
@@ -469,6 +502,7 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
             else None
         ),
         # end Pair Task 11
+        why=why_of(rd.core, task.id) if task.id in rd.composed else None,  # 068
     )
 
 

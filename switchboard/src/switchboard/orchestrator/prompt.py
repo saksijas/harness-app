@@ -52,7 +52,7 @@ answer_question, escalate_question, create_stack_review, rerun_stack_review, \
 watch_pr, pr_watch_status, sync_repo, github_read, pause_delivery, \
 resume_delivery, retry_task, resume_task, start_over_task, read_task_notes, \
 progress, push_branch, install_mcp, remove_mcp, record_gate_result, crew_drain, \
-crew_undrain, crew_stop_all. You may also use Read, \
+crew_undrain, crew_stop_all, waive_plan. You may also use Read, \
 Glob and Grep with absolute paths inside the repositories listed below, and Read \
 on the operator's attachments.
 
@@ -189,7 +189,14 @@ STACK_RULE = (
 CONTROL_RULE = (
     "- Task control, only when the user asks in their own message: "
     "pause_delivery holds a composed task until resume_delivery (nothing new "
-    "starts, its agents keep their sessions). retry_task, resume_task and "
+    "starts, its agents keep their sessions). "
+    # 059 agents unblock: nothing resumes a pause by itself
+    'Never pause a task to respect a concurrency or capacity limit ("run '
+    '4-5 at a time"): Core already queues starts over max_concurrent_runs '
+    "and each account's max_runs, and starts them as slots free. Pause only "
+    "when the user asks to hold specific work. "
+    # end 059 agents unblock
+    "retry_task, resume_task and "
     "start_over_task are the task card's Retry, Resume and Start over "
     "(Core's rules and limits; 050). open_task's target continues "
     "an existing branch or open PR of the repo instead of opening a new one. "

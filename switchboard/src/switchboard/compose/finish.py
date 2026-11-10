@@ -2,7 +2,8 @@
 B-R30). Three outcomes:
 
 - `pr`: the plan check (`publish.checked_tip`, B-R25) at the task branch's
-  GitHub tip, then `verify_pr` (that branch, that head, not a draft, not a
+  GitHub tip, then `verify_pr` (that branch, that head, not a draft unless
+  compose.finish_accepts_draft (067, on by default), not a
   fork, no second PR; the task's own PR when it has one). One `pr.ready`
   interrupt with Core's notice; the task closes `done` and the PR watch
   starts, which later raises `pr.merged`. A task with a stack of PRs
@@ -159,13 +160,24 @@ async def _finish_pr(
         # stacked PRs: each PR at its own head and base (one PR: the branch)
         heads = [(p.head, p.base) for p in stack] or [(str(c.branch), None)]
         checks = []
+        from switchboard.compose import plan_graph  # 013 D7
+
         for url, (branch, base) in zip(urls, heads, strict=True):
+            # 013 D7: a plan task's PR that merged already is not read again
+            done = plan_graph.of_pr(core, url)
+            if done is not None and done.state == "merged":
+                sha = str(done.head_sha or "")
+                ok = pr_verify.PrCheck(True, None, done.pr_number, sha)
+                checks.append((url, sha, ok))
+                continue
+            # end 013
             auth, tip = await publish.checked_tip(
                 core, config, wake, task_id, repo, branch, action="finish"
             )
             check = await pr_verify.verify_pr(
                 gh_reads.GhReads(auth, runner), repo_slug=str(repo.github),
-                branch=branch, head_sha=tip, pr_url=url, draft=False, base=base,
+                branch=branch, head_sha=tip, pr_url=url, base=base,
+                draft=None if config.settings.compose.finish_accepts_draft else False,  # 067
             )  # fmt: skip
             if not check.ok:
                 where = f" (PR {url})" if len(urls) > 1 else ""
@@ -185,6 +197,10 @@ async def _finish_pr(
         extra["stack"] = [
             {"url": u, "number": k.number, "head_sha": s} for u, s, k in checks
         ]
+    # 067 finish drafts: a draft stays one; marking it ready is the operator's
+    if config.settings.compose.finish_accepts_draft:
+        text += "\nA draft stays a draft: mark it ready to send it to review."
+    # end 067
     with core.tx():
         # one PR per task: finish's own write wins against a parallel one
         if records.get(core, task_id).finished_outcome:

@@ -29,6 +29,7 @@ from switchboard.core.github import github_auth, run_cmd  # P2b Task 7
 from switchboard.github_issues.api import IssuesApi  # P2b Task 7
 from switchboard.github_issues.outbox import GhIssueOutbox  # P2b Task 7
 from tests.e2e import m4_harness  # P2b Task 8
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.p2_harness import P2World
 
 SLUG = "octo/app"
@@ -55,7 +56,7 @@ class IssuesWorld(P2World):
         self.edit_settings(github_issues=settings)
         self.edit_repo(github_issues=True)
         # 031 Task 14: an issue starts a composed task (B replaced Deliver)
-        self.edit_settings(compose={"enabled": True})
+        self.edit_settings(compose={"enabled": True, **LEGACY_WAKES})
 
     # --- the fake's issue state ---------------------------------------------
 

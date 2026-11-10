@@ -196,8 +196,10 @@ explicit-refspec push with no force, and the same listing that keeps one PR per 
 second click adds a commit to the same branch and PR; an unchanged plan pushes nothing.
 The PR shows as a row on the task page. A repo without `github:`, or a task without a
 plan, is refused in plain words. `plan_docs_dir` in `repos.yaml` is optional (a relative
-path inside the repo, no `..`); the default is `docs/superpowers/specs` when the default
-branch has that folder, else `docs/plans`.
+path inside the repo, no `..`); without it the repo's own rule in its root `AGENTS.md`
+or `CLAUDE.md` (e.g. "plans under docs/superpowers/plans/") decides, else
+`docs/superpowers/specs` when the default branch has that folder, else `docs/plans`.
+A composed task's build agent is told the same folder, and its plan approval checks it.
 
 **Role capabilities** are enforced in code, not by prompt text:
 
@@ -364,6 +366,105 @@ the wanted runtime, the runtime and account it got, `same_account`, `cause`
 (`capacity`, `workspace` or `unavailable`) and why the others were refused. Cooldowns and usage
 windows past their reset time count as reset. Set it to `false` to keep the strict
 waits.<!-- end fullaccess accounts -->
+
+<!-- 038 -->**Reviewer fallback.** A composed review agent on Codex runs on Claude, on an
+account no build agent of its task used (the author's only when no other is free), when
+every Codex account is out (disabled, cooling down, over the usage limit), when Codex's
+only free accounts are `shared`, or after `review.fallback_after_min` (default 10) of
+waiting for a busy one; a running review waiting for Codex's limit to reset moves after
+the same wait (a new review agent of the same commit). It is marked "same-vendor
+review" (title, notebook, situation card, the GitHub review body). A review pinned to an
+account never moves. `review.fallback: wait` keeps the wait. Mark an account another tool
+also drains as shared, for example:
+
+```yaml
+# accounts.yaml
+- alias: codex-a
+  provider: codex
+  config_dir: /path/to/codex-a
+  shared: true
+  shared_reason: the jo-reviewer PR bot uses the same ChatGPT account
+```
+
+`switchboard doctor` then prints `review fallback  codex-a: shared with another tool (…);
+reviews prefer Claude`.<!-- end 038 -->
+
+<!-- CC8 -->**No "shall I…?" at turn end.** When a build or plan turn (a composed build
+agent, a manual build run, a planner) ends asking permission ("Shall I add tests?",
+"Want me to…", "Let me know if you want me to…"), listing options without picking one, or
+recommending something it did not do, Core sends one message into the same session:
+"You ended by asking permission for work that's in scope. Decide and do it now, or say
+exactly what you need from the operator and why only they can decide." At most once a turn
+and three times a run (five, with a stronger text, when no dashboard is open); recorded
+as a `run.nudged` event. Reviewers, read agents, helpers, jams, a turn that asked through
+AskUserQuestion and a run with a pending question are never nudged. It is no orchestrator
+wake. Off with:
+
+```yaml
+turn_end:
+  nudge: false            # default true
+  max_nudges_per_run: 3
+  max_nudges_away: 5
+```
+<!-- end CC8 -->
+
+<!-- 029 -->**A pass that admits a failure is not a pass.** When a composed review agent
+approves but its own text admits a failure ("could not verify the migration", "fails on
+CI", "pre-existing bug", "caveat", "skipped"), Core does not accept it: the verdict tool
+answers, in the same session, with the line quoted, asking for a finding or an
+explanation. The next verdict is taken as it is; one that still admits a failure (or a
+bounce left unanswered, or a third on the task) is shown flagged "admits" in the
+notebook, on the situation card and on GitHub (no `verdict: approve` line), never as a
+clean approve. A failure 028 classified as inherited is fine. A builder whose summary says
+"all tests pass" next to an admitted failure gets one message too. No orchestrator wake;
+`admission.bounced` / `admission.outcome` events count it. Off with:
+
+```yaml
+review:
+  admission_check: false   # default true
+```
+<!-- end 029 -->
+
+<!-- 042 -->**A code graph for builders and planners.** A repo with `code_graph: true` in
+`repos.yaml` (`add_repo` writes it) gives its Claude builders, planners and composed build
+and read agents graphify's MCP server (`code_graph`: `query_graph`, `get_node`,
+`get_neighbors`, `get_community`, `god_nodes`, `graph_stats`, `shortest_path`) over a
+structural graph of their own worktree, built with no model (`GRAPHIFY_BACKEND=none`) into
+`graphify-out/` (git-excluded). Core rebuilds it under a lock when the code changed, at
+most once per `rebuild_debounce_s` (a crew knob). Reviewers, helpers, Scout, jams, Codex
+and orchestrator wakes never get it. Install graphify once; without it a run just has no
+graph and `switchboard doctor`'s `code graph` line says why:
+
+```bash
+uv tool install --force 'graphifyy[mcp]==0.9.32'
+```
+
+```yaml
+code_graph:
+  enabled: true            # default
+  rebuild_debounce_s: 30   # 10..300
+```
+`runs.code_graph` (1 loaded, 0 offered but unavailable) lets Spend compare tokens per build
+with and without it.
+<!-- end 042 -->
+
+<!-- review-outcome learning -->**What the reviews were worth.** When a 055 review
+conversation ends (and again at the merge), Core records each finding's outcome: `fixed`,
+`withdrawn` (the reviewer dropped it after the builder disagreed: a likely false
+positive), `stood`, or `late` (first raised in a later round on a file round 1 already
+saw: missed earlier), with severity, file kind and the reviewer's runtime and account.
+054's nightly crew batch gets the false-positive rate, miss rate, rounds per PR and review
+tokens per merged PR, in total and per reviewer runtime, plus 029's admission bounces.
+The weekly brief lists the top withdrawn and late patterns with PR links (Home shows a
+summary card):
+
+```bash
+switchboard review learn --config ... [--week 2026-W45] [--out docs/protocol/learning/2026-W45.md]
+```
+
+Nothing rewrites review instructions: changes still come only as crew rule proposals you
+approve.
+<!-- end review-outcome learning -->
 
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
@@ -1215,6 +1316,36 @@ answers:
 ```
 <!-- end 031 Task 12 -->
 
+<!-- 013 -->
+### Plan tasks in parallel (013)
+
+A plan can name its tasks, and Core then runs them in parallel as their dependencies
+allow: each ready task gets its own builder, is pushed and opened as a PR stacked on its
+dependency, and an approved (or merged) PR starts the tasks that waited for it. Declare
+them in the plan file:
+
+````markdown
+```switchboard-tasks
+- key: A
+  title: Schema
+  brief: Add the users table and its migration.
+- key: B
+  title: API
+  brief: Add the login API on the new table.
+  depends_on: [A]
+```
+````
+
+```yaml
+compose:
+  max_parallel_builders: 2   # plan builders of one task at once (1-4; a crew knob)
+```
+
+The orchestrator is woken only when a task fails and once at the end, to finish with the
+PRs. A squash merge restacks the dependents that are not pushed yet; Core never
+force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-in-parallel-013).
+<!-- end 013 -->
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -1307,6 +1438,12 @@ Nothing puts a raw id in primary text; ids live under **Details**.
   off, until you **Lift** it) and the **Budget mode** switch (frugal, normal, wild). API:
   `GET /api/spend`, `GET /api/spend/controls`, `POST /api/spend/mode`, `POST /api/spend/lift`.
 <!-- end 056 -->
+<!-- 057 -->
+  The card's **Orchestrator wakes** row counts today's composed-task wakes, their average
+  dollars, and the events Core folded into another wake or handled without one (roadmap 057:
+  coalesced wakes, waits that wake only for a decision, quiet usage limits, a loop guard with
+  one operator question, and a slim Sonnet session for routine wakes).
+<!-- end 057 -->
 <!-- 048 -->
 - **Agents > All agents** (`/app/agents`): every agent Switchboard started. That means runs, and
   the agent sessions that are not runs: orchestrator turns, asks, and (folded under *Short runs*)
@@ -1499,8 +1636,8 @@ Configuration (`config.example/`):
 
 | file | contents |
 | --- | --- |
-| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`; 056: `daily_usd`, `weekly_usd`, `frugal_model`; and top-level `budget_mode`) and `hooks.events` (operator event hooks); 055: `review:` (`github_conversation`, off by default, and `github_rounds`, 3); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
-| `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs) |
+| `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`; 056: `daily_usd`, `weekly_usd`, `frugal_model`; and top-level `budget_mode`) and `hooks.events` (operator event hooks); 057: `compose.wake_coalesce_s` (90), `compose.wake_skip_routine`, `compose.limit_quiet`, `compose.wake_rewake_s` (60), `compose.max_wakes_per_hour` (6), `compose.wake_slim` and `orchestrator_wake_model` (`claude-sonnet-5-5`), each defaulting to the cheaper wake; 055: `review:` (`github_conversation`, off by default, and `github_rounds`, 3; 038: `fallback`, `claude` or `wait`, and `fallback_after_min`, 10); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
+| `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs); 038: optional `shared` and `shared_reason` (another tool drains it: reviews prefer Claude) |
 | `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
 **Changing settings from chat.** Ask the orchestrator to change a setting in your own
@@ -1535,10 +1672,28 @@ change, so a whole block flags as its children would), then the reason, the whol
 the backup path and "It takes effect on the next daemon restart": the daemon reads
 `switchboard.yaml` only at startup.
 
+**Restarts and self-update (060).** `switchboard restart --config DIR` or `POST
+/api/admin/restart` restarts the daemon in place: the same graceful shutdown as
+SIGTERM, then `os.execv` of the same argv (same terminal, environment and `uv run`
+wrapper; no launchd). Running agents do not hold it (recovery re-attaches them); a run
+that is `starting`, a start in flight, a push or publish and a host command do, for at
+most `self_update.max_wait_minutes` (10), then it restarts anyway. With `self_update`
+on (default: a macOS laptop; off with `worker_user`), every `poll_seconds` (120) the
+daemon also restarts itself when a file of its config (`switchboard.yaml`,
+`accounts.yaml`, the repo list) changed and the new config loads, and when origin's
+default branch moved ahead of its own checkout (on that branch, no tracked change):
+it fast-forwards, runs `uv sync --locked` first when `pyproject.toml` or `uv.lock`
+changed, and says "Restarted (pulled main a1b2c3d..e4f5a6b, 2 commits)." or
+"Restarted (repos.yaml changed)." in the chat. A config that does not load, or a failed
+sync, is not applied: one attention notice, and the daemon keeps running. Changed web
+UI sources are named in that line when a built dist is served (`pnpm run build`
+rebuilds it; no restart needed for the dist).
+
 ## Command line
 
 ```bash
 switchboard serve --config DIR
+switchboard restart --config DIR                    # 060: the running daemon restarts in place
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
   [--mode plan|code|review|review_stack] [--persona NAME]
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
@@ -1569,6 +1724,7 @@ switchboard grants revoke GRANT_ID                  # ask again
 switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
 switchboard scorecard [--day YYYY-MM-DD] [--json]   # 054: one UTC day's scorecard and the metrics crew gets (read-only)
 switchboard spend [--day|--week] [--json]           # 056: token spend by agent, role, task and account (read-only)
+switchboard review learn [--week YYYY-Www] [--json] [--out FILE]  # the week's review-learning brief (read-only)
 switchboard github login|status|logout [--daemon-user USER] [--yes]  # the daemon's gh login (M3c; logout needs --yes)
 switchboard github issues status                    # GitHub issues intake (Phase 2b; off by default)
 switchboard pr watch PR | list [--all] | stop|rewatch|check WATCH_ID  # the PR watcher (Phase 2a; PR is a URL or owner/repo#12)
@@ -1861,6 +2017,21 @@ SENSITIVE and doctor WARNs `auto_approve_plan <alias>` per repo. With
 <!-- end 031 Task 14 -->
 <!-- end 041 -->
 
+<!-- direct mode -->
+### Direct mode (no plan when you point at the work)
+
+Send the orchestrator a GitHub PR or issue link, or say "look at this", "just fix", "no
+plan" or "go", and it skips the plan: `open_task` with `plan: skip` (on the PR's branch
+for a PR link) or `waive_plan {task}` for an existing task. Only your own message can
+waive a plan; Core records `plan_approved_by: operator_message` and a
+`compose.plan_waived` event with your message id, and refuses `skip` from any other wake
+(agents, task events, Linear, GitHub issue intake, the PR watcher). The orchestrator then
+reads the PR (description, diff, review comments, CI, linked issue), notes what done
+means, spawns build agents and a reviewer, and pushes to the existing PR's branch. The
+secrets scan, no force-push, no main or default branch and the CI-config question all
+still hold.
+<!-- end direct mode -->
+
 ### Yolo mode
 
 Yolo is **on by default** (Pair Task 20). The `yolo` key in `switchboard.yaml`
@@ -2098,20 +2269,32 @@ laptop) and what remains open are in deploy/README.md, "Accepted risks (M4S)".
 ## Tests
 
 <!-- CI touched tier -->
-While developing, run the touched tier from `switchboard/`, never the full suite:
+While developing, run the touched tier from `switchboard/`; the full suite is the gate:
 
 ```bash
-uv run python -m switchboard.devtools.testsel touched            # touched tests, ruff, web checks
-uv run python -m switchboard.devtools.testsel touched --dry-run  # what it would run, and why
+uv run sb-test touched            # touched tests, ruff, web checks
+uv run sb-test touched --dry-run  # what it would run, and why
+uv run sb-test full               # the whole pytest suite in parallel, then ruff (035)
+uv run sb-test full --record-durations  # the same, and refresh tests/durations.json
 ```
+
+`sb-test` is `python -m switchboard.devtools.testsel`. Both tiers run pytest under
+pytest-xdist (`-n auto --dist load --maxschedchunk 2`; `--workers N` overrides, `0` is
+one process; the touched tier from 8 files). Every worker, and a serial run, gets its
+own world (`tests/conftest.py`): `HOME`, `TMPDIR` and the XDG dirs under
+`/tmp/sbt-<worker>-*`, removed at the end, with CI's git identity as the global
+config and the real uv cache. The longest files start first
+(`switchboard.devtools.testorder`, from `tests/durations.json`), and `pytest-timeout`
+(900 s per test) is a hang net, not a budget. `full` writes its junit report to
+`.sb-test/` (git-ignored). Nothing is retried: a flake is fixed at its cause.
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
 adds the staged, unstaged and untracked files; `--changed F...` names the files instead
 (paths from the git root, else from the current directory). It runs pytest on the selected files, then `ruff check .`, then
 the web plan (`--no-web` skips it), and prints one summary line with the wall time. Exit
 codes: 0 passed; otherwise the first failing step's code; 2 for a usage error, a missing
-base, or a `web-ui/` change without `web-ui/node_modules`; 3 escalated (nothing ran: the
-full suite runs on CI, which someone must start by hand).
+base, or a `web-ui/` change without `web-ui/node_modules`; 3 escalated (nothing ran: run
+`uv run sb-test full`).
 
 What a changed file selects:
 - a test file: itself, and the tests that import it;
@@ -2119,7 +2302,11 @@ What a changed file selects:
   tests (or the users of a helper) naming its file, such as a fake started by path;
 - a `src/switchboard/` module: its importers (for a package `__init__`, the importers of
   anything under it), the importers of the modules that load it with `importlib`
-  (`DYNAMIC_EDGES`), and the world smoke tests;
+  (`DYNAMIC_EDGES`), and the world smoke tests. The fan-out cap: a module named in
+  `KEY_SUITES` (`core/runs.py`, `core/service.py`, `core/store.py`, `config.py`, the
+  persona seed) selects its key suites and the smoke set instead, and any other module
+  with more than `FANOUT_CAP` (60) importing tests selects only its direct importers and
+  the smoke set; both print `capped:`, and `sb-test full` covers the rest;
 - package data (prompts, templates, JSON): the tests naming the file, the importers of
   the modules naming it, else the importers of its package;
 - anything else (docs, workflows, golden files): the tests naming the file;
@@ -2171,7 +2358,7 @@ validation by design: the operator starts CI by hand (`gh workflow run ci --ref
 ### Full suite and live tests
 
 ```bash
-uv run pytest -q          # full suite (CI runs this; not for development)
+uv run sb-test full       # full suite, parallel (the gate); `uv run pytest -q` is the serial control
 uv run ruff check .
 SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=~/.claude uv run pytest -m live -v   # real Claude session, uses your subscription
 SWITCHBOARD_LIVE_CODEX_HOME=<throwaway copy of a logged-in CODEX_HOME> \

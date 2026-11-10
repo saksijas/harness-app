@@ -15,6 +15,7 @@ describe("kindChip", () => {
     expect(kindChip("stalled")).toEqual({ text: "Stalled", tone: "bad" });
     expect(kindChip("stopped")).toEqual({ text: "Stopped", tone: "muted" });
     expect(kindChip("paused")).toEqual({ text: "Paused", tone: "warn" });
+    expect(kindChip("limit")).toEqual({ text: "Usage limit", tone: "warn" }); // 057
   });
 });
 

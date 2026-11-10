@@ -62,6 +62,7 @@ from switchboard.orchestrator.policy import TASK_WAKE
 from switchboard.runtimes.fake import FakeRuntime
 from switchboard.workflow import records
 from tests.e2e.compose_harness import Rule
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4_harness import commit_files, git
 from tests.e2e.m4r_harness import M4RAgents, TickGate
 from tests.e2e.m4s_security_harness import run_cli
@@ -101,6 +102,9 @@ def _world(tmp_path, monkeypatch, answers: dict | None = None) -> P3World:
     w = P3World(tmp_path, monkeypatch)
     w.start()  # the live daemon makes its database, then stops
     w.stop()
+    # 057: the eval instance runs its scripted brain on a fixed clock: the
+    # wakes as built (a held wake waits for time that never passes)
+    w.edit_settings(compose={"enabled": True, **LEGACY_WAKES})
     d = w.write_task(
         TASK,
         validation={

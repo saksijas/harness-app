@@ -3038,6 +3038,11 @@ label.preset-choice { display: block; padding-block: 11px; }
 .task-card .card-preview-question { color: var(--text); }
 .task-card .card-meta { overflow-wrap: anywhere; }
 .task-card .card-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+/* 068 Task 5: why a composed task waits */
+.task-card .card-why { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); margin: 0; }
+.task-card .card-why-detail summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
+.task-card .card-why-detail ul { margin: var(--s2) 0 0; padding-left: var(--s4); color: var(--text-2); overflow-wrap: anywhere; }
+/* end 068 Task 5 */
 .task-card .card-children summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
 .task-card .card-children ul { list-style: none; margin: var(--s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .task-card .card-children li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
@@ -3439,6 +3444,23 @@ main { overflow-wrap: anywhere; }
   font-family: var(--mono); font-size: var(--fs-mono); line-height: 1.5; }
 /* end 031 Task 10 */
 
+/* plan view: a composed task's plan (one column; the reading width capped on
+   desktop; a wide table or diagram scrolls inside its own block, never the
+   page; every way in or between versions is a full tap target). */
+.composed-plan { max-width: 72ch; min-width: 0; }
+.composed-plan .plan-facts { margin: 0 0 var(--s3); }
+.composed-plan .plan-facts p { margin: 0 0 var(--s1); }
+.composed-plan .plan-facts .row { flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.plan-path code { overflow-wrap: anywhere; }
+.pill.ok { background: var(--success-surface); color: var(--success); }
+.plan-version-list { list-style: none; margin: 0; padding: 0; }
+.plan-version-list a {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
+  min-height: var(--tap); padding: var(--s1) 0; text-decoration: none; }
+.plan-version-list a[aria-current="page"] { font-weight: 600; }
+.read-plan { display: inline-flex; align-items: center; min-height: var(--tap); }
+.plan-card h2 { gap: var(--s2); align-items: center; }
+/* end plan view */
 /* workspace Task 5 (spec 2026-10-28-workspace-ui §5): the Workspace place.
    A desktop has the tree (280px) beside the open session or worktree; a
    phone shows one screen. One dot per state (StateDot): its own glyph, never
@@ -3927,3 +3949,16 @@ main { overflow-wrap: anywhere; }
 .spend-mode-choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
 .spend-mode-choices label { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); }
 /* end 056 Task 6 */
+
+/* 013 Task 4: a composed plan's tasks, indented by dependency depth. */
+.plan-task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.plan-task {
+  overflow-wrap: anywhere;
+}

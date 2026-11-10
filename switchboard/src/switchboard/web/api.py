@@ -42,6 +42,7 @@ from switchboard.inbox import needs_you_count  # repolish Task 14
 from switchboard.runtimes.tool_profiles import profile_for  # M4S Task 11
 from switchboard.steps import mark_failed_tools, step_dict  # repolish Task 8
 from switchboard.web import (
+    admin_api,  # 060 self-restart
     agents_api,  # 048 Task 3
     helpers_api,  # P2c Task 7
     linear_api,  # M4L Task 11
@@ -295,6 +296,7 @@ def api_router(
     transcript_api.add_routes(router, core, run_live, found)  # workspace Task 2
     agents_api.add_routes(router, manager, run_live, found, ask_client)  # 048
     situation_api.add_routes(router, manager, found)  # 050 Task 2
+    admin_api.add_routes(router, manager)  # 060 self-restart
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:
@@ -951,7 +953,17 @@ def api_router(
     from switchboard.web.spend_api import spend_router
 
     router.include_router(spend_router(manager))
+    # 013 Task 4: a composed plan's tasks
+    from switchboard.web.plan_api import plan_router
+
+    router.include_router(plan_router(manager))
+    # end 013 Task 4
     # end 056 Task 5
+    # review-outcome learning Task 3: the week's brief (Home's card)
+    from switchboard.web.review_learning_api import review_learning_router
+
+    router.include_router(review_learning_router(manager))
+    # end review-outcome learning Task 3
     # Pair Task 24: Chat's Decisions tab and Settings -> Integrations.
     from switchboard.web.decisions_api import decisions_router
     from switchboard.web.integrations_api import integrations_router
@@ -982,9 +994,7 @@ def api_router(
     # Pair Task 23: the Worktrees page (GET /api/worktrees, POST .../cleanup).
     from switchboard.web.worktrees_api import worktrees_router
 
-    router.include_router(
-        worktrees_router(manager, getattr(engine, "hooks", None))
-    )
+    router.include_router(worktrees_router(manager, getattr(engine, "hooks", None)))
     # end Pair Task 23
     # workspace Task 3: the workspace tree (GET /api/workspace/tree).
     from switchboard.web.workspace_api import workspace_router

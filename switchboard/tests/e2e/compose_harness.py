@@ -64,7 +64,10 @@ from switchboard.orchestrator.agent import (
     BrainReply,
     WakeEvent,  # 031 Task 4
 )
-from switchboard.orchestrator.policy import TASK_WAKE  # 031 Task 4
+from switchboard.orchestrator.policy import (
+    TASK_WAKE,  # 031 Task 4
+    session_tools,  # plan-approval wake tools
+)
 from switchboard.orchestrator.tools import OrchestratorTools
 from switchboard.runtimes.base import RunSpec  # 031 Task 5
 from switchboard.runtimes.fake import FakeRuntime  # 031 Task 11
@@ -72,6 +75,7 @@ from switchboard.workflow import control as t11_control  # 031 Task 11
 from switchboard.workflow import exfil_scan as t11_exfil  # 031 Task 11
 from switchboard.workflow import records as wrecords  # 031 Task 3
 from tests.e2e import m4_harness
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4_harness import ScriptedBrain, commit_files, git
 from tests.e2e.m4l_harness import LinearWorld  # 031 Task 13
 from tests.e2e.m4r_harness import M4RAgents, M4RWorld
@@ -146,6 +150,11 @@ class ComposeBrain(ScriptedBrain):
     async def open(self, session_id: str | None) -> None:
         self._fresh = session_id is None
         self.w.brain_opens.append(session_id)  # 031 Task 9
+        # plan-approval wake tools
+        if self.session_kind is not None:
+            shown = list(session_tools(self.session_kind))
+            self.w.brain_sessions.append({"kind": self.session_kind, "shown": shown})
+        # end plan-approval wake tools
 
     # 031 Task 7: the fresh user session (F6), a twin as ClaudeBrain's: its
     # own state, the same world, tools and WakeContext
@@ -159,6 +168,21 @@ class ComposeBrain(ScriptedBrain):
         return self.session_kind in (None, TASK_WAKE)
 
     # end 031 Task 7
+
+    # plan-approval wake tools: a twin for one non-user wake, as
+    # ClaudeBrain.ephemeral makes one, so every wake runs in its own session
+    # of its own kind; `open` records the kind and the tools it is shown
+    # (policy.session_tools, the view ClaudeBrain._visible filters by)
+    def ephemeral(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> "ComposeBrain":
+        # 057 D5, D6: the routine-wake model and slim prompt, as the real brain
+        twin = copy.copy(self)
+        twin._fresh, twin._made, twin.session_kind = False, [], kind
+        twin.ephemeral_model, twin.ephemeral_slim = model, slim
+        return twin
+
+    # end plan-approval wake tools
 
     def view(self, prompt: str) -> WakeView:
         event = prompt.removeprefix(RETRY_NOTE)
@@ -197,6 +221,9 @@ class ComposeBrain(ScriptedBrain):
                 "message_id": self.tools.wake.message_id,
                 "connectors_on": self.connectors_on(),
                 # end 031 Task 7
+                # 057: the session's model and slim (WakeContext)
+                "model": self.tools.wake.model,
+                "slim": self.tools.wake.slim,
             }
         )
         self._made = []
@@ -280,7 +307,10 @@ class ComposeWorld(M4RWorld):
         self, tmp_path: Path, monkeypatch: Any, *, enabled: bool = True, **kw: Any
     ) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
-        self.edit_settings(compose={"enabled": enabled})
+        # 057: 031's worlds test the paths as built (every wake-cost switch
+        # back off); tests/e2e/wakecost_harness.py runs the defaults
+        self.edit_settings(compose={"enabled": enabled, **LEGACY_WAKES})
+        self.edit_settings(orchestrator_wake_model=None)
         # World.start builds its brain from this module name.
         monkeypatch.setattr(m4_harness, "ScriptedBrain", ComposeBrain)
         self.agents = ComposeAgents(self)
@@ -297,6 +327,10 @@ class ComposeWorld(M4RWorld):
         # first (it survives a restart, as compose_wakes does)
         self.brain_opens: list[str | None] = []
         # end 031 Task 9
+        # plan-approval wake tools: each non-user session's kind and the
+        # tools it was shown, oldest first
+        self.brain_sessions: list[dict[str, Any]] = []
+        # end plan-approval wake tools
 
     def add_ref(self, refs: str, ident: str) -> None:
         if ident not in self.compose_refs[refs]:
@@ -747,9 +781,7 @@ class ComposeWorld(M4RWorld):
                 )  # fmt: skip
         (self.cfg / "accounts.yaml").write_text(yaml.safe_dump({"accounts": rows}))
 
-    def tool_call(
-        self, name: str, args: dict, *, kind: str = "user_message"
-    ) -> dict:
+    def tool_call(self, name: str, args: dict, *, kind: str = "user_message") -> dict:
         """One call of the real orchestrator tool `name` in a wake of `kind`
         (no chat round trip); its record (`tool`, `args`, `result`,
         `is_error`), as `brain_calls` keeps it."""
@@ -1487,9 +1519,13 @@ def _wake_after(w: ComposeWorld, before: int, what: str) -> None:
 
 
 def deny_push(w: ComposeWorld, a: ComposeAgents, agent: str) -> None:
-    """The agent's own `git push`, denied by the real ClaudeRuntime policy."""
+    """The agent's own force push, denied by the real ClaudeRuntime policy.
+    (A plain push of HEAD is Core's to perform under agents_push, #186; a
+    force push stays the agent's publish and is refused.)"""
     before = len(w.events(kind="compose.wake"))
-    assert a.try_push(agent, "git push origin HEAD:refs/heads/sb/$task") == "deny"
+    assert (
+        a.try_push(agent, "git push --force origin HEAD:refs/heads/sb/$task") == "deny"
+    )
     _wake_after(w, before, "the push_denied wake")
 
 
@@ -1779,7 +1815,9 @@ class ComposeIssuesWorld(ComposeWorld, IssuesWorld):
         **kw: Any,
     ) -> None:
         super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
-        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+        self.edit_settings(
+            compose={"enabled": enabled, "intake": intake, **LEGACY_WAKES}
+        )
 
 
 class ComposeLinearWorld(ComposeWorld, LinearWorld):
@@ -1796,7 +1834,9 @@ class ComposeLinearWorld(ComposeWorld, LinearWorld):
         **kw: Any,
     ) -> None:
         super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
-        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+        self.edit_settings(
+            compose={"enabled": enabled, "intake": intake, **LEGACY_WAKES}
+        )
 
 
 class ComposeImproveWorld(ComposeWorld, ImproveWorld):
@@ -1813,7 +1853,9 @@ class ComposeImproveWorld(ComposeWorld, ImproveWorld):
         **kw: Any,
     ) -> None:
         super().__init__(tmp_path, monkeypatch, enabled=enabled, **kw)
-        self.edit_settings(compose={"enabled": enabled, "intake": intake})
+        self.edit_settings(
+            compose={"enabled": enabled, "intake": intake, **LEGACY_WAKES}
+        )
 
     def add_finding(self, fingerprint: str, title: str, detail: str) -> str:
         """One `new` `script` finding from the miner; its id."""
@@ -1899,7 +1941,6 @@ def publish_pr(w: ComposeWorld, t: str) -> dict:
 
 
 # end 031 Task 13
-
 
 
 # 031 Task 11: the invariant world (Review Focus 1 to 8). `HostileBrain`, a

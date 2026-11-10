@@ -574,6 +574,22 @@ def test_pr_fixup_starts_a_composed_task_on_the_watched_pr(tmp_path, monkeypatch
         with pytest.raises(fixup.FixupRefused) as err:
             w.call(fixup.start_fixup, w.engine, other)
         assert err.value.reason == "not_ours"
+        # 059: a plan task's PR branch (compose_prs) is the task's own: the
+        # same watch now passes ownership and stops at the live fix task
+        def plan_task_pr() -> None:
+            with w.core.tx():
+                w.core.conn.execute(
+                    "INSERT INTO compose_prs (task_id, position, head, base, number,"
+                    " url, head_sha, draft, created_at) VALUES (?, 9, 'feature',"
+                    " 'main', 999, 'u', ?, 0, '2026-11-06T00:00:00+00:00')",
+                    (orig, "a" * 40),
+                )
+
+        w.call(plan_task_pr)
+        with pytest.raises(fixup.FixupRefused) as err:
+            w.call(fixup.start_fixup, w.engine, other)
+        assert err.value.reason == "fixup_running"
+        # end 059
         w.record("2 refusals: fixup_running, nothing_to_fix, not_ours",
                  reasons=["fixup_running", "nothing_to_fix", "not_ours"])
         section(w, "pr_fixup_starts_a_composed_task")

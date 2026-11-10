@@ -46,6 +46,11 @@ CAP_ACTIONS = ("extend", "stop")
 IDLE_ACTIONS = ("resume", "stop")
 BUDGET_ACTIONS = ("extend", "stop")
 # end 031 Task 8
+# 057 D4: a task that keeps waking the orchestrator (compose/wakes.py)
+WAKES_ACTIONS = ("continue", "pause")
+LIMIT_KINDS = (*LIMIT_KINDS, "wakes")
+COMPOSE_KINDS = (*COMPOSE_KINDS, "wakes")
+# end 057 D4
 
 
 def _one_line(text: str) -> str:
@@ -256,11 +261,31 @@ def raise_idle_tx(core: Core, task_id: str) -> str:
     return _raise_tx(core, task_id, body)
 
 
+# 057 D4
+def raise_wakes_tx(core: Core, task_id: str, wakes: int) -> str:
+    """The task woke the orchestrator `wakes` times in the last hour
+    (`compose.max_wakes_per_hour`): Continue (a fresh hour) or Pause."""
+    body = {
+        "compose": "wakes",
+        "wakes": wakes,
+        "actions": list(WAKES_ACTIONS),
+        "summary_plain": (
+            f"{_title(core, task_id)} keeps waking the orchestrator ({wakes}"
+            " wakes in the last hour): pause it, or let it continue?"
+        ),
+    }
+    return _raise_tx(core, task_id, body)
+
+
+# end 057 D4
+
+
 def raise_budget_tx(
     core: Core, task_id: str, b: Any, hit: Any, *, settings: Any
 ) -> str:
     """The task's budget cap (F11, F12): Extend (by `extend_percent` of the
-    cap in force) or Stop. Its agents keep running meanwhile (notify only).
+    cap in force) or Stop, shown as Raise cap and Drop. 068 Task 4: its
+    agents in flight keep running; no new work starts (caps.refusal).
     It is the task's cap question (`caps.reached_tx`)."""
     from switchboard.core import caps
 
@@ -276,18 +301,23 @@ def raise_budget_tx(
         "detail": caps.detail(
             hit=hit,
             note=facts["cost_note"],
-            stopped="its agents keep running until you answer",
+            # 068 Task 4: new work stops; the runs in flight go on
+            stopped=(
+                "no new agent or message starts until you answer; the agents"
+                " in flight keep running"
+            ),
             then=(
-                f"Extend {caps.raises(hit.kind, amount, percent)};"
-                " Stop cancels the task and stops its agents."
+                f"Raise cap {caps.raises(hit.kind, amount, percent)};"
+                " Drop cancels the task and stops its agents."
             ),
         ),
         # compose limit questions fix
         "summary_plain": (
             f"{_title(core, task_id)} spent {caps.fmt(hit.kind, hit.used)} of its"
             f" {caps.fmt(hit.kind, hit.cap)} {caps.CAP_WORDS[hit.kind]}."
-            " Extend the budget or stop the task?"
+            " Raise the cap or drop the task?"
         ),
+        # end 068 Task 4
     }
     qid = _raise_tx(core, task_id, body, kind="failure")
     caps.reached_tx(

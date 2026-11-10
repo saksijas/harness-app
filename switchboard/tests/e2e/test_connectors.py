@@ -148,6 +148,14 @@ class FakeCli:
         self.kind = getattr(owner, "session_kind", "worker")
         given = options.mcp_servers if isinstance(options.mcp_servers, dict) else {}
         self.status = [sdk(n) for n in given] + [dict(s) for s in world.account_servers]
+        # plan-approval wake tools: Switchboard's server lists the session's
+        # tools once connected, as the CLI's status does (ClaudeBrain.open
+        # waits for them)
+        names = [*options.allowed_tools, *options.disallowed_tools]
+        for s in self.status:
+            if s["name"] == "switchboard":
+                s["tools"] = [{"name": n} for n in names]
+        # end plan-approval wake tools
         self.status_reads = 0
         self.toggled: list[list[Any]] = []
         self.closed = False
@@ -710,7 +718,9 @@ def test_orchestrator_connectors(tmp_path, monkeypatch, caplog):
         )
         assert idle.options.strict_mcp_config is True
         assert sorted(idle.options.mcp_servers) == ["switchboard"]
-        assert idle.status_reads == 0 and idle.toggled == []
+        # plan-approval wake tools, a deliberate change: every session reads
+        # the status once, for Switchboard's tools, before its first turn
+        assert idle.status_reads == 1 and idle.toggled == []
         # orchestrator first, a deliberate change: a worker question's session
         # loads the connectors (their reads; a write waits for the tap)
         routine = w.brain_obj.ephemeral("routine_question").options(None)
@@ -719,7 +729,7 @@ def test_orchestrator_connectors(tmp_path, monkeypatch, caplog):
         record(
             w,
             "3 run_idle: strict MCP, no connector; a question's: connectors",
-            run_idle={"strict": idle.options.strict_mcp_config, "status_reads": 0},
+            run_idle={"strict": idle.options.strict_mcp_config, "status_reads": 1},
             routine_question={"strict": routine.strict_mcp_config},
         )
 

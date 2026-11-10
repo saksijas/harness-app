@@ -1667,6 +1667,49 @@
         "title": "CardStepOut",
         "type": "object"
       },
+      "CardWhyOut": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "waits",
+              "needs_you",
+              "loop"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who"
+          }
+        },
+        "required": [
+          "kind",
+          "who",
+          "label",
+          "evidence"
+        ],
+        "title": "CardWhyOut",
+        "type": "object"
+      },
       "ChatBody": {
         "properties": {
           "attachment_ids": {
@@ -1860,6 +1903,56 @@
           "at"
         ],
         "title": "CommitOut",
+        "type": "object"
+      },
+      "ComposedPlanVersionOut": {
+        "properties": {
+          "blob": {
+            "title": "Blob",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "saved_at": {
+            "title": "Saved At",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "path",
+          "commit",
+          "blob",
+          "bytes",
+          "saved_at",
+          "state"
+        ],
+        "title": "ComposedPlanVersionOut",
         "type": "object"
       },
       "ConnectorAnswerOut": {
@@ -8801,6 +8894,38 @@
         "title": "PinIn",
         "type": "object"
       },
+      "PlanGraphOut": {
+        "properties": {
+          "stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanStatsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/PlanTaskOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "tasks",
+          "stats"
+        ],
+        "title": "PlanGraphOut",
+        "type": "object"
+      },
       "PlanItemOut": {
         "properties": {
           "state": {
@@ -8830,6 +8955,17 @@
             "title": "Approved",
             "type": "boolean"
           },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
           "asks": {
             "items": {
               "additionalProperties": true,
@@ -8838,17 +8974,54 @@
             "title": "Asks",
             "type": "array"
           },
-          "commit": {
-            "title": "Commit",
+          "blob": {
+            "title": "Blob",
             "type": "string"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
           },
           "path": {
             "title": "Path",
             "type": "string"
           },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id"
+          },
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ComposedPlanVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
           }
         },
         "required": [
@@ -8856,9 +9029,229 @@
           "commit",
           "text",
           "approved",
-          "asks"
+          "asks",
+          "blob",
+          "approved_by",
+          "question_id",
+          "version",
+          "verified",
+          "versions"
         ],
         "title": "PlanOut",
+        "type": "object"
+      },
+      "PlanStatsOut": {
+        "properties": {
+          "built": {
+            "title": "Built",
+            "type": "integer"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "boolean"
+          },
+          "merged": {
+            "title": "Merged",
+            "type": "integer"
+          },
+          "serial_min": {
+            "title": "Serial Min",
+            "type": "number"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "tasks": {
+            "title": "Tasks",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "tokens_per_merged_pr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Per Merged Pr"
+          },
+          "wall_min": {
+            "title": "Wall Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "tasks",
+          "built",
+          "merged",
+          "finished",
+          "started_at",
+          "ended_at",
+          "wall_min",
+          "serial_min",
+          "tokens",
+          "tokens_per_merged_pr"
+        ],
+        "title": "PlanStatsOut",
+        "type": "object"
+      },
+      "PlanTaskOut": {
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "base_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Key"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "built_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built At"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Depends On",
+            "type": "array"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "state",
+          "depends_on",
+          "base_key",
+          "depth",
+          "agent_id",
+          "branch",
+          "pr_number",
+          "pr_url",
+          "why",
+          "started_at",
+          "built_at"
+        ],
+        "title": "PlanTaskOut",
         "type": "object"
       },
       "PlanVersionOut": {
@@ -10161,6 +10554,234 @@
         "title": "RepoSetupReport",
         "type": "object"
       },
+      "RestartOut": {
+        "properties": {
+          "busy": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Busy",
+            "type": "array"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "request_id"
+        ],
+        "title": "RestartOut",
+        "type": "object"
+      },
+      "ReviewExampleOut": {
+        "properties": {
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "pr_url": {
+            "title": "Pr Url",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pr_url",
+          "number",
+          "n",
+          "text",
+          "runtime",
+          "path"
+        ],
+        "title": "ReviewExampleOut",
+        "type": "object"
+      },
+      "ReviewLearningOut": {
+        "properties": {
+          "conversations": {
+            "title": "Conversations",
+            "type": "integer"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "late": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPatternOut"
+            },
+            "title": "Late",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "runtimes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReviewRuntimeOut"
+            },
+            "title": "Runtimes",
+            "type": "object"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "week": {
+            "title": "Week",
+            "type": "string"
+          },
+          "withdrawn": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPatternOut"
+            },
+            "title": "Withdrawn",
+            "type": "array"
+          }
+        },
+        "required": [
+          "week",
+          "start",
+          "end",
+          "counts",
+          "conversations",
+          "runtimes",
+          "withdrawn",
+          "late",
+          "note"
+        ],
+        "title": "ReviewLearningOut",
+        "type": "object"
+      },
+      "ReviewPatternOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewExampleOut"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "pattern": {
+            "title": "Pattern",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern",
+          "count",
+          "examples"
+        ],
+        "title": "ReviewPatternOut",
+        "type": "object"
+      },
+      "ReviewRuntimeOut": {
+        "properties": {
+          "findings": {
+            "title": "Findings",
+            "type": "integer"
+          },
+          "fp_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fp Rate"
+          },
+          "miss_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Miss Rate"
+          },
+          "rounds_per_pr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rounds Per Pr"
+          },
+          "tokens_per_merged_pr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Per Merged Pr"
+          }
+        },
+        "required": [
+          "findings",
+          "fp_rate",
+          "miss_rate",
+          "rounds_per_pr",
+          "tokens_per_merged_pr"
+        ],
+        "title": "ReviewRuntimeOut",
+        "type": "object"
+      },
       "RoleMapOut": {
         "properties": {
           "found_claude": {
@@ -10685,6 +11306,39 @@
           "merged": {
             "title": "Merged",
             "type": "integer"
+          },
+          "plan_serial_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Serial Min"
+          },
+          "plan_tokens_per_pr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Tokens Per Pr"
+          },
+          "plan_wall_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Wall Min"
           },
           "reported_day": {
             "anyOf": [
@@ -11363,6 +12017,16 @@
             "title": "Today Usd",
             "type": "number"
           },
+          "wakes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WakesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "week_usd": {
             "title": "Week Usd",
             "type": "number"
@@ -11641,6 +12305,14 @@
             ],
             "title": "Period",
             "type": "string"
+          },
+          "plans": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PlanStatsOut"
+            },
+            "title": "Plans",
+            "type": "array"
           },
           "start": {
             "title": "Start",
@@ -13265,6 +13937,16 @@
               }
             ],
             "title": "Waiting Until"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardWhyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14760,6 +15442,41 @@
         "title": "WaitingOnOut",
         "type": "object"
       },
+      "WakesOut": {
+        "properties": {
+          "avg_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Usd"
+          },
+          "coalesced": {
+            "title": "Coalesced",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "avg_usd",
+          "coalesced",
+          "skipped"
+        ],
+        "title": "WakesOut",
+        "type": "object"
+      },
       "WhyStoppedOut": {
         "properties": {
           "at": {
@@ -14811,7 +15528,8 @@
               "failed",
               "stopped",
               "stalled",
-              "paused"
+              "paused",
+              "limit"
             ],
             "title": "Kind",
             "type": "string"
@@ -15241,6 +15959,52 @@
           }
         },
         "summary": "Check Account"
+      }
+    },
+    "/api/admin/restart": {
+      "post": {
+        "operationId": "admin_restart_api_admin_restart_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Restart"
       }
     },
     "/api/agents": {
@@ -22054,6 +22818,68 @@
         "summary": "Repo Setup"
       }
     },
+    "/api/review/learning": {
+      "get": {
+        "operationId": "read_learning_api_review_learning_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "week",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Week"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewLearningOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Learning"
+      }
+    },
     "/api/runs/{run_id}": {
       "get": {
         "operationId": "run_api_runs__run_id__get",
@@ -24559,6 +25385,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
             "in": "header",
             "name": "tailscale-user-login",
             "required": false,
@@ -24587,7 +25429,7 @@
             "description": "Successful Response"
           },
           "404": {
-            "description": "not a composed task, or no plan"
+            "description": "not a composed task, no plan, or no such version"
           },
           "422": {
             "content": {
@@ -24601,6 +25443,61 @@
           }
         },
         "summary": "Task Plan"
+      }
+    },
+    "/api/tasks/{task_id}/plan-tasks": {
+      "get": {
+        "operationId": "read_plan_api_tasks__task_id__plan_tasks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanGraphOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Plan"
       }
     },
     "/api/tasks/{task_id}/plan/docs-pr": {

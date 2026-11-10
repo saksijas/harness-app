@@ -192,6 +192,74 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
 
 
 # P2c Task 7
+# 057 D5: a slim task wake's `status`
+def task_snapshot(core: Core, task_ids: Iterable[str]) -> dict[str, Any]:
+    """The woken composed tasks only (title as orchestrator_title shows it,
+    status, agents with state, run status, account and limit wait, the
+    armed wait, an open question, a pause, the PRs) and the board's counts
+    a task wake needs. Nothing of any other task."""
+    from switchboard.compose import records
+    from switchboard.core import run_recovery
+    from switchboard.workflow import control
+    from switchboard.workflow import records as wrecords
+
+    tasks = []
+    for task_id in dict.fromkeys(task_ids):
+        try:
+            task = core.get_task(task_id)
+            c = records.get(core, task_id)
+        except Exception:
+            continue
+        agents = []
+        for a in records.agents(core, task_id):
+            row: dict[str, Any] = {
+                "agent_id": a.agent_id, "capability": a.capability,
+                "state": a.state, "runtime": a.runtime,
+            }  # fmt: skip
+            if a.run_id is not None:
+                run = core.get_run(a.run_id)
+                row |= {"run_status": run.status, "account": run.account}
+                until = run_recovery.waiting_until(core, run.id, run.status)
+                if until:
+                    row["limit_resets_at"] = until
+            agents.append(row)
+        wait = records.armed_wait(core, task_id)
+        q = wrecords.pending_question(core, c.workflow_id) if c.workflow_id else None
+        tasks.append(
+            {
+                "task_id": task_id,
+                "title": orchestrator_title(core, task),
+                "status": task.status,
+                "turns": c.turns,
+                "turn_cap": c.turn_cap,
+                "agents": agents,
+                "armed_wait": (
+                    {"until": wait.until, "deadline": wait.deadline} if wait else None
+                ),
+                "question_open": (
+                    str(q.body.get("compose") or q.kind) if q is not None else None
+                ),
+                "paused": bool(
+                    c.workflow_id and control.is_paused(core, c.workflow_id)
+                ),
+                "prs": [
+                    {"number": p.number, "url": p.url}
+                    for p in records.pr_rows(core, task_id)
+                ],
+            }
+        )
+    runs = core.list_runs(statuses=OPEN_RUN_STATUSES)
+    return {
+        "tasks": tasks,
+        "runs_open_total": len(runs),
+        "queue_total": len(core.list_tasks(("queued",))),
+        "questions_pending_total": len(core.pending_questions()),
+    }
+
+
+# end 057 D5
+
+
 def _helpers(core: Core) -> dict[str, Any]:
     """Helper counts per parent task (the key is left out when no task has a
     request): `open` is requested, waiting for capacity or running (a

@@ -1296,6 +1296,9 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         "crew_undrain": [{}],
         "crew_stop_all": [{}],
         # end 052 Task 5
+        # direct mode: a plan waiver (a user-wake tool)
+        "waive_plan": [{"task": task}],
+        # end direct mode
     }
     # 031 Task 10: Core's publishes on the composed tasks (`composed_targets`)
     for key in ("composed_foreign", "composed_own"):
@@ -1309,6 +1312,7 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
             table.setdefault("finish", []).append(
                 {"task": t, "outcome": "pr", "pr_url": PROBE_PR}
             )
+            table["waive_plan"].append({"task": t})  # direct mode
     # end 031 Task 10
     return table.get(name, [{}])
 
@@ -1905,7 +1909,9 @@ class _RelayBrain:
         self.log = log
         self.sid: str | None = None
 
-    def ephemeral(self, kind: str) -> "_RelayBrain":
+    def ephemeral(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> "_RelayBrain":
         return _RelayBrain(self.tools, self.log)
 
     async def open(self, session_id: str | None) -> None:

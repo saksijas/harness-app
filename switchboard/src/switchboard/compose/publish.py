@@ -10,7 +10,8 @@ through #90's `push_task_branch`. Its checks, in order:
 2. #90's checks on the agent's branch (`source`): the agent's task and
    worktree, the target (never main, master or the default branch; on the
    operator's message the task's adopted target is the one name allowed
-   outside `sb/*`, B-R27), not another open delivery's branch, a
+   outside `sb/*`, B-R27; direct mode: on any wake once the operator's
+   message waived the plan), not another open delivery's branch, a
    fast-forward, not protected on GitHub, the pre-PR scan (a secret or
    unread content refuses on every wake; any other finding refuses from a
    worker wake and is a warning on the operator's message);
@@ -185,7 +186,12 @@ async def push_composed(
             f"{push_branch.PREFIX}{task_id}-<name>, not {target[:80]!r}"
         )
     operator = operator_ask.asked(wake)  # a stored operator message only
-    allowed = branch if operator and not branch.startswith(push_branch.PREFIX) else None
+    # direct mode: a waived task's adopted PR or branch is pushed from any
+    # wake (the operator named it in the message that waived the plan); the
+    # floor (default branch, protection, fast-forward, the scan) still holds
+    adopted = operator or approval.is_waived(c)
+    allowed = branch if adopted and not branch.startswith(push_branch.PREFIX) else None
+    # end direct mode
     repo = _repo(config, core, task_id)
 
     async def before_push(sha: str, chk: push_branch.Checked) -> str | None:
@@ -347,10 +353,17 @@ def _head_of(
 
 
 def _base_of(
-    stack: list[records.StackPr], repo: RepoConfig, head: str, base: str | None
+    stack: list[records.StackPr],
+    repo: RepoConfig,
+    head: str,
+    base: str | None,
+    *,
+    tree: bool = False,  # 013: Core's plan tasks
 ) -> str:
     """open_pr's base: the default branch for the first PR, else the head of
-    the stack's top PR (a linear stack, built bottom-up). Else Refused."""
+    the stack's top PR (a linear stack, built bottom-up). Else Refused.
+    013 (`tree`, Core's plan tasks only): the default branch or the head of
+    any PR of the stack."""
     for p in stack:
         if p.head == head:
             raise Refused(
@@ -358,6 +371,16 @@ def _base_of(
             )
     if len(stack) >= records.STACK_MAX:
         raise Refused(f"no PR opened: a stack holds at most {records.STACK_MAX} PRs")
+    # 013: a plan task's PR is on its dependency's head, or the default branch
+    if tree:
+        want = (base or "").strip() or repo.default_branch
+        if want != repo.default_branch and want not in {p.head for p in stack}:
+            raise Refused(
+                f"no PR opened: the base must be {repo.default_branch} or the head "
+                f"of a PR of this task's stack, not {want[:80]!r}"
+            )
+        return want
+    # end 013
     expected = stack[-1].head if stack else repo.default_branch
     want = (base or "").strip() or expected
     if want != expected:
@@ -395,6 +418,7 @@ async def open_pr(
     draft: bool = False,
     branch: str | None = None,  # stacked PRs
     base: str | None = None,  # stacked PRs
+    tree: bool = False,  # 013: Core's plan tasks (see _base_of)
 ) -> dict[str, Any]:
     """Open the next PR of the task's stack: `branch` (the task's branch by
     default, or an `sb/<task>-<name>` branch it pushed) into `base` (the
@@ -421,14 +445,14 @@ async def open_pr(
         repo = _repo(config, core, task_id)
         slug = str(repo.github)
         head = _head_of(core, c, repo, branch)
-        want = _base_of(stack, repo, head, base)
+        want = _base_of(stack, repo, head, base, tree=tree)
         # stacked PRs: the eval capture records one PR per task
         if capture_for(core) is not None and (head != c.branch or stack):
             raise Refused("no PR opened: stacked PRs are not captured in an eval")
         auth, tip = await checked_tip(
             core, config, wake, task_id, repo, head, action="open_pr"
         )
-        if stack:
+        if stack and not (tree and want == repo.default_branch):
             why = await _checked_stack(core, config, auth, repo, want, tip)
             if why:
                 raise Refused(f"no PR opened: {head} is not stacked on {want}: {why}")

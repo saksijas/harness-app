@@ -304,6 +304,85 @@ def _dashboard(config: Config) -> Check:
     return Check("dashboard", True, f"built at {dist} (served under /app/)")
 
 
+# 042 Task 4: the code graph's server and builder (addendum A10). Never a
+# FAIL: without them a run just has no graph.
+def _graph_python(server: Path) -> str | None:
+    """The interpreter of a python console script (its shebang), or None."""
+    try:
+        with server.open("rb") as fh:
+            first = fh.readline(512).decode(errors="replace").strip()
+    except OSError:
+        return None
+    if not first.startswith("#!"):
+        return None
+    words = first[2:].split()
+    return words[0] if words and "python" in Path(words[0]).name else None
+
+
+def _graph_probe(python: str) -> tuple[bool, str]:
+    """(the mcp extra imports, graphifyy's version or the error)."""
+    code = (
+        "import importlib.metadata as m\n"
+        "v = m.version('graphifyy')\n"
+        "import mcp\n"
+        "print(v)"
+    )
+    try:
+        res = subprocess.run(
+            [python, "-I", "-c", code], capture_output=True, text=True, timeout=20,
+            env={"PATH": "/usr/bin:/bin"},
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)[:200]
+    if res.returncode != 0:
+        last = (res.stderr.strip().splitlines() or ["?"])[-1]
+        return False, last[:200]
+    return True, res.stdout.strip()
+
+
+def code_graph_check(
+    config: Config, probe: Callable[[str], tuple[bool, str]] | None = None
+) -> Check:
+    from switchboard.core import code_graph as cg
+    from switchboard.core import mcp_pins as mp
+
+    name = "code graph"
+    s = config.settings.code_graph
+    if not s.enabled:
+        return Check(name, True, "off (code_graph.enabled: false)")
+    repos = [r.alias for r in config.repos if cg.repo_on(config, r)]
+    if not repos:
+        return Check(name, True, "on; no repo sets code_graph: true (add_repo does)")
+    where = f"{len(repos)} repo(s) in graph mode ({', '.join(repos)})"
+    no = f"no graph for {where}: "
+    server, builder = s.server_path(), s.builder_path()
+    try:
+        mp.hash_files(cg.server_def(s), mp.forbidden_roots(config))
+    except mp.PinProblem as exc:
+        return Check(name, True, f"{no}{exc}; install: {cg.INSTALL_HINT}", warn=True)
+    if not builder.is_file():
+        return Check(
+            name, True, f"{no}builder {builder} is missing; install: {cg.INSTALL_HINT}",
+            warn=True,
+        )  # fmt: skip
+    python = _graph_python(server)
+    if python is None:
+        return Check(
+            name, True, f"{server} (not a python script: version unknown); {where}"
+        )  # fmt: skip
+    ok, text = (probe or _graph_probe)(python)
+    if not ok:
+        return Check(
+            name, True,
+            f"{no}{server} cannot serve ({text}); install: {cg.INSTALL_HINT}",
+            warn=True,
+        )  # fmt: skip
+    return Check(name, True, f"graphifyy {text} at {server}; {where}")
+
+
+# end 042 Task 4
+
+
 # 052 Task 1: whether crew is found, and which version (spec 2026-11-03-052)
 def crew_check(crew_settings: Any) -> Check:
     """`crew --version` at `crew.bin`; `off` when crew is not enabled."""
@@ -1803,6 +1882,17 @@ def _repo_delivery(
                 f"review.checklist {checklist} does not exist at {ref}; fix: "
                 "commit it to the default branch or remove review.checklist"
             )
+    # 015 (W6): each target document, the same as the checklist
+    for target in repo.review.target_documents:
+        ref = f"refs/heads/{repo.default_branch}"
+        try:
+            _run_git(repo.path, ["cat-file", "-e", f"{ref}:{target}"])
+        except (WorktreeError, OSError):
+            problems.append(
+                f"review.target_documents {target} does not exist at {ref}; "
+                "fix: commit it to the default branch or remove it from the list"
+            )
+    # end 015
     if config.settings.gh_config_dir is None:
         problems.append(
             "GitHub is not configured (publication needs gh); fix: switchboard "
@@ -3660,6 +3750,7 @@ def run_checks(
         _dashboard(config),
         _mockup_renderer(config),  # mockups Task 5
         crew_check(config.settings.crew),  # 052 Task 1
+        code_graph_check(config),  # 042 Task 4
         *_repo_setups(config),
         _plugin_dir(config),
         *_codex_untrusted(config),  # M4S Task 19 (was _codex_trust)
@@ -5114,3 +5205,34 @@ def run_checks(  # the checks above, the GitHub rows promoted while composing
 
 
 # end 031 Task 10
+
+
+# 038: one `review fallback` line per shared account (spec 2026-11-04-038 D5)
+_run_checks_before_review_fallback = run_checks
+
+
+def review_fallback_checks(config: Config) -> list[Check]:
+    """Why a review passes over a shared account (or waits for it, with
+    `review.fallback: wait`); [] when no account is shared."""
+    claude = any(a.provider == "claude" for a in config.accounts)
+    if config.settings.review.fallback == "wait":
+        tail = "reviews wait for it (review.fallback: wait)"
+    elif not claude:
+        tail = "reviews wait for it (no Claude account to fall back to)"
+    else:
+        tail = "reviews prefer Claude"
+    return [
+        Check("review fallback", True, f"{a.alias}: {a.shared_label}; {tail}")
+        for a in config.accounts
+        if a.shared
+    ]
+
+
+def run_checks(  # the checks above, then the shared accounts (038)
+    config: Config, environ: Mapping[str, str], runner: Runner, **kwargs: Any
+) -> list[Check]:
+    checks = _run_checks_before_review_fallback(config, environ, runner, **kwargs)
+    return checks + review_fallback_checks(config)
+
+
+# end 038

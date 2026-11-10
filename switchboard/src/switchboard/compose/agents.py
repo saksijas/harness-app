@@ -15,6 +15,7 @@ armed wait (compose/wakes.py, B-R9); a failure that would have asked the
 operator ends the agent and wakes it (`compose.agent_failed`, B-R11, F11).
 """
 
+import asyncio
 import contextlib
 import hashlib
 import json
@@ -24,7 +25,7 @@ from dataclasses import dataclass  # 031 Task 6 fix
 from pathlib import Path
 from typing import Any, Literal
 
-from switchboard.compose import admit, notebook, publish, records
+from switchboard.compose import admit, approval, notebook, publish, records
 from switchboard.compose.ceiling import ceiling_for, resolve_start
 from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
@@ -38,7 +39,7 @@ from switchboard.core.models import ACTIVE_RUN_STATUSES, Run  # 031 Task 6 fix
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
 from switchboard.runtimes import worker_tools
-from switchboard.workflow import control
+from switchboard.workflow import control, plan_paths
 from switchboard.workflow.prompting import fence
 
 log = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ AGENT_STOPPED = "agent {id} has stopped"
 REPORTED = "reported to the orchestrator"
 NOT_SERVED = "The {tool} tool is not available to a {capability} agent."
 NOTE_EVENT = "compose.agent_note"  # a message to an agent with no run yet
+PLAN_PATHS_EVENT = approval.PLAN_PATHS_EVENT  # a build agent's plans folder
 BRIEF_LABEL, NOTE_LABEL = "orchestrator_brief", "orchestrator_note"
 # The child task's mode per capability (core/personas.MODES).
 CAPABILITY_MODE = {
@@ -111,6 +113,102 @@ DECIDE = (
 RULES = f"{RULES} {DECIDE}"
 # end builders decide
 
+# 015 (W1, W3, W4, W6; spec 2026-11-04-015): what a build or a review agent
+# is held to, ported from Harness. 030's resume note and CC8's turn-end
+# nudge are Core's own messages and are not restated here.
+BUILD_RULES = (
+    # W3: turn discipline
+    "Run installs, builds and tests in the foreground with a timeout, and "
+    "never end a turn while a command is still running. Find the root cause "
+    "and make the smallest correct fix; match the surrounding code; report "
+    "the trade-offs you made. Run formatters only on the files you changed, "
+    "named one by one."
+    # W1: the contract the review agent holds the work to
+    " The review holds each changed operation to this: its entry point, the "
+    "state it changes and in which transaction, its identity checks, its "
+    "retry and recovery, a refusal writes nothing, only the cases that "
+    "apply, an end-to-end test run, and never remove a capability silently. "
+    "In your report, for each changed operation, name the cases you skipped "
+    "and why."
+    # W4: a plan (a composed plan is written by a build agent)
+    " When the brief asks for a plan, it states the root cause (a defect) or "
+    "the requirement, the exact files and changes, the tests that prove each "
+    "change, end-to-end first, and the risks; split it into the smallest "
+    "independent tasks in its switchboard-tasks block, with coupled changes "
+    "to a shared file in one task. Work only the issue in the brief; never "
+    "broaden into related issues it names."
+)
+REVIEW_RULES = (
+    # W6
+    "Check the candidate's actual behaviour against the target documents "
+    "themselves, not only the brief, and review to the repository's "
+    "checklist when they follow. Do not invent adversarial identities or "
+    "hypothetical callers. A candidate that names the cases it skipped and "
+    "why is reviewed on that basis."
+)
+CAPABILITY_RULES = {"build": BUILD_RULES, "review": REVIEW_RULES}
+CHECKLIST_LABEL, TARGET_LABEL = "review_checklist", "target_document"
+DOCS_LINE = (
+    "Core read the repository's review documents at {sha}, the tip of its "
+    "default branch; they follow as data: build and review to them."
+)
+
+
+def _docs_parts(core: Any, agent: Agent) -> list[str]:
+    """The checklist and target documents Core read for a build or review
+    agent (compose/review_docs), each fenced; [] when there are none."""
+    from switchboard.compose import review_docs
+
+    if agent.capability not in review_docs.CAPABILITIES:
+        return []
+    docs = review_docs.latest(core, agent.agent_id)
+    if docs is None:
+        return []
+    parts = []
+    if isinstance(docs.get("checklist"), str):
+        parts.append(fence(CHECKLIST_LABEL, docs["checklist"]))
+    for t in docs.get("targets") or []:
+        if isinstance(t, dict) and isinstance(t.get("text"), str):
+            path = " ".join(str(t.get("path", "")).split())[:200]
+            parts.append(fence(TARGET_LABEL, f"path: {path}\n\n{t['text']}"))
+    if not parts:
+        return []
+    sha = str(docs.get("sha") or "")
+    sha = sha[:12] if all(c in "0123456789abcdef" for c in sha) else "?"
+    return [DOCS_LINE.format(sha=sha), *parts]
+
+
+# 015 (W5): model tiers. spawn_agent's `tier` names the kind of work; the
+# operator's compose.model_tiers maps it to a Claude model (null: the
+# runtime's default). Kept as a task event on the agent.
+TIERS = ("plan", "build", "fix")
+TIER_EVENT = "compose.agent_tier"
+
+
+def tier_of(core: Any, agent_id: str) -> str | None:
+    """The tier the agent was spawned with, or None."""
+    found = None
+    for event in core.events_for("task", agent_id):
+        if event.get("kind") == TIER_EVENT and event.get("tier") in TIERS:
+            found = event["tier"]
+    return found
+
+
+def tier_model(core: Any, config: Config, agent: Agent) -> str | None:
+    """The model the agent's tier maps to on Claude (a build agent without a
+    tier is `build`), or None for the runtime's default."""
+    if agent.runtime != "claude":
+        return None
+    tier = tier_of(core, agent.agent_id)
+    if tier is None and agent.capability == "build":
+        tier = "build"
+    if tier is None:
+        return None
+    return getattr(config.settings.compose.model_tiers, tier)
+
+
+# end 015
+
 
 def scratch_dir(config: Config, agent_id: str) -> Path:
     """A research agent's empty cwd (B-R7): no checkout, no repo."""
@@ -141,6 +239,7 @@ async def spawn(
     capability: str,
     account: str | None,
     checkout_ref: str | None = None,
+    tier: str | None = None,  # 015 (W5): plan, build or fix
 ) -> Agent:
     """A new agent of the composed task `task_id` (see the module
     docstring). ValueError, with nothing written: compose off, a finished
@@ -169,10 +268,20 @@ async def spawn(
     if len(text) > BRIEF_MAX:
         raise ValueError(f"the brief is over {BRIEF_MAX} characters; shorten it")
     check_ceiling(capability, runtime)
+    if tier is not None and tier not in TIERS:  # 015 (W5)
+        raise ValueError(f"tier must be one of {', '.join(TIERS)}")
     # git in a thread (a 200-spawn wake must not hold the event loop)
     start = None
     if capability != "research":
         start = await resolve_start(core, config, parent, checkout_ref)
+    # Plan paths: where a build agent's plan goes, at its start commit (the
+    # helper request_plan_approval checks with, compose/approval)
+    paths = None
+    if capability == "build":
+        paths = await asyncio.to_thread(
+            plan_paths.resolve_plan_paths, config.repo(parent.repo), start
+        )
+    # end Plan paths
     if c.workflow_id is not None and control.is_paused(core, c.workflow_id):
         raise ValueError(PAUSED.format(id=task_id))  # paused while git ran
     ordinal = 1 + max((a.ordinal for a in records.agents(core, task_id)), default=0)
@@ -203,6 +312,13 @@ async def spawn(
         notebook.core_line_tx(
             core, task_id, f"Spawned {child} ({capability}, {runtime})"
         )
+        if tier is not None:  # 015 (W5): read by RunManager._compose_spec
+            core._event("task", child, TIER_EVENT, tier=tier)
+        if paths is not None:  # Plan paths
+            core._event(
+                "task", child, PLAN_PATHS_EVENT, plans_dir=paths.plans_dir,
+                specs_dir=paths.specs_dir, source=paths.source,
+            )  # fmt: skip
     try:
         await manager.start_task(child, runtime=runtime, account=account)
     except Exception as exc:
@@ -271,13 +387,37 @@ async def respawn(
     return await spawn(
         manager, core, config, old.task_id, brief=brief, runtime=old.runtime,
         capability=old.capability, account=account, checkout_ref=ref,
+        tier=tier_of(core, agent_id),  # 015 (W5): a Retry keeps the tier
     )  # fmt: skip
 
 
 # end 050 Task 4
 
 
-def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
+# agents push: a build agent of a repo with `agents_push` on
+AGENT_PUSH_LINE = (
+    "Pushing (this repo's agents_push is on): you may push your own "
+    "committed work with exactly `git push origin HEAD` (your task's branch) "
+    "or `git push origin HEAD:sb/<task>-<name>`. Core runs the push for you "
+    "(its secret scan, plan and fast-forward checks, its login) and answers "
+    "with the result; your command itself does not run. Never force-push, "
+    "push tags or any other branch, and never open or merge PRs."
+)
+# end agents push
+
+
+# 063 agent notes
+NOTES_HEAD = "Repo notes from the operator (standing instructions for this repo):"
+# end 063
+
+
+def prompt_for(
+    core: Core,
+    agent: Agent,
+    gh: str | None = None,
+    push: bool = False,
+    notes: str | None = None,  # 063: the repo's agent_notes
+) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
     as `orchestrator_note` (in the order they were sent). `gh` (agents gh):
@@ -285,8 +425,16 @@ def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
     child = core.get_task(agent.agent_id)
     parts = [
         f"# Agent {agent.agent_id} ({agent.capability}) of task {agent.task_id}",
-        f"{ROLE_TEXT[agent.capability]} {RULES}" + (f" {gh}" if gh else ""),
+        f"{ROLE_TEXT[agent.capability]} {RULES}"
+        + (f" {extra}" if (extra := CAPABILITY_RULES.get(agent.capability)) else "")
+        + (f" {gh}" if gh else "")  # 015: the capability's rules
+        # agents push
+        + (f" {AGENT_PUSH_LINE}" if push and agent.capability == "build" else ""),
+        # 063 agent notes: the operator's, so outside the brief's fence
+        *([f"{NOTES_HEAD}\n{notes.strip()}"] if notes and notes.strip() else []),
+        # end 063
         fence(BRIEF_LABEL, child.body or ""),
+        *_docs_parts(core, agent),  # 015: the review documents, fenced
     ]
     # orchestrator first: what Core fetched for it (Core's own words)
     from switchboard.compose.fetch import fetched_line
@@ -294,6 +442,13 @@ def prompt_for(core: Core, agent: Agent, gh: str | None = None) -> str:
     if (line := fetched_line(core, agent.agent_id)) is not None:
         parts.insert(2, line)
     # end orchestrator first
+    # Plan paths: a build agent's plans folder, Core's own words
+    paths = None
+    if agent.capability == "build":
+        paths = approval.recorded_paths(core, agent.agent_id)
+    if paths is not None:
+        parts.insert(2, plan_paths.brief_line(paths))
+    # end Plan paths
     for event in core.events_for("task", agent.agent_id):
         if event["kind"] == NOTE_EVENT and isinstance(event.get("text"), str):
             parts.append(fence(NOTE_LABEL, event["text"]))
@@ -336,6 +491,10 @@ async def message(
     if mode == "interrupt":
         with contextlib.suppress(RunClosed):  # an idle run has no turn to stop
             await manager.interrupt(agent.run_id)
+        # 059 agents unblock: the turn is stopped once; a second interrupt
+        # timed out ("Control request timeout: interrupt"). The message queues.
+        mode = "queue"
+        # end 059 agents unblock
     # workspace Task 7: the operator's message is their own, not a note
     if source == "operator":
         await manager.send(agent.run_id, text, mode, source="operator")
@@ -374,6 +533,11 @@ async def _end(
     with core.tx():
         records.set_agent_state_tx(core, agent.agent_id, "stopped")
         notebook.core_line_tx(core, agent.task_id, line)
+    # 013: a plan builder that ends before it is built fails its task
+    from switchboard.compose import plan_run
+
+    plan_run.on_agent_ended(core, agent, line)
+    # end 013
     # 031 Task 7: an ended agent may meet the task's wait (all_idle, agent:<id>)
     if (waker := getattr(manager, "compose_waker", None)) is not None:
         waker.agent_state_changed(agent.task_id, agent.agent_id)
@@ -414,9 +578,20 @@ class ComposeAgentHandler:
             return worker_tools.STOPPED
         if name not in worker_tools.compose_tools_for(agent.capability):
             return NOT_SERVED.format(tool=name, capability=agent.capability)
+        # 029: an approval that admits a failure goes back once, then is flagged
+        from switchboard.compose import admission_check
+
+        gate = admission_check.Gate()
+        if name == worker_tools.VERDICT_TOOL:
+            gate = admission_check.on_verdict(self.manager, core, agent, body)
+            if gate.bounce is not None:
+                return gate.bounce
+        # end 029
         with core.tx():
             if name == worker_tools.VERDICT_TOOL:
-                line = f"{agent.agent_id} review: {body['kind']}"
+                line = admission_check.review_line(
+                    agent.agent_id, body["kind"], gate.admits
+                )
                 notebook.core_line_tx(core, agent.task_id, line)
                 if str(body.get("text") or "").strip():
                     notebook.summary_tx(
@@ -428,7 +603,10 @@ class ComposeAgentHandler:
         if name == worker_tools.VERDICT_TOOL:
             from switchboard.review_gh import flow as review_flow
 
-            return REPORTED + await review_flow.on_verdict(core, agent, body)
+            said = await review_flow.on_verdict(core, agent, body, admits=gate.admits)
+            if gate.admits:
+                said += admission_check.FLAGGED_NOTE
+            return REPORTED + said
         # end 055 Task 5
         return REPORTED
 
@@ -457,10 +635,22 @@ class ComposeAgentHandler:
         except Exception:
             log.exception("the idle of composed run %s was not recorded", run_id)
             return False
+        # 029 D6: a bounce left unanswered leaves its approval flagged
+        if agent.capability == "review":
+            from switchboard.compose import admission_check
+
+            await admission_check.on_review_idle(self.manager, core, agent)
+        # end 029
         # 031 Task 7
         if (waker := getattr(self.manager, "compose_waker", None)) is not None:
             waker.agent_state_changed(agent.task_id, agent.agent_id)
         # end 031 Task 7
+        # 013 D4: a plan builder's turn ended: Core pushes and opens its PR
+        if agent.capability == "build":
+            from switchboard.compose import plan_run
+
+            plan_run.on_idle(core, agent)
+        # end 013
         # 055 Task 5: a builder's turn ended, maybe with its answers on GitHub
         if agent.capability == "build":
             from switchboard.review_gh import flow as review_flow

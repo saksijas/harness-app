@@ -24,6 +24,12 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 054 -->[5h. The protocol loop: scorecard, knobs and versioned rules](#5h-the-protocol-loop-scorecard-knobs-and-versioned-rules)<!-- end 054 -->
   - <!-- 056 -->[5i. Token spend: who burns what, caps and budget mode](#5i-token-spend-who-burns-what-caps-and-budget-mode)<!-- end 056 -->
   - <!-- 055 -->[5j. The review conversation on GitHub](#5j-the-review-conversation-on-github)<!-- end 055 -->
+  - <!-- 057 -->[5k. What an orchestrator wake costs](#5k-what-an-orchestrator-wake-costs)<!-- end 057 -->
+  - <!-- 038 -->[5l. A reviewer fallback when Codex is out](#5l-a-reviewer-fallback-when-codex-is-out)<!-- end 038 -->
+  - <!-- CC8 -->[5m. No "shall I…?" at turn end](#5m-no-shall-i-at-turn-end)<!-- end CC8 -->
+  - <!-- 029 -->[5n. A pass that admits a failure is not a pass](#5n-a-pass-that-admits-a-failure-is-not-a-pass)<!-- end 029 -->
+  - <!-- 042 -->[5o. A code graph for builders and planners](#5o-a-code-graph-for-builders-and-planners)<!-- end 042 -->
+  - <!-- 015 -->[5q. What a composed agent is held to (the Harness port)](#5q-what-a-composed-agent-is-held-to-the-harness-port)<!-- end 015 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -47,7 +53,7 @@ Switchboard runs Claude and Codex coding agents for one operator, from a phone. 
 Three ideas carry the whole design:
 
 - **Core decides; agents only propose.** A plain-Python Core with no LLM owns every piece of state in one SQLite file. Agents write files and answer in text. Core checks those outputs and records what happened, so an agent's claim that it "ran the tests" counts for nothing until Core has measured the result itself.
-- **You stay in control at the points that matter.** Every plan waits for you<!-- 031 Task 14 --> (unless a repo turns on `auto_approve_plan`)<!-- end 031 Task 14 -->. So does any change to agent or CI configuration, anything that looks like a leaked secret, and every second stall. All other questions are routine, and only those may be answered by the orchestrator.
+- **You stay in control at the points that matter.** Every plan waits for you<!-- 031 Task 14 --> (unless a repo turns on `auto_approve_plan`)<!-- end 031 Task 14 --><!-- direct mode --> (or your own message points at the work: direct mode, below)<!-- end direct mode -->. So does any change to agent or CI configuration, anything that looks like a leaked secret, and every second stall. All other questions are routine, and only those may be answered by the orchestrator.
 - **No role can be turned against you.** Under the Rule of Two, no agent holds untrusted input, sensitive access and a way out at the same time (section 6).
 
 ---
@@ -306,10 +312,15 @@ is one interrupt. Every answer carries `action`, one of the question's own `acti
 anything else is refused before it is stored.
 
 - `request_plan_approval {task, plan_ref}`: `plan_ref` is `<agent_id>:<path>`, a plan
-  file committed in one of the task's build agents' worktrees, under the repo's plan
-  docs folder (`docs_pr.docs_dir`) judged at that commit. Another task's agent, a
-  non-build agent, an absolute path or one with `..`, an uncommitted path or one
-  outside that folder is refused, with nothing written. Core records `plan_commit` (the
+  file committed in one of the task's build agents' worktrees, under the repo's plans
+  folder (`plan_paths.resolve_plan_paths`). Spawn resolves it at the build agent's
+  start commit and records it (`compose.plan_paths`); its first prompt names it
+  ("Write plan files under <plans_dir>/ ...") and approval checks that recorded
+  folder, never the agent's HEAD, so its own commits (a spec, an `AGENTS.md` edit)
+  do not move it. An agent with nothing recorded is judged at its start commit.
+  Review, read and research agents get no such line.
+  Another task's agent, a non-build agent, an absolute path or one with `..`, an
+  uncommitted path or one outside that folder is refused, with nothing written. Core records `plan_commit` (the
   worktree's HEAD) and `plan_blob` (`HEAD:<path>`), clears any earlier approval, keeps
   a copy of the plan's bytes (the blob byte for byte, checked against `plan_blob`)
   under `<state>/plans/<task>/` (so `read_task_notes` lists it after a cancel),
@@ -489,11 +500,31 @@ armed, no question open, not paused and not finished, Core raises one interrupt,
 one is already its interrupt. There is no cap on the number of agents. **Budgets:** an
 agent's spend (agent time, tokens, cost) counts against its composed task's budget and
 never raises a question of its own. When the task crosses its budget, Core raises the
-task's one **budget cap** question (Extend by `budget.extend_percent`, or Stop) and
-only notifies: the agents keep running and nothing is refused until you answer. While
-another question of the task is open, it is raised on the first check after that one
-closes.
+task's one **budget cap** question, <!-- 068 Task 4 -->**Raise cap +50%** (by
+`budget.extend_percent`) or **Drop** (the task is cancelled and its agents stopped).
+From the crossing until you raise the cap, new work stops: a `spawn_agent` or
+`message_agent` from a wake that is not yours is refused with "budget reached", and
+Core does not continue an agent itself (the orchestrator is woken instead). The agents
+in flight keep running, and your own message is never refused.<!-- end 068 Task 4 -->
+While another question of the task is open, it is raised on the first check after that
+one closes.
 <!-- end 031 Task 8 -->
+
+<!-- 068 -->
+**Why it waits.** Each composed task's card carries one reason, read from Core's rows
+and never stored (`compose/why.py`): **⚠ Needs your call** (a question of the task is
+open, or it is paused), **⚠ Loop** (3 orchestrator turns since the last progress: a
+push, a new agent, an answered question), or **⏳ Waits: reviewer / CI / a person** (a
+review agent is at work, a timer wait for CI is armed, or its PR waits on GitHub with
+nothing at work). A task whose build agent is at work has none. **Why stuck** on the
+card shows the evidence. **No idle rounds:** when an agent's turn ends (`wait_met`)
+with no push since the last counted turn and only others can move the task, the wake
+costs no turn (`compose.turn_free`); if the orchestrator then acts on the task, it
+counts. **One nudge:** a build agent whose transcript has not grown for 45 minutes
+(its run is running, with no limit wait) gets one message from Core; 45 minutes later
+with still no growth, Core wakes the orchestrator once (`compose.agent_quiet`) with a
+notebook line. It starts again only after the transcript grows.
+<!-- end 068 -->
 
 <!-- 031 Task 9 -->
 **A restart.** When the daemon starts again, Core re-attaches the agents' runs itself
@@ -637,6 +668,26 @@ and no per-role persona picker on New task. Retired with Deliver: Pair, review e
 kept as history).
 <!-- end 031 Task 14 -->
 
+<!-- direct mode -->
+**Direct mode: no plan when you point at the work.** When your own message holds a GitHub
+PR or issue link, or says "look at this", "just fix", "no plan" or "go", the orchestrator
+opens the task with `open_task(plan: skip)` (a PR: on that PR's branch) or calls
+`waive_plan(task)` on an existing one. Core accepts the waiver only while the
+orchestrator handles your own stored message: from an agent's or task event's wake,
+Linear, a GitHub issue's intake or the PR watcher it is refused with a plain reason. The
+waiver is recorded as `plan_approved_by: operator_message` with a `compose.plan_waived`
+event naming your message id and a Core line in the notebook; the publish gate then
+passes that task's pushes with no plan check, and its adopted PR branch can be pushed
+from a later task-event wake. The orchestrator gathers the context itself (the PR's
+description, diff, review comments, CI status, linked issue; one read agent for a big
+PR), notes the change, the files and what done means, spawns build agents (several in
+parallel when independent) with a review agent, and pushes to the PR's branch rather
+than opening a new PR. Without the trigger it plans as before. Nothing else is relaxed:
+the secrets scan, no force-push, never main or the default branch, and the CI-config
+question. A plan recorded later clears the waiver, and start-over does not carry it.
+Spec: `docs/superpowers/specs/2026-11-05-direct-mode-design.md`.
+<!-- end direct mode -->
+
 <!-- 030 -->
 **Context hand-off.** A long build turn would otherwise reach the model's auto-compact,
 which replaces the middle of the work with the model's own summary. So Core watches each
@@ -663,6 +714,50 @@ ends the agent with a Core line. A turn without the marker goes idle as usual, r
 review and research agents are never asked, and an agent hands off at most 5 times
 (`MAX_HANDOFFS`); after that its session compacts as it would without this.
 <!-- end 030 -->
+
+<!-- 013 -->
+### Plan tasks run in parallel (013)
+
+A composed plan may declare its tasks in one fenced block with the info string
+`switchboard-tasks`: a YAML list, each item `key`, `title`, `brief` and `depends_on`
+(keys). Core checks it when `request_plan_approval` records the plan (an unknown key, a
+cycle, more than 12 tasks or two blocks refuse the request), and keeps the tasks in
+`plan_tasks` (migration 43). A plan without the block runs exactly as before.
+
+Once the plan is approved, Core runs the tasks itself (`compose/plan_run.py`):
+
+- **Ready tasks start at once.** A task is ready when every dependency's PR is approved
+  or merged (derived from the edges each time, never stored). Each gets its own Claude
+  build agent and `sb/<agent>` worktree branch, started on the approved plan commit (no
+  dependency) or on its dependency's pushed tip. Starts are bounded by
+  `compose.max_parallel_builders` (default 2, a crew knob from 1 to 4), the free run
+  slots, a Claude account that can run now and, with crew on, crew's gate for a builder.
+  When nothing can start the task's notebook gets one line saying why (again only when
+  the reason changes); the daemon's tick tries again.
+- **Built means pushed and opened.** When a plan builder ends a turn, Core pushes its
+  branch to `sb/<task>-<key>` (the usual push: the scan, fast-forward only, the CI
+  question) and opens its PR on its dependency's branch or the default branch, then
+  watches it. A plan's stack is a tree: several PRs may sit on one head.
+- **Approval starts the dependents.** An `APPROVED` review the PR watcher reads, or the
+  merge, starts the tasks that waited for it.
+- **A squash merge restacks.** When a task's PR squash-merges, a dependent that has not
+  been pushed yet is restacked before its push: its own commits only, replayed onto the
+  new default tip (`--onto`, done with `merge-tree` and `commit-tree`, so no worktree is
+  written). The publish gate accepts a commit built on that tip when the tip holds the
+  approved plan file byte for byte. A dependent already pushed is never force-pushed:
+  its PR is retargeted as before and the notice gives the exact `git rebase --onto`.
+- **The orchestrator is not woken per task.** Plan builders are not counted by
+  `wait_for` or Core's end-of-turn wait. The orchestrator is woken for a failure
+  (`compose.plan_task_failed`: a refused push, a restack conflict, a builder that could
+  not start) and once at the end (`compose.plan_done`, with the PRs in stack order for
+  `finish`; a merged one is not re-verified).
+
+The task page and the agent page list the plan's tasks with their state, builder and PR
+(`GET /api/tasks/{id}/plan-tasks`). Spend lists each plan's wall-clock against the sum of
+its build times (one builder at a time, an estimate) and its tokens per merged PR; the
+Scorecard reports the day's medians as `plan_wall_min`, `plan_serial_min` and
+`plan_tokens_per_pr`.
+<!-- end 013 -->
 
 ---
 
@@ -1328,6 +1423,125 @@ Migration 39 adds three tables:
 - `gh_review_seen`: the PR items already read.
 <!-- end 055 -->
 
+<!-- 057 -->
+## 5k. What an orchestrator wake costs
+
+Spec: `docs/superpowers/specs/2026-11-04-057-orchestrator-wake-cost-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-057-plan.md`, `2026-11-04-057-execution.md`.
+
+On 2026-11-04 the orchestrator's 107 composed-task wakes cost $202 of the day's $308: each was a fresh Opus session of about 130k tokens a call (seven claude.ai connectors and the installs loaded into every wake, plus the whole-board `status`), and many wakes were not decisions. Every wake now goes through `ComposeWaker`, which decides whether and when it reaches the model; each rule has a switch that defaults to it:
+
+- **Coalesce** (`compose.wake_coalesce_s`, 90): a task's routine events are held and delivered as one wake per window (5 s settle after the first, so a burst lands together), named by the most decisive kind. An operator's answer, plan approval or resume is never held and carries the held events with it.
+- **A met wait wakes only for a decision** (`compose.wake_skip_routine`): no agent busy any more, the agent ended, or its turn ended with no summary. While others work, Core keeps waiting (`all_idle`, same deadline). `wait_for` takes `wake: true` (always wake), `continue: true` (Core tells an agent that ends a healthy turn to continue, up to 20 times, no model call) and `until: timeout` (time alone: CI, a reset). Each skip is a notebook line and `compose.wake_skipped`.
+- **A usage limit is not a crash** (`compose.limit_quiet`): a failure reported while a run waits for its limit's reset is the session's close and is ignored (this was the false `crash`, the resume on the limited account and the second crash that ended the agent). The wait wakes nothing; the next real wake's prompt has one "Since your last wake" line; Core resumes the run at the reset or moves it. The situation card says `limit`.
+- **Loop guard**: one wake per wait condition per task a minute (`compose.wake_rewake_s`, 60), and at most `compose.max_wakes_per_hour` (6) routine wakes a task; past it one operator question (`wakes`: Continue starts a fresh hour, Pause pauses the task) and nothing more until it is answered.
+- **A small, cheap session** (`compose.wake_slim`; `orchestrator_wake_model`, `claude-sonnet-5-5`): every task wake loads no connectors or installs, runs on the read-only egress, and its `status` returns only its tasks and the counts it needs; the system prompt and tool list are constant, so the prefix is read from the cache. Routine wakes run on Sonnet (frugal mode: `budget.frugal_model`); answers, plan approval and resume keep `orchestrator_model`. `compose.wake` records `prompt_tokens` (about 5k).
+- **Measured on Home**: the Spend card's "Orchestrator wakes" row (today's count, average $ each, events coalesced and skipped).
+
+Replaying the day's events: 106 wake events become 51 wakes from the limit, coalesce and loop-guard rules alone, at about 5k tokens a call instead of 130k: roughly $5 a day instead of $202 (the execution record has the numbers).
+
+<!-- end 057 -->
+
+<!-- 038 -->
+## 5l. A reviewer fallback when Codex is out
+
+Spec: `docs/superpowers/specs/2026-11-04-038-reviewer-fallback-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-038-plan.md`, `2026-11-04-038-execution.md`.
+
+`codex-a` is also the jo-reviewer bot's ChatGPT login, and that bot drains it daily, so a review spawned on Codex used to wait for its weekly reset. Now (`review.fallback: claude`, the default; `wait` keeps the old wait) a composed review agent that is not pinned to an account runs on Claude when Claude can run now and:
+
+- **every Codex account is out** (disabled, logged out, a flagged login, cooling down, or over `usage_skip_percent`): at once;
+- **Codex's only free accounts are shared** (`shared: true` in `accounts.yaml`): a shared account is never a review's first choice while Claude can review; doctor says so (`review fallback: codex-a: shared with another tool (…); reviews prefer Claude`);
+- **Codex is only busy** (at `max_runs`): after `review.fallback_after_min` (10) of waiting since the spawn;
+- **a running review waits for Codex's limit to reset** (057's quiet limit wait): after `review.fallback_after_min` of that wait the agent stops and a new review agent of the same commit runs on Claude, with Core's note in its brief (a Codex session cannot continue on Claude). Another free Codex account is still taken first.
+
+Every review prefers an account no build agent of its task ran on, and takes the author's only when no other is free. A fallback is marked **same-vendor review**: in the agent's title (the Agents page and Spend label), a `compose.review_fallback` event, a notebook Core line, the first line of the situation card's "done so far", and a line under the heading of the 055 GitHub review. Spend needs nothing new: the run is a Claude run on its Claude account. With every account out the review stays queued, quietly: one `task.no_capacity` and one notebook line per distinct wait (`Agent X (review) waits: no reviewer account can run now (…)`), no wake, no crash.
+
+<!-- end 038 -->
+
+<!-- CC8 -->
+## 5m. No "shall I…?" at turn end
+
+Spec: `docs/superpowers/specs/2026-11-04-cc8-turn-end-nudge-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-cc8-plan.md`, `2026-11-04-cc8-execution.md`.
+
+An agent whose turn ends "Shall I add tests?" sits idle until something wakes it, and since 057 that can be hours. So when a build or plan turn ends, Core reads the closing of its final message (`core/turn_end.classify`: deterministic patterns, no model call) for a closing permission question ("shall I", "should I", "want me to", "would you like me to", "let me know if", "do you want me to"), options listed with no choice made, or a recommendation it did not carry out. On a match Core sends **one** message into the same live session, and the turn goes on:
+
+> You ended by asking permission for work that's in scope. Decide and do it now, or say exactly what you need from the operator and why only they can decide.
+
+- **Who:** composed build agents, manual build runs and planners (plan mode). Never reviewers, read or research agents, helper children, jams, step runs or the orchestrator's own chat.
+- **Not routed twice:** a turn that asked through AskUserQuestion (or `ask_orchestrator`), a run with a pending question, and an agent the orchestrator already asked the operator about (`ask_operator`) are never nudged. Courtesy lines ("Let me know if you have any questions") and follow-up recommendations ("I recommend a follow-up PR…") do not match.
+- **Limits:** once per turn (the turn a nudge started is never nudged) and `turn_end.max_nudges_per_run` (3) per run, counted from `run.nudged` events, so a restart keeps the count. After that the turn ends as usual.
+- **Away:** with no dashboard open (the attention gate's presence) the text says the operator is away and will not answer for hours, and a run gets up to `turn_end.max_nudges_away` (5).
+- **Not a wake (057):** the run stays `running`; no idle, no `run_idle`, no compose wake, no turn source. The orchestrator hears only the idle that follows.
+- **Not a hook:** this is Core's own turn-end handling. Agents never register hooks; hooks stay in operator config behind the agent-config gate.
+
+`turn_end.nudge: false` turns it off; `turn_end` is flagged sensitive in `change_config`.
+
+<!-- end CC8 -->
+
+<!-- 029 -->
+## 5n. A pass that admits a failure is not a pass
+
+Spec: `docs/superpowers/specs/2026-11-04-029-admission-check-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-029-plan.md`, `2026-11-04-029-execution.md`.
+
+A reviewer may approve while its own text says it "could not verify the migration", or a builder may say "all tests pass" next to "fails on CI". Before Core accepts a composed review agent's `verdict(approve)` (038's same-vendor fallback reviews included), it scans the verdict's text with a fixed pattern list (`core/admissions.py`, version `029.1`, no model call): "could not verify", "cannot be verified", "not tested", "fails on", "pre-existing bug", "tests fail", "caveat", "skipped". Negations ("no caveats"), test counts ("2 skipped"), the bug being fixed ("fixes the crash that fails on…"), code and quotes do not count.
+
+- **Bounce, once:** an approval that admits a failure is not recorded: no notebook verdict line, no 055 post, no `verdict: approve` line. The verdict tool's answer, in the reviewer's own live turn, quotes the line and asks for a verdict that lists it as a finding or explains it. The next verdict is the answer and is never bounced again.
+- **Flagged, never looped:** an answer that still admits a failure, an admission past 2 bounces per task, or a bounce the reviewer leaves unanswered at its turn end is recorded flagged: the notebook line `review: approve, admits: "…"`, a situation-card line `Agent X (review) approved, but admits: "…"`, and on GitHub (055) `admits: …` lines with **no `verdict:` line** (crew sees no approve; the round is `done`: no captain, no builder wake).
+- **028:** a failure-type admission ("pre-existing", "fails on main") is fine when 028 classified a failure of the task as `inherited`, or when the line names the inherited check or failing test. "Could not verify" is never excused.
+- **Builders:** a composed build agent whose turn summary claims a pass and admits a failure gets one Core message in the same session (CC8's way: the run stays `running`), "Your summary says the tests pass but also admits a failure: …". The next turn end records `fixed` or `flagged` (a notebook line and the situation card). At most 2 per task.
+- **Not a wake (057):** a bounce is the tool's answer or a session message; the orchestrator is never woken by it.
+- **Measured:** `admission.bounced` and `admission.outcome` (`finding`, `explained`, `flagged`, `unanswered`, `fixed`, `clean`) events on the agent, for the review-outcome learning item.
+
+`review.admission_check: false` turns it off; `review` is flagged sensitive in `change_config`.
+
+<!-- end 029 -->
+
+<!-- 042 -->
+## 5o. A code graph for builders and planners
+
+Spec: `docs/superpowers/specs/2026-10-29-042-code-graph.md` and its addendum `2026-11-04-042-code-graph-addendum.md` (which wins). Plan and execution record: `docs/superpowers/plans/2026-11-04-042-code-graph.md`, `2026-11-04-042-execution.md`.
+
+Builders in an unfamiliar repo spend many tokens mapping it by grep. A structural graph answers "what calls this" and "how do these connect" in one tool call.
+
+- **What serves it.** graphify's own `graphify-mcp` (default `~/.local/bin/graphify-mcp`, `switchboard.yaml` `code_graph.server`) in multi-project mode: every tool takes `project_path`, and the server reads `<project_path>/graphify-out/graph.json`, reloading it when the file changes. Only the seven graph tools run; `list_prs`, `get_pr_impact` and `triage_prs` are denied.
+- **Graph mode.** `repos.yaml` `code_graph: true`, written by `add_repo` (chat and `repo add`) while `code_graph.enabled`; Core also writes `graphify-out/` into the clone's `info/exclude`. Existing repos opt in by hand.
+- **Pinned, one loader.** At daemon start Core pins the server per graph-mode repo with 049's `pin_one` under `@code_graph:<alias>` (command sha256, no arguments, env `GRAPHIFY_BACKEND=none`; refused inside any agent-writable directory). A run gets it as one more `RunSpec.installed_mcp` entry, verified at every open by the same loader as chat installs.
+- **Who.** Claude runs whose persona role and step are plan or build, and composed build and read agents. Never reviewers, helpers, Scout, jams, research agents, Codex runs or the orchestrator (057's wakes load no MCP).
+- **Fenced to the run's worktree.** `policy.decide` allows a graph call only when `project_path` is exactly the run's worktree, before skip permissions and full access: the server runs as the worker outside the Bash sandbox and would otherwise read another task's checkout. The prompt line tells the agent the path.
+- **Fresh.** Before each allowed graph call the hook asks Core (`code_graph_fresh`, at most 45 s): Core fingerprints the worktree (HEAD, `git status`, each changed path's size and mtime, the builder's) and, when it differs from `graphify-out/.switchboard-fingerprint` and no rebuild ran in the last `rebuild_debounce_s` (default 30, a crew knob), runs `graphify update --force <worktree>` under an `flock` in `<state>/code-graph/` with only `PATH`, a state-dir `HOME` and `GRAPHIFY_BACKEND=none`, capped at `build_timeout_s`. A failed build keeps the last good graph. The first build starts when the server loads.
+- **Quiet.** A missing, unpinned or changed server, or a failed build, never fails a run: `run.runtime.code_graph_unavailable` (or `_loaded`) on the timeline, and doctor's `code graph` line (WARN) says what to install.
+- **Measured.** Migration 41: `runs.code_graph` (NULL not offered, 0 unavailable, 1 loaded), so Spend can compare tokens per build with and without it (the addendum's measurement plan).
+
+<!-- end 042 -->
+
+## 5p. Review-outcome learning
+
+Spec: `docs/superpowers/specs/2026-11-04-review-outcome-learning-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-review-outcome-learning.md`, `2026-11-04-review-outcome-learning-execution.md`.
+
+What each 055 re-review says about the review before it is evidence of how good that review was. Switchboard records it, reports it to crew, and shows it to you; it never changes an instruction itself.
+
+- **An outcome per finding.** When a review conversation ends (the round is approved, capped or a flagged 029 approve), and again when the PR watcher sees the merge, `review_gh/learn.record` writes one `review_outcomes` row per finding (migration 42): `fixed` (accepted, the builder's last answer a `delta`), `withdrawn` (accepted after a `disagree`, or swept by an approve with no answer: a likely false positive), `stood` (still open), or `late` (first raised in round 2 or later on a file `git diff --name-only` shows unchanged since round 1: missed earlier). Withdrawn beats late; `resolution` keeps the underlying fixed/withdrawn/stood. Each row has the severity, the file kind (code, test, docs, config, none) and the reviewer of the round that raised it: runtime, account, and whether 038 moved it to Claude. `review_conversations` keeps rounds and the review agents' tokens per PR. Late detection is local git only; a SHA git does not have gives `late_basis = unknown`, never late.
+- **Metrics.** 054's nightly batch adds `switchboard.review.findings`, `.fp_rate` (withdrawn / all), `.miss_rate` (late / all), `.rounds_per_pr`, `.tokens_per_merged_pr`, each also per reviewer runtime (`.codex`, `.claude`), and 029's `review.admission.bounced.<role>` and `review.admission.outcome.<role>.<outcome>` (also per runtime), from that UTC day's rows. A rate with nothing to divide is left out.
+- **The weekly brief.** `switchboard review learn [--week YYYY-Www] [--json] [--out PATH]`, `GET /api/review/learning` and Home's Review learning card: counts per outcome, per runtime the false-positive and miss rate, rounds and tokens per PR, and the top five withdrawn and late patterns (severity on file kind) with examples linking their PRs. It is an artifact, not a Core PR: `--out docs/protocol/learning/<week>.md` in your checkout writes it where you can commit it if you want it kept.
+- **No automatic instruction change.** The module writes only its two tables. Instruction changes still come only as crew rule proposals (054) that you approve and merge; the E2E world checks the protocol manifest's rule files are unchanged.
+
+<!-- end review-outcome learning -->
+
+<!-- 015 -->
+## 5q. What a composed agent is held to (the Harness port)
+
+Spec: `docs/superpowers/specs/2026-11-04-015-harness-port-design.md`. Plan and execution record: `docs/superpowers/plans/2026-11-04-015-harness-port.md`, `2026-11-04-015-execution.md`.
+
+Roadmap 015 ports the Harness rules that cut correction rounds and idle turns into today's composed agents. A composed agent gets no persona instructions, so the rules live in `compose/agents.py`. The seeds carry the same lines for manual runs.
+
+- **A build agent** (`BUILD_RULES`) runs installs, builds and tests in the foreground with a timeout, and never ends a turn while a command is still running. It fixes the root cause with the smallest correct change that matches the surrounding code, and runs formatters only on the files it names. It is told the contract the review holds it to: entry point, state and transaction, identity checks, retry and recovery, a refusal writes nothing, only the cases that apply, an end-to-end run, and no silent removal. Its report names, per changed operation, the cases it skipped and why. When it writes a plan, the plan states the root cause or requirement, the exact files, the proving tests (E2E first) and the risks, splits the work in 013's `switchboard-tasks` block, and never broadens beyond the brief. Already Core's, not restated: 030's resume note and CC8's turn-end nudge.
+- **A review agent** (`REVIEW_RULES`) checks behaviour against the target documents themselves and reviews to the checklist. It never invents adversarial identities or hypothetical callers, and it reviews a candidate that names its skipped cases on that basis.
+- **The review documents.** When a build or review agent's run starts, Core reads the repo's `review.checklist` and up to three `review.target_documents` (`repos.yaml`) at the tip of the default branch, never the agent's branch, at most 20,000 bytes each. It keeps them as one task event (`compose.review_docs`). The first prompt fences them as `review_checklist` and `target_document`, both listed as inputs of the build and review roles in the Rule of Two. A missing file or a git error means no section, never a blocked start. `doctor` names a target document the default branch lacks. This repo's `docs/review-checklist.md` now ends with Harness's recurring defect classes and four worked examples.
+- **Model tiers (plumbing only).** `compose.model_tiers` {plan, build, fix} maps spawn_agent's optional `tier` to a Claude model; a build agent without a tier is `build`. Every tier is null by default (the runtime's default model), and a Codex agent keeps its own. Core never falls back to another model. A Retry keeps the tier. Judge a tier with 008's evals before setting one.
+- **Escalation.** The orchestrator's `ask_operator` question names the facts it turns on, each option's trade-off and what waits on the answer, so it can be answered from a phone in one reply.
+- **Cut:** queue sequencing (capacity orders the queue) and a pre-submit critic step: the orchestrator already spawns a review agent before `open_pr`, and 055, 029 and 038 cover the rest.
+- **Protocol 2.** `docs/protocol/protocol.yaml` is version 2 and adds `compose/agents.py`, `compose/prompt.py` and `orchestrator/tools.py` as rule files, so crew's proposals to them are judged by the `delivery` eval set.
+<!-- end 015 -->
+
 ## 6. Safety: the Rule of Two
 
 Agents read untrusted text: issues, PR descriptions, the repo itself. A prompt injection is only dangerous if the agent can also reach something valuable *and* get it out. So no role holds all three:
@@ -1633,7 +1847,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 - **Plan mode: Plan ready and Open docs PR.** A manual task in mode `plan` runs the read-only Planner, which writes its design to `.switchboard/plan.md` in the task's worktree (it is told that a skill's "write the spec to docs and commit" step means that file).
   - When the run goes idle with a readable plan, Home and the Inbox say **Plan ready** (the item opens the task), and Telegram gets one notice per new plan content (keyed by its sha256).
   - The task page and the run page's Result show the plan as plain text.
-  - **Open docs PR** (with a confirm): Core, not the agent, commits the plan to `<plan_docs_dir>/<date>-<slug>.md` on `sb/<task>-plan` off the default branch, pushes it and opens one draft PR, through the publish step's own scan, push and exactly-one-PR listing. A later click adds a commit to the same PR. A secret in the plan, a repo with no `github:` or no plan is refused in plain words. `plan_docs_dir` (repos.yaml) defaults to `docs/superpowers/specs` when the default branch has it, else `docs/plans`.
+  - **Open docs PR** (with a confirm): Core, not the agent, commits the plan to `<plan_docs_dir>/<date>-<slug>.md` on `sb/<task>-plan` off the default branch, pushes it and opens one draft PR, through the publish step's own scan, push and exactly-one-PR listing. A later click adds a commit to the same PR. A secret in the plan, a repo with no `github:` or no plan is refused in plain words. `plan_docs_dir` (repos.yaml) wins; else the repo's own rule in its root `AGENTS.md`, then `CLAUDE.md` (one folder ending in `plans`, and one ending in `specs`, plain repo-relative paths only; two different ones or a `..` path is no rule); else `docs/superpowers/specs` when the default branch has it, else `docs/plans` (`workflow/plan_paths.py`, the same answer a composed task's plan approval uses).
 - **Runtimes (M3a):** Claude runs through the Claude Agent SDK; Codex runs through its app-server protocol.
   - Each run has one writer per workspace.
   - Usage (tokens, cost) is recorded for caps.
@@ -1645,7 +1859,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 -->now version 39<!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning --><!-- 013 -->composed plans' tasks (their state, builder, branch and PR), <!-- end 013 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 --><!-- 013 -->now version 43<!-- end 013 --><!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |

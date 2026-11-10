@@ -275,6 +275,15 @@ def build(
     mcp_installer.expire_on_start()
     manager.mcp_installer = mcp_installer
     # end 049 Task 6
+    # 042 Task 1: each graph-mode repo's code_graph server pinned (a repo
+    # that cannot be is noted and runs without the graph; doctor says why)
+    from switchboard.core import code_graph
+
+    try:
+        code_graph.pin_repos(core, config)
+    except Exception:
+        log.exception("code graph pins could not be written")
+    # end 042 Task 1
     # M4R Task 5: the heartbeat (check_stalls in the tick) measures process
     # CPU with the host's probe unless one is injected.
     manager.heartbeat.probe = (
@@ -592,13 +601,20 @@ def build(
     if orchestrator is not None and settings.compose.enabled:
         from switchboard.compose.wakes import ComposeWaker
 
-        compose_waker = ComposeWaker(core, orchestrator, core.clock)
+        compose_waker = ComposeWaker(
+            core, orchestrator, core.clock, settings.compose  # 057
+        )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
         engine.compose_waker = compose_waker
         # 031 Task 8: it notifies the questions a turn's end raises
         compose_waker.engine = engine
         # end 031 Task 8
+        # 057 D5, D6: a routine task wake's session (model, slim)
+        from switchboard.compose.wakes import wake_choice
+
+        orchestrator.wake_choice = lambda event: wake_choice(core, settings, event)
+        compose_waker.repos = config.repos
     # end 031 Task 7
 
     # M4 Task 11b: after the orchestrator's listener (never awaits advance).
@@ -721,12 +737,31 @@ def build(
     )
     restarted = core_restart.on_start(core, config)
     # end fullaccess
+    # 060 self-restart: the daemon pulls its checkout and restarts itself
+    from switchboard.config import self_update_enabled
+    from switchboard.core import self_update as core_self_update
+
+    updater = (
+        core_self_update.build(core, config, restarter)
+        if self_update_enabled(settings)
+        else None
+    )
+    # end 060 self-restart
     prwatch_delta.bind(core, config)  # P2 Task 8
     # 055 Task 5: the review conversation on GitHub
     from switchboard.review_gh import flow as review_flow
 
     review_flow.bind(core, manager, config, gh_runner or run_cmd)
     # end 055 Task 5
+    manager.gh_runner = gh_runner or run_cmd  # agents push
+    # 013: Core runs an approved plan's tasks (compose/plan_run.py)
+    from switchboard.compose import plan_run
+
+    plan_run.bind(
+        core, manager, config, gh_runner or run_cmd, engine=engine,
+        waker=compose_waker,
+    )  # fmt: skip
+    # end 013
     prwatch_poller.bind(
         core,
         settings=lambda: config.settings.pr_watch,
@@ -888,6 +923,9 @@ def build(
                 except Exception:
                     log.exception("composed task wait timeouts failed; will retry")
             # end 031 Task 7
+            # 013 D3: running plans start what capacity now allows
+            await plan_run.tick(core)
+            # end 013
             # Pair Task 3: held Telegram texts whose burst or focus ended (the
             # channel's own timers do this too; the tick is the backstop)
             if telegram is not None:
@@ -1001,10 +1039,13 @@ def build(
         background.append(asyncio.create_task(restarter.watch_forever()))
         if restarted is not None:
             try:
-                await send_to_user(core_restart.RESTARTED_TEXT)
+                # 060 self-restart: what changed, when the restart says
+                await send_to_user(core_restart.restarted_text(core))
             except Exception:
                 log.exception("could not say the daemon restarted")
         # end fullaccess
+        if updater is not None:  # 060 self-restart
+            background.append(asyncio.create_task(updater.forever()))
         # attachments Task 2: staged uploads a day old (never sent) go, once,
         # beside the startup work (it never delays recovery or the queue).
         background.append(asyncio.create_task(sweep_attachments_once()))

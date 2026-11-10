@@ -209,6 +209,11 @@ CREW_TOOLS = ("crew_drain", "crew_undrain", "crew_stop_all")
 TOOL_NAMES = (*TOOL_NAMES, *CREW_TOOLS)
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | set(CREW_TOOLS)
 # end 052 Task 5
+# direct mode: a composed task's plan waived on the operator's own message
+# (an agent's or an issue's text must never waive it).
+TOOL_NAMES = (*TOOL_NAMES, "waive_plan")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"waive_plan"}
+# end direct mode
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
@@ -335,6 +340,11 @@ TASK_SESSION_TOOLS = (
     *(t for t in READ_FETCH_TOOLS if t not in TASK_SESSION_TOOLS),
 )
 # end orchestrator first
+# 059 agents unblock: an answered question's task wake may record the
+# operator's answer as a waiver (waive_plan with question_id; without one it
+# still refuses outside the operator's message)
+TASK_SESSION_TOOLS = (*TASK_SESSION_TOOLS, "waive_plan")
+# end 059 agents unblock
 # Ungated as built; on a composed task (notebook_read: on any task, F5) the
 # scope rule applies too.
 COMPOSED_SCOPED = frozenset({"push_branch", "notebook_read"})

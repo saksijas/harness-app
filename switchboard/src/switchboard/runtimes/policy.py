@@ -331,11 +331,24 @@ AGENTS_NEVER_PUBLISH = (
     "agents never publish: report to the orchestrator; it calls push_branch"
 )
 # end 031 Task 5
+# agents push: Decision.reason of a composed build agent's own-branch push:
+# the runtime hands it to Core (RuntimeCallbacks.agent_push), never runs it
+AGENT_PUSH = "agent:push"
+# end agents push
 # fullaccess: the reason of every allow a full-access build run gets
 FULL_ACCESS = "full_access"
 # end fullaccess
 # skip permissions: the reason of every allow a skip-permissions run gets
 SKIP_PERMISSIONS = "skip_permissions"
+# 042 Task 3: the code graph's fence (addendum A6)
+GRAPH_PREFIX = "mcp__code_graph__"
+GRAPH_READ = "code_graph: the run's own worktree"
+DENY_GRAPH_TOOL = (
+    "code_graph: only the graph tools run here (query_graph, get_node, "
+    "get_neighbors, get_community, god_nodes, graph_stats, shortest_path)"
+)
+DENY_GRAPH_PATH = 'code_graph: pass project_path "{path}" (this checkout) on every call'
+# end 042 Task 3
 # end skip permissions
 # agents gh: every non-Pair run's publish is Core's (core/agent_gh.py); the
 # gh guard's answers (runtimes/gh_guard) and the token-read deny
@@ -837,6 +850,8 @@ def decide(
     # 049 Task 9: the tool ids of installed MCP servers the probe saw as
     # read-only (RunSpec.installed_mcp): they run without asking (D11)
     installed_read: frozenset[str] = frozenset(),
+    code_graph: Path | None = None,  # 042 Task 3: RunSpec.code_graph
+    agents_push: bool = False,  # agents push: RunSpec.agents_push
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -884,6 +899,19 @@ def decide(
     (GH_SECRET) and the gh guard answers its lines (GH_READ, GH_WRITE: the
     runtime asks Core to confirm the write, RuntimeCallbacks.gh_write_check).
     """
+    # agents push: with the repo's agents_push, a composed build agent's
+    # plain push of HEAD is Core's to perform (the runtime asks Core, which
+    # runs push_composed's checks and scan); every other push stays denied
+    if (
+        compose_child
+        and agents_push
+        and capability == "build"
+        and tool_name == "Bash"
+        and isinstance(tool_input, dict)
+        and agent_push_target(tool_input.get("command")) is not None
+    ):
+        return Decision("allow", AGENT_PUSH)
+    # end agents push
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
     if (
@@ -919,6 +947,11 @@ def decide(
             if got.verdict == "allow":
                 return Decision("allow", GH_WRITE if got.write else GH_READ)
     # end agents gh
+    # 042 Task 3: the graph server runs outside the sandbox as the worker:
+    # only its graph tools, only on this run's worktree, before every allow
+    if code_graph is not None and tool_name.startswith(GRAPH_PREFIX):
+        return _graph_rule(tool_name, tool_input, code_graph)
+    # end 042 Task 3
     # skip permissions; agents gh (operator ruling, 2026-10-23): after 031's
     # publish deny, Core's publish deny, the token-read deny and the gh guard
     # above, which skip_permissions never widens
@@ -1053,15 +1086,162 @@ def publishes(
 
     if gh_guard.api_publishes(command):
         return True
-    return (
-        got.verdict == "deny"
-        and isinstance(command, str)
-        and bool(_GIT_OR_GH.search(command) and _PUBLISH_WORD.search(command))
+    if got.verdict != "deny" or not isinstance(command, str):
+        return False
+    # commit heredoc: a commit message fed through a heredoc is text
+    scan = _without_commit_messages(command)
+    # end commit heredoc
+    return bool(
+        # 066 quote context: the word counts only in the same quoting
+        # context as git/gh (`git grep "x.(create|…)"` is a pattern;
+        # `bash -c "git push"` still publishes)
+        _same_context(scan, _GIT_OR_GH, _PUBLISH_WORD)
+        # end 066
+        # 059 agents unblock: `merge` publishes through gh only (gh pr
+        # merge); a git merge writes local refs (Codex's `zsh -lc '...'`)
+        or (_GH.search(scan) and _MERGE_WORD.search(scan))
+        # end 059 agents unblock
     )
 
 
+# commit heredoc
+# `<<EOF`, `<<'EOF'`, `<<"EOF"`, `<<-EOF`: the rest of that line, the body,
+# then the delimiter alone on its line (tabs allowed before it for `<<-`)
+_HEREDOC = re.compile(
+    r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2([^\n]*)\n"
+    r"(.*?)\n[ \t]*\3[ \t]*(?=\n|$)",
+    re.S,
+)
+# the command that reads the heredoc: git (with -C <dir>) commit, taking the
+# message from stdin with -F - / -F- / --file - / --file=-
+_COMMIT_STDIN = re.compile(
+    r"(?:^|[;&|(]\s*)git(?:\s+-C\s+\S+)?\s+commit\b[^;&|<\n]*?"
+    r"\s(?:-F\s*-|--file(?:=|\s+)-)(?=\s|$)[^;&|<\n]*$"
+)
+
+
+def _without_commit_messages(command: str) -> str:
+    """`command` with the body of each heredoc that `git commit -F -` reads
+    as its message blanked. Only the body: the rest of the `<<` line and every
+    line after the delimiter are still read, and a heredoc read by any other
+    command (a shell, `cat | sh`, `git commit -m`) is kept whole."""
+
+    def blank(m: re.Match[str]) -> str:
+        line_start = command.rfind("\n", 0, m.start()) + 1
+        reader = command[line_start : m.start()]
+        if m.group(4).strip() or not _COMMIT_STDIN.search(reader):
+            return m.group(0)  # more on the `<<` line, or not a commit message
+        head = m.group(0)[: m.start(5) - m.start()]
+        tail = m.group(0)[m.end(5) - m.start() :]
+        return head + "\n" * m.group(5).count("\n") + tail
+
+    return _HEREDOC.sub(blank, command)
+
+
+# end commit heredoc
+
+
+# agents push
+_PUSH_FLAGS = frozenset({"-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose"})
+_PUSH_SHELL = re.compile(r"[;&|`$<>()\\\n'\"*?\[\]{}~=]")
+_PUSH_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+_PUSH_NEVER = frozenset({"main", "master", "HEAD"})
+
+
+def agent_push_target(command: Any) -> str | None:
+    """The target of a plain own-branch push of HEAD (`git push`, `git push
+    origin`, `git push origin HEAD`, `git push origin HEAD:<branch>`, with
+    -u/-q/-v only): "" for Core's default (the task's branch), else the
+    branch. None for anything else: a force (-f, --force*, `+`), tags, a
+    delete, --no-verify or any other option, another remote, more than one
+    refspec, main/master, a ref outside refs/heads/, a shell line, a
+    variable or a git option before `push`. Core still checks the target
+    (the task's branch or sb/<task>-<name>) when it pushes."""
+    if not isinstance(command, str) or _PUSH_SHELL.search(command):
+        return None
+    words = command.split()
+    if words[:2] != ["git", "push"]:
+        return None
+    rest = words[2:]
+    if any(w.startswith("-") and w not in _PUSH_FLAGS for w in rest):
+        return None
+    pos = [w for w in rest if not w.startswith("-")]
+    if len(pos) > 2 or (pos and pos[0] != "origin"):
+        return None
+    if len(pos) < 2 or pos[1] == "HEAD":
+        return ""
+    src, colon, dst = pos[1].partition(":")
+    if src != "HEAD" or not colon:
+        return None
+    dst = dst.removeprefix("refs/heads/")
+    if (
+        not _PUSH_BRANCH.match(dst)
+        or dst.startswith("refs/")
+        or dst in _PUSH_NEVER
+        or ".." in dst
+        or dst.endswith((".lock", "/"))
+    ):
+        return None
+    return dst
+
+
+# end agents push
+
+
 _GIT_OR_GH = re.compile(r"(?<![\w.-])(?:git|gh)(?![\w-])")
-_PUBLISH_WORD = re.compile(r"(?<![\w.-])(?:push|send-pack|create|ready|merge)(?![\w-])")
+# 061 publish words in paths: `refs/switchboard/push/...` or `.../create/...`
+# is a path segment, not a git or gh verb
+_PUBLISH_WORD = re.compile(
+    r"(?<![\w./-])(?:push|send-pack|create|ready)(?![\w/-])"
+)
+# end 061
+# 066 quote context
+def _contexts(command: str) -> list[int]:
+    """Per character, the quoting context it sits in: 0 outside quotes,
+    else the id of its quoted span. Spans joined with no space between them
+    (`'git '"push"`) share one id: the shell reads them as one word."""
+    out: list[int] = []
+    quote = ""
+    span = 0
+    last_close = -2
+    current = 0
+    for i, ch in enumerate(command):
+        if quote:
+            if ch == quote and not (quote == '"' and i and command[i - 1] == "\\"):
+                quote = ""
+                last_close = i
+                out.append(current)
+                current = 0
+                continue
+            out.append(current)
+            continue
+        if ch in "'\"":
+            quote = ch
+            if last_close == i - 1 and span:
+                current = span  # adjacent: the same word
+            else:
+                span += 1
+                current = span
+            out.append(current)
+            continue
+        out.append(0)
+    return out
+
+
+def _same_context(command: str, first: re.Pattern[str], second: re.Pattern[str]) -> bool:
+    """A `first` match and a `second` match in one quoting context."""
+    ctx = _contexts(command)
+    a = {ctx[m.start()] for m in first.finditer(command)}
+    return any(ctx[m.start()] in a for m in second.finditer(command))
+
+
+# end 066
+
+
+# 059 agents unblock
+_GH = re.compile(r"(?<![\w.-])gh(?![\w-])")
+_MERGE_WORD = re.compile(r"(?<![\w.-])merge(?![\w-])")
+# end 059 agents unblock
 
 
 # end 031 Task 5
@@ -1201,3 +1381,23 @@ def _decide(
     if tool_name in READ_TOOLS and is_auto_allowed(tool_name, tool_input, cwd, ()):
         return Decision("allow")
     return Decision("ask")
+
+
+# 042 Task 3
+def _graph_rule(tool_name: str, tool_input: Any, worktree: Path) -> Decision:
+    from switchboard.core.code_graph import GRAPH_TOOLS
+
+    if tool_name.removeprefix(GRAPH_PREFIX) not in GRAPH_TOOLS:
+        return Decision("deny", DENY_GRAPH_TOOL)
+    path = tool_input.get("project_path") if isinstance(tool_input, dict) else None
+    if (
+        isinstance(path, str)
+        and os.path.isabs(path)
+        and ".." not in Path(path).parts
+        and os.path.normpath(path) == os.path.normpath(str(worktree))
+    ):
+        return Decision("allow", GRAPH_READ)
+    return Decision("deny", DENY_GRAPH_PATH.format(path=worktree))
+
+
+# end 042 Task 3

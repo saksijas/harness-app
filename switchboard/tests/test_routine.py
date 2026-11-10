@@ -513,16 +513,28 @@ def _raw_routine(config, *, age_minutes: int) -> str:
 
 @pytest.mark.parametrize("orchestrator", ["on", "off"])
 def test_the_daemon_escalates_routine_questions(config, monkeypatch, orchestrator):
-    import time
-
     from fastapi.testclient import TestClient
 
     import switchboard.app as app_module
     from switchboard.runtimes.fake import FakeRuntime
+    from switchboard.workflow import routine as routine_module
     from tests.telegram_fakes import FakeApi
-    from tests.test_app import IdleBrain, with_telegram
+    from tests.test_app import IdleBrain, wait_for, with_telegram
 
     monkeypatch.setattr(app_module, "TICK_SECONDS", 0.01)
+    # 035: the daemon's escalation passes, counted (the tick calls the module
+    # attribute), so the test waits on what happened, not on the clock: it
+    # waited 5 s for the posts, then slept 0.1 s for "a few more ticks", which
+    # under load may be none.
+    passes: list[list[str]] = []
+    real_escalate = routine_module.escalate_overdue
+
+    async def counted(*args, **kw):
+        done = await real_escalate(*args, **kw)
+        passes.append(done)
+        return done
+
+    monkeypatch.setattr(routine_module, "escalate_overdue", counted)
     old = _raw_routine(config, age_minutes=11)
     fresh = _raw_routine(config, age_minutes=0)
     config.settings.orchestrator_enabled = orchestrator == "on"
@@ -535,10 +547,15 @@ def test_the_daemon_escalates_routine_questions(config, monkeypatch, orchestrato
     assert app.state.routine_router.listener in manager.listeners
     expected = {old} if orchestrator == "on" else {old, fresh}
     with TestClient(app):
-        deadline = time.monotonic() + 5
-        while len(api.sent) < len(expected) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        time.sleep(0.1)  # a few more ticks: nothing else is posted
+        wait_for(
+            lambda: (
+                {q for done in list(passes) for q in done} >= expected
+                and len(api.sent) >= len(expected)
+            ),
+            timeout=120,  # a hang net: it returns as soon as both happened
+        )
+        seen = len(passes)
+        wait_for(lambda: len(passes) >= seen + 3, timeout=120)  # nothing more
     core = manager.core
     posted = {
         core.message_by_external_id("telegram", str(m["message_id"])).question_id

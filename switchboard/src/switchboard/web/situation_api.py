@@ -22,7 +22,7 @@ from switchboard.core.service import NotFound
 
 
 class WhyStoppedOut(BaseModel):
-    kind: Literal["failed", "stopped", "stalled", "paused"]
+    kind: Literal["failed", "stopped", "stalled", "paused", "limit"]  # 057
     text: str  # Core's words, never a model's
     command: str | None  # the failing command, cut to 200 characters
     exit_code: int | None

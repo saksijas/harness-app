@@ -17,10 +17,10 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 
 | Phase | Theme | Items | Size | Status |
 | --- | --- | --- | --- | --- |
-| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 056 token spend, 055 review conversation on GitHub, then 035 and the rest of phase 4; 034 live checks in parallel | M to L | the queue before phase 4 shipped 2026-11-03 (incl. 052, 054) |
+| [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 029 idea; 028 and 030 shipped |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030 shipped; CC4 building (held); 068–075 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -73,14 +73,21 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 ## Next up (operator priority, 2026-11-03)
 
+**Order since 2026-11-04 (updated 2026-11-10).** Building is held by the operator; the queue resumes at CC4.
+
 **Why.** The operator wants to think out loud about one repo with an agent and come away with a spec or a note, outside the orchestrator chat. They also want to open any agent Switchboard started, read what it is doing, and ask it things, all in a terminal-style chat. After these came the phase 4 quality items 028 and 030 (both shipped) and [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics), the gate.
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [056](#056--token-spend-who-burns-what-with-caps-and-a-budget-mode) | Token spend: who burns what, with caps and a budget mode (folds in 037, 045, 043) | idea | M | 048 registry, 054 scorecard |
-| [055](#055--review-conversation-on-github-between-the-crew-members-of-a-task) | Review conversation on GitHub between the crew members of a task | idea | M | 052 crew, CC9 |
-| [052](#052--fleet-rules-for-switchboard-built-work) | Fleet rules for Switchboard-built work: Switchboard runs under crew | idea | S to M | crew v1 (saksijas/crew), 034 gate |
-| [054](#054--protocol-loop-switchboard-measures-tunes-and-versions-its-own-rules) | Protocol loop: Switchboard measures, tunes and versions its own rules | idea | M | 052, 034 gate, 008 evals |
+| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (partial work on `cc4/s1`) | building, held | M | 015 (shipped) |
+| [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
+| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | idea | S–M | none |
+| [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
+| 058 | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | ready | M | infra#1 |
+| [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | ready | S–M | none |
+| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | idea | L | CC4, 035 |
+
+Shipped from the 2026-11-03 queue: 056 (#171), 055 (#173), 052 (#167), 054, then 057 (#175), 038 with CC8, 029, 042, review-outcome learning and 013 (#176 stack), 015 (#182). Their sections below stay until the next roadmap cleanup.
 
 ### 056 — Token spend: who burns what, with caps and a budget mode
 
@@ -322,22 +329,92 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | ready | S to L | 008 (shipped) for W5 |
+| [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | shipped (#182) | S to L | 008 (shipped) for W5 |
 | [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | idea | M | 015 (checklist), 008 (shipped) to judge it |
-| [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | idea | S | none |
-| [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | idea | S | none |
+| [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | shipped (#176 stack) | S | none |
+| [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | shipped (#176 stack) | S | none |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
 | [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | idea | L | 031, Pair |
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
-| [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | ready | M | Pair build |
+| [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | code shipped (#165); live checks pending the operator | M | Pair build |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
 | [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
 | [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | idea | S | Pair |
-| [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | idea | S | Pair |
-| [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | spec | S | 041 (shipped) |
-| [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
+| [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | shipped (#176) | S | Pair |
+| [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | shipped (#176 stack) | S | 041 (shipped) |
+| [013](#013--parallel-plan-execution) | Parallel plan execution | shipped (#176 stack) | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
+| [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
+| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | idea | S–M | none |
+| [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
+| [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | idea | M–L | 002a (replaces its merge half) |
+| [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
+| [073](#073--human-qa-hand-off) | Human QA hand-off | idea | M | none |
+| [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | idea | S | 038 |
+| [075](#075--small-factory-ui-items) | Small Factory UI items | idea | S each | none |
+
+---
+
+### 068 — Why is it waiting: stuck classification, one nudge, per-task cost cap
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-10, by the operator ("there were amazing features here… we can implement on our own"). **Source:** control-center Factory, `docs/factory/DESIGN.md` §4.4 (`factory/idle-round.ts`, stuck-label, chat-info-intent).
+
+**Problem.** jo-loans tasks sat idle for hours on 2026-11-06 and 2026-11-07 with nothing saying who held them; the operator asked "check whats the status with tasks as they are always stuck".
+
+**Take:**
+- Each waiting task carries one reason: **"⏳ Waits: reviewer / CI / a person"** when only others can move it, **"⚠ Needs your call"** when only the operator can, **"⚠ Loop"** when a round brought no progress.
+- **No idle rounds:** a builder answer without a push, where only others can clear the gate, spends no round.
+- **One nudge:** a builder with no transcript growth for 45 min is nudged once, then escalated.
+- **Per-task cost cap:** over the cap, new work stops with "Raise cap +50%" and "Drop".
+- A "Why stuck" popover on the task card shows the reason and its evidence.
+
+### 069 — Review loop guard: decline late findings on code the reviewer already saw
+
+**Status:** idea. **Size:** S–M. **Added:** 2026-11-10. **Source:** control-center `server/factory/review-loop.ts` (§4.3a). Their research on 35 PRs: 26 of 167 re-review rounds held only findings on code unchanged since the reviewer's first review.
+
+**Take:** before a re-review brief reaches the builder, judge each non-blocking finding against `git diff -U0 -M F1 H` (F1 = the reviewer's first reviewed head). Unchanged code, no changed caller, not a repeat → Core declines it with a reason ("unchanged since your first review at F1"). Never declined: blocking findings, security or authorization, data loss or migration, money/pricing/sizing, a failing test/build/typecheck. Each decline is an event, and the task card lists them with a Reopen button. Fits CC4 and CC9 delta re-review.
+
+### 070 — Process demands never block
+
+**Status:** idea. **Size:** S. **Added:** 2026-11-10. **Source:** control-center exit rule §4.3 point 5 (`exit.ts processDemandOf`).
+
+**Take:** a reviewer request to split the PR or to add spec or documentation gating counts as passed in the review gate; the builder declines it with one short reason. Matches the operator's 2026-11-07 rule "we dont need approvals on specs we can build on top of it".
+
+### 071 — Merge lane: one Merge press, then Core carries it in
+
+**Status:** idea. **Size:** M–L. **Added:** 2026-11-10. **Source:** control-center §6 and §6.1 (`factory/direct-merge.ts`).
+
+**Take:** the operator presses Merge once on a reviewed PR. Core then: re-checks the head equals the decided head; merges main in when `BEHIND` (the operator's Merge carries over when the new head's first parent is the decided head); waits for required checks; merges with the first allowed method, never bypassing a rule; enqueues instead when the repo has a merge queue. A decided PR the lane can't act on for 10 min shows "⚠ Merge blocked · checks / review / behind / GitHub", never silence. Stays within the operator-merges rule: the press is the operator's merge. Replaces the merge half of 002a.
+
+### 072 — E2E proof stage with annotated screenshots
+
+**Status:** idea. **Size:** L. **Added:** 2026-11-10. **Source:** control-center §4.8 (`server/factory/e2e.ts`, `scripts/e2e/annotate.js`, `prompts/jobs/factory-e2e.md`).
+
+**Take:** an "E2E" button on a reviewed PR. An agent runs the PR branch on a fresh app DB (058), walks only the change in a browser, and takes numbered, PII-masked screenshots. Verdict `confirmed` → one PR comment with the images (stored on an orphan `e2e-evidence` branch of the repo, since GitHub has no comment-attachment API); `not_confirmed` → back to the builder with the evidence; `blocked` → the reason on the card. A suspected defect is checked against the last release on a baseline slot.
+
+### 073 — Human QA hand-off
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-10. **Source:** control-center §4.6 (`server/factory/qa.ts`).
+
+**Take:** a "Human QA" stop between review and merge: Switchboard messages a named tester with the PR preview, waits for the answer, and moves the task on it, so the operator doesn't chase the tester by hand.
+
+### 074 — Reviewer quorum and "unavailable" retry
+
+**Status:** idea. **Size:** S. **Added:** 2026-11-10. **Source:** control-center §4.4 (`harness_unavailable`, `harness_retry`).
+
+**Take:** a reviewer that answers "unavailable / overloaded / timed out" (not a quota text) is asked again 3 times, 5 min apart. If all fail and the other reviewers are clean, the round moves on with `reviewer_skipped` and the reason. Complements 038.
+
+### 075 — Small Factory UI items
+
+**Status:** idea. **Size:** S each. **Added:** 2026-11-10. **Source:** control-center feature commits 2026-10-16 to 2026-10-29.
+
+- A reload bar when a newer web build is deployed (`feat(app)`).
+- Telegram only when the operator must act (`feat(push)`).
+- Questions grouped by topic with deadlines and auto-answers (`feat(questions)`).
+- Every server button shows that it works; slow calls run as tasks (`feat(ui)`).
+
+Not taken (jo-specific): the Slack freeze detector, Morning/WatchDawg error triage, the Russian-to-English translation.
 
 ---
 
@@ -762,7 +839,7 @@ Start narrow, keep every change reversible, and never let it merge its own work.
 | [CC7](#cc7--capped-operator-memory) | Capped operator memory (**5b**) | idea | M | 008 (shipped) to judge it |
 | [009](#009--improvement-lane) | Improvement lane (skills and agent instructions only) (**5b**; early slice built in 5a) | idea | M | 008 (shipped), CC3 |
 | [003](#003--self-improvement) | Self-improvement: Switchboard improves its own code and product (early slice built in **5a**, rest **5b**) | idea | L | 001, 004, 008 (shipped), 009 |
-| [043](#043--budget-mode-frugal-normal-wild) | Budget mode: frugal, normal, wild (**5a**) | idea | S | CC2 (shipped) |
+| [043](#043--budget-mode-frugal-normal-wild) | Budget mode: frugal, normal, wild (**5a**) | shipped inside 056 (#171) | S | CC2 (shipped) |
 | [044](#044--wasted-token-attribution-in-the-miner) | Wasted-token attribution in the Miner (**5a**) | idea | S | CC3 mining (built) |
 | [045](#045--per-job-cost-detail-and-a-re-price-command) | Per-job cost detail and a re-price command | idea | M | none; with 037 |
 | [046](#046--bucket-hardening-stale-samples-settle-once-serial-starts) | Bucket hardening: stale samples, settle once, serial starts | idea | S | none |

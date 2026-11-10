@@ -261,7 +261,15 @@ def summary(
             :top
         ],
         "trend": trend,
+        # 013 Task 5: plan runs with a task started in the period
+        "plans": [s.out() for s in _plans(core, start, end)],
     }
+
+
+def _plans(core: Core, start: datetime, end: datetime) -> list[Any]:
+    from switchboard.core import plan_stats
+
+    return plan_stats.started_between(core, iso(start), iso(end))
 
 
 def _family(core: Core, task_id: str) -> list[str]:
@@ -385,6 +393,40 @@ def window_limits(value: str) -> tuple[timedelta, float] | None:
 
 
 # end 056 Task 3
+
+
+# --- 057 D7: the orchestrator's task wakes, for Home's Spend card -------------
+
+WAKE_LABEL = "Orchestrator wake: task_event"  # orchestrator/agent._agent_wake
+
+
+def wake_stats(core: Core, now: datetime) -> dict[str, Any]:
+    """The UTC day's task wakes (agent sessions with usage), their average
+    known dollars (None: no wake, or none priced), and the compose events
+    folded into another wake (`coalesced`) or that woke nothing
+    (`skipped`)."""
+    start, end = bounds("day", now)
+    a, b = iso(_utc(start)), iso(_utc(end))
+    rs = _session_rows(core, "label = ? AND at >= ? AND at < ?", (WAKE_LABEL, a, b))
+    priced = [r for r in rs if r.cost_usd is not None]
+    counts = {
+        kind: int(
+            core.conn.execute(
+                "SELECT COUNT(*) FROM events WHERE kind = ? AND at >= ? AND at < ?",
+                (kind, a, b),
+            ).fetchone()[0]
+        )
+        for kind in ("compose.wake_coalesced", "compose.wake_skipped")
+    }
+    return {
+        "count": len(rs),
+        "avg_usd": _known(priced) / len(priced) if priced else None,
+        "coalesced": counts["compose.wake_coalesced"],
+        "skipped": counts["compose.wake_skipped"],
+    }
+
+
+# end 057 D7
 
 
 # --- 056 Task 5: as text (`switchboard spend`) ------------------------------

@@ -24,6 +24,8 @@ export function kindChip(kind: WhyStopped["kind"]): { text: string; tone: "bad" 
       return { text: "Stalled", tone: "bad" };
     case "paused":
       return { text: "Paused", tone: "warn" };
+    case "limit": // 057: a usage limit waits for its reset; never a failure
+      return { text: "Usage limit", tone: "warn" };
     default:
       return { text: "Stopped", tone: "muted" };
   }

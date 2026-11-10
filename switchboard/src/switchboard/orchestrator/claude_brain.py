@@ -123,6 +123,41 @@ def sdk_process_canary() -> str | None:
     return None
 
 
+# plan-approval wake tools
+class McpNotReady(RuntimeError):
+    """Switchboard's own MCP server did not list a session's tools in time:
+    the session closes before its first turn."""
+
+
+def _missing_tools(status: Any, want: set[str]) -> list[str]:
+    """The names of `want` that Switchboard's server does not list as a
+    `connected` server in a `get_mcp_status()` reply (each, if it is not
+    connected or the reply cannot be read). The CLI may list a tool by its
+    short or its mcp__switchboard__ name."""
+    servers = status.get("mcpServers") if isinstance(status, dict) else None
+    for server in servers if isinstance(servers, list) else ():
+        if not isinstance(server, dict) or server.get("name") != SERVER_NAME:
+            continue
+        if server.get("status") != "connected":
+            break
+        tools = server.get("tools")
+        listed = {
+            str(t.get("name", "")).removeprefix(MCP_PREFIX)
+            for t in (tools if isinstance(tools, list) else ())
+            if isinstance(t, dict)
+        }
+        return sorted(want - listed)
+    return sorted(want)
+
+
+def _shown(names: Sequence[str], most: int = 5) -> str:
+    more = len(names) - most
+    return ", ".join(names[:most]) + (f" and {more} more" if more > 0 else "")
+
+
+# end plan-approval wake tools
+
+
 async def _kill_cli(process: Any, grace: float) -> None:
     """SIGTERM, then SIGKILL, a CLI process that is still running."""
     if process is None or process.returncode is not None:
@@ -152,6 +187,11 @@ class ClaudeBrain:
     interrupt_timeout = 5.0
     disconnect_timeout = 15.0
     kill_grace = 3.0
+    # plan-approval wake tools: how long `open` waits, and how often it
+    # reads the MCP status, for Switchboard's server to list this session's
+    # tools before the first prompt
+    mcp_ready_timeout = 20.0
+    mcp_ready_poll = 0.2
 
     def __init__(
         self,
@@ -246,6 +286,9 @@ class ClaudeBrain:
         # 048 Task 2: set by the Orchestrator around one turn (an
         # agent_sessions.Recorder); None records nothing.
         self.recorder: Any = None
+        # 057 D5: a routine task wake's session: no connectors, no
+        # `@orchestrator` installs, the read-only egress (`ephemeral`)
+        self.slim = False
 
     # fullaccess
     def _operator_roots(self) -> tuple[Path, ...]:
@@ -261,7 +304,9 @@ class ClaudeBrain:
         self.keep_env = tuple(keep_env)
 
     # M4S final fix C
-    def ephemeral(self, kind: str) -> "ClaudeBrain":
+    def ephemeral(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> "ClaudeBrain":
         """A brain for one non-user wake of `kind`: the same account,
         sandbox, egress and repos, its own client (the user's stays
         connected; the conversation is never shared), shown only
@@ -272,6 +317,9 @@ class ClaudeBrain:
         twin._client = None
         twin._installed = []  # 049 Task 8: its own open loads them
         twin.session_kind = kind
+        # 057 D5, D6: a routine task wake's model and slim session
+        twin.model = model or self.model
+        twin.slim = slim
         # Connectors Task 4: no connector, and the read-only egress
         # 031 Task 4: but an agent (task-event) wake loads them, so it keeps
         # the user egress (sb-mcp on a server reaches the connector hosts).
@@ -294,6 +342,7 @@ class ClaudeBrain:
         twin._client = None
         twin._installed = []  # 049 Task 8
         twin.session_kind = None
+        twin.slim = False  # 057: a user session is never slim
         twin.egress = self.egress
         return twin
 
@@ -305,7 +354,8 @@ class ClaudeBrain:
         agent wake's, F7), with a connector listed and a way to ask the
         operator about writes."""
         return (
-            self.session_kind in (None, *_CONNECTOR_WAKES)  # 031 Task 4
+            not self.slim  # 057 D5
+            and self.session_kind in (None, *_CONNECTOR_WAKES)  # 031 Task 4
             and self.connectors is not None
             and self.connectors.on("claude")
             and self.approvals is not None
@@ -396,7 +446,7 @@ class ClaudeBrain:
         # 049 Task 8: the operator's own session and the connector wakes load
         # the `@orchestrator` installs, each verified against its pin now.
         self._installed = []
-        if self.installed is not None and self.session_kind in (
+        if self.installed is not None and not self.slim and self.session_kind in (
             None, *_CONNECTOR_WAKES,
         ):  # fmt: skip
             try:
@@ -419,6 +469,15 @@ class ClaudeBrain:
             # may already have spawned the CLI, and close() must reach it.
             self._client = client
             await client.connect()
+        # plan-approval wake tools: no turn starts before Switchboard's tools
+        # have loaded (a first turn without them called tools that did not
+        # exist yet); a server that never loads fails this attempt.
+        try:
+            status = await self._wait_for_tools(client)
+        except Exception:
+            await self.close()
+            raise
+        # end plan-approval wake tools
         # Connectors Task 4: what loaded is Switchboard's server and listed
         # connectors only; anything else closes the session before a turn.
         if on:
@@ -428,12 +487,39 @@ class ClaudeBrain:
                     client,
                     own={SERVER_NAME, *self.installed_names()},  # 049 Task 8
                     connectors=self.connectors.claude,
+                    status=status,  # plan-approval wake tools: read once
                 )
             except ConnectorsRefused as exc:
                 self._refused(exc)
                 await self.close()
                 raise
         # end Connectors Task 4
+
+    # plan-approval wake tools
+    async def _wait_for_tools(self, client: Any) -> Any:
+        """The MCP status once Switchboard's server is `connected` and lists
+        every tool this session is shown, read every `mcp_ready_poll`
+        seconds; None for a client without `get_mcp_status` (a test fake).
+        Raises McpNotReady after `mcp_ready_timeout`."""
+        read = getattr(client, "get_mcp_status", None)
+        if read is None:
+            return None
+        want = {t.removeprefix(MCP_PREFIX) for t in self._visible()}
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.mcp_ready_timeout
+        while True:
+            status = await read()
+            missing = _missing_tools(status, want)
+            if not missing:
+                return status
+            if loop.time() >= deadline:
+                raise McpNotReady(
+                    f"the {SERVER_NAME} MCP server did not load its tools within "
+                    f"{self.mcp_ready_timeout:g}s (missing: {_shown(missing)})"
+                )
+            await asyncio.sleep(self.mcp_ready_poll)
+
+    # end plan-approval wake tools
 
     # Connectors Task 4
     def _refused(self, exc: ConnectorsRefused) -> None:

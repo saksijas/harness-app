@@ -19,6 +19,7 @@ MARK = "<!-- switchboard:"
 SUMMARY_MAX = 2000
 TEXT_MAX = 1000
 QUESTION_MAX = 500  # compose/questions.QUESTION_MAX
+NOT_CLEAN = "not a clean approve: the reviewer admits the line(s) above"  # 029
 _HASH = re.compile(r"#(?=\d)")
 _VERDICT = re.compile(r"(?i)\bverdict\s*:")
 _ANSWER = re.compile(
@@ -56,8 +57,12 @@ def review_body(
     verdict: str,
     sha: str,
     round_: int,
+    note: str | None = None,  # 038: "same-vendor review: …"
+    admits: list[str] | None = None,  # 029 D5: a flagged approve
 ) -> str:
     parts = [f"**Switchboard review, round {round_}**"]
+    if note:
+        parts.append(one_line(note))
     said = neutral(summary).strip()[:SUMMARY_MAX]
     if said:
         parts.append(said)
@@ -65,6 +70,10 @@ def review_body(
     lines += [f"delta #{f.n} at {(f.answer_sha or sha)[:7]} accepted" for f in accepted]
     if lines:
         parts.append("\n".join(lines))
+    if admits:  # 029 D5: no verdict line crew could read as an approve
+        parts.append("\n".join(f"admits: {one_line(a, 300)}" for a in admits))
+        parts.append(f"{NOT_CLEAN}\n{MARK}review sha={sha} round={round_} -->")
+        return "\n\n".join(parts)
     parts.append(
         f"verdict: {verdict} at {sha}\n{MARK}review sha={sha} round={round_} -->"
     )

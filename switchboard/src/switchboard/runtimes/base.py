@@ -128,6 +128,11 @@ class RunSpec:
     installed_mcp: tuple[Any, ...] = ()
     installed_pins: Any = None
     # end 049 Task 9
+    # 042 Task 2: the worktree the `code_graph` server (one more entry of
+    # installed_mcp) answers for; None: the run is offered no graph.
+    # policy.decide allows its graph tools for this path only.
+    code_graph: Path | None = None
+    # end 042 Task 2
     # P5a final (ruling R16): the SDK's hard spend limit for this session
     # (`ClaudeAgentOptions.max_budget_usd`); None = no limit. Only Scout's
     # runs carry one: what is left of its weekly budget.
@@ -189,8 +194,19 @@ class RunSpec:
     gh: "GhAccess | None" = None
     gh_fallback: bool = False
     # end agents gh
+    # agents push: a composed build agent's own-branch `git push` is Core's
+    # push of its branch (config.repo_agents_push; runtimes/policy.
+    # AGENT_PUSH). Never any other run's, however the spec was built.
+    agents_push: bool = False
+    # end agents push
 
     def __post_init__(self) -> None:
+        # agents push
+        if self.agents_push and not (
+            self.compose_child and self.capability == "build" and not self.helper
+        ):
+            object.__setattr__(self, "agents_push", False)
+        # end agents push
         if self.yolo and self.pair_role is not None:
             object.__setattr__(self, "yolo", False)
         # fullaccess
@@ -284,6 +300,11 @@ class RuntimeCallbacks(Protocol):
     async def request_agent(self, run_id: str, kind: str, brief: str) -> str: ...
 
     # end P2c Task 2
+    # 042 Task 2: before a graph call, Core makes the run's graph current
+    # (bounded wait); the outcome word. Never raises.
+    async def code_graph_fresh(self, run_id: str) -> str: ...
+
+    # end 042 Task 2
     # M4R Task 1: tool open/close and usage (spec §2.3). Both never raise.
     # `tool_use` stays as it is (M4's timeline); `tool_state` carries the
     # runtime's own tool id (Claude ToolUseBlock.id, Codex item id), and a
@@ -331,6 +352,14 @@ class RuntimeCallbacks(Protocol):
         return "Core cannot check GitHub writes here"
 
     # end agents gh
+
+    # agents push: Core pushes a composed build agent's branch for its own
+    # `git push` (RunManager); the text the agent is told. A callbacks
+    # object that does not override it pushes nothing.
+    async def agent_push(self, run_id: str, command: str) -> str:
+        return "not pushed: Core cannot push agents' branches here"
+
+    # end agents push
 
 
 class WorkerRuntime(Protocol):

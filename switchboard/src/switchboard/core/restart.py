@@ -28,6 +28,14 @@ restarts nothing.
 
 EXEC and STOP are module attributes so tests replace them: tests never
 exec and never signal themselves.
+
+060 self-restart: `request_self` is the restart the daemon asks of itself
+(core/self_update.py), the operator's `switchboard restart` (a request file
+the watcher takes) and POST /api/admin/restart. Running agents do not hold
+it (M4R recovery re-attaches them); a run `starting`, a start in flight, a
+push or publish (`in_flight`) and the rest of `busy` do, for at most
+`wait_seconds`, then it restarts anyway. Its reason goes in the marker, and
+the line said after the restart names it (`restarted_text`).
 """
 
 import asyncio
@@ -37,6 +45,7 @@ import logging
 import os
 import signal
 import sys
+import time  # 060 self-restart
 from collections.abc import Iterator  # fullaccess fixes
 from pathlib import Path
 from typing import Any
@@ -54,6 +63,7 @@ SUBJECT = ("daemon", "daemon")
 RESTARTED = "daemon.restarted"
 RESTARTING = "daemon.restarting"
 RESTARTED_TEXT = "Restarted."
+REQUEST_FILE = "restart.request"  # 060 self-restart: `switchboard restart`
 
 
 # fullaccess fixes: Core's work outside workflow steps that a restart must
@@ -89,6 +99,29 @@ EXEC = os.execv
 STOP = _terminate
 
 
+# 064 restart survives uvicorn's re-raise: uvicorn (0.29+) re-raises the
+# signal it caught after a graceful shutdown, with the handler that was set
+# before it started. With the default handler, our own restart's SIGTERM
+# killed the process before `exec_if_requested` ran (2026-11-06: the daemon
+# stopped on a self-update and never came back).
+def install_sigterm(restarter: "Restarter | None") -> None:
+    """Before uvicorn runs (cli serve): a SIGTERM while a restart is being
+    carried out is ignored (uvicorn already shut down for it); any other
+    SIGTERM exits as the default would."""
+    import signal as _signal
+
+    def handler(sig: int, frame: Any) -> None:
+        if restarter is not None and restarter.requested is not None:
+            return
+        _signal.signal(sig, _signal.SIG_DFL)
+        _signal.raise_signal(sig)
+
+    _signal.signal(_signal.SIGTERM, handler)
+
+
+# end 064
+
+
 def _write(path: Path, data: dict[str, Any]) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
@@ -117,6 +150,12 @@ class Restarter:
         self.message_id: str | None = None  # fullaccess fixes: who asked
         self._executed = False
         self._stopping: asyncio.Task[None] | None = None
+        # 060 self-restart: a request_self's reason, running runs allowed,
+        # and the monotonic time after which nothing holds it
+        self.reason: str | None = None
+        self.allow_running = False
+        self.deadline: float | None = None
+        # end 060 self-restart
 
     @property
     def pending_path(self) -> Path:
@@ -170,7 +209,11 @@ class Restarter:
         return None if row is None else str(row[0] or "")
 
     def _files(self, request_id: str) -> dict[str, Any]:
-        return {"request_id": request_id, "message_id": self.message_id}
+        return {
+            "request_id": request_id,
+            "message_id": self.message_id,
+            "reason": self.reason,  # 060 self-restart
+        }
 
     # end fullaccess fixes
 
@@ -191,6 +234,7 @@ class Restarter:
                 "nothing was done",
             }
         self.message_id = message_id
+        self.reason, self.allow_running, self.deadline = None, False, None  # 060
         busy = self.busy()
         if not busy:
             self.trigger(request_id)
@@ -215,12 +259,70 @@ class Restarter:
             "restart_daemon with cancel=true drops it",
         }
 
+    # 060 self-restart
+    def blocking(self) -> list[str]:
+        """What holds the pending restart now: `busy`, less running runs for
+        a request_self, and nothing once its deadline has passed."""
+        busy = self.busy()
+        if self.allow_running:
+            busy = [b for b in busy if not b.endswith(" (running)")]
+        if busy and self.deadline is not None and time.monotonic() >= self.deadline:
+            log.warning("restarting anyway after the wait: %s", "; ".join(busy))
+            return []
+        return busy
+
+    def request_self(
+        self, request_id: str, reason: str, *, wait_seconds: float
+    ) -> dict[str, Any]:
+        """A restart the daemon or the operator asks for (not the
+        orchestrator's turn): now when nothing blocks it, else once nothing
+        does or `wait_seconds` have passed."""
+        if self.requested is not None:
+            return {"status": "restarting", "request_id": self.requested}
+        self.message_id, self.reason = None, reason
+        self.allow_running = True
+        self.deadline = time.monotonic() + wait_seconds
+        blocking = self.blocking()
+        if not blocking:
+            self.trigger(request_id)
+            return {"status": "restarting", "request_id": request_id}
+        self.pending = request_id
+        _write(self.pending_path, self._files(request_id))
+        minutes = round(wait_seconds / 60)
+        return {
+            "status": "pending",
+            "request_id": request_id,
+            "busy": blocking,
+            "note": "the daemon restarts once these clear, or in "
+            f"{minutes} minutes anyway",
+        }
+
+    @property
+    def request_path(self) -> Path:
+        return self.state_dir / REQUEST_FILE
+
+    def take_cli_request(self) -> bool:
+        """`switchboard restart`'s request file, taken once: True when one
+        was there (and is now a request_self)."""
+        found = _read(self.request_path)
+        with contextlib.suppress(FileNotFoundError):
+            self.request_path.unlink()
+        if found is None:
+            return False
+        request_id = str(found.get("request_id") or "cli")[:64]
+        minutes = self.config.settings.self_update.max_wait_minutes
+        self.request_self(request_id, "asked from the CLI", wait_seconds=minutes * 60)
+        return True
+
+    # end 060 self-restart
+
     def cancel(self) -> dict[str, Any]:
         if self.requested is not None:
             return {"status": "restarting", "note": "too late: it is restarting"}
         if self.pending is None:
             return {"status": "nothing pending"}
         dropped, self.pending = self.pending, None
+        self.reason, self.allow_running, self.deadline = None, False, None  # 060
         with contextlib.suppress(FileNotFoundError):
             self.pending_path.unlink()
         return {"status": "cancelled", "request_id": dropped}
@@ -238,7 +340,7 @@ class Restarter:
 
     async def _stop_soon(self) -> None:
         await asyncio.sleep(DELAY_SECONDS)
-        if busy := self.busy():  # something started in the delay: wait again
+        if busy := self.blocking():  # started in the delay: wait again (060)
             request_id, self.requested = self.requested, None
             with contextlib.suppress(FileNotFoundError):
                 self.marker_path.unlink()
@@ -255,7 +357,11 @@ class Restarter:
         while True:
             await asyncio.sleep(WATCH_SECONDS)
             try:
-                if self.pending and self.requested is None and not self.busy():
+                # 060 self-restart: `switchboard restart`'s request file
+                if self.requested is None and self.request_path.exists():
+                    self.take_cli_request()
+                # end 060 self-restart
+                if self.pending and self.requested is None and not self.blocking():
                     self.trigger(self.pending)
             except Exception:
                 log.exception("the restart watcher failed; it tries again")
@@ -278,7 +384,8 @@ def on_start(core: Core, config: Config) -> str | None:
     state_dir = config.settings.db_path.parent
     marker = _read(state_dir / MARKER_FILE)
     pending = _read(state_dir / PENDING_FILE)
-    for name in (MARKER_FILE, PENDING_FILE):  # a pending one is moot now too
+    # 060 self-restart: a CLI request left while no daemon ran is moot too
+    for name in (MARKER_FILE, PENDING_FILE, REQUEST_FILE):
         with contextlib.suppress(FileNotFoundError):
             (state_dir / name).unlink()
     found = marker or pending
@@ -288,8 +395,38 @@ def on_start(core: Core, config: Config) -> str | None:
     # fullaccess fixes: the message it was for (a replay restarts nothing)
     message_id = found.get("message_id")
     message_id = str(message_id)[:64] if message_id else None
+    reason = found.get("reason")  # 060 self-restart
     core.record_event(
-        *SUBJECT, RESTARTED, request_id=request_id, message_id=message_id
-    )
+        *SUBJECT, RESTARTED, request_id=request_id, message_id=message_id,
+        reason=str(reason)[:500] if reason else None,  # 060 self-restart
+    )  # fmt: skip
     # end fullaccess fixes
     return request_id
+
+
+# 060 self-restart
+def restarted_text(core: Core) -> str:
+    """The line said after a restart: "Restarted." or "Restarted (<why>).",
+    from the latest `daemon.restarted`."""
+    row = core.conn.execute(
+        "SELECT json_extract(data_json, '$.reason') FROM events WHERE kind = ?"
+        " ORDER BY id DESC LIMIT 1",
+        (RESTARTED,),
+    ).fetchone()
+    if row is None or not row[0]:
+        return RESTARTED_TEXT
+    return f"Restarted ({row[0]})."
+
+
+def write_request(state_dir: Path) -> str:
+    """`switchboard restart`: the request file the daemon's watcher takes
+    (within WATCH_SECONDS). The state dir is the daemon user's own."""
+    import secrets
+
+    request_id = f"cli_{secrets.token_hex(6)}"
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _write(state_dir / REQUEST_FILE, {"request_id": request_id})
+    return request_id
+
+
+# end 060 self-restart
