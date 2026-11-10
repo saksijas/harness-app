@@ -80,7 +80,10 @@ def notify_once_tx(
 
 
 # Pair Task 3
-_NEEDS_OPERATOR = frozenset({"parked", "comments", "checks_failed", "delta", "next"})
+_NEEDS_OPERATOR = frozenset(
+    {"parked", "comments", "checks_failed", "delta", "next",
+     "merge_blocked", "merge_stopped"}  # 071
+)  # fmt: skip
 
 
 def watch_event(core: Core, watch_id: str, key: str) -> Event:

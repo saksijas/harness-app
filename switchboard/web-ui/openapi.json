@@ -7572,6 +7572,73 @@
         "title": "MeOut",
         "type": "object"
       },
+      "MergeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "head_sha": {
+            "pattern": "^[0-9a-f]{40}$",
+            "title": "Head Sha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "head_sha"
+        ],
+        "title": "MergeIn",
+        "type": "object"
+      },
+      "MergeOut": {
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "cancellable": {
+            "title": "Cancellable",
+            "type": "boolean"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "blocked",
+          "reason",
+          "detail",
+          "cancellable"
+        ],
+        "title": "MergeOut",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "attachments": {
@@ -9551,6 +9618,17 @@
             "title": "Checks Total",
             "type": "integer"
           },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9565,6 +9643,21 @@
               }
             ],
             "title": "Judge Error"
+          },
+          "merge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "merge_allowed": {
+            "default": false,
+            "title": "Merge Allowed",
+            "type": "boolean"
           },
           "number": {
             "title": "Number",
@@ -9642,6 +9735,17 @@
             "title": "Checks Total",
             "type": "integer"
           },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9667,6 +9771,21 @@
               }
             ],
             "title": "Last Error"
+          },
+          "merge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "merge_allowed": {
+            "default": false,
+            "title": "Merge Allowed",
+            "type": "boolean"
           },
           "next_poll_at": {
             "title": "Next Poll At",
@@ -22529,6 +22648,129 @@
           }
         },
         "summary": "Fix"
+      }
+    },
+    "/api/pr-watches/{watch_id}/merge": {
+      "post": {
+        "operationId": "merge_api_pr_watches__watch_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the same press, already under way"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge"
+      }
+    },
+    "/api/pr-watches/{watch_id}/merge/cancel": {
+      "post": {
+        "operationId": "merge_cancel_api_pr_watches__watch_id__merge_cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Cancel"
       }
     },
     "/api/pr-watches/{watch_id}/rewatch": {

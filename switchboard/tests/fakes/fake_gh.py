@@ -123,6 +123,24 @@ P3 Task 2 (eval harvest; the module is evals/gh_allow.py):
   projected, `--limit` applied) whenever the key exists. Review comments
   come from the P2 `pr_reads` rows (`api repos/.../comments|reviews`).
 - `fail.merged_list`: "error" as M4.
+071 (the merge lane; the module is prwatch/merge_lane.py), opt-in with
+`"merge_writes": true`, on the P2 `pr_reads["<slug>#<n>"]` rows:
+- `api -X PUT repos/<slug>/pulls/<n>/merge -f sha=<h> -f merge_method=<m>`:
+  a head other than the row's `headRefOid` answers HTTP 409; else the row
+  becomes MERGED (`mergeCommit.oid` a fresh sha, `merged_head`, `merge_method`).
+- `api -X PUT repos/<slug>/pulls/<n>/update-branch -f expected_head_sha=<h>`:
+  the row's head becomes a fresh merge commit whose parents
+  (`commit_parents[<sha>]`) are [<h>, "b" * 40], and `mergeStateStatus`
+  becomes `update_to` (default CLEAN); 422 when the row is not BEHIND.
+- the queue's enqueue (`pr` `merge <n> --repo <slug> --match-head-commit
+  <h>`): the row's `queued` becomes <h>.
+- reads: `api repos/<slug>/commits/<sha> --jq <parents jq>` answers
+  `commit_parents[<sha>]`; `api repos/<slug> --jq <merge settings jq>`
+  answers `repo_merge` (default every method allowed).
+- `merge_faults`: a list, one entry used per merge or update-branch call:
+  "timeout_after" (merges, then sleeps 120 s), "timeout_before" (sleeps),
+  "http_<status>" or "http_<status>:<message>" (exit 1, nothing changes),
+  null (normal). Every write is appended to `merge_calls`.
 """
 
 import fcntl
@@ -1151,6 +1169,112 @@ def review_writes(state: dict, argv: list[str]) -> int | None:
 # end 055 Task 3
 
 
+# 071
+_PULL_WRITE = re.compile(r"^repos/([^/]+/[^/]+)/pulls/([0-9]+)/(merge|update-branch)$")
+_COMMIT_READ = re.compile(r"^repos/([^/]+/[^/]+)/commits/([0-9a-f]{40})$")
+_REPO_READ = re.compile(r"^repos/([^/]+/[^/]+)$")
+_SENT_THEN_TIMEOUT = -1
+
+
+def _merge_fault(state: dict) -> int | None:
+    faults = state.get("merge_faults") or []
+    fault = faults.pop(0) if faults else None
+    state["merge_faults"] = faults
+    save(state)
+    if fault == "timeout_before":
+        unlock()
+        time.sleep(120)
+        return 1
+    if isinstance(fault, str) and fault.startswith("http_"):
+        status, _, message = fault[5:].partition(":")
+        print(f"gh: {message or 'scripted failure'} (HTTP {status})", file=sys.stderr)
+        return 1
+    return _SENT_THEN_TIMEOUT if fault == "timeout_after" else None
+
+
+def _fresh_sha(state: dict) -> str:
+    n = int(state.get("next_sha") or 1)
+    state["next_sha"] = n + 1
+    return "c" + f"{n:039x}"
+
+
+def _enqueue(state: dict, argv: list[str]) -> int:
+    slug, head = flag(argv, "--repo"), flag(argv, "--match-head-commit")
+    row = (state.get("pr_reads") or {}).get(f"{slug}#{argv[2]}")
+    state.setdefault("merge_calls", []).append(argv)
+    if row is None or row.get("headRefOid") != head:
+        save(state)
+        print("gh: head moved (HTTP 409)", file=sys.stderr)
+        return 1
+    row["queued"] = head
+    save(state)
+    return 0
+
+
+def merge_writes(state: dict, argv: list[str]) -> int | None:
+    path = next((a for a in argv[1:] if a.startswith("repos/")), "")
+    if argv[:1] == ["api"] and api_method(argv) == "GET":
+        jq = flag(argv, "--jq") or ""
+        if m := _COMMIT_READ.match(path):
+            parents = (state.get("commit_parents") or {}).get(m[2])
+            if "parents[]" not in jq or parents is None:
+                return None
+            print(json.dumps(parents))
+            return 0
+        if _REPO_READ.match(path) and "allow_" in jq:
+            allowed = {"squash": True, "merge": True, "rebase": True}
+            print(json.dumps({**allowed, **(state.get("repo_merge") or {})}))
+            return 0
+        return None
+    if argv[:2] == ["pr", "merge"]:
+        return _enqueue(state, argv)
+    m = _PULL_WRITE.match(path)
+    if argv[:1] != ["api"] or api_method(argv) != "PUT" or m is None:
+        return None
+    state.setdefault("merge_calls", []).append(argv)
+    save(state)
+    row = (state.get("pr_reads") or {}).get(f"{m[1]}#{m[2]}")
+    if row is None:
+        print("gh: Not Found (HTTP 404)", file=sys.stderr)
+        return 1
+    fault = _merge_fault(state)
+    if fault is not None and fault != _SENT_THEN_TIMEOUT:
+        return fault
+    if m[3] == "update-branch":
+        if row.get("mergeStateStatus") != "BEHIND":
+            print(
+                "gh: merge conflict between base and head (HTTP 422)", file=sys.stderr
+            )
+            return 1
+        if _field(argv, "expected_head_sha") != row.get("headRefOid"):
+            print("gh: expected head sha didn't match (HTTP 422)", file=sys.stderr)
+            return 1
+        new = _fresh_sha(state)
+        state.setdefault("commit_parents", {})[new] = [row["headRefOid"], "b" * 40]
+        row["headRefOid"] = new
+        row["mergeStateStatus"] = row.get("update_to") or "CLEAN"
+        save(state)
+        print(json.dumps({"message": "Updating pull request branch."}))
+    else:
+        if _field(argv, "sha") != row.get("headRefOid"):
+            print("gh: Head branch was modified. (HTTP 409)", file=sys.stderr)
+            return 1
+        row.update(
+            state="MERGED", mergedAt=_now(), mergeCommit={"oid": _fresh_sha(state)},
+            merged_head=row["headRefOid"], merge_method=_field(argv, "merge_method"),
+        )  # fmt: skip
+        save(state)
+        print(json.dumps({"merged": True, "sha": row["mergeCommit"]["oid"]}))
+    if fault == _SENT_THEN_TIMEOUT:
+        unlock()
+        time.sleep(120)
+        return 1
+    return 0
+
+
+# end 071
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1165,6 +1289,11 @@ def main(argv: list[str]) -> int:
         if code is not None:
             return code
         # end 055 Task 3
+        # 071
+        code = merge_writes(state, argv) if state.get("merge_writes") else None
+        if code is not None:
+            return code
+        # end 071
         # agents gh
         code = agent_writes(state, argv) if state.get("agent_writes") else None
         if code is not None:

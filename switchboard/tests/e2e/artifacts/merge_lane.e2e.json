@@ -1,0 +1,226 @@
+{
+  "worlds": {
+    "behind": [
+      {
+        "requests": [
+          {
+            "attempts": 0,
+            "decided_head": "sha1",
+            "detail": "Merging main into the PR.",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": null,
+            "reason": "behind",
+            "refusals": 0,
+            "state": "updating"
+          }
+        ],
+        "step": "1 behind: main merged into the PR"
+      },
+      {
+        "calls": [
+          "update-branch:2567e1c",
+          "merge:c000000"
+        ],
+        "requests": [
+          {
+            "attempts": 1,
+            "decided_head": "sha1",
+            "detail": null,
+            "head": "sha2",
+            "merge_sha": "sha3",
+            "method": "squash",
+            "reason": null,
+            "refusals": 0,
+            "state": "merged"
+          }
+        ],
+        "step": "2 the new head carried the press and merged"
+      }
+    ],
+    "blocked": [
+      {
+        "merge": {
+          "blocked": true,
+          "cancellable": true,
+          "detail": "Waiting for the required checks.",
+          "id": "mr1",
+          "reason": "checks",
+          "state": "waiting"
+        },
+        "notice": "\u26a0 Merge blocked \u00b7 checks: PR #1 (Queue 409). Waiting for the required checks.",
+        "step": "1 ten minutes waiting: Merge blocked, one notice"
+      },
+      {
+        "requests": [
+          {
+            "attempts": 0,
+            "decided_head": "sha1",
+            "detail": "Cancelled.",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": null,
+            "reason": "cancelled",
+            "refusals": 0,
+            "state": "stopped"
+          }
+        ],
+        "step": "2 cancelled"
+      }
+    ],
+    "head_moved": [
+      {
+        "merge": {
+          "blocked": false,
+          "cancellable": false,
+          "detail": "The PR's branch moved after your Merge; press Merge again for the new head.",
+          "id": "mr1",
+          "reason": "head_moved",
+          "state": "stopped"
+        },
+        "requests": [
+          {
+            "attempts": 0,
+            "decided_head": "sha1",
+            "detail": "The PR's branch moved after your Merge; press Merge again for the new head.",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": null,
+            "reason": "head_moved",
+            "refusals": 0,
+            "state": "stopped"
+          }
+        ],
+        "step": "1 a new head stops the press; nothing merged"
+      }
+    ],
+    "press": [
+      {
+        "manual": {
+          "detail": "Only a Switchboard task's reviewed PR can be merged from here; merge it on GitHub."
+        },
+        "requests": [],
+        "stale": {
+          "detail": "The PR's branch moved since the last poll. Check it now, then try again."
+        },
+        "step": "1 refusals write nothing"
+      },
+      {
+        "merge": {
+          "blocked": false,
+          "cancellable": true,
+          "detail": null,
+          "id": "mr1",
+          "reason": null,
+          "state": "waiting"
+        },
+        "step": "2 one press, one request"
+      },
+      {
+        "calls": [
+          "merge:2567e1c"
+        ],
+        "requests": [
+          {
+            "attempts": 1,
+            "decided_head": "sha1",
+            "detail": null,
+            "head": "sha1",
+            "merge_sha": "sha2",
+            "method": "squash",
+            "reason": null,
+            "refusals": 0,
+            "state": "merged"
+          }
+        ],
+        "step": "3 merged with the first allowed method"
+      }
+    ],
+    "refused": [
+      {
+        "calls": [
+          "merge:2567e1c",
+          "merge:2567e1c"
+        ],
+        "requests": [
+          {
+            "attempts": 2,
+            "decided_head": "sha1",
+            "detail": "GitHub refused the merge (HTTP 403).",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": "squash",
+            "reason": "refused",
+            "refusals": 1,
+            "state": "stopped"
+          }
+        ],
+        "step": "1 a 403 twice at one head: stopped, two calls"
+      },
+      {
+        "requests": [
+          {
+            "attempts": 2,
+            "decided_head": "sha1",
+            "detail": "GitHub refused the merge (HTTP 403).",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": "squash",
+            "reason": "refused",
+            "refusals": 1,
+            "state": "stopped"
+          },
+          {
+            "attempts": 1,
+            "decided_head": "sha1",
+            "detail": "GitHub refused the merge (HTTP 405).",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": "squash",
+            "reason": "refused",
+            "refusals": 0,
+            "state": "stopped"
+          }
+        ],
+        "step": "2 a 405: stopped after one call"
+      }
+    ],
+    "unknown_outcome": [
+      {
+        "requests": [
+          {
+            "attempts": 1,
+            "decided_head": "sha1",
+            "detail": "GitHub is finishing the merge.",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": "squash",
+            "reason": "github",
+            "refusals": 0,
+            "state": "attempted"
+          }
+        ],
+        "step": "1 the call timed out: a wait, not a failure"
+      },
+      {
+        "calls": [
+          "merge:2567e1c"
+        ],
+        "requests": [
+          {
+            "attempts": 1,
+            "decided_head": "sha1",
+            "detail": null,
+            "head": "sha1",
+            "merge_sha": "sha2",
+            "method": "squash",
+            "reason": null,
+            "refusals": 0,
+            "state": "merged"
+          }
+        ],
+        "step": "2 GitHub merged it: recorded, one call"
+      }
+    ]
+  }
+}

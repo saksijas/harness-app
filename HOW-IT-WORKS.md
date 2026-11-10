@@ -50,7 +50,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 
 ## 1. What Switchboard is
 
-Switchboard runs Claude and Codex coding agents for one operator, from a phone. You describe work in Telegram, the web dashboard, a Linear issue or a GitHub issue. <!-- 031 Task 14 -->The orchestrator composes it: it spawns agents that plan and build in isolated git worktrees, asks you to approve the plan, and Core pushes the work and opens **exactly one** pull request ([§3b](#3b-composed-tasks-design-b)).<!-- end 031 Task 14 --> You merge it.
+Switchboard runs Claude and Codex coding agents for one operator, from a phone. You describe work in Telegram, the web dashboard, a Linear issue or a GitHub issue. <!-- 031 Task 14 -->The orchestrator composes it: it spawns agents that plan and build in isolated git worktrees, asks you to approve the plan, and Core pushes the work and opens **exactly one** pull request ([§3b](#3b-composed-tasks-design-b)).<!-- end 031 Task 14 --> You merge it: on GitHub, or with one Merge press that Core carries in ([§4a](#4a-the-pr-watcher)).
 
 Three ideas carry the whole design:
 
@@ -844,8 +844,15 @@ Switchboard opens one PR per delivery. The **PR watcher** keeps following it, an
 | `delta_quiet_minutes` | 30 | quiet time after the last push |
 | `delta_fix_margin_lines` | 12 | a commit this near a comment counts as its fix |
 | `merge_next_enabled` | true | merged docs PR drafts its plans |
+| `merge_lane` | true | <!-- 071 -->the Merge button (nothing merges without your press)<!-- end 071 --> |
+| `merge_blocked_minutes` | 10 | <!-- 071 -->a press not merged by then shows "Merge blocked"<!-- end 071 --> |
+| `merge_lease_minutes` | 6 | <!-- 071 -->how long one merge call owns its attempt<!-- end 071 --> |
 
-The code is in `switchboard/src/switchboard/prwatch/` (`gh_reads`, `store`, `poller`, `notices`, `actions`, `cli`, `fixup`, `judge`, `delta`, `merge_next`). Plan and record: [Phase 2a plan](docs/superpowers/plans/2026-10-13-switchboard-p2-pr-watcher.md), [execution record](docs/superpowers/plans/2026-10-13-switchboard-p2-execution.md).
+<!-- 071 -->
+**The merge lane (071).** A task's reviewed PR (its composed task finished `pr`) has a **Merge** button on its PR row. You press it once, and Core carries the merge in. Agents never merge: the lane has no tool, and only your press starts it. The press binds the head the row showed. Core checks that head again. When the PR is behind main, Core asks GitHub to merge main into it (head-guarded `update-branch`), and your press carries over to that new head (its first parent is your head). Core waits for the required checks, then merges with the first method the repo and its rules allow (squash, merge, rebase), head-guarded. When the base branch has a merge queue, Core enqueues the PR instead. No rule is ever bypassed. A merge whose outcome is unknown follows the Harness incident model. Core records `attempted` before the call. A timeout, a 5xx, a rate limit or "already in progress" is a wait for one lease (6 min), and the next pass reads GitHub: a merge that landed is recorded with no second call. A 405 stops the press at once, and a 403 or 422 stops it the second time. Any other move of the branch stops the press ("press Merge again for the new head"). A press still not merged after 10 minutes shows **⚠ Merge blocked · checks / review / behind / GitHub** and sends one notice; a stopped press says why. **Cancel merge** works until the merge is sent. Rows: `merge_requests` (migration 45). Code: `prwatch/merge_lane.py`. Spec: [071 merge lane](docs/superpowers/specs/2026-11-10-071-merge-lane-design.md).
+<!-- end 071 -->
+
+The code is in `switchboard/src/switchboard/prwatch/` (`gh_reads`, `store`, `poller`, `notices`, `actions`, `cli`, `fixup`, `judge`, `delta`, `merge_next`, `merge_lane`). Plan and record: [Phase 2a plan](docs/superpowers/plans/2026-10-13-switchboard-p2-pr-watcher.md), [execution record](docs/superpowers/plans/2026-10-13-switchboard-p2-execution.md).
 
 ---
 

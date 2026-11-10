@@ -212,7 +212,7 @@ test("the PR card is a PrRow with the watch's counts", async () => {
   serve({
     ...d,
     delivery: { ...d.delivery!, pr: { number: 1, url: "https://github.com/octo/app/pull/1", draft: false, not_approved: false, adopted: false, head_sha: "a".repeat(40) } },
-    pr_watch: { id: "pw_1", state: "watching", checks: "failed", checks_passed: 2, checks_failing: 1, checks_total: 3, open_comments: 1, judge_error: null, slug: "octo/app", number: 1, url: "https://github.com/octo/app/pull/1", stop_reason: null, pr_state: "OPEN" },
+    pr_watch: { id: "pw_1", state: "watching", checks: "failed", checks_passed: 2, checks_failing: 1, checks_total: 3, open_comments: 1, judge_error: null, slug: "octo/app", number: 1, url: "https://github.com/octo/app/pull/1", stop_reason: null, pr_state: "OPEN", merge_allowed: false },
   });
   open();
   const pr = await screen.findByTestId("stage-pr");

@@ -1127,6 +1127,12 @@ class PrWatchSettings(BaseModel):
     delta_quiet_minutes: int = 30
     delta_fix_margin_lines: int = 12
     merge_next_enabled: bool = True
+    # 071: the merge lane (the operator's Merge press; nothing merges without
+    # it), "Merge blocked" after this long, one merge call's lease
+    merge_lane: bool = True
+    merge_blocked_minutes: int = Field(default=10, ge=1, le=1440)
+    merge_lease_minutes: int = Field(default=6, ge=2, le=60)
+    # end 071
 
 
 # end P2 Task 2
