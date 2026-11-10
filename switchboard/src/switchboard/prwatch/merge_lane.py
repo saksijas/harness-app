@@ -364,10 +364,20 @@ def _cas_tx(core: Core, r: Request, now: datetime, **cols: Any) -> bool:
     return cur.rowcount == 1
 
 
-def _cas(core: Core, r: Request, now: datetime, **cols: Any) -> Request | None:
+def _cas(
+    core: Core,
+    r: Request,
+    now: datetime,
+    *,
+    event: tuple[str, dict[str, Any]] | None = None,
+    **cols: Any,
+) -> Request | None:
+    """`_cas_tx` and, when it wrote, `event` in the same transaction."""
     with core.tx():
         if not _cas_tx(core, r, now, **cols):
             return None
+        if event is not None:
+            _event(core, r, event[0], **event[1])
     return get(core.conn, r.id)
 
 
@@ -589,11 +599,10 @@ async def _update(
     the next read tells (a new head carries the press, see `_carry`)."""
     lease = _lease(s, now)
     nxt = _cas(core, r, now, state="updating", updated_from=r.head,
-               lease_until=lease, reason="behind", detail=UPDATING)  # fmt: skip
+               lease_until=lease, reason="behind", detail=UPDATING,
+               event=("merge_lane.update_sent", {"head": r.head}))  # fmt: skip
     if nxt is None:
         return
-    with core.tx():
-        _event(core, nxt, "merge_lane.update_sent", head=nxt.head)
     args = ["api", "-X", "PUT", f"repos/{r.slug}/pulls/{r.number}/update-branch",
             "-f", f"expected_head_sha={r.head}"]  # fmt: skip
     out = classify_merge(await _write(auth, args, runner))
@@ -658,13 +667,15 @@ async def _merge(
         args = ["api", "-X", "PUT", f"repos/{r.slug}/pulls/{r.number}/merge",
                 "-f", f"sha={r.head}", "-f", f"merge_method={method}"]  # fmt: skip
     out = classify_merge(await _write(auth, args, runner))
-    with core.tx():
-        _event(core, nxt, "merge_lane.answer", answer=out.kind, status=out.status)
+    answer = ("merge_lane.answer", {"answer": out.kind, "status": out.status})
+    if out.kind == "sent" and queue:
+        _cas(core, nxt, now, state="queued", lease_until=None, detail=QUEUED,
+             event=answer)  # fmt: skip
+        return
+    with core.tx():  # the answer itself, before anything reads GitHub again
+        _event(core, nxt, answer[0], **answer[1])
     if out.kind == "wait":
         return  # stays attempted for the lease; the next pass reconciles
-    if out.kind == "sent" and queue:
-        _cas(core, nxt, now, state="queued", lease_until=None, detail=QUEUED)
-        return
     # sent, refused or bounded: read the PR once (a merge may have landed)
     try:
         after = await gh_reads.merge_view(auth, r.slug, r.number, runner=runner)
