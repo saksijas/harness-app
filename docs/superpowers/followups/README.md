@@ -20,7 +20,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [Next](#next-up-operator-priority-2026-11-03) | Operator priority | 056 token spend, 055 review conversation on GitHub, then 035 and the rest of phase 4; 034 live checks in parallel | M to L | the queue before phase 4 shipped 2026-11-03 (incl. 052, 054) |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 029 idea; 028 and 030 shipped |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015 and 013 ready; 042 spec; CC4, CC8, 029 idea; 028 and 030 shipped |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -338,6 +338,76 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [013](#013--parallel-plan-execution) | Parallel plan execution | ready | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
+| [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
+| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | idea | S–M | none |
+| [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
+| [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | idea | M–L | 002a (replaces its merge half) |
+| [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
+| [073](#073--human-qa-hand-off) | Human QA hand-off | idea | M | none |
+| [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | idea | S | 038 |
+| [075](#075--small-factory-ui-items) | Small Factory UI items | idea | S each | none |
+
+---
+
+### 068 — Why is it waiting: stuck classification, one nudge, per-task cost cap
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-10, by the operator ("there were amazing features here… we can implement on our own"). **Source:** control-center Factory, `docs/factory/DESIGN.md` §4.4 (`factory/idle-round.ts`, stuck-label, chat-info-intent).
+
+**Problem.** jo-loans tasks sat idle for hours on 2026-11-06 and 2026-11-07 with nothing saying who held them; the operator asked "check whats the status with tasks as they are always stuck".
+
+**Take:**
+- Each waiting task carries one reason: **"⏳ Waits: reviewer / CI / a person"** when only others can move it, **"⚠ Needs your call"** when only the operator can, **"⚠ Loop"** when a round brought no progress.
+- **No idle rounds:** a builder answer without a push, where only others can clear the gate, spends no round.
+- **One nudge:** a builder with no transcript growth for 45 min is nudged once, then escalated.
+- **Per-task cost cap:** over the cap, new work stops with "Raise cap +50%" and "Drop".
+- A "Why stuck" popover on the task card shows the reason and its evidence.
+
+### 069 — Review loop guard: decline late findings on code the reviewer already saw
+
+**Status:** idea. **Size:** S–M. **Added:** 2026-11-10. **Source:** control-center `server/factory/review-loop.ts` (§4.3a). Their research on 35 PRs: 26 of 167 re-review rounds held only findings on code unchanged since the reviewer's first review.
+
+**Take:** before a re-review brief reaches the builder, judge each non-blocking finding against `git diff -U0 -M F1 H` (F1 = the reviewer's first reviewed head). Unchanged code, no changed caller, not a repeat → Core declines it with a reason ("unchanged since your first review at F1"). Never declined: blocking findings, security or authorization, data loss or migration, money/pricing/sizing, a failing test/build/typecheck. Each decline is an event, and the task card lists them with a Reopen button. Fits CC4 and CC9 delta re-review.
+
+### 070 — Process demands never block
+
+**Status:** idea. **Size:** S. **Added:** 2026-11-10. **Source:** control-center exit rule §4.3 point 5 (`exit.ts processDemandOf`).
+
+**Take:** a reviewer request to split the PR or to add spec or documentation gating counts as passed in the review gate; the builder declines it with one short reason. Matches the operator's 2026-11-07 rule "we dont need approvals on specs we can build on top of it".
+
+### 071 — Merge lane: one Merge press, then Core carries it in
+
+**Status:** idea. **Size:** M–L. **Added:** 2026-11-10. **Source:** control-center §6 and §6.1 (`factory/direct-merge.ts`).
+
+**Take:** the operator presses Merge once on a reviewed PR. Core then: re-checks the head equals the decided head; merges main in when `BEHIND` (the operator's Merge carries over when the new head's first parent is the decided head); waits for required checks; merges with the first allowed method, never bypassing a rule; enqueues instead when the repo has a merge queue. A decided PR the lane can't act on for 10 min shows "⚠ Merge blocked · checks / review / behind / GitHub", never silence. Stays within the operator-merges rule: the press is the operator's merge. Replaces the merge half of 002a.
+
+### 072 — E2E proof stage with annotated screenshots
+
+**Status:** idea. **Size:** L. **Added:** 2026-11-10. **Source:** control-center §4.8 (`server/factory/e2e.ts`, `scripts/e2e/annotate.js`, `prompts/jobs/factory-e2e.md`).
+
+**Take:** an "E2E" button on a reviewed PR. An agent runs the PR branch on a fresh app DB (058), walks only the change in a browser, and takes numbered, PII-masked screenshots. Verdict `confirmed` → one PR comment with the images (stored on an orphan `e2e-evidence` branch of the repo, since GitHub has no comment-attachment API); `not_confirmed` → back to the builder with the evidence; `blocked` → the reason on the card. A suspected defect is checked against the last release on a baseline slot.
+
+### 073 — Human QA hand-off
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-10. **Source:** control-center §4.6 (`server/factory/qa.ts`).
+
+**Take:** a "Human QA" stop between review and merge: Switchboard messages a named tester with the PR preview, waits for the answer, and moves the task on it, so the operator doesn't chase the tester by hand.
+
+### 074 — Reviewer quorum and "unavailable" retry
+
+**Status:** idea. **Size:** S. **Added:** 2026-11-10. **Source:** control-center §4.4 (`harness_unavailable`, `harness_retry`).
+
+**Take:** a reviewer that answers "unavailable / overloaded / timed out" (not a quota text) is asked again 3 times, 5 min apart. If all fail and the other reviewers are clean, the round moves on with `reviewer_skipped` and the reason. Complements 038.
+
+### 075 — Small Factory UI items
+
+**Status:** idea. **Size:** S each. **Added:** 2026-11-10. **Source:** control-center feature commits 2026-10-16 to 2026-10-29.
+
+- A reload bar when a newer web build is deployed (`feat(app)`).
+- Telegram only when the operator must act (`feat(push)`).
+- Questions grouped by topic with deadlines and auto-answers (`feat(questions)`).
+- Every server button shows that it works; slow calls run as tasks (`feat(ui)`).
+
+Not taken (jo-specific): the Slack freeze detector, Morning/WatchDawg error triage, the Russian-to-English translation.
 
 ---
 
