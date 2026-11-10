@@ -304,30 +304,35 @@ async def test_a_crash_inside_the_findings_write_leaves_nothing(
         s1, sw.verdict(s1, packets=[pr_packet(sw, 11, file="api.py")])
     )
     run = w.run_of(s1)
-    await w.manager.turn_finished(run.id, "done")  # idle, without the kick
     real = stx.record_findings_tx
 
     def boom(*args, **kw):
         real(*args, **kw)
         raise RuntimeError("crash")
 
-    monkeypatch.setattr(stx, "record_findings_tx", boom)
-    kind = sw.kind
-    with pytest.raises(RuntimeError, match="crash"):
-        await kind.steps.read(w.view(a.wf_id), w.step(s1))
-    count = w.core.conn.execute
-    assert count("SELECT COUNT(*) FROM stack_findings").fetchone()[0] == 0
-    assert (
-        count(
-            "SELECT COUNT(*) FROM step_outputs WHERE step_id = ? AND status ="
-            " 'accepted'",
-            (s1,),
-        ).fetchone()[0]
-        == 0
-    )
-    assert w.step(s1).state in OPEN_STATES and len(w.steps(a.wf_id)) == 1
-    monkeypatch.setattr(stx, "record_findings_tx", real)
-    await w.settle()
+    # 035 (roadmap 019): `turn_finished` sends `run_idle`, whose kick would
+    # `advance` and read the same verdict while `boom` is in place (the
+    # engine then fails the step: 9 failures in 15 runs under load). Hold it.
+    with w.hold_kicks() as held:
+        await w.manager.turn_finished(run.id, "done")
+        assert held == [a.wf_id]
+        monkeypatch.setattr(stx, "record_findings_tx", boom)
+        kind = sw.kind
+        with pytest.raises(RuntimeError, match="crash"):
+            await kind.steps.read(w.view(a.wf_id), w.step(s1))
+        count = w.core.conn.execute
+        assert count("SELECT COUNT(*) FROM stack_findings").fetchone()[0] == 0
+        assert (
+            count(
+                "SELECT COUNT(*) FROM step_outputs WHERE step_id = ? AND status ="
+                " 'accepted'",
+                (s1,),
+            ).fetchone()[0]
+            == 0
+        )
+        assert w.step(s1).state in OPEN_STATES and len(w.steps(a.wf_id)) == 1
+        monkeypatch.setattr(stx, "record_findings_tx", real)
+    await w.settle()  # the held kick re-reads the same file
     await w.advance(a.wf_id)  # re-reads the same file
     assert w.step(s1).state == "succeeded"
     found = srec.findings_of(w.core, a.snapshot_id)

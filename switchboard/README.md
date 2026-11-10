@@ -196,8 +196,10 @@ explicit-refspec push with no force, and the same listing that keeps one PR per 
 second click adds a commit to the same branch and PR; an unchanged plan pushes nothing.
 The PR shows as a row on the task page. A repo without `github:`, or a task without a
 plan, is refused in plain words. `plan_docs_dir` in `repos.yaml` is optional (a relative
-path inside the repo, no `..`); the default is `docs/superpowers/specs` when the default
-branch has that folder, else `docs/plans`.
+path inside the repo, no `..`); without it the repo's own rule in its root `AGENTS.md`
+or `CLAUDE.md` (e.g. "plans under docs/superpowers/plans/") decides, else
+`docs/superpowers/specs` when the default branch has that folder, else `docs/plans`.
+A composed task's build agent is told the same folder, and its plan approval checks it.
 
 **Role capabilities** are enforced in code, not by prompt text:
 
@@ -2267,20 +2269,32 @@ laptop) and what remains open are in deploy/README.md, "Accepted risks (M4S)".
 ## Tests
 
 <!-- CI touched tier -->
-While developing, run the touched tier from `switchboard/`, never the full suite:
+While developing, run the touched tier from `switchboard/`; the full suite is the gate:
 
 ```bash
-uv run python -m switchboard.devtools.testsel touched            # touched tests, ruff, web checks
-uv run python -m switchboard.devtools.testsel touched --dry-run  # what it would run, and why
+uv run sb-test touched            # touched tests, ruff, web checks
+uv run sb-test touched --dry-run  # what it would run, and why
+uv run sb-test full               # the whole pytest suite in parallel, then ruff (035)
+uv run sb-test full --record-durations  # the same, and refresh tests/durations.json
 ```
+
+`sb-test` is `python -m switchboard.devtools.testsel`. Both tiers run pytest under
+pytest-xdist (`-n auto --dist load --maxschedchunk 2`; `--workers N` overrides, `0` is
+one process; the touched tier from 8 files). Every worker, and a serial run, gets its
+own world (`tests/conftest.py`): `HOME`, `TMPDIR` and the XDG dirs under
+`/tmp/sbt-<worker>-*`, removed at the end, with CI's git identity as the global
+config and the real uv cache. The longest files start first
+(`switchboard.devtools.testorder`, from `tests/durations.json`), and `pytest-timeout`
+(900 s per test) is a hang net, not a budget. `full` writes its junit report to
+`.sb-test/` (git-ignored). Nothing is retried: a flake is fixed at its cause.
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
 adds the staged, unstaged and untracked files; `--changed F...` names the files instead
 (paths from the git root, else from the current directory). It runs pytest on the selected files, then `ruff check .`, then
 the web plan (`--no-web` skips it), and prints one summary line with the wall time. Exit
 codes: 0 passed; otherwise the first failing step's code; 2 for a usage error, a missing
-base, or a `web-ui/` change without `web-ui/node_modules`; 3 escalated (nothing ran: the
-full suite runs on CI, which someone must start by hand).
+base, or a `web-ui/` change without `web-ui/node_modules`; 3 escalated (nothing ran: run
+`uv run sb-test full`).
 
 What a changed file selects:
 - a test file: itself, and the tests that import it;
@@ -2288,7 +2302,11 @@ What a changed file selects:
   tests (or the users of a helper) naming its file, such as a fake started by path;
 - a `src/switchboard/` module: its importers (for a package `__init__`, the importers of
   anything under it), the importers of the modules that load it with `importlib`
-  (`DYNAMIC_EDGES`), and the world smoke tests;
+  (`DYNAMIC_EDGES`), and the world smoke tests. The fan-out cap: a module named in
+  `KEY_SUITES` (`core/runs.py`, `core/service.py`, `core/store.py`, `config.py`, the
+  persona seed) selects its key suites and the smoke set instead, and any other module
+  with more than `FANOUT_CAP` (60) importing tests selects only its direct importers and
+  the smoke set; both print `capped:`, and `sb-test full` covers the rest;
 - package data (prompts, templates, JSON): the tests naming the file, the importers of
   the modules naming it, else the importers of its package;
 - anything else (docs, workflows, golden files): the tests naming the file;
@@ -2340,7 +2358,7 @@ validation by design: the operator starts CI by hand (`gh workflow run ci --ref
 ### Full suite and live tests
 
 ```bash
-uv run pytest -q          # full suite (CI runs this; not for development)
+uv run sb-test full       # full suite, parallel (the gate); `uv run pytest -q` is the serial control
 uv run ruff check .
 SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR=~/.claude uv run pytest -m live -v   # real Claude session, uses your subscription
 SWITCHBOARD_LIVE_CODEX_HOME=<throwaway copy of a logged-in CODEX_HOME> \

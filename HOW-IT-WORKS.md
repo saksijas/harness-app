@@ -312,10 +312,15 @@ is one interrupt. Every answer carries `action`, one of the question's own `acti
 anything else is refused before it is stored.
 
 - `request_plan_approval {task, plan_ref}`: `plan_ref` is `<agent_id>:<path>`, a plan
-  file committed in one of the task's build agents' worktrees, under the repo's plan
-  docs folder (`docs_pr.docs_dir`) judged at that commit. Another task's agent, a
-  non-build agent, an absolute path or one with `..`, an uncommitted path or one
-  outside that folder is refused, with nothing written. Core records `plan_commit` (the
+  file committed in one of the task's build agents' worktrees, under the repo's plans
+  folder (`plan_paths.resolve_plan_paths`). Spawn resolves it at the build agent's
+  start commit and records it (`compose.plan_paths`); its first prompt names it
+  ("Write plan files under <plans_dir>/ ...") and approval checks that recorded
+  folder, never the agent's HEAD, so its own commits (a spec, an `AGENTS.md` edit)
+  do not move it. An agent with nothing recorded is judged at its start commit.
+  Review, read and research agents get no such line.
+  Another task's agent, a non-build agent, an absolute path or one with `..`, an
+  uncommitted path or one outside that folder is refused, with nothing written. Core records `plan_commit` (the
   worktree's HEAD) and `plan_blob` (`HEAD:<path>`), clears any earlier approval, keeps
   a copy of the plan's bytes (the blob byte for byte, checked against `plan_blob`)
   under `<state>/plans/<task>/` (so `read_task_notes` lists it after a cancel),
@@ -495,11 +500,31 @@ armed, no question open, not paused and not finished, Core raises one interrupt,
 one is already its interrupt. There is no cap on the number of agents. **Budgets:** an
 agent's spend (agent time, tokens, cost) counts against its composed task's budget and
 never raises a question of its own. When the task crosses its budget, Core raises the
-task's one **budget cap** question (Extend by `budget.extend_percent`, or Stop) and
-only notifies: the agents keep running and nothing is refused until you answer. While
-another question of the task is open, it is raised on the first check after that one
-closes.
+task's one **budget cap** question, <!-- 068 Task 4 -->**Raise cap +50%** (by
+`budget.extend_percent`) or **Drop** (the task is cancelled and its agents stopped).
+From the crossing until you raise the cap, new work stops: a `spawn_agent` or
+`message_agent` from a wake that is not yours is refused with "budget reached", and
+Core does not continue an agent itself (the orchestrator is woken instead). The agents
+in flight keep running, and your own message is never refused.<!-- end 068 Task 4 -->
+While another question of the task is open, it is raised on the first check after that
+one closes.
 <!-- end 031 Task 8 -->
+
+<!-- 068 -->
+**Why it waits.** Each composed task's card carries one reason, read from Core's rows
+and never stored (`compose/why.py`): **⚠ Needs your call** (a question of the task is
+open, or it is paused), **⚠ Loop** (3 orchestrator turns since the last progress: a
+push, a new agent, an answered question), or **⏳ Waits: reviewer / CI / a person** (a
+review agent is at work, a timer wait for CI is armed, or its PR waits on GitHub with
+nothing at work). A task whose build agent is at work has none. **Why stuck** on the
+card shows the evidence. **No idle rounds:** when an agent's turn ends (`wait_met`)
+with no push since the last counted turn and only others can move the task, the wake
+costs no turn (`compose.turn_free`); if the orchestrator then acts on the task, it
+counts. **One nudge:** a build agent whose transcript has not grown for 45 minutes
+(its run is running, with no limit wait) gets one message from Core; 45 minutes later
+with still no growth, Core wakes the orchestrator once (`compose.agent_quiet`) with a
+notebook line. It starts again only after the transcript grows.
+<!-- end 068 -->
 
 <!-- 031 Task 9 -->
 **A restart.** When the daemon starts again, Core re-attaches the agents' runs itself
@@ -1823,7 +1848,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 - **Plan mode: Plan ready and Open docs PR.** A manual task in mode `plan` runs the read-only Planner, which writes its design to `.switchboard/plan.md` in the task's worktree (it is told that a skill's "write the spec to docs and commit" step means that file).
   - When the run goes idle with a readable plan, Home and the Inbox say **Plan ready** (the item opens the task), and Telegram gets one notice per new plan content (keyed by its sha256).
   - The task page and the run page's Result show the plan as plain text.
-  - **Open docs PR** (with a confirm): Core, not the agent, commits the plan to `<plan_docs_dir>/<date>-<slug>.md` on `sb/<task>-plan` off the default branch, pushes it and opens one draft PR, through the publish step's own scan, push and exactly-one-PR listing. A later click adds a commit to the same PR. A secret in the plan, a repo with no `github:` or no plan is refused in plain words. `plan_docs_dir` (repos.yaml) defaults to `docs/superpowers/specs` when the default branch has it, else `docs/plans`.
+  - **Open docs PR** (with a confirm): Core, not the agent, commits the plan to `<plan_docs_dir>/<date>-<slug>.md` on `sb/<task>-plan` off the default branch, pushes it and opens one draft PR, through the publish step's own scan, push and exactly-one-PR listing. A later click adds a commit to the same PR. A secret in the plan, a repo with no `github:` or no plan is refused in plain words. `plan_docs_dir` (repos.yaml) wins; else the repo's own rule in its root `AGENTS.md`, then `CLAUDE.md` (one folder ending in `plans`, and one ending in `specs`, plain repo-relative paths only; two different ones or a `..` path is no rule); else `docs/superpowers/specs` when the default branch has it, else `docs/plans` (`workflow/plan_paths.py`, the same answer a composed task's plan approval uses).
 - **Runtimes (M3a):** Claude runs through the Claude Agent SDK; Codex runs through its app-server protocol.
   - Each run has one writer per workspace.
   - Usage (tokens, cost) is recorded for caps.

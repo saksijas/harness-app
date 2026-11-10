@@ -1094,21 +1094,59 @@ def publishes(
 
     if gh_guard.api_publishes(command):
         return True
-    return (
-        got.verdict == "deny"
-        and isinstance(command, str)
-        and bool(
-            # 066 quote context: the word counts only in the same quoting
-            # context as git/gh (`git grep "x.(create|…)"` is a pattern;
-            # `bash -c "git push"` still publishes)
-            _same_context(command, _GIT_OR_GH, _PUBLISH_WORD)
-            # end 066
-            # 059 agents unblock: `merge` publishes through gh only (gh pr
-            # merge); a git merge writes local refs (Codex's `zsh -lc '...'`)
-            or (_GH.search(command) and _MERGE_WORD.search(command))
-            # end 059 agents unblock
-        )
+    if got.verdict != "deny" or not isinstance(command, str):
+        return False
+    # commit heredoc: a commit message fed through a heredoc is text
+    scan = _without_commit_messages(command)
+    # end commit heredoc
+    return bool(
+        # 066 quote context: the word counts only in the same quoting
+        # context as git/gh (`git grep "x.(create|…)"` is a pattern;
+        # `bash -c "git push"` still publishes)
+        _same_context(scan, _GIT_OR_GH, _PUBLISH_WORD)
+        # end 066
+        # 059 agents unblock: `merge` publishes through gh only (gh pr
+        # merge); a git merge writes local refs (Codex's `zsh -lc '...'`)
+        or (_GH.search(scan) and _MERGE_WORD.search(scan))
+        # end 059 agents unblock
     )
+
+
+# commit heredoc
+# `<<EOF`, `<<'EOF'`, `<<"EOF"`, `<<-EOF`: the rest of that line, the body,
+# then the delimiter alone on its line (tabs allowed before it for `<<-`)
+_HEREDOC = re.compile(
+    r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2([^\n]*)\n"
+    r"(.*?)\n[ \t]*\3[ \t]*(?=\n|$)",
+    re.S,
+)
+# the command that reads the heredoc: git (with -C <dir>) commit, taking the
+# message from stdin with -F - / -F- / --file - / --file=-
+_COMMIT_STDIN = re.compile(
+    r"(?:^|[;&|(]\s*)git(?:\s+-C\s+\S+)?\s+commit\b[^;&|<\n]*?"
+    r"\s(?:-F\s*-|--file(?:=|\s+)-)(?=\s|$)[^;&|<\n]*$"
+)
+
+
+def _without_commit_messages(command: str) -> str:
+    """`command` with the body of each heredoc that `git commit -F -` reads
+    as its message blanked. Only the body: the rest of the `<<` line and every
+    line after the delimiter are still read, and a heredoc read by any other
+    command (a shell, `cat | sh`, `git commit -m`) is kept whole."""
+
+    def blank(m: re.Match[str]) -> str:
+        line_start = command.rfind("\n", 0, m.start()) + 1
+        reader = command[line_start : m.start()]
+        if m.group(4).strip() or not _COMMIT_STDIN.search(reader):
+            return m.group(0)  # more on the `<<` line, or not a commit message
+        head = m.group(0)[: m.start(5) - m.start()]
+        tail = m.group(0)[m.end(5) - m.start() :]
+        return head + "\n" * m.group(5).count("\n") + tail
+
+    return _HEREDOC.sub(blank, command)
+
+
+# end commit heredoc
 
 
 # agents push

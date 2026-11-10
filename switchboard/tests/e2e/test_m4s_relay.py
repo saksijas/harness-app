@@ -87,7 +87,7 @@ class RelayBrain(ScriptedBrain):
         )
         self.sid: str | None = None
 
-    def ephemeral(self, kind: str) -> "RelayBrain":
+    def ephemeral(self, kind: str, *, model=None, slim=False) -> "RelayBrain":
         return RelayBrain(self.tools, self.w)
 
     async def open(self, session_id: str | None) -> None:

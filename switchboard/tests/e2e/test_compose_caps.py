@@ -19,8 +19,8 @@ Failure modes, written down before the code:
 11. a composed child's spend not rolled up into the parent's budget (F12);
 12. a child raising its own cap question (F11), or the parent's budget
     question raised twice, or lost while another question was open;
-13. the budget cap interrupting, stopping or refusing agents (the operator
-    chose notify only);
+13. the budget cap interrupting or stopping agents in flight (068 Task 4:
+    new work from a worker wake is refused, test_compose_why);
 14. Stop leaving agents live;
 15. the P2c helper roll-up changed (its artifacts stay byte-identical);
 16. an agent count refused (B-R24: there is none);
@@ -553,15 +553,16 @@ def test_child_spend_counts_against_the_parent_budget(w, a):
     got = w.interrupts()
     assert [i["event_kind"] for i in got] == ["budget.cap"]
     assert all(i["task_id"] == t for i in got)
-    # notify only: agents keep running; spawn and message are not refused
+    # agents keep running; the operator's own spawn and message are not
+    # refused (068 Task 4: a worker wake's are, test_compose_why)
     for ag in agents:
         assert w.call(w.core.get_run, w.agent(ag).run_id).status == "running"
     more = w.spawn_raw(t, "read", "claude")
     assert not more["is_error"], more
     said = w.tool_call("message_agent", {"agent_id": agents[0], "text": "go on"})
     assert not said["is_error"], said
-    # Extend: the budget grows by extend_percent of the cap
-    assert w.tap_label(t, "Extend") == "✓ Extend"
+    # Raise cap (068 Task 4: was Extend): the budget grows by extend_percent
+    assert w.tap_label(t, "Raise cap +50%") == "✓ Raise cap +50%"
     settle_orchestrator(w)
     b = w.call(usage.budget, w.core, t, w.config.settings.budget)
     assert b.cap_cost_usd == pytest.approx(1.5)
@@ -583,8 +584,8 @@ def test_child_spend_counts_against_the_parent_budget(w, a):
         t,
     )
     assert child_questions == []
-    # Stop: cancelled, every agent stopped
-    assert w.tap_label(t, "Stop") == "✓ Stop"
+    # Drop (068 Task 4: was Stop): cancelled, every agent stopped
+    assert w.tap_label(t, "Drop") == "✓ Drop"
     settle_orchestrator(w)
     assert w.task(t)["status"] == "cancelled"
     every = w.call(records.agents, w.core, t)
@@ -669,5 +670,5 @@ def test_limit_questions_carry_a_plain_summary_and_their_task(w, a):
     assert body["task_id"] == t and body["task_title"] == title
     assert body["summary_plain"] == (
         f"{title} spent $1.20 of its $1.00 cost cap."
-        " Extend the budget or stop the task?"
+        " Raise the cap or drop the task?"  # 068 Task 4
     )

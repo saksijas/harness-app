@@ -3038,6 +3038,11 @@ label.preset-choice { display: block; padding-block: 11px; }
 .task-card .card-preview-question { color: var(--text); }
 .task-card .card-meta { overflow-wrap: anywhere; }
 .task-card .card-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+/* 068 Task 5: why a composed task waits */
+.task-card .card-why { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); margin: 0; }
+.task-card .card-why-detail summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
+.task-card .card-why-detail ul { margin: var(--s2) 0 0; padding-left: var(--s4); color: var(--text-2); overflow-wrap: anywhere; }
+/* end 068 Task 5 */
 .task-card .card-children summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
 .task-card .card-children ul { list-style: none; margin: var(--s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .task-card .card-children li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
