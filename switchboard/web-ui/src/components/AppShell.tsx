@@ -11,6 +11,7 @@ import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
 import { Toaster } from "sonner"; // repolish Task 15
 import { useResolvedTheme } from "../lib/theme"; // P2e Task 1
 import { useFocusReporting } from "../lib/focus"; // Pair Task 17
+import { NewerBuildBar } from "../lib/newerBuild"; // 075 Task 2
 
 // nav reorganize: five places on a desktop rail, Home, Agents, Chat, Jam and
 // Settings; the phone's bar holds Home, Agents, Chat and More (Jam, Settings).
@@ -188,6 +189,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {BANNER[status]}
           </div>
         )}
+        <NewerBuildBar /> {/* 075 Task 2: a newer web build is deployed */}
         <main>{children}</main>
       </div>
       {!desktop && (
