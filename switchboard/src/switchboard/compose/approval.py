@@ -15,7 +15,7 @@ import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any  # 031 Task 5
+from typing import TYPE_CHECKING, Any  # 031 Task 5
 
 from switchboard.compose import records
 from switchboard.config import RepoConfig
@@ -23,6 +23,9 @@ from switchboard.core import plan_keep
 from switchboard.core.service import Core, NotFound
 from switchboard.core.worktrees import WorktreeError  # 031 Task 5
 from switchboard.workflow import docs_pr, gitops
+
+if TYPE_CHECKING:  # PR fix-ups
+    from switchboard.prwatch.store import WatchRow
 
 PATH_MAX = 300
 _BAD_PATH = re.compile(r"[\x00-\x1f\x7f\\]")
@@ -279,13 +282,22 @@ def _landed_tips(core: Core, task_id: str) -> tuple[str, ...]:
 
 
 async def publish_gate(
-    core: Core, wake: Any, task_id: str, *, action: str, repo: RepoConfig, sha: str
+    core: Core,
+    wake: Any,
+    task_id: str,
+    *,
+    action: str,
+    repo: RepoConfig,
+    sha: str,
+    branch: str | None = None,  # PR fix-ups: the branch published
 ) -> str | None:
     """The one check `push_branch`, `open_pr` and `finish(pr)` make on a
     composed task. On the operator's own message (operator_ask.asked) the
     plan check is skipped and the act is audited with the stored message
-    (B-R25: no keyword or name check); else `publish_refusal` at `sha`.
-    Core's SQLite on the loop, git in a thread."""
+    (B-R25: no keyword or name check); a PR fix-up's push to, or finish
+    with, its watched PR (`fixup_watch`) skips it too, audited as
+    FIXUP_EVENT; else `publish_refusal` at `sha`. Core's SQLite on the
+    loop, git in a thread."""
     from switchboard.orchestrator import operator_ask
 
     if operator_ask.asked(wake):
@@ -295,11 +307,66 @@ async def publish_gate(
             )
         return None
     c = records.get(core, task_id)
+    # PR fix-ups push without a plan approval
+    if watch := fixup_watch(core, c, action=action, repo=repo, branch=branch):
+        with core.tx():
+            core._event(
+                "task", task_id, FIXUP_EVENT, action=action, sha=sha,
+                branch=branch, pr_number=watch.number, watch_id=watch.id,
+            )  # fmt: skip
+        return None
+    # end PR fix-ups
     landed = _landed_tips(core, task_id)  # 013 D6
     return await asyncio.to_thread(_plan_refusal, c, repo, sha, landed)
 
 
 # end 031 Task 5
+
+
+# PR fix-ups push without a plan approval: a composed task the PR watch
+# started for review feedback (prwatch/fixup.py, source "pr_watch") pushes
+# its fixes to exactly the watched PR's branch and finishes with that PR, on
+# any wake. The floor (secrets scan, fast-forward only, the CI question) is
+# untouched; open_pr and any other branch keep the plan check.
+FIXUP_EVENT = "compose.fixup_plan_skipped"
+FIXUP_ACTIONS = ("push_branch", "finish")
+
+
+def fixup_watch(
+    core: Core,
+    c: records.ComposedTask,
+    *,
+    action: str,
+    repo: RepoConfig,
+    branch: str | None,
+) -> "WatchRow | None":
+    """The PR watch whose fix-up `c` is (its WatchRow) when `action` is a
+    push to, or a finish on, exactly that watch's PR: the task adopted the
+    watch's PR (number) and `branch` is the task's branch and the watch's
+    head branch, in this repo. Else None. Reads Core only."""
+    from switchboard.prwatch.store import get_watch
+    from switchboard.workflow import records as wrecords
+
+    if action not in FIXUP_ACTIONS or not branch or not c.pr_number:
+        return None
+    if branch != c.branch:
+        return None
+    src = wrecords.task_source(core, c.task_id)
+    if src is None or src.source != "pr_watch":
+        return None
+    label = src.brief.get("external_label")
+    watch = get_watch(core.conn, label) if isinstance(label, str) else None
+    if (
+        watch is None
+        or watch.number != c.pr_number
+        or watch.head_ref != branch
+        or watch.slug.lower() != str(repo.github or "").lower()
+    ):
+        return None
+    return watch
+
+
+# end PR fix-ups
 
 
 # 031 Task 14 (D2): `auto_approve_plan` applies to composed plans
