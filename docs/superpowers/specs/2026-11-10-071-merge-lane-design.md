@@ -56,7 +56,18 @@ No stderr reaches a row, an event or the operator. Only the kind and the status 
 
 **D9. Recovery.** All state is the row. After a restart, an `attempted` row inside its lease waits, and past it is reconciled from GitHub first (step 2 before step 4). A merge that landed during the restart is recorded with no second call. Nothing is held in memory.
 
-**D10. Reviewer-fix.** Asked of the orchestrator (scope: 015's "reviewer stays read-only"). Until it answers, D30 stands: not built, and small findings go back to the builder. If it is built, it is the follow-up below.
+**D10. Reviewer-fix: the rule it keeps.** The orchestrator chose (2026-11-10) to build it with the reviewer still read-only. The reviewer never writes: its verdict carries a diff. Core never writes in a task worktree (M4S `WORKTREE_WRITERS`). Core builds the commit on the repo side, and the build agent takes it in its own worktree. The fix is a separate, labelled commit on top of the reviewed head. A fresh review covers it like any other new head.
+
+**D11. Reviewer-fix, step by step** (`compose/reviewer_fix.py`, behind `review.reviewer_fix`, default **false** until 008 judges it, like CC4):
+1. **The key.** A review agent's `verdict` (`approve` or `changes`) may carry `fix {patch, note}`: a unified diff (at most 20,000 characters) and a one-line note (at most 200). `worker_tools.review_keys` checks the shape. A bad shape is refused by the tool, and nothing is written.
+2. **When.** After the verdict is recorded (its notebook line, 029, CC4, 070 and 055 are unchanged), and only for a verdict Core recorded, never a pass Core bounced.
+3. **The bounds** (Harness's, as code). The diff only modifies existing files: no new, deleted, renamed or binary file and no mode change. It touches at most 3 files and at most 50 changed lines (`+` and `-` lines). Every path is plain, is in the reviewed change (`base...head`, CC4's `changed_paths`), and is not agent config (`gitops.agent_config_paths`).
+4. **The target.** The task's build agent whose worktree HEAD is the reviewed commit (`checkout_ref`), and which is idle. With none, or more than one, the fix is not applied.
+5. **The commit.** It is built on the repo side, never in the worktree. A temporary index runs `read-tree <head>`, `apply --cached --check`, `apply --cached`, `write-tree`, then `commit-tree -p <head>`. The author is `Switchboard reviewer-fix`. The message is `reviewer-fix: <note>`, with the trailers `Reviewer-Fix: <review agent id>` and `Reviewed-Head: <head>`. The keep-ref `refs/switchboard/reviewer-fix/<review agent id>` (repo-side `update-ref`, created only when absent) keeps the commit from being collected.
+6. **The record.** One transaction: the event `compose.reviewer_fix {agent, build_agent, head, commit, files, lines}` and the Core notebook line `<review id> reviewer-fix: commit <sha12> for <build id> (<n> files, <m> lines): <build id> fast-forwards to it (git merge --ff-only <sha>); a fresh review covers it`. The orchestrator hands that to the build agent, which fast-forwards its own worktree. Publishing and the next review run as for any new commit.
+7. **A refusal** (the setting off, a bound broken, no single idle target, a patch that does not apply) writes nothing. The tool's answer tells the reviewer why, and that its findings go to the builder as usual.
+
+What this does not do: Core never publishes the fix, never counts it as reviewed, and never applies it to a build agent that is running.
 
 ## Not changed
 
@@ -67,4 +78,4 @@ The PR watcher's pass, its notices and its stop on merged. `merge_next` and `res
 - **071b:** Telegram's Merge button and a `switchboard pr merge` CLI. The dashboard is the one surface now.
 - A queued PR that the queue drops (failed checks in the queue) stays `queued` until the operator cancels or 10 minutes show it blocked. Reading `isInMergeQueue` waits for a live check of gh's field.
 - A merge of main that someone else pushed is not carried over (D4.3): press again.
-- **002a reviewer-fix:** see D10.
+- Reviewer-fix's target must be idle, and its HEAD must be the reviewed commit. A fix for a build agent that has moved on is not applied, and the reviewer's findings go to the builder as before.

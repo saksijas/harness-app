@@ -1404,6 +1404,11 @@ class ReviewSettings(BaseModel):
     # judges it.
     pipeline: bool = False
     # end CC4 Task 3
+    # 002a reviewer-fix (spec 2026-11-10-071 D11): a review's small `fix`
+    # diff becomes a labelled commit for the idle builder
+    # (compose/reviewer_fix.py). Off until 008 judges it.
+    reviewer_fix: bool = False
+    # end 002a
 
 
 # end 055 Task 1

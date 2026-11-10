@@ -1589,6 +1589,10 @@ Core runs the mechanics of a composed review agent's review instead of leaving t
 
 <!-- end CC4 -->
 
+<!-- 002a -->
+**Reviewer-fix (002a, off by default: `review.reviewer_fix`).** A review agent's verdict may carry `fix {patch, note}`, a small mechanical correction as a diff. The reviewer stays read-only, and Core writes in no worktree. Core checks the bounds. The diff only modifies files already in the reviewed change, touches at most 3 files and 50 changed lines, and changes no agent config. Core finds the one idle build agent whose HEAD is the reviewed commit, then builds the fix on the repo side (a temporary index, `commit-tree` on the reviewed head, a keep-ref under `refs/switchboard/reviewer-fix/`). The commit is labelled: author `Switchboard reviewer-fix`, message `reviewer-fix: <note>`, trailers `Reviewer-Fix` and `Reviewed-Head`. The event `compose.reviewer_fix` and one notebook line tell the orchestrator which build agent fast-forwards to it. Publishing and a fresh review follow as for any new head. A fix out of bounds, or one with no single idle target, is refused: nothing is written, and the reviewer is told its findings go to the builder as usual. Code: `compose/reviewer_fix.py`. Spec: [071 and 002a](docs/superpowers/specs/2026-11-10-071-merge-lane-design.md) D10, D11.
+<!-- end 002a -->
+
 ## 6. Safety: the Rule of Two
 
 Agents read untrusted text: issues, PR descriptions, the repo itself. A prompt injection is only dangerous if the agent can also reach something valuable *and* get it out. So no role holds all three:

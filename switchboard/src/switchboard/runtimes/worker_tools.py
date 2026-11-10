@@ -333,6 +333,7 @@ def _text(args: dict[str, Any], key: str, *, required: bool) -> str:
 # findings, accepted deltas and follow-ups. A body without them is unchanged.
 REVIEW_KEYS = {"findings", "accept", "followups"}
 REVIEW_KEYS |= {"checked"}  # CC4 Task 3
+REVIEW_KEYS |= {"fix"}  # 002a reviewer-fix
 SEVERITIES = ("Critical", "Important", "Minor")
 FINDINGS_MAX, NUMBERS_MAX, FINDING_TEXT_MAX = 20, 50, 1000
 
@@ -486,7 +487,33 @@ def review_keys(args: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"checked is a list of at most {CHECKED_MAX}")
         out["checked"] = [_checked(i) for i in items]
     # end CC4 Task 3
+    # 002a reviewer-fix: a diff Core may build as a commit (compose/reviewer_fix)
+    if "fix" in args:
+        out["fix"] = _fix(args["fix"])
+    # end 002a
     return out
+
+
+# 002a reviewer-fix (spec 2026-11-10-071 D11): the shape only; Core checks
+# the bounds (files, lines, paths) when it builds the commit.
+FIX_PATCH_MAX, FIX_NOTE_MAX = 20_000, 200
+
+
+def _fix(item: Any) -> dict[str, str]:
+    if not isinstance(item, dict) or set(item) != {"patch", "note"}:
+        raise ValueError("fix is {patch, note}")
+    patch, note = item["patch"], item["note"]
+    if not isinstance(patch, str) or not patch.strip() or len(patch) > FIX_PATCH_MAX:
+        raise ValueError(
+            f"fix.patch is a unified diff of at most {FIX_PATCH_MAX} characters"
+        )
+    note = _short(note, "fix.note")
+    if len(note) > FIX_NOTE_MAX or "\n" in note or "\r" in note:
+        raise ValueError(f"fix.note is one line of at most {FIX_NOTE_MAX} characters")
+    return {"patch": patch, "note": note}
+
+
+# end 002a
 
 
 # end 055 Task 4
@@ -588,6 +615,11 @@ _COMPOSE_VERDICT_DESC = (
     " When Core posts reviews on GitHub, list each problem in `findings` "
     "(severity, path, line, text); on a recheck, `accept` the finding "
     "numbers whose answer you accept and give `followups` for the others."
+    # 002a reviewer-fix
+    " For a small mechanical correction you may add `fix` {patch: a unified"
+    " diff that only modifies files in the change, at most 3 files and 50"
+    " changed lines; note: one line}. You never edit files: Core builds it as"
+    " a separate commit for the builder, and a fresh review covers it."
 )
 
 
@@ -678,6 +710,17 @@ def _compose_spec(name: str) -> tuple[str, dict[str, Any]]:
                     },
                 },
                 # end CC4 Task 3
+                # 002a reviewer-fix
+                "fix": {
+                    "type": "object",
+                    "properties": {
+                        "patch": {"type": "string", "minLength": 1},
+                        "note": {"type": "string", "minLength": 1},
+                    },
+                    "required": ["patch", "note"],
+                    "additionalProperties": False,
+                },
+                # end 002a
             },
             "required": ["kind"],
             "additionalProperties": False,

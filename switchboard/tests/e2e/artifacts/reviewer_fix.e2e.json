@@ -1,0 +1,30 @@
+{
+  "worlds": {
+    "off": [
+      {
+        "step": "1 off: the verdict only",
+        "told": " apply your fix: reviewer-fix is off (review.reviewer_fix). Your findings go to the builder as usual."
+      }
+    ],
+    "on": [
+      {
+        "step": "1 a fix outside the change: refused, nothing written",
+        "told": " apply your fix: README.md is not in the reviewed change. Your findings go to the builder as usual."
+      },
+      {
+        "event": {
+          "files": [
+            "app/login.py"
+          ],
+          "lines": 2
+        },
+        "line": "t1 reviewer-fix: commit <fix> for t2 (1 file, 2 lines): t2 fast-forwards to it (git merge --ff-only <fix>); a fresh review covers it",
+        "step": "2 the fix: a labelled commit on the reviewed head"
+      },
+      {
+        "head_is_fix": true,
+        "step": "3 the builder took it"
+      }
+    ]
+  }
+}
