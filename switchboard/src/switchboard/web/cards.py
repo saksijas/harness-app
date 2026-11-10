@@ -91,13 +91,11 @@ class CardWhyOut(BaseModel):
 
 
 def why_of(core: Core, task_id: str) -> CardWhyOut | None:
-    """The composed task's waiting reason, or None (not composed, working,
-    idle or closed)."""
-    from switchboard.compose import records as compose_records
+    """A composed task's waiting reason, or None (working, idle, closed or
+    not composed). The caller knows the task is composed (`_Reads.composed`:
+    one query for the board)."""
     from switchboard.compose import why
 
-    if not compose_records.is_composed(core, task_id):
-        return None
     got = why.classify(core, task_id)
     if got is None:
         return None
@@ -297,6 +295,13 @@ class _Reads:
         # end Pair Task 17
         # Pair Task 17 x 11 merge: every live run's wait, one query
         self.waits = run_recovery.waiting_untils(core, list(self.tasks))
+        # 068 Task 5: the composed tasks among them, one query
+        self.composed: set[str] = {
+            r["task_id"]
+            for r in core.conn.execute(
+                f"SELECT task_id FROM composed_tasks WHERE task_id IN ({marks})", ids
+            )
+        }
         # end Pair Task 17 x 11 merge
 
     def message(self, run_id: str) -> str:
@@ -497,7 +502,7 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
             else None
         ),
         # end Pair Task 11
-        why=why_of(rd.core, task.id),  # 068 Task 5
+        why=why_of(rd.core, task.id) if task.id in rd.composed else None,  # 068
     )
 
 
