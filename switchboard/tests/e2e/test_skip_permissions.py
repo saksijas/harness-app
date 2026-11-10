@@ -75,6 +75,7 @@ from switchboard.runtimes.tool_profiles import SCOUT_TOOLS
 from switchboard.security import probe
 from tests.e2e import test_connectors as connectors_e2e
 from tests.e2e.compose_harness import ComposeWorld
+from tests.e2e.legacy_wakes import LEGACY_WAKES  # 057
 from tests.e2e.m4_harness import git
 from tests.e2e.m4_harness import write_world_artifact as write_section
 from tests.e2e.m4s_security_harness import Sheet
@@ -594,7 +595,9 @@ def acted(w: Any) -> list[dict]:
     return [json.loads(r["data_json"]) for r in rows]
 
 
-SETTINGS = {"connectors": CONNECTORS, "compose": {"enabled": True}}
+# 057: a task wake as built (wake_slim loads no connectors into it), so step
+# 2's own connector write still meets its Allow gate
+SETTINGS = {"connectors": CONNECTORS, "compose": {"enabled": True, **LEGACY_WAKES}}
 
 
 @pytest.fixture

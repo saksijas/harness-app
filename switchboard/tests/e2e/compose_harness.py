@@ -2684,7 +2684,11 @@ def _schedule(w: ComposeWorld, a: ComposeAgents) -> dict[int, list[tuple]]:
         7: [("T2's builder idles", lambda: a.idle(b2, _summary("T2")))],
         8: [("ask on T2", lambda: _asked_ok(w, "ask_operator", {"task": t2, **_ASK}))],
         10: [
-            ("T1's builder git pushes", own_push(b1, "git push origin HEAD:sb/$task")),
+            # main green: a plain push of HEAD is Core's under agents_push
+            # (#186); a force push stays the agent's own publish, refused
+            ("T1's builder force-pushes",
+             own_push(b1, "git push --force origin HEAD:sb/$task")),
+            # end main green
             ("T2's builder opens a PR", own_push(b2, "gh pr create --fill")),
         ],
         11: [("T1's plan edited", lambda: a.commit_plan(b1, PLAN_PATH, edited))],

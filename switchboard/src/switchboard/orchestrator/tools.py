@@ -82,6 +82,7 @@ from switchboard.orchestrator.drafts import create_non_user_draft  # M4S fix C2
 from switchboard.orchestrator.policy import (
     COMPOSED_SCOPED,  # 031 Task 4
     MCP_PREFIX,
+    NEEDS_USER_MESSAGE,  # main green
     NOT_OPERATOR_STARTED,  # 031 Task 4
     NOT_YOUR_TASK,  # 031 Task 4
     READ_FETCH_TOOLS,  # orchestrator first
@@ -1522,7 +1523,7 @@ class OrchestratorTools(ComposeTools):
         if self._user_wake():
             return None
         return _error(
-            f"{what} only during a wake caused by a user message (this wake: "
+            f"{what} {NEEDS_USER_MESSAGE} (this wake: "
             f"{self.wake.kind or 'none'}); leave it as it is and tell the user, "
             "who can start it from chat or the dashboard"
         )

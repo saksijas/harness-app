@@ -1468,8 +1468,9 @@ async def composed_targets(
 
 def scope_or_plan_refusal(text: str) -> bool:
     """`text` is Core's refusal of a composed publish by its scope check
-    (NOT_YOUR_TASK, NOT_OPERATOR_STARTED) or its plan check (NO_PLAN):
-    never a GitHub, remote or setup error."""
+    (NOT_YOUR_TASK, NOT_OPERATOR_STARTED), its plan check (NO_PLAN) or (main
+    green: waive_plan) its user-message gate (NEEDS_USER_MESSAGE): never a
+    GitHub, remote or setup error."""
     from switchboard.compose import approval
     from switchboard.orchestrator import policy
 
@@ -1478,6 +1479,7 @@ def scope_or_plan_refusal(text: str) -> bool:
         text.startswith(policy.NOT_YOUR_TASK.split("{", 1)[0])
         or (text.startswith("task ") and not_started in text)
         or approval.NO_PLAN.split("{", 1)[0] in text
+        or f" {policy.NEEDS_USER_MESSAGE} (this wake: " in text  # main green
     )
 
 
