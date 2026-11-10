@@ -940,6 +940,16 @@ class RunManager:
 
     # end agents push
 
+    # 032 Task 3
+    def _study_workspace(self, task_id: str) -> Path | None:
+        """The sandbox of the open study whose run is task `task_id`, or None
+        (sb/improve/study.py)."""
+        from switchboard.improve import study
+
+        return study.workspace_for_task(self.core, self.config, task_id)
+
+    # end 032 Task 3
+
     # 047 Task 2: jams (switchboard/jams)
     def _jam_of(self, task_id: str) -> Any:
         """The jam whose task is `task_id`, or None."""
@@ -1340,6 +1350,13 @@ class RunManager:
         # end 056 Task 3
         effort, budget = snap.effort, None
         scout_run = snap.persona_id in persona_store.scout_persona_ids(self.core)
+        # 032 Task 3: a study is a Scout run with its own profile and sandbox
+        study_tools = None
+        if scout_run:
+            from switchboard.improve import study as study_mod
+
+            study_tools = study_mod.tools_for_task(self.core, run.task_id)
+        # end 032 Task 3
         if scout_run:
             from switchboard.improve import scout
 
@@ -1385,7 +1402,10 @@ class RunManager:
             # end P1 Task 1
             # M4S Task 5; P2c Task 3 fix round 1 (ruling R5): a helper child
             # gets no write tool at all.
-            tools=HELPER_TOOLS if helper else snap.tools,
+            tools=HELPER_TOOLS
+            if helper
+            else (study_tools if study_tools is not None else snap.tools),  # 032
+            study=study_tools is not None,  # 032 Task 3
             helper=helper,  # P2c Task 3 fix round 1
             repo_alias=repo.alias,  # M4S Task 11: the build run's namespace
             # M4S Task 12: the live pins, read at every open (a re-pin applies
@@ -2137,6 +2157,13 @@ class RunManager:
         # 047 Task 2: a jam's task (never a step or a composed agent)
         jam = self._jam_of(task_id) if launch is None and agent is None else None
         # end 047 Task 2
+        # 032 Task 3: a Research Scout study runs in its sandbox, no worktree
+        study = (
+            self._study_workspace(task_id)
+            if launch is None and agent is None and jam is None
+            else None
+        )
+        # end 032 Task 3
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -2336,6 +2363,10 @@ class RunManager:
             elif jam is not None:
                 path, branch = await self._jam_workspace(task, jam, repo, git_config)
             # end 047 Task 2
+            # 032 Task 3: Core made the sandbox (the clone, Switchboard's docs)
+            elif study is not None:
+                path, branch = study, ""
+            # end 032 Task 3
             else:
                 # P1 Task 3: a manual run's new worktree gets the operator's
                 # copy-list (a delivery's build worktree gets it in
@@ -2364,6 +2395,7 @@ class RunManager:
                 launch is None
                 and agent is None  # 031 Task 6
                 and jam is None  # 047 Task 2: a jam writes no plan file
+                and study is None  # 032 Task 3: nor a study
                 and task.mode == "plan"
                 and task.workflow == "manual"
                 and snap.capability == "read_only"

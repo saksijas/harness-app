@@ -249,3 +249,26 @@ def apply_label_tx(
 
 
 # end P5a Task 4
+
+
+# 032 Task 4: the Research Scout's proposals (and the seam for 033)
+def proposals(
+    conn: sqlite3.Connection, *, state: str | None = None
+) -> list[sqlite3.Row]:
+    """Findings that are rated proposals (`evidence.proposal`), ranked: the
+    rating first, then the newest. A proposal's outcome is its state
+    (`started`, `dismissed`, `done`) next to its rating and kind."""
+    where = "json_extract(evidence_json, '$.proposal.rating') IS NOT NULL"
+    args: tuple[Any, ...] = ()
+    if state is not None:
+        where += " AND state = ?"
+        args = (state,)
+    return conn.execute(
+        f"SELECT * FROM improve_findings WHERE {where} ORDER BY"
+        " json_extract(evidence_json, '$.proposal.rating') DESC,"
+        " created_at DESC, rowid DESC",
+        args,
+    ).fetchall()
+
+
+# end 032 Task 4

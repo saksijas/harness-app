@@ -1299,6 +1299,9 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         # direct mode: a plan waiver (a user-wake tool)
         "waive_plan": [{"task": task}],
         # end direct mode
+        # 032 Task 2: a study queued (a user-wake tool)
+        "queue_study": [{"url": "https://github.com/probe/probe"}],
+        # end 032 Task 2
     }
     # 031 Task 10: Core's publishes on the composed tasks (`composed_targets`)
     for key in ("composed_foreign", "composed_own"):

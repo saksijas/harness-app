@@ -11,6 +11,10 @@ Three jobs check often and run a helper only when its `*_every_days` is due:
 - asks Task 2: `improve_asks` (unless `improve.asks_enabled` is off): the
   asks check is code and always runs when due; its ideas are labelled by the
   miner job's `label_new`.
+- 032 Task 3: `improve_study` (unless `improve.study_enabled` is off): the
+  Research Scout. Every tick: collect a finished study, the week's sources
+  (discovery, follow-ups) once, Friday's Upgrade digest, then a study start
+  Monday to Thursday behind the same gate.
 
 Every model step goes through one gate, `may_spend`: false outside the
 spare-quota window, while a delivery waits, or when it would cross the weekly
@@ -48,6 +52,8 @@ from switchboard.improve import (  # asks Task 2: asks
     scout,
     spare,
     store,
+    study,  # 032 Task 3
+    study_store,  # 032 Task 3
     ux,
 )
 from switchboard.jobs import spare_quota
@@ -64,6 +70,7 @@ BUCKET_SIG = "improve.schedule.bucket_sig"  # P5a final: not under bucket.KEY
 BUCKET_SYNCED = "improve.schedule.bucket_synced"  # P5a final
 UX_PENDING = "improve.ux.model_pending"  # kv: the model step awaits a window
 SCOUT_EST_USD = 1.0  # one Scout run, for the gate (its own budget is the rest)
+STUDY_EST_USD = 2.0  # 032 Task 3: one study, for the gate (its budget bounds it)
 UX_PREFLIGHT_USD = 0.10  # a retry waits for a window a UX judging could fit in
 
 
@@ -147,6 +154,10 @@ class ImproveJobs:
         self.miner_roots: Callable[[], list[Path]] = lambda: miner.default_roots(
             self.config
         )
+        # 032 Task 3: the Research Scout's boundaries (a test world swaps them)
+        self.study_cloner: Any = study.GitCloner()
+        self.study_search: Any = study.GhSearch(config)
+        # end 032 Task 3
 
     @property
     def settings(self) -> ImproveSettings:
@@ -165,6 +176,10 @@ class ImproveJobs:
         if self.settings.asks_enabled:
             jobs.append(("improve_asks", CHECK_EVERY, self.run_asks))
         # end asks Task 2
+        # 032 Task 3
+        if self.settings.study_enabled:
+            jobs.append(("improve_study", SCOUT_EVERY, self.run_study))
+        # end 032 Task 3
         for name, every, run in jobs:
             runner.register(Job(name, every, self._guarded(name, run)))
 
@@ -230,6 +245,8 @@ class ImproveJobs:
             return
         if core.get_kv(scout.PENDING_KEY) is not None:
             return
+        if study_store.studying(core.conn) is not None:  # 032 Task 3: one at a time
+            return
         # The one shared gate, on the account Scout would run on.
         account = spare_quota.open_account(
             core, now, "claude", self.config.settings.usage_skip_percent
@@ -243,6 +260,40 @@ class ImproveJobs:
         )
         if task_id is not None:  # refused by Scout itself: retried next tick
             _mark_done(core, "scout", now)
+
+    # 032 Task 3: the Research Scout ---------------------------------------------
+
+    async def run_study(self, core: Core, now: datetime) -> None:
+        """Each step on its own: one failure never skips the rest."""
+        try:
+            await study.collect(core, self.engine, now=now)
+        except Exception:
+            log.exception("study: collecting failed")
+        try:
+            await study.weekly_sources(core, self.config, self.study_search, now=now)
+        except Exception:
+            log.exception("study: discovery or follow-ups failed")
+        try:
+            proposals.upgrade_digest(core, now)
+        except Exception:
+            log.exception("study: the Upgrade digest failed")
+        if not study.study_day(now) or study_store.next_queued(core.conn) is None:
+            return
+        if study_store.studying(core.conn) is not None:
+            return
+        account = spare_quota.open_account(
+            core, now, "claude", self.config.settings.usage_skip_percent
+        )
+        ok, why = may_spend(core, self.settings, account, STUDY_EST_USD, now=now)
+        if not ok:
+            log.debug("study: skipped, %s", why)
+            return
+        await study.run_study(
+            core, self.engine, self.config.settings, now=now, account=account,
+            cloner=self.study_cloner,
+        )  # fmt: skip
+
+    # end 032 Task 3
 
     # --- UX ------------------------------------------------------------------
 

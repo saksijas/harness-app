@@ -135,7 +135,7 @@ def test_scout_not_started_without_spare_quota_or_budget(tmp_path, monkeypatch):
         weekly(w, "claude-a", 10, 12 * H)
         with w.core.tx():
             store.record_spend_tx(w.core.conn, source="miner", model="m",
-                                  usd=5.0, now=w.clock())  # fmt: skip
+                                  usd=20.0, now=w.clock())  # fmt: skip
         assert run_scout(w) is None  # the weekly cap is spent
         assert w.rows("SELECT id FROM tasks") == []
         w.record("2 closed window and spent cap start nothing", tasks=0)
@@ -391,7 +391,7 @@ def test_scout_answer_to_started_brief(tmp_path, monkeypatch):
         # R16: the SDK hard budget is what is left of the week's cap, on the
         # capped model and effort of `improve`.
         cfg = w.config.settings.improve
-        assert spec.max_budget_usd == cfg.max_usd_per_week == 5.0
+        assert spec.max_budget_usd == cfg.max_usd_per_week == 20.0  # 032: was 5.0
         assert (spec.model, spec.effort) == (cfg.scout_model, cfg.scout_effort)
         assert spec.effort != "max" and spec.allow_mcp is False
 
@@ -467,11 +467,11 @@ def test_scout_budget_shrinks_with_spend(tmp_path, monkeypatch):
                                   usd=1.5, now=w.clock())  # fmt: skip
         task_id = start_scout(w)
         spec, _ = w.runtimes["claude"].started[-1]
-        assert spec.max_budget_usd == 3.5
+        assert spec.max_budget_usd == 18.5  # 032: the cap is 20.00 (was 5.00)
         [run] = w.call(w.core.list_runs, task_id=task_id)
         w.agents.report_usage(run, UsageSample("s1", 1, "delta", cost_usd=1.25))
-        assert w.call(scout.run_budget, w.core, w.config.settings, task_id) == 2.25
-        assert w.call(w.manager._spec, run).max_budget_usd == 2.25
+        assert w.call(scout.run_budget, w.core, w.config.settings, task_id) == 17.25
+        assert w.call(w.manager._spec, run).max_budget_usd == 17.25
     finally:
         w.stop()
 

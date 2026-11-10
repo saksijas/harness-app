@@ -72,6 +72,9 @@ UNREAD_KINDS: frozenset[str] = frozenset(
         # end Pair Task 18
     }
 )
+# 032 Task 4: Friday's Upgrade digest (improve/proposals.upgrade_digest)
+UNREAD_KINDS = UNREAD_KINDS | {"improve.upgrade"}
+# end 032 Task 4
 # Pair Task 11: Core moved a run to another account on a usage limit
 UNREAD_KINDS = UNREAD_KINDS | {"run.account_moved"}
 # end Pair Task 11

@@ -321,6 +321,7 @@ def _capability_hooks(
             installed_read=_installed_read(spec),  # 049 Task 9
             code_graph=spec.code_graph,  # 042 Task 3
             agents_push=spec.agents_push,  # agents push
+            study=spec.study,  # 032 Task 3
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -1226,6 +1227,7 @@ class ClaudeRuntime:
             and not WEB_TOOLS & set(spec.tools)
             and spec.pair is None  # Pair Task 7
             and not spec.compose_child  # 031 Task 6: `decide` denies it (F11)
+            and not spec.study  # 032 Task 3: `decide` denies it
         ):
             answer = await self._ask(
                 spec, "decision", {"questions": tool_input.get("questions", [])}
@@ -1273,6 +1275,7 @@ class ClaudeRuntime:
             installed_read=_installed_read(spec),  # 049 Task 9
             code_graph=spec.code_graph,  # 042 Task 3
             agents_push=spec.agents_push,  # agents push
+            study=spec.study,  # 032 Task 3
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (

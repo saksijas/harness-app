@@ -116,7 +116,8 @@ const CARDS: Record<string, string[]> = {
   repositories: ["Configured repositories", "Permission presets", "Permission grants"],
   agents: ["Personas"],
   accounts: ["Accounts"],
-  improve: ["Your bucket list", "Ideas found", "Paste ideas", "This week"], // P5a Task 8
+  // P5a Task 8; 032 Task 4, a deliberate change: + Research Scout
+  improve: ["Your bucket list", "Ideas found", "Paste ideas", "Research Scout", "This week"],
   advanced: ["Workflow engine"],
 };
 
