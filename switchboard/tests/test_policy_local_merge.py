@@ -45,6 +45,12 @@ LOCAL = (
     "git show refs/switchboard/push/sb/t_a9d1:apps/x/create/page.tsx | head",
     "git log --oneline main..refs/switchboard/push/sb/t_1 | wc -l",
     "cat docs/ready/notes.md | git hash-object --stdin",
+    # 066: a publish word inside a quoted pattern or message is not a verb
+    # (2026-11-06, ONE-1696: a read-only `git grep` of a regex was refused)
+    "cd /x; m=refs/switchboard/fetch/branch/main; git grep -n -E"
+    " \"sizerFormula\\.(create|upsert|update)|formulaPins\" $m -- packages | head",
+    "git log --oneline | grep -E 'create|ready|push' | head",
+    "git commit -qm 'docs: push scan note, ready for review'; git log -1",
 )
 
 PUBLISH = (
@@ -59,6 +65,9 @@ PUBLISH = (
     "git merge origin/main; git push origin HEAD",
     "git log -1 refs/switchboard/push/sb/t_1; git push origin HEAD",
     "/bin/zsh -lc 'cd apps/x && git push'",
+    "bash -c \"git push origin HEAD\" ; echo done",
+    "sh -c 'git '\"push\"' origin HEAD'",
+    "x=1; GIT_DIR=.git git push origin HEAD | tail",
 )
 
 
