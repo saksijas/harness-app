@@ -332,6 +332,7 @@ def _text(args: dict[str, Any], key: str, *, required: bool) -> str:
 # 055 Task 4 (spec 2026-11-03-055 D2): a review verdict's optional GitHub
 # findings, accepted deltas and follow-ups. A body without them is unchanged.
 REVIEW_KEYS = {"findings", "accept", "followups"}
+REVIEW_KEYS |= {"checked"}  # CC4 Task 3
 SEVERITIES = ("Critical", "Important", "Minor")
 FINDINGS_MAX, NUMBERS_MAX, FINDING_TEXT_MAX = 20, 50, 1000
 
@@ -353,8 +354,11 @@ def _number(value: Any, what: str) -> int:
 def _finding(item: Any) -> dict[str, Any]:
     from switchboard.workflow.schemas import _rel_path
 
-    if not isinstance(item, dict) or set(item) - {"severity", "path", "line", "text"}:
-        raise ValueError("a finding is {severity, path?, line?, text}")
+    keys = {"severity", "path", "line", "text"} | FINDING_EXTRA  # CC4 Task 3
+    if not isinstance(item, dict) or set(item) - keys:
+        raise ValueError(
+            "a finding is {severity, path?, line?, text, plain?, confidence?, proven?}"
+        )
     if item.get("severity") not in SEVERITIES:
         raise ValueError(f"a finding's severity is one of {', '.join(SEVERITIES)}")
     out: dict[str, Any] = {
@@ -371,7 +375,84 @@ def _finding(item: Any) -> dict[str, Any]:
         if out["path"] is None:
             raise ValueError("a finding's line needs a path")
         out["line"] = _number(line, "a finding's line")
+    _finding_extra(item, out)  # CC4 Task 3
     return out
+
+
+# CC4 Task 3 (spec 2026-11-10-cc4 D4): a finding's plain words, confidence
+# and proof, and the verdict's `checked` list (compose/review_pipeline).
+FINDING_EXTRA = {"plain", "confidence", "proven"}
+CHECKED_MAX, ITEM_MAX = 40, 100
+CHECKED_KEYS = {
+    "item", "status", "method", "result", "defect", "reason", "severity", "path",
+    "line",
+}  # fmt: skip
+
+
+def _finding_extra(item: dict[str, Any], out: dict[str, Any]) -> None:
+    """`plain` leads the text; `confidence` (0 to 1) and `proven` only when
+    given."""
+    if "plain" in item:
+        plain = _short(item["plain"], "a finding's plain")
+        out["text"] = f"{plain} — details: {out['text']}"[:FINDING_TEXT_MAX]
+    if "confidence" in item:
+        c = item["confidence"]
+        if isinstance(c, bool) or not isinstance(c, int | float) or not 0 <= c <= 1:
+            raise ValueError("a finding's confidence is a number from 0 to 1")
+        out["confidence"] = float(c)
+    if "proven" in item:
+        if not isinstance(item["proven"], bool):
+            raise ValueError("a finding's proven is true or false")
+        out["proven"] = item["proven"]
+
+
+def _checked(item: Any) -> dict[str, Any]:
+    from switchboard.workflow.schemas import _rel_path
+
+    if not isinstance(item, dict) or set(item) - CHECKED_KEYS:
+        raise ValueError(
+            "a checked entry is {item, status, method?, result?, defect?, "
+            "reason?, severity?, path?, line?}"
+        )
+    name = _short(item.get("item"), "a checked entry's item")
+    if len(name) > ITEM_MAX:
+        raise ValueError(f"a checked entry's item is over {ITEM_MAX} characters")
+    status = item.get("status")
+    out: dict[str, Any] = {
+        "item": name, "status": status, "method": None, "result": None,
+        "defect": False, "reason": None, "severity": None, "path": None,
+        "line": None,
+    }  # fmt: skip
+    if status == "checked":
+        out["method"] = _short(item.get("method"), "a checked entry's method")
+        out["result"] = _short(item.get("result"), "a checked entry's result")
+    elif status == "not_reached":
+        out["reason"] = _short(item.get("reason"), "a not_reached entry's reason")
+    else:
+        raise ValueError("a checked entry's status is checked or not_reached")
+    if "defect" in item:
+        if not isinstance(item["defect"], bool):
+            raise ValueError("a checked entry's defect is true or false")
+        out["defect"] = item["defect"]
+    if item.get("severity") is not None:
+        if item["severity"] not in SEVERITIES:
+            raise ValueError(
+                f"a checked entry's severity is one of {', '.join(SEVERITIES)}"
+            )
+        out["severity"] = item["severity"]
+    path, line = item.get("path"), item.get("line")
+    if path is not None:
+        if not isinstance(path, str) or len(path) > 500:
+            raise ValueError("a checked entry's path must be a string")
+        out["path"] = _rel_path(path)
+    if line is not None:
+        if out["path"] is None:
+            raise ValueError("a checked entry's line needs a path")
+        out["line"] = _number(line, "a checked entry's line")
+    return out
+
+
+# end CC4 Task 3
 
 
 def review_keys(args: dict[str, Any]) -> dict[str, Any]:
@@ -398,6 +479,13 @@ def review_keys(args: dict[str, Any]) -> dict[str, Any]:
             ups.append({"n": _number(i["n"], "a follow-up's n"),
                         "text": _short(i["text"], "a follow-up's text")})  # fmt: skip
         out["followups"] = ups
+    # CC4 Task 3
+    if "checked" in args:
+        items = args["checked"]
+        if not isinstance(items, list) or len(items) > CHECKED_MAX:
+            raise ValueError(f"checked is a list of at most {CHECKED_MAX}")
+        out["checked"] = [_checked(i) for i in items]
+    # end CC4 Task 3
     return out
 
 
@@ -537,6 +625,15 @@ def _compose_spec(name: str) -> tuple[str, dict[str, Any]]:
                             "path": {"type": "string"},
                             "line": {"type": "integer", "minimum": 1},
                             "text": {"type": "string", "minLength": 1},
+                            # CC4 Task 3
+                            "plain": {"type": "string", "minLength": 1},
+                            "confidence": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1,
+                            },
+                            "proven": {"type": "boolean"},
+                            # end CC4 Task 3
                         },
                         "required": ["severity", "text"],
                         "additionalProperties": False,
@@ -556,6 +653,31 @@ def _compose_spec(name: str) -> tuple[str, dict[str, Any]]:
                     },
                 },
                 # end 055 Task 4
+                # CC4 Task 3
+                "checked": {
+                    "type": "array",
+                    "maxItems": CHECKED_MAX,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "item": {"type": "string", "minLength": 1},
+                            "status": {
+                                "type": "string",
+                                "enum": ["checked", "not_reached"],
+                            },
+                            "method": {"type": "string"},
+                            "result": {"type": "string"},
+                            "defect": {"type": "boolean"},
+                            "reason": {"type": "string"},
+                            "severity": {"type": "string", "enum": list(SEVERITIES)},
+                            "path": {"type": "string"},
+                            "line": {"type": "integer", "minimum": 1},
+                        },
+                        "required": ["item", "status"],
+                        "additionalProperties": False,
+                    },
+                },
+                # end CC4 Task 3
             },
             "required": ["kind"],
             "additionalProperties": False,

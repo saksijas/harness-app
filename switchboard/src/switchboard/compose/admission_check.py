@@ -101,6 +101,15 @@ def _pending(core: Any, agent_id: str, *, after: int = 0) -> dict[str, Any] | No
     return bounce if b_id and b_id > max(o_id, after) else None
 
 
+# CC4 Task 5: the review pipeline leaves 029's answer to 029
+def bounce_pending(core: Any, agent_id: str) -> bool:
+    """The agent's newest bounce is still waiting for its answer."""
+    return _pending(core, agent_id) is not None
+
+
+# end CC4 Task 5
+
+
 def _bounces(core: Any, task_id: str, role: str) -> int:
     row = core.conn.execute(
         "SELECT COUNT(*) AS n FROM events WHERE kind = ?"
