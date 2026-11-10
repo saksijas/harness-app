@@ -1556,7 +1556,7 @@ Core runs the mechanics of a composed review agent's review instead of leaving t
 - **Post-filter:** a finding below confidence 0.5 is dropped (kept in the `review_pipeline.result` event, never silently gone), and an unproven Critical is recorded as Important. Core never changes the verdict's kind.
 - **Forced third pass:** no findings while items are unchecked sends the verdict back once more. That answer is recorded as it is.
 - **Finding format:** a finding's `plain` words come first (`<plain> — details: <text>`) in the notebook and on GitHub (055). The kept findings are added to the reviewer's summary.
-- **Never lost, never a wake:** a reviewer whose turn ends on a pending pass has its held verdict recorded (post-filtered) at its idle. The passes are events (`review_pipeline.pass`, `review_pipeline.result`), so a restart keeps them. A pass is the tool's answer, never an orchestrator wake. A 055 recheck (`accept`/`followups`) and a 029 bounce's answer skip the pipeline.
+- **Never lost, never a wake:** a reviewer whose turn ends on a pending pass has its held verdict recorded (post-filtered) at its idle. The passes are events (`review_pipeline.pass`, `review_pipeline.result`), so a restart keeps them. A pass is the tool's answer, never an orchestrator wake. A 055 recheck (`accept`/`followups`) skips the pipeline. A 029 bounce's answer is not sent back again, but its findings are post-filtered. A held approve recorded at turn end gets 029's admission check: one that admits a failure is recorded flagged "admits".
 - **Not yet:** stack reviews (follow-up CC4b).
 
 <!-- end CC4 -->

@@ -40,8 +40,9 @@ The items' texts are short Core versions of the repo's own checklist classes (01
 - Each finding may add `plain` (a plain-terms summary for product readers), `confidence` (0 to 1) and `proven` (true when the reviewer reproduced it, or a test or trace shows it).
 - **Finding format.** A finding with `plain` gets the text `<plain> — details: <text>`, cut to the finding cap. The plain words come first everywhere the text goes (055's GitHub lines, the notebook). This holds with the pipeline off too, so nothing the reviewer wrote is dropped.
 
-**D5. The passes.** In `handle_tool`, before 029's gate. A review agent's verdict while the pipeline is on, unless it is a 055 recheck (`accept` or `followups` given) or answers a 029 bounce:
+**D5. The passes.** In `handle_tool`, before 029's gate. A review agent's verdict while the pipeline is on, unless it is a 055 recheck (`accept` or `followups` given) or answers a 029 bounce (see below):
 - **Drafts.** Every finding, plus one draft per `checked` entry with `defect: true` whose item this round has not already drafted. Its text is `<item>: <result>`.
+- **A 029 bounce's answer** is never sent back again, but its findings are post-filtered (D6) and recorded as a one-pass result (review fix, 2026-11-10).
 - **Unreached.** Every triage item with no `checked` entry, or only `not_reached` entries, across this round's passes.
 - **Pass 1** (no pass pending): drafts → **second pass**. No drafts but unreached items → **forced third pass**. Neither → accepted.
 - **Second pass** (the tool's answer, in the same live turn, as 029's bounce: no orchestrator wake, no verdict recorded):
@@ -61,7 +62,7 @@ The items' texts are short Core versions of the repo's own checklist classes (01
 
 **D7. Accepted.** One transaction: the event `review_pipeline.result {task_id, version, passes, kept, dropped, capped, unscored, unreached, unanswered}` (each dropped finding's text and confidence are kept: nothing is silently removed), and the Core notebook line `<id> review pipeline: <passes> pass(es), <k> kept, <d> dropped (confidence below 0.5), <c> capped at Important[, not reached: ids]`. The body that goes on (notebook verdict line, summary, 029's gate, 055) has the filtered findings, normalised to 055's keys. The kept findings are appended to the summary text (`Findings:` and one line per finding), so the orchestrator sees them with 055 off too.
 
-**D8. Unanswered pass.** If the reviewer's turn ends with a pass pending (it never called verdict again), the held verdict is accepted on its idle: post-filtered, written as a result with `unanswered: true`, and given its notebook verdict line and summary, then 055. This follows 029 D6: nothing loops and nothing is lost.
+**D8. Unanswered pass.** If the reviewer's turn ends with a pass pending (it never called verdict again), the held verdict is accepted on its idle: post-filtered, written as a result with `unanswered: true`, and given its notebook verdict line and summary, then 055. This follows 029 D6: nothing loops and nothing is lost. The held verdict also goes through 029's admission check (review fix, 2026-11-10). With no live turn left to bounce, an approve that admits a failure is recorded **flagged** at once: the notebook line `review: approve, admits: "…"`, the `flagged` outcome (the situation card) and 055's admits body. These are written in the same transaction as the result.
 
 **D9. Recovery.** The state is events. After a daemon restart, a pending pass is still pending: the next verdict answers it, or the idle accepts the held one.
 
