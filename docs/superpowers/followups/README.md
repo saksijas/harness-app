@@ -350,7 +350,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
 | [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | idea | M–L | 002a (replaces its merge half) |
 | [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
-| [073](#073--human-qa-hand-off) | Human QA hand-off | idea | M | none |
+| [073](#073--human-qa-hand-off) | Human QA hand-off | built (073 branch; 073b–d open) | M | none |
 | [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | idea | S | 038 |
 | [075](#075--small-factory-ui-items) | Small Factory UI items | idea | S each | none |
 
@@ -395,7 +395,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 ### 073 — Human QA hand-off
 
-**Status:** idea. **Size:** M. **Added:** 2026-11-10. **Source:** control-center §4.6 (`server/factory/qa.ts`).
+**Status:** built ([spec](../specs/2026-11-10-073-human-qa-design.md)); follow-ups 073b tester Telegram, 073c QA comment notice, 073d skip QA. **Size:** M. **Added:** 2026-11-10. **Source:** control-center §4.6 (`server/factory/qa.ts`).
 
 **Take:** a "Human QA" stop between review and merge: Switchboard messages a named tester with the PR preview, waits for the answer, and moves the task on it, so the operator doesn't chase the tester by hand.
 
