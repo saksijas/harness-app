@@ -437,7 +437,10 @@ def test_task_prompt_tool_names_resolve(tmp_path):
     assert full and full <= shown, full - shown
     # every short name is one too, or operator-only; the rest are arguments
     words = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", prompt))
-    arguments = {"agent_id", "all_idle", "plan_ref"}
+    arguments = {
+        "agent_id", "all_idle", "plan_ref", "depends_on", "pr_urls",
+        "agents_push",  # a repo flag (#186), not a tool
+    }  # fmt: skip
     assert words - arguments <= shown | operator_only, words - arguments - shown
     named = set(re.findall(r"\b[a-z_]+\b", prompt))
     assert named >= TASK_WAKE_TOOLS  # each composed-task tool, by its name

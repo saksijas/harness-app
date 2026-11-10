@@ -36,7 +36,8 @@
         "mcp__switchboard__github_prs",
         "mcp__switchboard__fetch_ref",
         "mcp__switchboard__gh_api",
-        "mcp__switchboard__place_file"
+        "mcp__switchboard__place_file",
+        "mcp__switchboard__waive_plan"
       ]
     },
     "step": "1 the Approve wake: its session, the tools it is shown, its calls",
