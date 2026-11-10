@@ -394,6 +394,11 @@ def main(argv: list[str] | None = None) -> int:
             sock = serve_module.bind_unix_socket(config.settings.bind_socket)
         try:
             app, _ = app_module.build(config)  # pops the Telegram token
+            # 064: uvicorn re-raises our restart's SIGTERM after shutdown
+            from switchboard.core import restart as core_restart
+
+            core_restart.install_sigterm(getattr(app.state, "restarter", None))
+            # end 064
             serve_module.serve(app, config.settings, sock=sock)
         finally:
             if sock is not None:

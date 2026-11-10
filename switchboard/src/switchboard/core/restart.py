@@ -99,6 +99,29 @@ EXEC = os.execv
 STOP = _terminate
 
 
+# 064 restart survives uvicorn's re-raise: uvicorn (0.29+) re-raises the
+# signal it caught after a graceful shutdown, with the handler that was set
+# before it started. With the default handler, our own restart's SIGTERM
+# killed the process before `exec_if_requested` ran (2026-11-06: the daemon
+# stopped on a self-update and never came back).
+def install_sigterm(restarter: "Restarter | None") -> None:
+    """Before uvicorn runs (cli serve): a SIGTERM while a restart is being
+    carried out is ignored (uvicorn already shut down for it); any other
+    SIGTERM exits as the default would."""
+    import signal as _signal
+
+    def handler(sig: int, frame: Any) -> None:
+        if restarter is not None and restarter.requested is not None:
+            return
+        _signal.signal(sig, _signal.SIG_DFL)
+        _signal.raise_signal(sig)
+
+    _signal.signal(_signal.SIGTERM, handler)
+
+
+# end 064
+
+
 def _write(path: Path, data: dict[str, Any]) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
