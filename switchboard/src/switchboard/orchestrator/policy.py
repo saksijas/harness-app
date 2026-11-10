@@ -357,6 +357,9 @@ NOT_OPERATOR_STARTED = (
     "can act on it"
 )
 # end 031 Task 4
+# main green: _needs_user_message's refusal (the rule-of-two probe reads it)
+NEEDS_USER_MESSAGE = "only during a wake caused by a user message"
+# end main green
 
 
 def session_tools(kind: str | None) -> tuple[str, ...]:
