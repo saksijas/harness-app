@@ -103,7 +103,8 @@ def test_defaults(tmp_path, monkeypatch):
         s = w.config.settings.improve
     finally:
         w.stop()
-    assert (s.enabled, s.max_usd_per_week, s.miner_every_days) == (True, 5.0, 7)
+    # 032 Task 1, a deliberate change: the weekly cap is 20.00 (was 5.00)
+    assert (s.enabled, s.max_usd_per_week, s.miner_every_days) == (True, 20.0, 7)
     assert (s.scout_every_days, s.ux_every_days, s.transcript_days) == (7, 30, 14)
     assert (s.label_model, s.ux_model, s.bucket_max_line) == (
         "claude-haiku-5-5", "claude-sonnet-5-5", 500)  # fmt: skip

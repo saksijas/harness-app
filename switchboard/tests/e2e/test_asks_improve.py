@@ -453,7 +453,7 @@ def test_labelling_waits_for_spare_quota(tmp_path, monkeypatch):
         closed = w.call(w.core.get_kv, label.LAST_KEY)
         assert closed == "skipped: no spare quota"
         open_window(w)
-        w.add_spend("scout", 5.0)
+        w.add_spend("scout", 20.0)  # 032: the cap is 20.00 (was 5.00)
         w.rerun("improve_miner")
         assert w.model_calls == []
         capped = w.call(w.core.get_kv, label.LAST_KEY)
