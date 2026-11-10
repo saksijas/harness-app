@@ -1,0 +1,33 @@
+[
+  {
+    "accepted": "t1:docs/superpowers/plans/login.md",
+    "builder": "Write plan files under docs/superpowers/plans/ (and specs under docs/superpowers/specs/), committed in your worktree. Plans elsewhere are refused at approval.",
+    "reader": null,
+    "refused": "the plan must be under docs/superpowers/plans/, not at docs/plans/login.md",
+    "reviewer": null,
+    "step": "1 the repo's AGENTS.md rule is told to the builder and checked"
+  },
+  {
+    "builder": "Write plan files under docs/plans/, committed in your worktree. Plans elsewhere are refused at approval.",
+    "step": "2 no rule: the default docs/plans"
+  },
+  {
+    "builder": "Write plan files under docs/plans/, committed in your worktree. Plans elsewhere are refused at approval.",
+    "step": "3 a rule naming folders outside the repo is ignored"
+  },
+  {
+    "accepted": "t2:docs/plans/export.md",
+    "builder": "Write plan files under docs/plans/, committed in your worktree. Plans elsewhere are refused at approval.",
+    "step": "4 the agent's own spec does not move the told folder"
+  },
+  {
+    "accepted": "t3:docs/superpowers/plans/import.md",
+    "refused": "the plan must be under docs/superpowers/plans/, not at docs/other/plans/import.md",
+    "step": "5 the agent's own AGENTS.md edit does not move the told folder"
+  },
+  {
+    "accepted": "t4:docs/superpowers/plans/sync.md",
+    "refused": "the plan must be under docs/superpowers/plans/, not at docs/other/plans/sync.md",
+    "step": "6 no recorded paths: judged at the agent's start commit"
+  }
+]
