@@ -29,6 +29,7 @@ export function card(over: Partial<Card> = {}): Card {
     unread: false,
     settled_at: null,
     waiting_until: null,
+    why: null, // 068 Task 5
     ...over,
   };
 }
@@ -39,6 +40,36 @@ const show = (c: Card, variant: "board" | "header" = "board") => {
 };
 
 describe("TaskCard", () => {
+  // 068 Task 5: why a composed task waits. Ways it can fail: no reason on a
+  // waiting card; the evidence shown without asking or rendered as HTML; a
+  // "Why stuck" control on a card with no reason.
+  it("shows why it waits, with its evidence behind Why stuck", async () => {
+    const { container } = show(
+      card({
+        state: "idle",
+        dot: "neutral",
+        why: {
+          kind: "waits",
+          who: "reviewer",
+          label: "⏳ Waits: reviewer",
+          evidence: ["review agent t_2 (codex) is running, started 2026-11-10T09:00:00+00:00", "<b>x</b>"],
+        },
+      }),
+    );
+    expect(screen.getByText("⏳ Waits: reviewer")).toBeInTheDocument();
+    const why = screen.getByText("Why stuck");
+    expect(screen.getByText(/review agent t_2/)).not.toBeVisible();
+    await userEvent.click(why);
+    expect(screen.getByText(/review agent t_2/)).toBeVisible();
+    expect(screen.getByText("<b>x</b>")).toBeInTheDocument();
+    expect(container.querySelector(".card-why b")).toBeNull();
+  });
+
+  it("shows no Why stuck without a reason", () => {
+    show(card());
+    expect(screen.queryByText("Why stuck")).toBeNull();
+  });
+
   it("tints only Needs you and Done", () => {
     const { unmount } = show(card({ state: "needs_you", dot: "attention" }));
     expect(screen.getByRole("article", { name: /Add login/ })).toHaveAttribute("data-tint", "attention");

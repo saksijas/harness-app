@@ -37,8 +37,8 @@ selection (every src `.py` change also selects the smoke set, here
    (`mentions:README.md`); `docs/notes.md` selects no tests.
 7. `escalation` / `nested-conftest`: an escalation file runs the touched
    tier anyway. `tests/conftest.py` (with a src change beside it) exits 3,
-   prints `escalated: switchboard/tests/conftest.py: the full suite runs on
-   CI` and selects nothing; so does a conftest in a subdirectory
+   prints `escalated: switchboard/tests/conftest.py: run `uv run sb-test
+   full`` and selects nothing; so does a conftest in a subdirectory
    (`tests/fakes/conftest.py`).
 8. `deleted`: a deleted source file crashes the map, or a deleted test file
    is selected. On a branch deleting `flow/legacy.py` and
@@ -381,7 +381,7 @@ def test_selection_on_a_frozen_tree(tmp_path: Path, monkeypatch) -> None:
     assert esc["exit"] == 3
     assert selected(esc) == set()
     assert (
-        "escalated: switchboard/tests/conftest.py: the full suite runs on CI"
+        "escalated: switchboard/tests/conftest.py: run `uv run sb-test full`"
         in esc["lines"]
     )
     assert selected(results["deleted"]) == {"tests/test_legacy.py", smoke}
@@ -469,7 +469,7 @@ def test_a_real_run_on_the_frozen_tree(tmp_path: Path, capfd, monkeypatch) -> No
 
     code, out = run("--changed", f"{SB}/pyproject.toml", f"{SB}/tests/test_env.py")
     assert code == 3, out
-    assert out.strip() == (f"escalated: {SB}/pyproject.toml: the full suite runs on CI")
+    assert out.strip() == (f"escalated: {SB}/pyproject.toml: run `uv run sb-test full`")
 
 
 def test_selection_on_the_checkout_is_sane() -> None:
@@ -580,3 +580,143 @@ def test_dynamic_import_sites_are_mapped() -> None:
         edge = edges[site]
         assert targets <= set(edge.targets) | {edge.source}, (site, targets)
     assert set(edges) <= set(calls) | set(named), "a stale DYNAMIC_EDGES entry"
+
+
+# --- 035: the fan-out cap, `full` and the duration order --------------------------
+
+
+def test_high_fanout_modules_select_their_key_suites(tmp_path: Path, monkeypatch):
+    """A change to a shared module selected 270-340 files (every importer,
+    through the world harnesses). A module named in KEY_SUITES selects its key
+    suites (and smoke) instead; any other module with more than FANOUT_CAP
+    importing tests selects only the tests importing it directly; both print
+    a `capped:` note. Package data named in KEY_SUITES (the persona seed)
+    selects its key suites too. Below the cap nothing changes."""
+    tree = tmp_path / "tree"
+    build_tree(tree)
+    monkeypatch.setattr(testsel, "FANOUT_CAP", 2)
+    monkeypatch.setattr(
+        testsel,
+        "KEY_SUITES",
+        {
+            "switchboard/core/clock.py": ("tests/test_clock.py",),
+            "switchboard/flow/prompts/plan-v1.md": ("tests/test_prompt*.py",),
+        },
+    )
+    smoke = "tests/e2e/test_m4b_harness_smoke.py"
+    named = dry_run(tree, "--changed", f"{SB}/src/switchboard/core/clock.py")
+    assert selected(named) == {"tests/test_clock.py", smoke}
+    assert "tests/test_clock.py: key-suite:switchboard.core.clock" in named["lines"]
+    assert any(
+        line.startswith("capped: switchboard.core.clock (2 importing test files)")
+        for line in named["lines"]
+    ), named
+    # flow/steps.py: test_steps directly, test_b_world and smoke through the
+    # harnesses (3 > 2): only the direct importer, and smoke
+    wide = dry_run(tree, "--changed", f"{SB}/src/switchboard/flow/steps.py")
+    assert selected(wide) == {"tests/test_steps.py", smoke}
+    assert "tests/test_steps.py: direct:switchboard.flow.steps" in wide["lines"]
+    assert any(
+        line.startswith("capped: switchboard.flow.steps") for line in wide["lines"]
+    )
+    data = dry_run(tree, "--changed", f"{SB}/src/switchboard/flow/prompts/plan-v1.md")
+    assert selected(data) == {"tests/test_prompting.py"}
+    narrow = dry_run(tree, "--changed", f"{SB}/src/switchboard/core/store.py")
+    assert selected(narrow) == {"tests/test_store.py", smoke}
+    assert not any(line.startswith("capped:") for line in narrow["lines"])
+
+
+def test_key_suites_on_the_checkout() -> None:
+    """Every KEY_SUITES entry names a real src file and globs that match real
+    test files; a change to core/runs.py, core/service.py, config.py or the
+    persona seed now selects at most 80 files (it was 270-340)."""
+    for key, globs in testsel.KEY_SUITES.items():
+        assert (PROJECT / "src" / key).exists(), key
+        for pattern in globs:
+            assert list(PROJECT.glob(pattern)), (key, pattern)
+    for key in (
+        "switchboard/core/runs.py",
+        "switchboard/core/service.py",
+        "switchboard/config.py",
+        "switchboard/core/persona_seed.py",
+        "switchboard/personas_seed.yaml",
+    ):
+        assert key in testsel.KEY_SUITES, key
+        result = dry_run(ROOT, "--changed", f"{SB}/src/{key}")
+        assert result["exit"] == 0, result
+        assert 0 < len(selected(result)) <= 80, (key, len(selected(result)))
+    runs = selected(dry_run(ROOT, "--changed", f"{SB}/src/switchboard/core/runs.py"))
+    assert {"tests/test_runs.py", "tests/test_heartbeat.py"} <= runs
+
+
+def test_durations_order_the_collection(tmp_path: Path) -> None:
+    """`-p switchboard.devtools.testorder` runs the files with the longest
+    recorded time first (tests/durations.json), keeping each file's own test
+    order; a file with no record counts as the median."""
+    tree = tmp_path / "tree"
+    build_tree(tree)
+    tests = tree / SB / "tests"
+    (tests / "test_two.py").write_text(
+        "def test_a():\n    pass\n\n\ndef test_b():\n    pass\n"
+    )
+    (tests / "durations.json").write_text(
+        json.dumps({"tests/test_two.py": 50.0, "tests/test_docs.py": 9.0,
+                    "tests/test_ci.py": 0.1, "tests/test_prompting.py": 1.0})
+    )  # fmt: skip
+
+    def order(*plugin: str) -> list[str]:
+        out = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q",
+             "-p", "no:cacheprovider", *plugin,
+             "tests/test_ci.py", "tests/test_two.py", "tests/test_docs.py",
+             "tests/test_prompting.py", "tests/test_gone.py"],
+            cwd=tree / SB, capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        assert out.returncode == 0, out.stdout + out.stderr
+        return [line for line in out.stdout.splitlines() if "::" in line]
+
+    assert order()[0].startswith("tests/test_ci.py")
+    assert order("-p", "switchboard.devtools.testorder") == [
+        "tests/test_two.py::test_a",
+        "tests/test_two.py::test_b",
+        "tests/test_docs.py::test_doc",
+        "tests/test_gone.py::test_gone",  # no record: the median, 5.0
+        "tests/test_prompting.py::test_name",
+        "tests/test_ci.py::test_ci",
+    ]
+
+
+def test_full_runs_everything_in_parallel(tmp_path: Path, capfd) -> None:
+    """`sb-test full` runs every test with xdist (`-n`, `--dist load`, two
+    tests per hand-out, longest files first, a hang net), then ruff, and
+    prints one summary line; `--record-durations` writes tests/durations.json
+    from the run's junit (per-file seconds)."""
+    tree = tmp_path / "tree"
+    build_tree(tree)
+    for rel in TREE:  # the tests importing the mini package (not importable)
+        if rel.startswith(f"{SB}/tests/") and "switchboard." in TREE[rel]:
+            (tree / rel).unlink()
+    for rel in ("tests/e2e/test_b_world.py", "tests/e2e/test_m4b_harness_smoke.py"):
+        (tree / SB / rel).unlink()
+    code = testsel.main(
+        ["full", "--root", str(tree), "--workers", "2", "--record-durations"]
+    )
+    out = capfd.readouterr()
+    text = out.out + out.err
+    assert code == 0, text
+    assert re.search(
+        r"-m pytest -q -p no:cacheprovider -n 2 --dist load --maxschedchunk 2 "
+        r"-p switchboard\.devtools\.testorder --timeout \d+ --junitxml ",
+        text,
+    ), text
+    assert "-m ruff check ." in text
+    assert re.search(r"^full: pytest 0, ruff 0, workers 2, \d+s$", text, re.M), text
+    recorded = json.loads((tree / SB / "tests" / "durations.json").read_text())
+    assert {"tests/test_docs.py", "tests/test_ci.py"} <= set(recorded)
+    assert all(isinstance(v, float) for v in recorded.values())
+
+    (tree / SB / "tests" / "test_red.py").write_text("def test_red():\n    assert 0\n")
+    code = testsel.main(["full", "--root", str(tree), "--workers", "2"])
+    text = capfd.readouterr().out
+    assert code == 1, text
+    assert re.search(r"^full: pytest 1, ruff 0, workers 2, ", text, re.M), text

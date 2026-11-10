@@ -3584,6 +3584,20 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** CardWhyOut */
+        CardWhyOut: {
+            /** Evidence */
+            evidence: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "waits" | "needs_you" | "loop";
+            /** Label */
+            label: string;
+            /** Who */
+            who: string | null;
+        };
         /** ChatBody */
         ChatBody: {
             /**
@@ -7404,6 +7418,7 @@ export interface components {
             unread: boolean;
             /** Waiting Until */
             waiting_until?: string | null;
+            why?: components["schemas"]["CardWhyOut"] | null;
         };
         /** TaskDetailOut */
         TaskDetailOut: {

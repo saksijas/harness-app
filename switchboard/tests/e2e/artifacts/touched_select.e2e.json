@@ -59,7 +59,7 @@
   "escalation": {
     "exit": 3,
     "lines": [
-      "escalated: switchboard/tests/conftest.py: the full suite runs on CI"
+      "escalated: switchboard/tests/conftest.py: run `uv run sb-test full`"
     ]
   },
   "fake-by-path": {
@@ -74,8 +74,9 @@
   "from-pkg-import-mod": {
     "exit": 0,
     "lines": [
+      "capped: switchboard.core.store (1 importing test files): its 1 key suites; run `uv run sb-test full` for the rest",
       "tests/e2e/test_m4b_harness_smoke.py: smoke",
-      "tests/test_store.py: imports:switchboard.core.store",
+      "tests/test_store.py: key-suite:switchboard.core.store",
       "selected: 2 test files",
       "web: none",
       "escalated: no"
@@ -94,7 +95,7 @@
   "nested-conftest": {
     "exit": 3,
     "lines": [
-      "escalated: switchboard/tests/fakes/conftest.py: the full suite runs on CI"
+      "escalated: switchboard/tests/fakes/conftest.py: run `uv run sb-test full`"
     ]
   },
   "no-base": {

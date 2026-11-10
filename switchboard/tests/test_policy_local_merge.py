@@ -51,6 +51,12 @@ LOCAL = (
     " \"sizerFormula\\.(create|upsert|update)|formulaPins\" $m -- packages | head",
     "git log --oneline | grep -E 'create|ready|push' | head",
     "git commit -qm 'docs: push scan note, ready for review'; git log -1",
+    # commit heredoc: a heredoc fed to `git commit -F -` is the message
+    # (2026-11-10, PR fix-ups agent: a message that said "push" was refused)
+    "git add a.py && git commit -q -F - <<'EOF'\nPR fix-ups push without a plan"
+    " approval\n\nCore creates the PR; the agent never runs git push.\nEOF",
+    "git commit -F - <<EOF\nready to push\nEOF\ngit log -1",
+    "git -C sub commit --file=- <<-'MSG'\n\tcreate the push note\n\tMSG",
 )
 
 PUBLISH = (
@@ -68,6 +74,12 @@ PUBLISH = (
     "bash -c \"git push origin HEAD\" ; echo done",
     "sh -c 'git '\"push\"' origin HEAD'",
     "x=1; GIT_DIR=.git git push origin HEAD | tail",
+    # commit heredoc: only the message body is skipped
+    "git commit -F - <<'EOF'\nmsg\nEOF\ngit push origin HEAD",
+    "git commit -F - <<'EOF'; git push origin HEAD\nmsg\nEOF",
+    "bash <<'EOF'\ngit push origin HEAD\nEOF",
+    "cat <<'EOF' | sh\ngit push origin HEAD\nEOF",
+    "git commit -m x <<'EOF'\ngit push origin HEAD\nEOF",
 )
 
 
