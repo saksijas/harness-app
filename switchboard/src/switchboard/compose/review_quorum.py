@@ -73,7 +73,7 @@ def _retry_of(core: Core, agent: records.Agent) -> tuple[int, str]:
     return int(ev.get("retry") or 0), str(ev.get("origin") or agent.agent_id)
 
 
-def _chain(core: Core, task_id: str, origin: str) -> set[str]:
+def _chain(core: Core, origin: str) -> set[str]:
     rows = core.conn.execute(
         "SELECT subject_id FROM events WHERE subject_type = 'task' AND kind = ?"
         " AND json_extract(data_json, '$.origin') = ?",
@@ -113,9 +113,13 @@ def _clean_round(core: Core, agent: records.Agent, chain: set[str]) -> list[str]
     return [a.agent_id for a in others]
 
 
-async def _close_run(manager: Any, run: Any) -> None:
+async def _close_session(manager: Any, run: Any) -> None:
+    """The failed session closes; the run's `failed` is written with the
+    agent's next state, in one transaction (`_set_run_status_tx`)."""
     await manager.runtimes[run.runtime].close(run.id)
-    manager.core.set_run_status(run.id, "failed", error_kind="crash")
+
+
+async def _crew_stop(manager: Any, run: Any) -> None:
     if manager.crew is not None:  # 052 Task 3: the failure's crew stop
         await manager.crew.stopped(run.id)
 
@@ -134,9 +138,10 @@ async def on_failed(manager: Any, run: Any, error_kind: str, detail: str) -> boo
             return False
         done, origin = _retry_of(core, agent)
         if done < RETRIES:
-            await _close_run(manager, run)
+            await _close_session(manager, run)
             due = core.clock() + RETRY_AFTER
             with core.tx():
+                core._set_run_status_tx(run.id, "failed", error_kind="crash")
                 records.set_agent_state_tx(core, agent.agent_id, "waiting")
                 core._event(
                     "task", agent.agent_id, UNAVAILABLE_EVENT, reason=reason,
@@ -148,21 +153,24 @@ async def on_failed(manager: Any, run: Any, error_kind: str, detail: str) -> boo
                     f'Agent {agent.agent_id} (review) answered "{reason}": Core '
                     f"asks again at {_hhmm(due)} (retry {done + 1} of {RETRIES})",
                 )  # fmt: skip
+            await _crew_stop(manager, run)
             return True
-        chain = _chain(core, agent.task_id, origin)
+        chain = _chain(core, origin)
         clean = _clean_round(core, agent, chain)
         if clean is None:
             assert manager.compose is not None
             return await manager.compose.on_failed(
                 run, error_kind, f'"{reason}" after {RETRIES} retries: {detail}'
             )
-        await _close_run(manager, run)
+        await _close_session(manager, run)
         with core.tx():
+            core._set_run_status_tx(run.id, "failed", error_kind="crash")
             core._event(
                 "task", agent.agent_id, SKIPPED_EVENT, reason=reason,
                 retries=RETRIES, origin=origin, checkout_ref=agent.checkout_ref,
                 clean=clean, task_id=agent.task_id,
             )  # fmt: skip
+        await _crew_stop(manager, run)
         from switchboard.compose import agents as compose_agents
 
         sha = (agent.checkout_ref or "")[:8]
