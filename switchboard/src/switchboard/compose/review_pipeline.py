@@ -235,12 +235,12 @@ async def capture(core: Any, config: Any, agent_id: str) -> None:
 
 
 def latest(core: Any, agent_id: str) -> dict[str, Any] | None:
-    row = core.conn.execute(
-        "SELECT data_json FROM events WHERE subject_type = 'task' AND subject_id = ?"
-        " AND kind = ? ORDER BY id DESC LIMIT 1",
-        (agent_id, TRIAGE_EVENT),
-    ).fetchone()
-    return json.loads(row["data_json"]) if row is not None else None
+    """The agent's last TRIAGE_EVENT, or None (review_docs.latest's way)."""
+    found = None
+    for event in core.events_for("task", agent_id):
+        if event.get("kind") == TRIAGE_EVENT:
+            found = event
+    return found
 
 
 def prompt_part(core: Any, agent: Any) -> str | None:
