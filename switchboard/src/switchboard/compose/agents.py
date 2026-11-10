@@ -604,7 +604,20 @@ class ComposeAgentHandler:
             if gate.bounce is not None:
                 return gate.bounce
         # end 029
+        # 069 Task 3: the loop guard on the verdict Core records now
+        guard = None
+        if name == worker_tools.VERDICT_TOOL:
+            from switchboard.compose import review_guard
+
+            findings = list(body.get("findings") or [])
+            guard = await review_guard.judge(self.manager, core, agent, findings)
+            if guard is not None and guard.declined:
+                body = {**body, "findings": list(guard.kept)}
+                summary = review_guard.summary(body.get("text"), guard)
+        # end 069 Task 3
         with core.tx():
+            if guard is not None:  # 069 Task 3
+                review_guard.record_tx(core, agent, guard)
             if name == worker_tools.VERDICT_TOOL:
                 line = admission_check.review_line(
                     agent.agent_id, body["kind"], gate.admits

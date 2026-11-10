@@ -639,6 +639,7 @@ export function boardCard(over: Partial<Card> = {}): Card {
     primary: { label: "Open", action: "open", href: `/tasks/${id}`, question_id: null, item_key: null },
     menu: [{ label: "Open task", action: "open_task", href: `/tasks/${id}`, question_id: null, item_key: null }],
     step: null, children: [], unread: false, settled_at: null,
+    declines: [], // 069 Task 4
     ...over,
   };
 }

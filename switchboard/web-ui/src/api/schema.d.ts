@@ -2807,6 +2807,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/review-declines/{decline_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen */
+        post: operations["reopen_api_tasks__task_id__review_declines__decline_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/situation": {
         parameters: {
             query?: never;
@@ -3528,6 +3545,21 @@ export interface components {
             role: string;
             /** Task Id */
             task_id: string;
+        };
+        /** CardDeclineOut */
+        CardDeclineOut: {
+            /** Agent Id */
+            agent_id: string;
+            /** Decline Id */
+            decline_id: string;
+            /** Reason */
+            reason: string;
+            /** Severity */
+            severity: string;
+            /** Text */
+            text: string;
+            /** Where */
+            where: string;
         };
         /** CardOut */
         CardOut: {
@@ -6268,6 +6300,11 @@ export interface components {
             /** Task Id */
             task_id: string;
         };
+        /** ReopenOut */
+        ReopenOut: {
+            /** Detail */
+            detail: string;
+        };
         /** ReorderBody */
         ReorderBody: {
             /** Task Ids */
@@ -7383,6 +7420,11 @@ export interface components {
             branch: string | null;
             /** Children */
             children: components["schemas"]["CardChildOut"][];
+            /**
+             * Declines
+             * @default []
+             */
+            declines: components["schemas"]["CardDeclineOut"][];
             /**
              * Dot
              * @enum {string}
@@ -14177,6 +14219,54 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RecoveryOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_api_tasks__task_id__review_declines__decline_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+                decline_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReopenOut"];
+                };
+            };
+            /** @description not a composed task, or no such decline */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description already reopened */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

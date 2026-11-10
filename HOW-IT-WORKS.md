@@ -31,6 +31,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 042 -->[5o. A code graph for builders and planners](#5o-a-code-graph-for-builders-and-planners)<!-- end 042 -->
   - <!-- 015 -->[5q. What a composed agent is held to (the Harness port)](#5q-what-a-composed-agent-is-held-to-the-harness-port)<!-- end 015 -->
   - <!-- CC4 -->[5r. The review pipeline in code](#5r-the-review-pipeline-in-code)<!-- end CC4 -->
+  - <!-- 069 -->[5s. The review loop guard](#5s-the-review-loop-guard)<!-- end 069 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1560,6 +1561,20 @@ Core runs the mechanics of a composed review agent's review instead of leaving t
 - **Not yet:** stack reviews (follow-up CC4b).
 
 <!-- end CC4 -->
+
+<!-- 069 -->
+## 5s. The review loop guard
+
+Spec: `docs/superpowers/specs/2026-11-10-069-review-loop-guard-design.md`. Off by default (`review.loop_guard: true` turns it on).
+
+A re-review often raises late findings on code the reviewer already passed once. When Core records a composed review agent's verdict (after CC4's passes and 029's gate, or CC4's held verdict at idle; a 055 recheck too), `compose/review_guard.py` judges each finding against `git diff -U0 -M F1 H`. F1 is the task's first reviewed head, H this verdict's (055's recheck head, else the agent's checkout).
+
+- **Never declined:** a Critical; security or authorization, data loss or migration, money/pricing/sizing, a failing test/build/typecheck (a word pattern on the text, plain words and path); a finding with no path; a repeat of an earlier kept finding (same path, same line or half its words); one within 10 lines of a changed range; one naming a name a changed line holds (a changed caller).
+- **Declined:** the rest, with the reason "unchanged since your first review at F1". Each decline is a `review_guard.declined` event on the composed task, written in the verdict's transaction with a Core line. The verdict goes on with the kept findings only, and its summary lists them plus "Core declined n finding(s)…". The kind never changes.
+- **Reopen:** the task card lists the open declines. Reopen (`POST /api/tasks/{id}/review-declines/{decline_id}/reopen`) records `review_guard.reopened`, puts the finding in the notebook as the reviewer's summary and wakes the orchestrator to pass it to the builder. An unknown id (404) or a second Reopen (409) writes nothing.
+- **Not yet:** a reopened finding is not a 055 GitHub thread (follow-up 069b).
+
+<!-- end 069 -->
 
 ## 6. Safety: the Rule of Two
 

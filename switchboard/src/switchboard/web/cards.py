@@ -107,6 +107,35 @@ def why_of(core: Core, task_id: str) -> CardWhyOut | None:
 # end 068 Task 5
 
 
+# 069 Task 4: the review loop guard's open declines (compose/review_guard.py)
+class CardDeclineOut(BaseModel):
+    decline_id: str
+    agent_id: str
+    severity: str
+    where: str  # "path:line", "path" or ""
+    text: str  # the reviewer's finding: agent text, rendered as text
+    reason: str  # Core's words
+
+
+def declines_of(core: Core, task_id: str) -> list[CardDeclineOut]:
+    from switchboard.compose import review_guard
+
+    return [
+        CardDeclineOut(
+            decline_id=d["decline_id"],
+            agent_id=d["agent_id"],
+            severity=str(d["finding"].get("severity") or ""),
+            where=review_guard.where(d["finding"]),
+            text=str(d["finding"].get("text") or ""),
+            reason=str(d["reason"]),
+        )
+        for d in review_guard.declines(core, task_id)
+    ]
+
+
+# end 069 Task 4
+
+
 class TaskCardOut(BaseModel):
     """`CardOut` (below). Its schema name is TaskCardOut: approvals_api has a
     CardOut of its own, and two models of one name rename both in the
@@ -132,6 +161,7 @@ class TaskCardOut(BaseModel):
     waiting_until: str | None = None
     # end Pair Task 11
     why: CardWhyOut | None = None  # 068 Task 5
+    declines: list[CardDeclineOut] = []  # 069 Task 4
 
 
 CardOut = TaskCardOut
@@ -503,6 +533,7 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
         ),
         # end Pair Task 11
         why=why_of(rd.core, task.id) if task.id in rd.composed else None,  # 068
+        declines=declines_of(rd.core, task.id) if task.id in rd.composed else [],
     )
 
 

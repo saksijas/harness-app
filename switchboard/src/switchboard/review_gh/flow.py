@@ -118,6 +118,24 @@ def cap(core: Core, config: Config) -> int:
 # --- the verdict ----------------------------------------------------------------
 
 
+# 069 Task 2: the head a review agent's verdict is about (the loop guard's H)
+def _reviewed(last: Round | None, agent: records.Agent) -> str | None:
+    """A pending recheck's head, else the agent's checkout."""
+    if last is not None and last.state == "recheck" and last.recheck_head:
+        return last.recheck_head
+    return agent.checkout_ref
+
+
+def reviewed_head(core: Core, config: Config, agent: records.Agent) -> str | None:
+    """The head `agent`'s verdict reviews, as `_post` posts it."""
+    pr = _pr(core, config, agent.task_id)
+    last = store.latest_round(core.conn, pr.slug, pr.number) if pr else None
+    return _reviewed(last, agent)
+
+
+# end 069 Task 2
+
+
 async def on_verdict(
     core: Core, agent: records.Agent, body: dict[str, Any],
     admits: list[str] | None = None,
@@ -149,11 +167,7 @@ async def _post(
 ) -> str:  # fmt: skip
     conn, slug, number = core.conn, pr.slug, pr.number
     last = store.latest_round(conn, slug, number)
-    sha = (
-        last.recheck_head
-        if last is not None and last.state == "recheck" and last.recheck_head
-        else agent.checkout_ref
-    )
+    sha = _reviewed(last, agent)  # 069 Task 2: shared with reviewed_head
     if not sha or not re.fullmatch(r"[0-9a-f]{40}", sha):
         _line(core, agent.task_id, f"{agent.agent_id} review not posted: no commit")
         return " Not posted on GitHub: Core does not know the reviewed commit."
