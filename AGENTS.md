@@ -25,14 +25,18 @@ file; `SWITCHBOARD_UPDATE_ARTIFACTS=1` rewrites the artifacts after an intended
 change.
 
 <!-- CI touched tier -->
-While developing, run `uv run python -m switchboard.devtools.testsel touched` from
-`switchboard/` (the touched tests plus ruff, plus the web checks when `web-ui/` changed;
-`--dry-run` shows the selection and why). Never run the full suite locally; the full
-suite is `.github/workflows/ci.yml`, which runs only by hand (`gh workflow run ci`), not
-on PRs or main. Exit 3 means the change is escalated (conftest, `m4_harness`, project
-config): report it so the operator can start the full run by hand. E2E
-artifacts are still committed; regenerate the ones your change touches with
-`SWITCHBOARD_UPDATE_ARTIFACTS=1`.
+While developing, run `uv run sb-test touched` from `switchboard/` (the touched tests
+plus ruff, plus the web checks when `web-ui/` changed; `--dry-run` shows the selection
+and why). It runs in parallel from 8 files. A shared module (`core/runs.py`,
+`core/service.py`, `config.py`, ...) is capped to its key suites and the smoke set (the
+run prints `capped:`). The full suite is `uv run sb-test full`: the whole pytest suite in
+parallel (pytest-xdist, one isolated HOME/TMPDIR per worker, longest files first), then
+ruff, in about 10 minutes (035). It is the controller's gate, not a per-task check.
+Exit 3 means the change is escalated (conftest, `m4_harness`, project config): report
+it; the controller runs `sb-test full`. CI (`.github/workflows/ci.yml`) is manual-only
+(`gh workflow run ci`). Flakes are fixed at their cause, never retried, skipped or given
+a larger timeout. E2E artifacts are still committed; regenerate the ones your change
+touches with `SWITCHBOARD_UPDATE_ARTIFACTS=1`.
 <!-- end CI touched tier -->
 
 <!-- builder decisions -->
@@ -42,11 +46,10 @@ Default rule: when a choice can be undone, sits inside the brief and has a
 repo convention or an obvious safest option, make it, record it under
 **Decisions** in your report (and in your notes), and carry on. Do not ask.
 
-- **A suite you cannot run locally** (the Playwright suites, the full suite,
+- **A suite you do not run per task** (the Playwright suites, the full suite,
   `tests/live/`): run the touched tier and list in your report the suites you
-  did not run and why. CI is manual-only (`gh workflow run ci`) and the
-  operator starts it; touched-tier exit 3 (escalated) is a line in your
-  report, not a question.
+  did not run and why. The controller runs `uv run sb-test full` at the gate;
+  touched-tier exit 3 (escalated) is a line in your report, not a question.
 - **Test fallout from a removal the brief asks for:** delete the removed
   feature's own tests and artifacts; port the tests of surviving features to
   the replacement world (`ComposeWorld`, `m4_harness.history_delivered`,
@@ -72,7 +75,7 @@ your recommended option and what you will do if nobody answers.
 - **Run unblocked tasks in parallel:** run every task whose own dependencies have merged at once, each in its own worktree. Overlap milestones when the earlier one's remaining work doesn't touch the same files.
 <!-- CI touched tier -->
 - **Per-agent checks:** the touched tier (includes ruff).
-- **Controller gate:** CI is manual-only (`gh workflow run ci`); the controller does not run the full suite locally and asks the operator to start `ci` when a change escalates.
+- **Controller gate:** `uv run sb-test full` from `switchboard/`, locally, once per wave and when a change escalates (035). CI stays manual-only (`gh workflow run ci`).
 <!-- end CI touched tier -->
 - **Fence shared-file edits** (`# <milestone> Task <n>`) so merges stay mechanical.
 - **Product version:** follow-up 013 builds the same rule into Switchboard itself.
