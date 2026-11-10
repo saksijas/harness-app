@@ -1398,6 +1398,10 @@ Migration 39 adds three tables:
 - `gh_review_seen`: the PR items already read.
 <!-- end 055 -->
 
+<!-- 070 -->
+**Process demands never block** (roadmap 070, [spec](docs/superpowers/specs/2026-11-10-070-process-demands-design.md)). A reviewer finding that only asks to split the PR, or to add spec or documentation gating, counts as passed. Core classifies it (`core/process_demands.py`: phrase rules; a finding that names a defect, or is over 600 characters, never matches). The operator's own comments are never classified. With the conversation off, a `changes` verdict of process demands only is written to the notebook as `review: approve (070: N process demand(s) declined: split, spec)`. With it on, each demand is stored `accepted` with `answer_kind = process` and listed as `process demand, not blocking: …` (no `finding #n` line, no inline comment). When nothing real is left open, the verdict is posted as `approve`. The build and review rules carry the same line as a backup: the builder declines one Core missed with `disagree #n: process demand, never blocks`.
+<!-- end 070 -->
+
 <!-- 057 -->
 ## 5k. What an orchestrator wake costs
 

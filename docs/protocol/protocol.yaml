@@ -8,7 +8,9 @@
 # Spec: docs/superpowers/specs/2026-11-03-054-protocol-loop-design.md
 # direct mode (spec 2026-11-05): the composition rules gain direct mode and
 # the tool descriptions waive_plan and open_task's plan: version 3.
-version: 3
+# 070 (spec 2026-11-10): build and review rules gain "a process demand
+# never blocks": version 4.
+version: 4
 rules:
   - path: switchboard/src/switchboard/personas_seed.yaml
     kind: persona prompt seeds
