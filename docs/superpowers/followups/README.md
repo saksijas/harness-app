@@ -20,7 +20,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030 shipped; CC4 building (held); 068–075 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030 shipped; CC4 built (off by default); 068–075 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -79,7 +79,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (partial work on `cc4/s1`) | building, held | M | 015 (shipped) |
+| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (built fresh from main; `cc4/s1` never existed) | built, off by default (`review.pipeline`) | M | 015 (shipped) |
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | idea | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
@@ -508,7 +508,7 @@ If only one slice is picked up, take **W1 and W3 together**: they change only th
 
 ### CC4 — Review pipeline in code
 
-**Status:** idea. **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/jobs/triage.ts`, `checked-defects.ts`, `second-pass.ts`, `postfilter.ts`, `config/findings.schema.json`, `config/review-checklists/` ([review](../research/reports/2026-10-13-control-center-review.md)).
+**Status:** built for composed review agents, off by default (`review.pipeline`) until 008 judges it ([spec](../specs/2026-11-10-cc4-review-pipeline-design.md), [plan](../plans/2026-11-10-cc4-review-pipeline.md)). **Follow-up CC4b:** the same pipeline for stack review steps (their verdict is an output file, so the second pass needs the output follow-up path). **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/jobs/triage.ts`, `checked-defects.ts`, `second-pass.ts`, `postfilter.ts`, `config/findings.schema.json`, `config/review-checklists/` ([review](../research/reports/2026-10-13-control-center-review.md)).
 
 Move the mechanics of a review out of the prompt and into Core:
 - **Triage in code only:** sort the diff into risk buckets and choose which checklists apply, with no model.

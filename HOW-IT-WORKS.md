@@ -30,6 +30,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 029 -->[5n. A pass that admits a failure is not a pass](#5n-a-pass-that-admits-a-failure-is-not-a-pass)<!-- end 029 -->
   - <!-- 042 -->[5o. A code graph for builders and planners](#5o-a-code-graph-for-builders-and-planners)<!-- end 042 -->
   - <!-- 015 -->[5q. What a composed agent is held to (the Harness port)](#5q-what-a-composed-agent-is-held-to-the-harness-port)<!-- end 015 -->
+  - <!-- CC4 -->[5r. The review pipeline in code](#5r-the-review-pipeline-in-code)<!-- end CC4 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1516,6 +1517,24 @@ Roadmap 015 ports the Harness rules that cut correction rounds and idle turns in
 - **Cut:** queue sequencing (capacity orders the queue) and a pre-submit critic step: the orchestrator already spawns a review agent before `open_pr`, and 055, 029 and 038 cover the rest.
 - **Protocol 2.** `docs/protocol/protocol.yaml` is version 2 and adds `compose/agents.py`, `compose/prompt.py` and `orchestrator/tools.py` as rule files, so crew's proposals to them are judged by the `delivery` eval set.
 <!-- end 015 -->
+
+<!-- CC4 -->
+## 5r. The review pipeline in code
+
+Spec: `docs/superpowers/specs/2026-11-10-cc4-review-pipeline-design.md`. Plan: `docs/superpowers/plans/2026-11-10-cc4-review-pipeline.md`. Off by default (`review.pipeline: true` turns it on) until 008's blind re-runs judge it.
+
+Core runs the mechanics of a composed review agent's review instead of leaving them to its prompt (`compose/review_pipeline.py`, version `cc4.1`, no model call):
+
+- **Triage:** when the review agent's run starts, Core reads the paths its commit changed since the default branch and sorts them into risk buckets (schema, state, security, interface, ui, docs, config, code). Each bucket brings checklist items (`tx`, `identity`, `rename`, …; `tests` and `skipped` always). The first prompt lists them. The `compose.review_triage` event on the agent keeps the buckets and items, never the paths.
+- **Checked list:** the verdict's `checked` reports each item: `checked` (method and result; `defect: true` when the result is a defect) or `not_reached` (a reason). A checked defect becomes a draft finding.
+- **Second pass:** a verdict with draft findings is not recorded yet. The verdict tool's answer, in the same live turn, lists the drafts and asks the reviewer to refute each one, then to call verdict again with the survivors, each with `plain`, `confidence` and `proven`.
+- **Post-filter:** a finding below confidence 0.5 is dropped (kept in the `review_pipeline.result` event, never silently gone), and an unproven Critical is recorded as Important. Core never changes the verdict's kind.
+- **Forced third pass:** no findings while items are unchecked sends the verdict back once more. That answer is recorded as it is.
+- **Finding format:** a finding's `plain` words come first (`<plain> — details: <text>`) in the notebook and on GitHub (055). The kept findings are added to the reviewer's summary.
+- **Never lost, never a wake:** a reviewer whose turn ends on a pending pass has its held verdict recorded (post-filtered) at its idle. The passes are events (`review_pipeline.pass`, `review_pipeline.result`), so a restart keeps them. A pass is the tool's answer, never an orchestrator wake. A 055 recheck (`accept`/`followups`) and a 029 bounce's answer skip the pipeline.
+- **Not yet:** stack reviews (follow-up CC4b).
+
+<!-- end CC4 -->
 
 ## 6. Safety: the Rule of Two
 

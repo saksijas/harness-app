@@ -485,6 +485,11 @@ sandbox:
 #   # "admits" (never a clean approve). Builders' "all tests pass" next to an
 #   # admitted failure too. At most 2 bounces per task; never a wake.
 #   admission_check: true
+#   # CC4: Core's review pipeline for composed reviews: triage into risk
+#   # buckets, a `checked` list per item, a same-session second pass over
+#   # the findings, a post-filter (confidence < 0.5 dropped, an unproven
+#   # Critical recorded as Important) and a forced third pass. Off until judged.
+#   pipeline: false
 # turn_end:
 #   # CC8: a build or plan turn that ends asking permission ("Shall I…?"),
 #   # with options and no choice, or an undone recommendation gets one Core

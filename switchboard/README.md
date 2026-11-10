@@ -423,6 +423,19 @@ review:
 ```
 <!-- end 029 -->
 
+<!-- CC4 -->**The review pipeline in code (off by default).** With it on, Core triages a
+composed review's diff into risk buckets and lists their checklist items in the reviewer's
+prompt. The verdict reports each one in `checked`. Core sends a verdict with findings back
+once, in the same session, to refute them. It drops findings below confidence 0.5, records
+an unproven Critical as Important, and forces a third pass when nothing was found while
+items are unchecked. A finding's plain-words summary comes first. On with:
+
+```yaml
+review:
+  pipeline: true   # default false
+```
+<!-- end CC4 -->
+
 <!-- 042 -->**A code graph for builders and planners.** A repo with `code_graph: true` in
 `repos.yaml` (`add_repo` writes it) gives its Claude builders, planners and composed build
 and read agents graphify's MCP server (`code_graph`: `query_graph`, `get_node`,
