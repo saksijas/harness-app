@@ -1517,9 +1517,14 @@ def _wake_after(w: ComposeWorld, before: int, what: str) -> None:
 
 
 def deny_push(w: ComposeWorld, a: ComposeAgents, agent: str) -> None:
-    """The agent's own `git push`, denied by the real ClaudeRuntime policy."""
+    """The agent's own force push, denied by the real ClaudeRuntime policy.
+    (A plain push of HEAD is Core's to perform under agents_push, #186; a
+    force push stays the agent's publish and is refused.)"""
     before = len(w.events(kind="compose.wake"))
-    assert a.try_push(agent, "git push origin HEAD:refs/heads/sb/$task") == "deny"
+    assert (
+        a.try_push(agent, "git push --force origin HEAD:refs/heads/sb/$task")
+        == "deny"
+    )
     _wake_after(w, before, "the push_denied wake")
 
 
