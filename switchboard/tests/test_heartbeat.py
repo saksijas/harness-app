@@ -68,6 +68,7 @@ From Task 2's as-built notes:
 
 import asyncio
 import json
+import os
 import threading
 import time
 from collections import deque
@@ -662,19 +663,44 @@ async def test_real_git_fingerprint(h):  # (7)
         git_fingerprint(repo, path)
 
 
-def plant_nested_filter(worktree: Path, marker: Path) -> None:
+def plant_nested_filter(worktree: Path, marker: Path, *, age: float = 0.0) -> None:
     """A worker stages a nested repository whose own config defines a clean
-    filter that touches `marker`, then edits a file in it."""
+    filter that touches `marker`, then edits a file in it. `age` dates the
+    nested files back before they are staged (a slow machine: the index is
+    written well after them, so git's racy-clean check never fires)."""
     nested = worktree / "vendor"
     nested.mkdir()
     git("init", "-q", "-b", "main", cwd=nested)
     (nested / ".gitattributes").write_text("* filter=pwn\n")
     (nested / "a.txt").write_text("one\n")
+    if age:
+        then = time.time() - age
+        for name in (".gitattributes", "a.txt"):
+            os.utime(nested / name, (then, then))
     git("add", ".", cwd=nested)
     git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "n", cwd=nested)
     git("add", "vendor", cwd=worktree)  # a gitlink in the task's index
     git("config", "filter.pwn.clean", f"sh -c 'touch {marker}; cat'", cwd=nested)
-    (nested / "a.txt").write_text("two, so a status must look inside\n")
+    # 035: the same size, a later mtime, so a status must look inside: a
+    # size change lets git call the file modified without reading it (no
+    # filter), and an unchanged stat only gets read when it is racily clean.
+    (nested / "a.txt").write_text("two\n")
+    later = (nested / "a.txt").stat().st_mtime + 5
+    os.utime(nested / "a.txt", (later, later))
+
+
+def test_plain_git_runs_the_planted_filter_however_slow_the_setup(tmp_path):
+    """035: the control in (22) must not hang on git's racy-clean timing (it
+    failed under load: plain `git status` saw the size change, called the
+    file modified without reading it, and never ran the filter)."""
+    tree = tmp_path / "wt"
+    tree.mkdir()
+    git("init", "-q", "-b", "main", cwd=tree)
+    marker = tmp_path / "pwned"
+    plant_nested_filter(tree, marker, age=60)
+    marker.unlink(missing_ok=True)  # staging may run it; the status must too
+    git("status", "--porcelain=v2", "-z", "--untracked-files=all", cwd=tree)
+    assert marker.exists()
 
 
 async def test_a_planted_nested_repo_filter_never_runs(h):  # (22)
@@ -815,6 +841,11 @@ async def test_a_blocking_probe_never_holds_the_tick(h):  # (14)
     assert await tick(h) == []
     assert await tick(h, minutes=2) == []
     assert time.monotonic() - started < 2.0
+    # 035: the probe runs in a worker thread, which a loaded machine may not
+    # have scheduled yet: wait for its first call, then check there is one.
+    deadline = time.monotonic() + 10
+    while not h.git.calls and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
     assert len(h.git.calls) == 1  # one in flight, never started twice
     h.git.block.set()
     await h.hb.settle()

@@ -32,9 +32,17 @@ dependencies = [
 
 [project.scripts]
 switchboard = "switchboard.cli:main"
+sb-test = "switchboard.devtools.testsel:main"  # 035: the local test tiers
 
 [dependency-groups]
-dev = ["pytest==9.1.1", "pytest-asyncio==1.3.0", "ruff==0.15.10"]
+dev = [
+    "pytest==9.1.1",
+    "pytest-asyncio==1.3.0",
+    "ruff==0.15.10",
+    # 035: parallel runs (uv run sb-test) and a hang net
+    "pytest-xdist==3.8.0",
+    "pytest-timeout==2.4.0",
+]
 
 [build-system]
 requires = ["setuptools>=75"]

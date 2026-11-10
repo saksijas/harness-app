@@ -104,6 +104,11 @@ class _Group:
 
 _REAPING: set[asyncio.Future[None]] = set()  # strong refs while a reap runs
 
+# 035: what `run_cmd` bounds the command with. Tests replace it to count the
+# timeout from the moment their fake CLI is ready, not from a launch that a
+# loaded machine delays.
+_wait_for = asyncio.wait_for
+
 
 async def _stop(proc: asyncio.subprocess.Process) -> None:
     # start_new_session: pid == pgid, so grandchildren holding the pipes stop
@@ -155,7 +160,7 @@ async def run_cmd(
     except OSError as exc:
         return CmdResult(127, "", str(exc))
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+        out, err = await _wait_for(proc.communicate(), timeout)
     except TimeoutError:
         await _reap(proc)
         return CmdResult(124, "", "", timed_out=True)

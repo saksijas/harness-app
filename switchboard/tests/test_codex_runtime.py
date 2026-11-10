@@ -823,7 +823,14 @@ async def test_interrupt_before_the_turn_id_is_known_is_sent_once_it_arrives(
     }
     fake, rt, cb, spec = make(tmp_path, script)
     starting = asyncio.create_task(rt.start(spec, "one"))
-    await asyncio.sleep(0.2)  # turn/start is in flight: turn_id unknown
+    # turn/start is in flight (the fake answers it 0.4 s later): turn_id
+    # unknown. 035: wait until the fake has it, not a fixed 0.2 s, which a
+    # loaded machine overran before the session existed (KeyError).
+    for _ in range(1000):
+        if fake.received("turn/start"):
+            break
+        await asyncio.sleep(0.01)
+    assert fake.received("turn/start") and not starting.done()
     await rt.interrupt("r1")
     await starting
     await settle(cb, "finished")

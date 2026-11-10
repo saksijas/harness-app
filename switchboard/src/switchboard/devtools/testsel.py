@@ -1,9 +1,12 @@
-"""The touched-test tier for development, and the CI shard split.
+"""The local test tiers (`uv run sb-test`), and the CI shard split.
 
-`python -m switchboard.devtools.testsel touched` picks the tests a branch
-affects, runs them, then ruff, then the web checks the change needs. The full
-suite is CI's job (.github/workflows/ci.yml, started by hand with `gh workflow
-run ci`); this tier never falls back to it.
+`uv run sb-test touched` (also `python -m switchboard.devtools.testsel
+touched`) picks the tests a branch affects, runs them, then ruff, then the web
+checks the change needs. `uv run sb-test full` runs the whole suite in
+parallel (035): pytest-xdist with one worker per core (`-n auto`), each worker
+in its own world (tests/conftest.py: HOME, TMPDIR and the XDG dirs), the
+longest files first (`switchboard.devtools.testorder`, tests/durations.json),
+then ruff. CI (.github/workflows/ci.yml) is off; the full tier is the gate.
 
 The changed set is the union of the branch's commits since its merge-base with
 `--base` (default `main`, else `origin/main`; renames give both paths), the
@@ -23,11 +26,20 @@ Rules, for a changed path (each selected test carries its reasons):
    import records every parent package too, so a package `__init__` reaches
    the importers of anything under it), the importers of the modules that load
    it dynamically (`DYNAMIC_EDGES`), and the world smoke set. A deleted module
-   still selects its importers.
+   still selects its importers. The fan-out cap (035) applies first.
+3a. The fan-out cap (035). A shared module reaches most of the suite through
+   the world harnesses (core/runs.py 306 files, config.py 364), so its
+   importers are not the touched tier. A module named in `KEY_SUITES` selects
+   its key suites (`key-suite:<module>`) and the smoke set instead. Any other
+   module with more than `FANOUT_CAP` importing tests selects only the tests
+   importing it directly (`direct:<module>`) and the smoke set. Both print a
+   `capped:` note; `sb-test full` runs the rest, at the gate. Name a module in
+   `KEY_SUITES` when its direct importers are still too many (config.py: 136).
 4. Package data under `src/switchboard/` (prompts, templates, JSON) selects the
    tests naming its basename or stem, and the importers of the src modules
    naming them (a one-word stem such as `base` only counts as the basename);
-   when both find nothing, the importers of the containing package.
+   when both find nothing, the importers of the containing package. Package
+   data named in `KEY_SUITES` (the persona seed) selects its key suites.
 5. Any other file (docs, workflows, golden files) selects the tests that name
    its basename (`mentions:<name>`), and nothing else; under `tests/`, also
    the users of a helper that names it.
@@ -36,8 +48,11 @@ Rules, for a changed path (each selected test carries its reasons):
    helpers, a Playwright config, or a `tests/` module its server imports give
    that config's Playwright run after one build. `web-ui/src/` alone never
    selects Playwright: CI (started by hand) runs it.
-7. `ESCALATE` files (and any `tests/**/conftest.py`) run nothing: exit 3, the
-   full suite runs on CI (started by hand).
+7. `ESCALATE` files (and any `tests/**/conftest.py`) run nothing: exit 3, run
+   `uv run sb-test full`.
+
+The touched tier runs pytest in parallel too once it has `PARALLEL_MIN` files
+(fewer start faster in one process).
 
 Exit codes: 0 passed, the first failing step's code, 2 for a usage or base
 error, 3 when escalated.
@@ -48,6 +63,7 @@ from __future__ import annotations
 import argparse
 import ast
 import fnmatch
+import json
 import os
 import re
 import subprocess
@@ -82,6 +98,72 @@ SMOKE = tuple(
     for name in ("m4b", "m4r", "m4s", "m5")
     # end 031 Task 14
 )
+
+# 035: the fan-out cap (rule 3a). Keys are paths under src/ (as in
+# DYNAMIC_EDGES); values are globs under switchboard/. Each module's own
+# tests, its neighbours, and the tests that pin what it decides.
+FANOUT_CAP = 60
+KEY_SUITES: dict[str, tuple[str, ...]] = {
+    "switchboard/core/runs.py": (
+        "tests/test_runs*.py",
+        "tests/test_run_*.py",
+        "tests/test_recovery*.py",
+        "tests/test_resume_stopped.py",
+        "tests/test_restart_idle.py",
+        "tests/test_retry_other_account.py",
+        "tests/test_start_*.py",
+        "tests/test_stop_by.py",
+        "tests/test_heartbeat.py",
+        "tests/test_manual_stall.py",
+        "tests/test_stall_policy.py",
+        "tests/test_queue_fairness.py",
+        "tests/test_capacity.py",
+        "tests/test_question_routing.py",
+        "tests/test_approvals.py",
+        "tests/test_interrupts.py",
+        "tests/test_budget_caps.py",
+        "tests/test_crew_runs.py",
+    ),
+    "switchboard/core/service.py": (
+        "tests/test_service_*.py",
+        "tests/test_store.py",
+        "tests/test_migrations.py",
+        "tests/test_api.py",
+        "tests/test_question_routing.py",
+        "tests/test_approvals.py",
+        "tests/test_attention_store.py",
+        "tests/test_workflow_records.py",
+    ),
+    "switchboard/core/store.py": (
+        "tests/test_store.py",
+        "tests/test_migration*.py",
+    ),
+    "switchboard/config.py": (
+        "tests/test_config.py",
+        "tests/test_*_config.py",
+        "tests/test_repo_registry*.py",
+        "tests/test_cli.py",
+        "tests/test_app.py",
+        "tests/test_doctor.py",
+    ),
+    "switchboard/core/persona_seed.py": (
+        "tests/test_persona*.py",
+        "tests/test_doctor_personas.py",
+        "tests/test_api_personas.py",
+        "tests/test_cli_personas.py",
+        "tests/test_orchestrator_persona_tools.py",
+    ),
+    "switchboard/personas_seed.yaml": (
+        "tests/test_persona*.py",
+        "tests/test_doctor_personas.py",
+        "tests/test_api_personas.py",
+        "tests/test_cli_personas.py",
+        "tests/test_orchestrator_persona_tools.py",
+    ),
+}
+PARALLEL_MIN = 8  # touched: from this many files, pytest runs under xdist
+HANG_SECONDS = 900  # pytest-timeout per test: a hang net, never a budget
+FULL_HINT = "run `uv run sb-test full`"
 
 # `from tests.e2e import x`-style names in strings (`python -m tests.e2e.x`,
 # `monkeypatch.setattr("switchboard.a.b.attr", ...)`) count as imports.
@@ -333,6 +415,10 @@ class ImportMap:
     def tests(self) -> list[str]:
         return sorted(rel for rel in self.source if is_test_file(rel))
 
+    def direct_users(self, module: str) -> set[str]:
+        """The tests importing `module` themselves (not through a helper)."""
+        return {rel for rel in self.tests if module in self.own[rel]}
+
     def users(self, module: str) -> set[str]:
         """The tests whose transitive imports reach `module` (a package is
         reached through any module under it: imports record their parents)."""
@@ -480,6 +566,31 @@ def _containing_package(root: Path, rel: str) -> str:
     return ".".join(directory.parts)
 
 
+def _key_suites(project: Path, key: str) -> set[str]:
+    return {
+        p.relative_to(project).as_posix()
+        for pattern in KEY_SUITES[key]
+        for p in project.glob(pattern)
+        if is_test_file(p.name)
+    }
+
+
+def _importers(
+    module: str, sel: Selection, imap: ImportMap, reason: str = "imports"
+) -> None:
+    """The tests importing `module`, under the fan-out cap (rule 3a)."""
+    users = imap.users(module)
+    if len(users) <= FANOUT_CAP:
+        sel.add(users, f"{reason}:{module}")
+        return
+    direct = imap.direct_users(module)
+    sel.add(direct, f"direct:{module}")
+    sel.notes.append(
+        f"capped: {module} ({len(users)} importing test files): the "
+        f"{len(direct)} importing it directly; {FULL_HINT} for the rest"
+    )
+
+
 def select(changed: set[str], root: Path) -> Selection:
     sel = Selection()
     sel.escalated = sorted(p for p in changed if escalates(p))
@@ -508,16 +619,28 @@ def select(changed: set[str], root: Path) -> Selection:
             found = _mentions((name,), True, root, imap, sel.web)
             sel.add(found - {rel}, f"mentions:{name}")
         elif path.startswith(SRC) and path.endswith(".py"):
-            module = module_name(path[len(f"{SB}/src/") :])
+            key = path[len(f"{SB}/src/") :]
+            module = module_name(key)
             package = name == "__init__.py"
-            sel.add(imap.users(module), f"imports:{module}")
+            if key in KEY_SUITES:
+                suites = _key_suites(project, key)
+                sel.add(suites, f"key-suite:{module}")
+                sel.notes.append(
+                    f"capped: {module} ({len(imap.users(module))} importing test "
+                    f"files): its {len(suites)} key suites; {FULL_HINT} for the rest"
+                )
+            else:
+                _importers(module, sel, imap)
             for edge in DYNAMIC_EDGES:
                 if any(
                     t == module or (package and t.startswith(module + "."))
                     for t in edge.targets
                 ):
-                    sel.add(imap.users(edge.source), f"dynamic:{edge.source}")
+                    _importers(edge.source, sel, imap, "dynamic")
             sel.add(smoke, "smoke")
+        elif path.startswith(SRC) and path[len(f"{SB}/src/") :] in KEY_SUITES:
+            key = path[len(f"{SB}/src/") :]
+            sel.add(_key_suites(project, key), f"key-suite:{name}")
         elif path.startswith(SRC):
             if src_texts is None:
                 src_texts = _src_texts(root)
@@ -552,12 +675,12 @@ def _say(text: str) -> None:
 
 
 def _escalation_line(sel: Selection) -> str:
-    return f"escalated: {', '.join(sel.escalated)}: the full suite runs on CI"
+    return f"escalated: {', '.join(sel.escalated)}: {FULL_HINT}"
 
 
 def print_selection(sel: Selection) -> None:
     for note in sel.notes:
-        print(note, file=sys.stderr)
+        print(note, file=sys.stderr, flush=True)
     for rel in sorted(sel.files):
         _say(f"{rel}: {', '.join(sorted(sel.files[rel]))}")
     _say(f"selected: {len(sel.files)} test files")
@@ -597,7 +720,18 @@ def run_web(plan: WebPlan, web: Path) -> int:
     return rc
 
 
-def touched(sel: Selection, root: Path, no_web: bool) -> int:
+def parallel_args(workers: str) -> list[str]:
+    """xdist, two tests per hand-out, longest files first (testorder). `0`
+    runs in one process."""
+    if workers == "0":
+        return []
+    return [
+        *("-n", workers, "--dist", "load", "--maxschedchunk", "2"),
+        *("-p", "switchboard.devtools.testorder"),
+    ]
+
+
+def touched(sel: Selection, root: Path, no_web: bool, workers: str = "auto") -> int:
     started = time.monotonic()
     project = root / SB
     web = root / WEB
@@ -612,7 +746,10 @@ def touched(sel: Selection, root: Path, no_web: bool) -> int:
     files = sorted(sel.files)
     if files:
         _say(f"touched: {len(files)} test files")
-        pytest_rc = _run([sys.executable, "-m", "pytest", "-q", *files], project)
+        parallel = parallel_args(workers) if len(files) >= PARALLEL_MIN else []
+        pytest_rc = _run(
+            [sys.executable, "-m", "pytest", "-q", *parallel, *files], project
+        )
         if pytest_rc == 5:  # every selected test deselected (e.g. `live` only)
             _say("pytest collected no tests (exit 5): counted as passed")
             pytest_rc = 0
@@ -632,6 +769,52 @@ def touched(sel: Selection, root: Path, no_web: bool) -> int:
         f"web {web_text}, {secs:.0f}s"
     )
     return next((rc for rc in (pytest_rc, ruff_rc, web_rc) if rc), 0)
+
+
+# --- the full tier (035) -----------------------------------------------------
+
+
+def record_durations(junit: Path, out: Path) -> int:
+    """Seconds per test file from a junit report, written to `out` (sorted
+    keys, one decimal). Returns the number of files."""
+    import xml.etree.ElementTree as ET
+
+    totals: dict[str, float] = {}
+    for case in ET.parse(junit).getroot().iter("testcase"):
+        classname = case.get("classname") or ""
+        parts = classname.split(".")
+        # `tests.e2e.test_x` or `tests.test_x.TestClass`
+        while parts and not parts[-1].startswith("test_") and len(parts) > 1:
+            parts.pop()
+        rel = "/".join(parts) + ".py"
+        totals[rel] = totals.get(rel, 0.0) + float(case.get("time") or 0)
+    data = {k: round(v, 1) for k, v in sorted(totals.items())}
+    out.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    return len(data)
+
+
+def full(root: Path, workers: str, record: bool, extra: list[str]) -> int:
+    started = time.monotonic()
+    project = root / SB
+    report = project / ".sb-test"
+    report.mkdir(exist_ok=True)
+    junit = report / "junit.xml"
+    pytest_rc = _run(
+        [
+            *(sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"),
+            *parallel_args(workers),
+            *("--timeout", str(HANG_SECONDS), "--junitxml", str(junit)),
+            *extra,
+        ],
+        project,
+    )
+    if record and junit.exists():
+        n = record_durations(junit, project / "tests" / "durations.json")
+        _say(f"durations: {n} files written to tests/durations.json")
+    ruff_rc = _run([sys.executable, "-m", "ruff", "check", "."], project)
+    secs = time.monotonic() - started
+    _say(f"full: pytest {pytest_rc}, ruff {ruff_rc}, workers {workers}, {secs:.0f}s")
+    return pytest_rc or ruff_rc
 
 
 # --- CI shards ---------------------------------------------------------------
@@ -706,8 +889,8 @@ def _relative(path: str, root: Path) -> str:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="python -m switchboard.devtools.testsel",
-        description="The touched-test tier (development) and the CI shard split.",
+        prog="sb-test",
+        description="The local test tiers (touched, full) and the CI shard split.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
     t = sub.add_parser(
@@ -720,6 +903,20 @@ def _parser() -> argparse.ArgumentParser:
     t.add_argument("--changed", nargs="+", metavar="F", help="use these paths, not git")
     t.add_argument("--dry-run", action="store_true", help="print the selection only")
     t.add_argument("--no-web", action="store_true", help="skip the web plan")
+    t.add_argument(
+        "--workers", default="auto", help="xdist workers (default auto; 0: serial)"
+    )
+    f = sub.add_parser("full", help="run the whole suite in parallel, then ruff")
+    f.add_argument("--root", type=Path, help="the git root (default: this checkout's)")
+    f.add_argument(
+        "--workers", default="auto", help="xdist workers (default auto; 0: serial)"
+    )
+    f.add_argument(
+        "--record-durations",
+        action="store_true",
+        help="write tests/durations.json from this run (the longest-first order)",
+    )
+    f.add_argument("pytest_args", nargs="*", help="passed to pytest (after --)")
     s = sub.add_parser("shard", help="print one CI shard's test files")
     s.add_argument("--root", type=Path, help="the git root (default: this checkout's)")
     s.add_argument("--index", type=int, required=True, help="1-based shard index")
@@ -736,6 +933,8 @@ def main(argv: list[str] | None = None) -> int:
         root = args.root or _default_root()
         if not (root / SB).is_dir():
             raise UsageError(f"no {SB}/ project under {root}")
+        if args.command == "full":
+            return full(root, args.workers, args.record_durations, args.pytest_args)
         if args.command == "shard":
             if not 1 <= args.index <= args.total:
                 raise UsageError(f"--index must be 1..{args.total}")
@@ -756,7 +955,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print_selection(sel)
         return 0
-    return touched(sel, root, args.no_web)
+    return touched(sel, root, args.no_web, args.workers)
 
 
 if __name__ == "__main__":
