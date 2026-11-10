@@ -964,7 +964,18 @@ const COMPOSE_CONFIRM: Record<string, string> = {
 
 const COMPOSE_TEXT_MAX = 2000; // compose/questions.py COMMENT_MAX
 
-function composeLabel(action: string): string {
+function composeLabel(action: string, body?: Body): string {
+  // 068 Task 4: the budget's own words (channels/render.py LIMIT_LABELS)
+  if (body && str(body.compose) === "budget") {
+    if (action === "stop") return "Drop";
+    if (action === "extend") {
+      const extend = body.extend;
+      const percent =
+        extend && typeof extend === "object" && !Array.isArray(extend) ? num((extend as Body).percent) : undefined;
+      return `Raise cap +${percent ?? 50}%`;
+    }
+  }
+  // end 068 Task 4
   return COMPOSE_LABELS[action] ?? sentenceCase(action); // compose limit questions fix
 }
 
@@ -1010,7 +1021,7 @@ function composeSummary(question: Question): string {
       return `${Title} ${used} orchestrator turns. Extend the turn limit or stop the task?`;
     }
     case "budget":
-      return str(body.detail) || `${Title} reached its budget. Extend the budget or stop the task?`;
+      return str(body.detail) || `${Title} reached its budget. Raise the cap or drop the task?`;
     default:
       return "";
   }
@@ -1126,7 +1137,7 @@ function ComposeActions({ body, busy, onSend }: { body: Body; busy: boolean; onS
     const question = COMPOSE_CONFIRM[action];
     if (!question) return onSend({ action });
     void ask
-      .confirm({ title: "Please confirm", consequence: question, confirmLabel: composeLabel(action) })
+      .confirm({ title: "Please confirm", consequence: question, confirmLabel: composeLabel(action, body) })
       .then((ok) => {
         if (ok) onSend({ action });
       });
@@ -1153,7 +1164,7 @@ function ComposeActions({ body, busy, onSend }: { body: Body; busy: boolean; onS
             disabled={busy || (action === "comment" && text.trim() === "")}
             onClick={() => send(action)}
           >
-            {composeLabel(action)}
+            {composeLabel(action, body)}
           </button>
         ))}
       </div>
@@ -1406,7 +1417,7 @@ function chatChoices(question: Question): { choices: ChatChoice[]; complete: boo
       choices: failureActions(body)
         .filter((a) => a !== "comment")
         .map((action) => ({
-          label: composeLabel(action),
+          label: composeLabel(action, body),
           tone: composeTone(action, failureActions(body)),
           answer: { action },
           confirm: COMPOSE_CONFIRM[action],
@@ -1420,7 +1431,7 @@ function chatChoices(question: Question): { choices: ChatChoice[]; complete: boo
     const actions = failureActions(body);
     return {
       choices: actions.map((action) => ({
-        label: composeLabel(action),
+        label: composeLabel(action, body),
         tone: composeTone(action, actions),
         answer: { action },
         confirm: COMPOSE_CONFIRM[action],

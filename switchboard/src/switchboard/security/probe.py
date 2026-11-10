@@ -1909,7 +1909,9 @@ class _RelayBrain:
         self.log = log
         self.sid: str | None = None
 
-    def ephemeral(self, kind: str) -> "_RelayBrain":
+    def ephemeral(
+        self, kind: str, *, model: str | None = None, slim: bool = False
+    ) -> "_RelayBrain":
         return _RelayBrain(self.tools, self.log)
 
     async def open(self, session_id: str | None) -> None:

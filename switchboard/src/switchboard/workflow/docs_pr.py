@@ -56,12 +56,10 @@ from switchboard.core import plan_ready, worktrees
 from switchboard.core.github import GitHubError
 from switchboard.core.models import Task
 from switchboard.core.service import Core
-from switchboard.workflow import exfil_scan, github_pr, gitops, publication
+from switchboard.workflow import exfil_scan, github_pr, gitops, plan_paths, publication
 
 log = logging.getLogger(__name__)
 
-SUPERPOWERS_DIR = "docs/superpowers/specs"
-FALLBACK_DIR = "docs/plans"
 SLUG_MAX = 60
 TITLE_MAX = 200
 OP_EVENT = "task.docs_pr_op"
@@ -234,12 +232,8 @@ def _journal(core: Core, subject: "Subject", **data: Any) -> None:
 
 
 def docs_dir(repo: RepoConfig, base_sha: str) -> str:
-    if repo.plan_docs_dir:
-        return repo.plan_docs_dir
-    code, out, _ = gitops._git_raw(
-        repo, ["cat-file", "-t", f"{gitops._sha(base_sha)}:{SUPERPOWERS_DIR}"]
-    )
-    return SUPERPOWERS_DIR if code == 0 and out.strip() == "tree" else FALLBACK_DIR
+    """The repo's plans folder at `base_sha` (workflow/plan_paths.py)."""
+    return plan_paths.resolve_plan_paths(repo, gitops._sha(base_sha)).plans_dir
 
 
 def make_commit(

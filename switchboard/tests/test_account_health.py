@@ -26,6 +26,7 @@ Failure modes pinned here (written before the code):
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import stat
@@ -36,6 +37,7 @@ from pathlib import Path
 import pytest
 
 from switchboard.config import AccountConfig, Config, Settings
+from switchboard.core import account_health
 from switchboard.core.account_health import (
     AccountProber,
     CmdResult,
@@ -537,23 +539,23 @@ async def test_concurrent_probes_one_hanging_does_not_delay_the_other(tmp_path):
     hung = make_config(
         tmp_path, script(tmp_path / "claude", "import time;time.sleep(30)")
     )
-    p_hung = AccountProber(hung, timeout=3)
-    p_codex, cfg, _ = codex_prober(tmp_path, {}, timeout=3)
-    start = time.monotonic()
-    fast_done = []
+    # 035: by order, not by the clock (it asserted the quick probe took under
+    # 2.5 s, which a loaded machine broke): the quick probe answers while the
+    # hung one is still hanging, so it never waited for it.
+    p_hung = AccountProber(hung, timeout=30)
+    p_codex, cfg, _ = codex_prober(tmp_path, {}, timeout=30)
+    slow = asyncio.create_task(p_hung.probe(acct(hung, "claude-a")))
+    quick = await p_codex.probe(acct(cfg, "codex-a"))
+    assert quick.status == "ok"
+    assert not slow.done()
+    slow.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await slow
 
-    async def fast():
-        r = await p_codex.probe(acct(cfg, "codex-a"))
-        fast_done.append(time.monotonic() - start)
-        return r
 
-    slow, quick = await asyncio.gather(p_hung.probe(acct(hung, "claude-a")), fast())
-    assert slow.status == "error" and quick.status == "ok"
-    assert fast_done[0] < 2.5
-
-
-async def test_run_cmd_kills_the_process_group(tmp_path):
+async def test_run_cmd_kills_the_process_group(tmp_path, timeout_from_ready):
     pidfile = tmp_path / "pid"
+    timeout_from_ready(pidfile)
     s = script(
         tmp_path / "x",
         "import os,subprocess,time\n"
@@ -630,11 +632,14 @@ async def test_run_cmd_missing_binary_and_output_caps(tmp_path):
 
 RELAY_WRAPPER = """\
 import os, signal, subprocess, sys, time
+time.sleep(STARTUP)  # a loaded machine: slow to start
 # Like sudo: the command runs as a process the daemon cannot SIGKILL (here:
-# its own session, so a group SIGKILL misses it); SIGTERM is relayed.
+# its own session, so a group SIGKILL misses it); SIGTERM is relayed. The
+# relay is in place before the child exists; the pidfile says both are ready.
+child = None
+signal.signal(signal.SIGTERM, lambda *_: child and child.send_signal(signal.SIGTERM))
 child = subprocess.Popen([sys.executable, "-c", CHILD], start_new_session=True)
 open(PIDFILE, "w").write(str(child.pid))
-signal.signal(signal.SIGTERM, lambda *_: child.send_signal(signal.SIGTERM))
 while child.poll() is None:
     time.sleep(0.02)
 """
@@ -646,9 +651,33 @@ time.sleep(30)
 """
 
 
-def relay_cli(tmp_path, pidfile) -> Path:
-    body = f"CHILD = {RELAY_CHILD!r}\nPIDFILE = {str(pidfile)!r}\n" + RELAY_WRAPPER
+def relay_cli(tmp_path, pidfile, startup: float = 0.0) -> Path:
+    body = (
+        f"CHILD = {RELAY_CHILD!r}\nPIDFILE = {str(pidfile)!r}\n"
+        f"STARTUP = {startup!r}\n" + RELAY_WRAPPER
+    )
     return script(tmp_path / "worker-cli", body)
+
+
+# 035: a timeout under test counts from the moment the fake CLI is ready (its
+# pidfile is written), not from its launch: under load a Python fake took
+# longer to start than the 0.5-1 s timeouts, so the timeout hit it half set
+# up (no pidfile, or a relay not yet in place) and the test failed. The
+# `timeout=` values are the ones under test, unchanged.
+@pytest.fixture
+def timeout_from_ready(monkeypatch):
+    def install(ready: Path) -> None:
+        real = account_health._wait_for
+
+        async def wait_for(aw, timeout):
+            task = asyncio.ensure_future(aw)
+            while not task.done() and not (ready.exists() and ready.read_text()):
+                await asyncio.sleep(0.01)
+            return await real(task, timeout)
+
+        monkeypatch.setattr(account_health, "_wait_for", wait_for)
+
+    return install
 
 
 def kill_leftover(pidfile) -> None:
@@ -658,11 +687,17 @@ def kill_leftover(pidfile) -> None:
             os.kill(pid, 9)
 
 
-async def test_run_cmd_timeout_stops_a_child_behind_a_sudo_like_relay(tmp_path):
+@pytest.mark.parametrize("startup", [0.0, 1.5])  # 1.5: slower than the timeout
+async def test_run_cmd_timeout_stops_a_child_behind_a_sudo_like_relay(
+    tmp_path, timeout_from_ready, startup
+):
     pidfile = tmp_path / "pid"
+    timeout_from_ready(pidfile)
     try:
         res = await run_cmd(
-            [str(relay_cli(tmp_path, pidfile))], {"PATH": os.environ["PATH"]}, 1.0
+            [str(relay_cli(tmp_path, pidfile, startup))],
+            {"PATH": os.environ["PATH"]},
+            1.0,
         )
         assert res.timed_out and res.code == 124
         assert await wait_gone(int(pidfile.read_text()), 1.0)
@@ -670,9 +705,14 @@ async def test_run_cmd_timeout_stops_a_child_behind_a_sudo_like_relay(tmp_path):
         kill_leftover(pidfile)
 
 
-async def test_server_mode_probe_timeout_stops_the_worker_side_cli(tmp_path):
+@pytest.mark.parametrize("startup", [0.0, 1.5])
+async def test_server_mode_probe_timeout_stops_the_worker_side_cli(
+    tmp_path, timeout_from_ready, startup
+):
     pidfile = tmp_path / "pid"
-    cfg = make_config(tmp_path, **server(tmp_path, relay_cli(tmp_path, pidfile)))
+    timeout_from_ready(pidfile)
+    cli = relay_cli(tmp_path, pidfile, startup)
+    cfg = make_config(tmp_path, **server(tmp_path, cli))
     try:
         r = await AccountProber(cfg, timeout=1.0).probe(acct(cfg, "claude-a"))
         assert r.status == "error" and "timed out" in r.detail

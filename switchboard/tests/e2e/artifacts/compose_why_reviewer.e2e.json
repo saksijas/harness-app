@@ -1,0 +1,19 @@
+[
+  {
+    "free": 1,
+    "step": "reviewer_holds_it",
+    "turns_spent": 0,
+    "why": {
+      "evidence": [
+        "review agent t1 (claude) is running, started 2026-10-05T09:00:05+00:00"
+      ],
+      "kind": "waits",
+      "label": "\u23f3 Waits: reviewer",
+      "who": "reviewer"
+    }
+  },
+  {
+    "step": "after_a_push",
+    "turns_spent": 1
+  }
+]
