@@ -1667,6 +1667,49 @@
         "title": "CardStepOut",
         "type": "object"
       },
+      "CardWhyOut": {
+        "properties": {
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "waits",
+              "needs_you",
+              "loop"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "who": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who"
+          }
+        },
+        "required": [
+          "kind",
+          "who",
+          "label",
+          "evidence"
+        ],
+        "title": "CardWhyOut",
+        "type": "object"
+      },
       "ChatBody": {
         "properties": {
           "attachment_ids": {
@@ -13894,6 +13937,16 @@
               }
             ],
             "title": "Waiting Until"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardWhyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

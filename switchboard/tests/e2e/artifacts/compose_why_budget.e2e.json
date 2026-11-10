@@ -1,0 +1,11 @@
+[
+  {
+    "raised_then_spawned": true,
+    "refused": [
+      "spawn_agent",
+      "message_agent"
+    ],
+    "step": "budget",
+    "why": "\u26a0 Needs your call"
+  }
+]

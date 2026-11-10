@@ -500,11 +500,31 @@ armed, no question open, not paused and not finished, Core raises one interrupt,
 one is already its interrupt. There is no cap on the number of agents. **Budgets:** an
 agent's spend (agent time, tokens, cost) counts against its composed task's budget and
 never raises a question of its own. When the task crosses its budget, Core raises the
-task's one **budget cap** question (Extend by `budget.extend_percent`, or Stop) and
-only notifies: the agents keep running and nothing is refused until you answer. While
-another question of the task is open, it is raised on the first check after that one
-closes.
+task's one **budget cap** question, <!-- 068 Task 4 -->**Raise cap +50%** (by
+`budget.extend_percent`) or **Drop** (the task is cancelled and its agents stopped).
+From the crossing until you raise the cap, new work stops: a `spawn_agent` or
+`message_agent` from a wake that is not yours is refused with "budget reached", and
+Core does not continue an agent itself (the orchestrator is woken instead). The agents
+in flight keep running, and your own message is never refused.<!-- end 068 Task 4 -->
+While another question of the task is open, it is raised on the first check after that
+one closes.
 <!-- end 031 Task 8 -->
+
+<!-- 068 -->
+**Why it waits.** Each composed task's card carries one reason, read from Core's rows
+and never stored (`compose/why.py`): **⚠ Needs your call** (a question of the task is
+open, or it is paused), **⚠ Loop** (3 orchestrator turns since the last progress: a
+push, a new agent, an answered question), or **⏳ Waits: reviewer / CI / a person** (a
+review agent is at work, a timer wait for CI is armed, or its PR waits on GitHub with
+nothing at work). A task whose build agent is at work has none. **Why stuck** on the
+card shows the evidence. **No idle rounds:** when an agent's turn ends (`wait_met`)
+with no push since the last counted turn and only others can move the task, the wake
+costs no turn (`compose.turn_free`); if the orchestrator then acts on the task, it
+counts. **One nudge:** a build agent whose transcript has not grown for 45 minutes
+(its run is running, with no limit wait) gets one message from Core; 45 minutes later
+with still no growth, Core wakes the orchestrator once (`compose.agent_quiet`) with a
+notebook line. It starts again only after the transcript grows.
+<!-- end 068 -->
 
 <!-- 031 Task 9 -->
 **A restart.** When the daemon starts again, Core re-attaches the agents' runs itself
