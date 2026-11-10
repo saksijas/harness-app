@@ -1,6 +1,6 @@
 # Main green (base main da96e3d2)
 
-Status: draft, updated as each group is bisected. The plan lives under
+Status: approved; findings below (bisected). The plan lives under
 `docs/superpowers/specs/`, the folder Core accepts at plan approval (the brief
 named `plans/`).
 
@@ -56,3 +56,27 @@ report that here.
   (`$TMPDIR` there is short: `/tmp/claude-501`).
 - If bisect runs land on a pre-#203 commit, those runs use a different test
   world; I note that wherever it matters.
+
+## Findings (bisected; one commit each)
+
+| Group | Cause | Culprit | Fix |
+|---|---|---|---|
+| sandbox test world | conftest mkdtemp under /tmp, EPERM in the agent sandbox | #203 | fall back to PYTEST_DEBUG_TEMPROOT |
+| p3_eval_run (6) | 057 wake coalescing on a fixed clock: a held wake never fires | #175 | world takes LEGACY_WAKES (as test_compose_eval) |
+| compose_eval set.yaml | the set was never committed (operator's L-P3) | #115 | open: operator decision |
+| p3_score | ask_operator outside the operator's message needs why + recommendation | #122 | scripted ask gives them |
+| anyrepo (2) | repo add writes code_graph: true | #176 | artifacts regenerated |
+| skip_permissions composed | probe did not read waive_plan's user-message refusal | #183 | policy.NEEDS_USER_MESSAGE, read by scope_or_plan_refusal |
+| skip_permissions connectors | wake_slim: no connectors in a task wake | #175 | world takes LEGACY_WAKES |
+| compose_questions (2) | #199 fixes the plan folder at spawn; helper asserted the old rule | #199 | helper asserts #199's rule |
+| compose_invariants (5) | agent's plain push is Core's under agents_push | #186 | hostile push is a force push (as #197) |
+| review_learning | protocol manifest gained 3 rules | #182 | artifact regenerated |
+| compose_doctor (2, not listed) | 3-arg _plan_refusal stub; #182's untrusted inputs | #176, #182 | stub takes landed; artifact |
+| validation big_output | redact keeps 256 KiB; log fed 1 MiB pieces | #126 | pieces of at most REDACT_CAP (product fix) |
+| ruff E501 | long lines | #195, #194 | wrapped |
+
+Sandbox-only (not marked until the operator's run outside confirms):
+test_validation macOS sandbox tests (5: sandbox-exec sandbox_apply EPERM, or
+writes to /private/tmp), test_m5_socket_guard (AF_UNIX bind EPERM),
+test_m4s_credential_canary (the real CLI's sandbox cannot listen on its
+socket: EPERM).
