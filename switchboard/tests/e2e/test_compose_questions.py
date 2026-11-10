@@ -533,7 +533,7 @@ def test_compose_questions(w):
     refused_keeps_plan(w)
     no_action_refused(w)
     mockups_on_plan(w)
-    plan_folder_at_the_checked_commit(w)
+    plan_folder_at_the_start_commit(w)
     w.write_artifact("compose_questions")
 
 
@@ -615,41 +615,36 @@ def test_the_kept_copy_is_the_approved_blob_byte_for_byte(w):
     assert w.pending_question(t).body["summary_plain"].startswith("Add login line two")
 
 
-# Helper review 2: the plan folder is judged at the commit being checked
-# (never the agent's checkout_ref), and the bytes read are the blob the
-# approval names.
-def plan_folder_at_the_checked_commit(w: ComposeWorld) -> None:
+# Helper review 2, as #199 changed it: the plan folder is the one the agent
+# was told at spawn (its start commit's), never the commit being checked, so
+# a specs folder its own commit adds does not move it.
+def plan_folder_at_the_start_commit(w: ComposeWorld) -> None:
     t, agent = w.composed_with_build_agent(w.agents)
     repo = w.config.repo(w.task(t)["repo"])
     base = w.rows("SELECT checkout_ref FROM compose_agents WHERE agent_id = ?", agent)[
         0
     ]["checkout_ref"]
     assert docs_pr.docs_dir(repo, base) == "docs/plans"  # no specs folder there
-    head = w.agents.commit_plan(agent, SPEC_PATH, PLAN)  # its commit adds it
-    got = plan_ask(w, t, agent, SPEC_PATH)
+    w.agents.commit_plan(agent, SPEC_PATH, PLAN)  # its commit adds the folder
+    before = composed(w, t)
+    refused = plan_ask(w, t, agent, SPEC_PATH)
+    assert refused["is_error"], refused
+    assert "under docs/plans/" in refused["result"], refused
+    assert composed(w, t) == before
+    head = w.agents.commit_plan(agent, PLAN_PATH, PLAN)
+    got = plan_ask(w, t, agent)
     assert not got["is_error"], got
     row = composed(w, t)
-    assert row["plan_ref"] == f"{agent}:{SPEC_PATH}" and row["plan_commit"] == head
-    # The converse: the specs folder exists at the checked commit, so
-    # docs/plans is outside it.
-    t2, agent2 = w.composed_with_build_agent(w.agents, title="Specs")
-    w.agents.commit(
-        agent2, {"docs/superpowers/specs/README.md": "specs\n", PLAN_PATH: PLAN}
-    )
-    before = composed(w, t2)
-    refused = plan_ask(w, t2, agent2)
-    assert refused["is_error"], refused
-    assert "under docs/superpowers/specs/" in refused["result"], refused
-    assert composed(w, t2) == before
+    assert row["plan_ref"] == f"{agent}:{PLAN_PATH}" and row["plan_commit"] == head
     w.record(
-        "11 the plan folder is judged at the checked commit",
-        accepted=SPEC_PATH,
+        "11 the plan folder is the one at the agent's start commit",
+        accepted=PLAN_PATH,
         refused=refused["result"],
     )
 
 
-def test_the_plan_folder_is_judged_at_the_checked_commit(w):
-    plan_folder_at_the_checked_commit(w)
+def test_the_plan_folder_is_judged_at_the_start_commit(w):
+    plan_folder_at_the_start_commit(w)
 
 
 def tampered_reads(monkeypatch, blob: str, tamper) -> None:
