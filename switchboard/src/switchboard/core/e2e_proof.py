@@ -30,7 +30,7 @@ from typing import Any
 
 from switchboard.config import Config, RepoConfig
 from switchboard.core import app_db, worktrees
-from switchboard.core.github import GitHubAuth, Runner, github_auth, run_cmd
+from switchboard.core.github import GitHubAuth, Runner, github_auth
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
 from switchboard.prwatch import store as watch_store
@@ -163,7 +163,9 @@ def _runs(core: Core, watch_id: str) -> list[E2eRun]:
 
 
 def _status_of(core: Core, task_id: str) -> str | None:
-    row = core.conn.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    row = core.conn.execute(
+        "SELECT status FROM tasks WHERE id = ?", (task_id,)
+    ).fetchone()
     return row["status"] if row is not None else None
 
 
@@ -274,7 +276,11 @@ def _brief(run: E2eRun, repo: RepoConfig, *, defect: str = "") -> str:
         " fresh copy made for this run (never a shared one); your ports are"
         " `$SB_PORT_BASE` and the nine after it. Run the app on this checkout"
         " with the repo's own tooling, then walk "
-        + ("only what the diff changes" if run.role == "proof" else "the defect's steps")
+        + (
+            "only what the diff changes"
+            if run.role == "proof"
+            else "the defect's steps"
+        )
         + " in a headless browser (Playwright or the repo's own E2E setup).",
         f"Screenshots: write PNGs as `{E2E_DIR}/01-<what>.png`, `02-...`,"
         f" numbered from 01 with no gap, at most {SHOTS_MAX}, at most 5 MB each,"
@@ -284,11 +290,11 @@ def _brief(run: E2eRun, repo: RepoConfig, *, defect: str = "") -> str:
         " addresses, ID, account and card numbers and dates of birth (Playwright"
         " `mask`, or a CSS blur on those elements). Set `pii_masked` true only"
         " when every screenshot is masked: the images are published on GitHub.",
-        f"Verdict: write `{E2E_DIR}/{VERDICT_FILE}` as JSON: {{\"verdict\":"
-        f" \"{words}\", \"summary\": \"what you walked and saw\", \"reason\":"
-        " \"why you were blocked (blocked only)\", \"shots\": [{\"file\":"
-        " \"01-<what>.png\", \"caption\": \"...\"}], \"defect\": {\"summary\":"
-        " \"...\", \"steps\": \"...\"} or null, \"pii_masked\": true}. "
+        f'Verdict: write `{E2E_DIR}/{VERDICT_FILE}` as JSON: {{"verdict":'
+        f' "{words}", "summary": "what you walked and saw", "reason":'
+        ' "why you were blocked (blocked only)", "shots": [{"file":'
+        ' "01-<what>.png", "caption": "..."}], "defect": {"summary":'
+        ' "...", "steps": "..."} or null, "pii_masked": true}. '
         + (
             "`confirmed`: the change works as the diff intends. `not_confirmed`:"
             " it does not; describe the defect. `blocked`: you could not walk it"
@@ -393,7 +399,9 @@ async def _launch(
 # --- the workspace (RunManager._start) ---------------------------------------------
 
 
-async def workspace(manager: Any, task: Any, repo: RepoConfig, git_config: Any) -> tuple[Path, str]:
+async def workspace(
+    manager: Any, task: Any, repo: RepoConfig, git_config: Any
+) -> tuple[Path, str]:
     """The E2E task's worktree at its commit, its copy-list and port block,
     then its fresh app DB (D5). A failed DB is 058's `app_db.failed` event;
     the verdict then says blocked (`on_turn`)."""
@@ -493,7 +501,9 @@ def read_verdict(worktree: Path, role: str) -> tuple[Verdict, dict[str, bytes]]:
         name = s.get("file") if isinstance(s, dict) else None
         m = SHOT_NAME.fullmatch(name) if isinstance(name, str) else None
         if m is None or int(m[1]) != n:
-            return _blocked("bad verdict: shots must be 01-<name>.png, 02-... with no gap"), {}
+            return _blocked(
+                "bad verdict: shots must be 01-<name>.png, 02-... with no gap"
+            ), {}
         png = _open_regular(d / name, SHOT_MAX)
         if png is None or not png.startswith(PNG_MAGIC):
             return _blocked(f"bad verdict: shot {n} is not a PNG of at most 5 MB"), {}
@@ -671,7 +681,9 @@ async def _settle(core: Core, b: _Binding, run: E2eRun) -> None:
     task = core.get_task(run.task_id)
     repo = b.config.repo(task.repo)
     assert repo.e2e is not None
-    v, images = await asyncio.to_thread(read_verdict, Path(task.worktree or ""), run.role)
+    v, images = await asyncio.to_thread(
+        read_verdict, Path(task.worktree or ""), run.role
+    )
     db = app_db.info(core, b.config, run.task_id)
     if v.problem is None and (db is None or db.state != "ready"):
         v, images = _blocked("no app DB: see the task's app_db.failed event"), {}
@@ -753,8 +765,10 @@ async def _settle(core: Core, b: _Binding, run: E2eRun) -> None:
             " it", evidence_commit=commit,
         )  # fmt: skip
         return
-    await _to_builder(core, b, watch, proof, f"{evidence}\n\n" + _baseline_note(
-        f"not reproduced on {repo.e2e.baseline_branch}: this PR causes it"))  # fmt: skip
+    note = _baseline_note(
+        f"not reproduced on {repo.e2e.baseline_branch}: this PR causes it"
+    )
+    await _to_builder(core, b, watch, proof, f"{evidence}\n\n{note}")
 
 
 def _baseline_note(what: str) -> str:
@@ -771,7 +785,9 @@ def _evidence_from(e: dict[str, Any], run: E2eRun) -> str:
     links = []
     if e.get("evidence_commit") and e.get("evidence_folder"):
         links = [
-            image_url(run.slug, e["evidence_commit"], f"{e['evidence_folder']}/{s['file']}")
+            image_url(
+                run.slug, e["evidence_commit"], f"{e['evidence_folder']}/{s['file']}"
+            )
             for s in e.get("shots") or []
         ]
     v = Verdict(str(e.get("verdict")), str(e.get("summary") or ""), "", (),
