@@ -83,3 +83,12 @@ your recommended option and what you will do if nobody answers.
 ## Review checklist
 
 - A PR that touches the eval set's `gate_paths` (listed in `switchboard/evals/set.yaml`) carries an **Eval delta** block in its description. Make it with `switchboard eval cite RUN` from `switchboard/`. See [HOW-IT-WORKS, Evals](HOW-IT-WORKS.md#4c-evals).
+
+<!-- 083 S3 -->
+## Reads are fast
+
+- A read never waits on git, gh or the network. Slow facts come from a snapshot kept by a background refresher; the response carries `as_of` and `refreshing`.
+- Build cards only for the rows shown. Per-repo external calls run concurrently, each with a timeout.
+- Budget: a warm read answers in under 500 ms. `uv run python scripts/speed_check.py` (from `switchboard/`) times every parameterless GET and exits 1 when any warm read is 500 ms or more.
+- The rule binds a future Rust port as well.
+<!-- end 083 S3 -->
