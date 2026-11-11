@@ -91,3 +91,9 @@ def test_head_marker_round_trips_and_reads_the_old_name() -> None:
     assert parse_head_marker("no marker") is None
     assert comment_marker("F2") == f"<!-- {WRITE_MARKER} finding=F2 -->"
     assert "harness-pr-review" in AGENT_MARKERS
+
+
+def test_body_names_the_product_switchboard() -> None:
+    body = draft(finding()).body
+    assert "Switchboard PR review" in body
+    assert "Harness PR review" not in body

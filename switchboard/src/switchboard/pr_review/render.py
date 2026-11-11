@@ -245,7 +245,7 @@ def _render_body(
     marker = head_marker(pr.head_sha, release)
     premise = view.premise[:6000] + (_TRUNCATED if len(view.premise) > 6000 else "")
     head = [
-        f"🤖 **Harness PR review**, requested by {requester}. Posted from "
+        f"🤖 **Switchboard PR review**, requested by {requester}. Posted from "
         f"@{poster}'s account; not a personal review. Comment-only.",
         "",
         f"Reviewed head `{pr.head_sha[:7]}`.",
