@@ -423,6 +423,15 @@ Not taken (jo-specific): the Slack freeze detector, Morning/WatchDawg error tria
 - **075c — Question deadlines and auto-answers.** idea, M. Left out of 075: Switchboard keeps one open question per task, so there is no topic to group by. A deadline with a default answer needs new durable state, a tick sweep with recovery, and Core answering in the operator's name (a risk call).
 - **075d — Slow calls run as tasks.** idea, M. Left out of 075 (d): a server-side job model for long calls, and a sweep of the mutation buttons outside the decision and task cards.
 
+### 076 — Review before PR: a PR opens only on a reviewed head
+
+**Status:** built. **Size:** S. **Added:** 2026-11-11. **Source:** PRs #216, #217 and #218 opened without a review of their final heads. **Spec:** [076](../specs/2026-11-11-076-review-before-pr-design.md).
+
+**Take:** with `repos.yaml` `review.required_before_pr` on, `open_pr` is refused until a composed review agent's latest verdict at the PR head's SHA passed (an approve 029 did not flag, or `changes` with only process demands). Each PR of a stack needs its own.
+
+- **076b — A review per plan task before its PR.** idea, S. 013's plan tasks (`tree=True`) are exempt: Core opens their PRs at the builder's idle and they are reviewed on GitHub after.
+- **076c — The gate at `finish(pr)`.** idea, S. A head pushed after the PR opened is not checked again before `finish`.
+
 ---
 
 ### 015 — Port the useful Harness prompts and agent roles

@@ -34,6 +34,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- CC4 -->[5r. The review pipeline in code](#5r-the-review-pipeline-in-code)<!-- end CC4 -->
   - <!-- 073 -->[5s. Human QA before the merge](#5s-human-qa-before-the-merge)<!-- end 073 -->
   - <!-- 069 -->[5t. The review loop guard](#5t-the-review-loop-guard)<!-- end 069 -->
+  - <!-- 076 -->[5u. A PR opens only on a reviewed head](#5u-a-pr-opens-only-on-a-reviewed-head)<!-- end 076 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1635,6 +1636,19 @@ A re-review often raises late findings on code the reviewer already passed once.
 <!-- 002a -->
 **Reviewer-fix (002a, off by default: `review.reviewer_fix`).** A review agent's `changes` verdict may carry `fix {patch, note, findings}`, a small mechanical correction as a diff, naming the verdict's findings it fixes. The reviewer stays read-only, and Core writes in no worktree. Core checks the bounds. The diff only modifies files already in the reviewed change, touches at most 3 files and 50 changed lines, and changes no agent config. Core finds the one idle build agent whose HEAD is the reviewed commit, then builds the fix on the repo side (a temporary index, `commit-tree` on the reviewed head, a keep-ref under `refs/switchboard/reviewer-fix/`). The commit is labelled: author `Switchboard reviewer-fix`, message `reviewer-fix: <finding numbers>` with the note as its body, trailers `Reviewer-Fix` and `Reviewed-Head`. The event `compose.reviewer_fix` and one notebook line tell the orchestrator which build agent fast-forwards to it. Publishing follows as for any new head, and the fresh review checks only the fix (`<head>..<fix>`). A fix out of bounds, on an `approve`, with no single idle target, or that does not apply is refused: no commit, ref or event. One notebook line hands its findings to the builder as ordinary findings, and the reviewer is told why. With the setting off, the verdict is recorded as before. Code: `compose/reviewer_fix.py`. Spec: [071 and 002a](docs/superpowers/specs/2026-11-10-071-merge-lane-design.md) D10, D11.
 <!-- end 002a -->
+
+<!-- 076 -->
+## 5u. A PR opens only on a reviewed head
+
+Spec: `docs/superpowers/specs/2026-11-11-076-review-before-pr-design.md`. Per repo, off by default (`repos.yaml` `review.required_before_pr: true`).
+
+Every verdict Core records for a composed review agent writes `review_gate.verdict {task_id, kind, head, passes}` on the agent, in the verdict's own transaction: in `handle_tool`, for CC4's held verdict at idle and for 029's held approve. The head is the one the verdict reviewed (055's recheck head, else the agent's checkout). A verdict passes when it is an approve 029 did not flag, or `changes` that 070 passes as process demands only.
+
+- **The gate:** with the setting on, `open_pr` asks `compose/review_gate.refusal` at the head's GitHub tip, after the plan check and before the stack check (the eval capture too). It looks at each review agent not in a turn and takes its latest verdict. It passes when one of those is at that SHA and every one at that SHA passes. Otherwise `Refused`, and nothing is written: "has no review", "was reviewed only at <older SHA>" (stale), or "<agent> asked for changes". Each message names the SHA and the `checkout_ref` to review.
+- **Stacks:** each PR is checked at its own head; the lower PR's review does not cover the upper.
+- **Not gated:** Core's plan tasks (013, reviewed on GitHub after their PR opens; follow-up 076b); `finish(pr)` on a head pushed after the PR opened (follow-up 076c). The operator's own message does not skip it: turn the setting off.
+
+<!-- end 076 -->
 
 ## 6. Safety: the Rule of Two
 

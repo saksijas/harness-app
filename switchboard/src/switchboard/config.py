@@ -279,6 +279,9 @@ class ReviewConfig(BaseModel):
         return out
 
     # end 015
+    # 076 Task 2: open_pr only on a head a composed review passed
+    required_before_pr: bool = False
+    # end 076 Task 2
 
 
 class PublishConfig(BaseModel):

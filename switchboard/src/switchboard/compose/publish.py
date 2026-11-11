@@ -471,6 +471,17 @@ async def open_pr(
         auth, tip = await checked_tip(
             core, config, wake, task_id, repo, head, action="open_pr"
         )
+        # 076 Task 3: only on a head a review passed; 013's plan tasks are
+        # reviewed on GitHub after their PR opens (spec open question 1)
+        from switchboard.compose import review_gate
+
+        if (
+            review_gate.on(repo)
+            and not tree
+            and (why := review_gate.refusal(core, task_id, head, tip))
+        ):
+            raise Refused(why)
+        # end 076 Task 3
         if stack and not (tree and want == repo.default_branch):
             why = await _checked_stack(core, config, auth, repo, want, tip)
             if why:
