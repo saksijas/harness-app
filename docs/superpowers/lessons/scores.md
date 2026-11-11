@@ -1,0 +1,12 @@
+# Review scores per task
+
+**First pass:** the first review had no Critical or Important finding. **Reviews:** the first review plus every re-review.
+
+| Plan | Task | Reviewer | First pass | Reviews | Findings (C/I/M) | Classes | Date |
+|---|---|---|---|---|---|---|---|
+| 083 | E1 | Claude subagent | yes | 1 | 0/0/4 | — | 2026-11-11 |
+| 083 | S1 | Claude subagent | no | 2 | 0/1/2 | slip | 2026-11-11 |
+| 083 | S3 | Claude subagent | no | 2 | 0/1/3 | slip, gap | 2026-11-11 |
+| 083 | S4 | Claude subagent | yes | 1 | 0/0/2 | — | 2026-11-11 |
+
+Running total: 2 of 4 tasks passed first time (50 %), with 1.5 reviews per task. From F1 on, the reviewer is `switchboard pr-review`.
