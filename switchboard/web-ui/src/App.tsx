@@ -7,6 +7,7 @@ import { HomeTabs } from "./pages/HomeTabs"; // nav reorganize
 import { AgentsLayout } from "./pages/AgentsLayout"; // nav reorganize
 import { Tasks } from "./pages/Tasks"; // P2e Task 5
 import { Agents } from "./pages/Agents"; // 048 Task 5
+import { PrReviews } from "./pages/PrReviews"; // 077 Task 11
 import { Spend } from "./pages/Spend"; // 056 Task 6
 import { AgentView } from "./pages/AgentView"; // 048 Task 6
 import { Issues } from "./pages/Issues"; // Pair Task 22
@@ -51,6 +52,7 @@ export function App() {
           <Route path="/agents/:agentId" element={<AgentView />} /> {/* 048 Task 6 */}
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/issues" element={<Issues />} />
+          <Route path="/pr-reviews" element={<PrReviews />} /> {/* 077 Task 11 */}
           <Route path="/worktrees" element={<Worktrees />} />
           <Route path="/workspace" element={<Workspace />} />
           <Route path="/workspace/s/:runId" element={<Workspace />} />

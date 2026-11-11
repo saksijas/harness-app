@@ -24,6 +24,7 @@ lists its own (DESCRIPTIONS).
 
 import argparse
 import asyncio
+import getpass
 import json
 import os
 import shlex  # M3c Task 6 fixes
@@ -54,6 +55,11 @@ LOGIN_VERIFIED = "login verified by the operator"
 
 # M3c Task 6 fixes: each command's --help text, with its exit codes.
 DESCRIPTIONS = {
+    "review-token": "Store the `claude setup-token` credential PR reviews use for\n"
+    "ALIAS in the macOS Keychain (service switchboard-review-token). The token\n"
+    "is read from a hidden prompt or one stdin line, and is never printed.\n\n"
+    "exit codes: 0 stored (or removed with --remove); 1 the Keychain refused or\n"
+    "nothing was stored; 2 no token given or unknown alias",
     "list": "Probe each account now and show its status, usage and fix line,\n"
     "marked live, or `last checked <time>` when the probe failed.\n\n"
     "exit codes: 0 always; 2 on a usage error or when the database cannot be opened\n"
@@ -261,6 +267,8 @@ def run(
     if cmd == "check" and args.accept_login and alias is None:
         print("--accept-login needs an alias", file=sys.stderr)
         return 2
+    if cmd == "review-token":  # 077 T5: Keychain only; no Core, no probes
+        return _review_token(alias, args.remove)
     if cmd == "login":  # refused before anything is opened, synced or run
         if not (isatty or sys.stdin.isatty)():
             print(
@@ -336,6 +344,43 @@ def run(
         config_hint,
         run_interactive or _interactive,
     )
+
+
+def _read_token() -> str:
+    """The token from a terminal prompt (no echo) or, when piped, one stdin
+    line. Never printed."""
+
+    if sys.stdin.isatty():
+        return getpass.getpass("Claude review token (input hidden): ").strip()
+    return sys.stdin.readline().strip()
+
+
+def _review_token(alias: str, remove: bool) -> int:
+    """077 T5: `account review-token <alias> [--remove]`. The token comes
+    from stdin, goes to the Keychain under `switchboard-review-token/<alias>`
+    and is never echoed, logged or put in argv."""
+
+    from switchboard.pr_review import sessions
+
+    if remove:
+        if sessions.remove_review_token(alias):
+            print(f"removed the review token for {alias}")
+            return 0
+        print(f"no review token stored for {alias}", file=sys.stderr)
+        return 1
+    token = _read_token()
+    if not token:
+        print("no token given; nothing stored", file=sys.stderr)
+        return 2
+    if not sessions.store_review_token(alias, token):
+        print(
+            "could not store the token (it must look like a `claude "
+            "setup-token` credential, and the Keychain must be reachable)",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"stored the review token for {alias}")
+    return 0
 
 
 # M3c Task 6 fixes

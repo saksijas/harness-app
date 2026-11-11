@@ -1552,6 +1552,66 @@ Switchboard registers `docs/protocol/protocol.yaml` with crew, so crew's learner
 edits to those rule files. Its PRs (label `crew:proposal`) are labelled `protocol` and get one
 eval comment. Switchboard never merges them. It needs crew 0.1.2 or later. See HOW-IT-WORKS §5h.
 
+## PR review from Slack
+
+Someone mentions the bot with a PR link in your review channel. Switchboard reviews the PR and posts a review on GitHub under the daemon's `gh` login: a COMMENT by default, or, with `review_event: verdict`, an approval or a change request. It replaces the Harness Slack reviewer (`com.josystem.harness-pr-review`); the cutover steps are in [the 077 cutover runbook](../docs/superpowers/plans/2026-11-11-077-cutover.md). Design: [spec](../docs/superpowers/specs/2026-11-11-077-pr-reviewer-bot-design.md).
+
+```
+@bot https://github.com/acme/app/pull/123
+@bot <PR link> profile:claude context: docs/specs/foo.md, packages/pricing/README.md
+@bot re-review            (in the thread, after the author pushes)
+@bot re-review full       (the whole PR again, not only what changed)
+@bot <PR link> review-emoji    (reactions only, no thread replies)
+@bot <PR link> review-silent   (no reactions, no replies)
+```
+
+The grammar is `@bot <PR link> [profile:x] [context: paths] [review-thread|review-emoji|review-silent]`, or `re-review [full]` inside a thread. A re-review keeps the thread's mode.
+
+**What the thread shows.** 👀, then `reviewing ...`, then `💬 N finding(s) · <status> · review ↗`, or ⚠️ with the reason. `review-emoji` drops the replies and ends with one reaction on the mention (✅ merge-ready, 💬 needs changes, 🔁 head already reviewed, 🙋 needs a human, 🧪 dry run); `review-silent` shows nothing at all. A failure (❌), a refused mention (🚫) and a mention that does not parse (❓) are never quiet.
+
+**Statuses.**
+- `posted`: the review is on GitHub.
+- `duplicate`: this head was already reviewed by this release.
+- `blocked`: the output guard saw something secret-shaped. Nothing was posted and the body was not stored.
+- `needs-human`: the repository's escalation rule fired; it posts as a COMMENT and mentions the owners.
+- `failed`: the detail says why. A merged or closed PR ends `refused` and no model is called.
+
+**Posting.** With `review_event: comment` (the default) every review is a COMMENT. With `review_event: verdict`: `merge-ready` APPROVEs, `needs-changes` (a confirmed blocking finding) REQUESTs CHANGES, `incomplete` and `needs-human` stay COMMENT, and so does your own PR (GitHub refuses a verdict on it). A fix plus a `re-review` that comes back `merge-ready` approves and replaces the earlier change request. Re-reviews are incremental: earlier findings are reported resolved, still open or obsolete, and only files whose change differs get full depth (`re-review full` reads everything). Several requests queued for one PR fold into the newest.
+
+**Logins.** Reviews use the accounts in `accounts.yaml` through `accounts:` in `pr-review.yaml`: Codex first, then the next login, then Claude (`fallback: any`). When a call hits a usage limit it moves to the next login and the limit is written into that account's cooldown, so the limit is shared with builders: a busy review day can push builders onto another login and the other way round. If every login is held the review fails with the earliest reset and `re-review` after that works. A Claude login also needs its own token: run `switchboard account review-token <alias>` (stored in the Keychain as `switchboard-review-token/<alias>`); a Claude account without one is skipped. A Codex account that another tool also drains should carry `shared: true` until the Harness job is retired.
+
+**Set up (once).**
+1. Create the Slack app from the Harness manifest (Socket Mode, `connections:write` app token, bot token), invite it to the channel and copy the channel id.
+2. Store both tokens; each command prompts without echoing:
+   ```sh
+   security add-generic-password -s hermes-orchestrator-slack -a app -w
+   security add-generic-password -s hermes-orchestrator-slack -a bot -w
+   ```
+3. Copy `config.example/pr-review.yaml` to `pr-review.yaml` in the config directory. Fill in `slack.channels`, `slack.requesters` (Slack member ids, or `["*"]`), `repos`, `rules` and `accounts`; each served repository needs `prompts/pr-review/references/<name>.md` and `calibration-<name>.md`.
+4. `gh auth login` as the daemon's user, with access to every served repository.
+5. `switchboard pr-review doctor --config DIR`; read any `warn` and decide (Codex is a `warn` if you have none); only a `fail` blocks. Its `reviewer` line is the daemon's own state (running, Slack connected, last event), or `could not check` when the daemon is not running.
+6. Set `slack.dry_run: true` to try it in Slack without posting, or run `switchboard pr-review run <PR> --dry-run --config DIR` without Slack.
+7. Set `enabled: true`. The daemon restarts on the config change (with `self_update` off, run `switchboard restart`) and connects to Slack; the PR reviews page then reads `Slack: connected` and `Reviewer: running`. Mentions from the last `slack.catch_up_hours` that were never handled are picked up. The page lists requests whenever `pr-review.yaml` exists, so CLI dry runs show while the reviewer is off.
+
+**Operating it.**
+
+| Want | Command |
+|---|---|
+| Recent requests | the dashboard's Agents, **PR reviews** page, or `switchboard pr-review list [--state failed] --config DIR` |
+| One request: runs, calls, findings, posted body | `switchboard pr-review show <request id> --config DIR` |
+| Review one PR from the terminal | `switchboard pr-review run <PR> [--dry-run] [--full] [--force] --config DIR` |
+| Tokens per day, repo, scope and role; the shell commands Codex ran | `switchboard pr-review usage --days 7 --config DIR` |
+| What the reviews teach (findings' fates, refuted candidates, late findings) | `switchboard pr-review learn --days 7 [--out DIR] --config DIR` |
+| Prove the sandbox and the logins | `switchboard pr-review doctor --config DIR`; `doctor --live` makes one small real call per login (run after every `claude` or `codex` upgrade) |
+| Compare with the Harness bot before cutover | `switchboard pr-review shadow --days 14 --config DIR` |
+
+**What keeps a review contained.**
+- **Sandbox.** Claude runs `--restricted --tools Read,Grep,Glob` with an empty per-run config directory under a `sandbox-exec` profile; Codex runs under a generated read-only, no-network permission profile. Your home directory is denied (`isolation.sandbox: required`), and each call's login copy lives in a private directory deleted when the call ends. No GitHub or Slack token is in a session's environment.
+- **Instruction files removed.** `CLAUDE.md`, `AGENTS.md`, `.claude/` and `.codex/` are deleted from the PR head before any session starts; the target repository's guidance is read at the merge base instead.
+- **Output guard.** A body with anything secret-shaped is `blocked` and never posted.
+- **Single instance.** One daemon owns the Slack connection and the queue; two requests for one PR run one after the other, with `limits.review_concurrency` reviews at a time.
+- **Restart drain.** A daemon restart waits up to `drain_minutes` (bounded by `self_update.max_wait_minutes`) for reviews in flight, so self-update can be delayed by up to 20 minutes while a review runs; the drain is logged and shown on Home. A review cut off anyway is requeued and finishes after the restart.
+
 ## Dashboard
 
 The dashboard (`/app/`; `/` redirects there once it is built) follows the device's light or
@@ -1859,6 +1919,14 @@ switchboard serve --config DIR
 switchboard restart --config DIR                    # 060: the running daemon restarts in place
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
   [--mode plan|code|review|review_stack] [--persona NAME]
+switchboard pr-review run PR_URL --config DIR [--dry-run] [--full]  # 077: review one PR now; --dry-run posts nothing
+switchboard pr-review list --config DIR [--state failed]  # recent PR review requests
+switchboard pr-review show REQUEST_ID --config DIR  # runs, calls, findings, the posted body
+switchboard pr-review usage --config DIR [--days 7]  # tokens and shell commands per day, repo, role
+switchboard pr-review learn --config DIR [--days 7] [--out DIR]  # what became of each finding
+switchboard pr-review doctor --config DIR [--live]  # tokens, gh, knowledge, logins, sandbox, reviewer state
+switchboard pr-review shadow --config DIR --days 14  # replay Harness's reviews, compare (cutover)
+switchboard account review-token ALIAS [--remove]   # the Claude token PR reviews use
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
 switchboard account list [--json]                   # status, usage and fix line; never probes
 switchboard account check [ALIAS] [--accept-login]  # probe now

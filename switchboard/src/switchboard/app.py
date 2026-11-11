@@ -604,7 +604,10 @@ def build(
         from switchboard.compose.wakes import ComposeWaker
 
         compose_waker = ComposeWaker(
-            core, orchestrator, core.clock, settings.compose  # 057
+            core,
+            orchestrator,
+            core.clock,
+            settings.compose,  # 057
         )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
@@ -775,6 +778,16 @@ def build(
         else None
     )
     # end 060 self-restart
+    # 077 Task 9: the PR reviewer, only with pr-review.yaml `enabled: true`;
+    # a bad file or a missing Slack token is one Home notice, never a failed
+    # start
+    from switchboard.pr_review import service as pr_review_service
+
+    pr_reviewer, pr_review_notice = pr_review_service.from_config(
+        core, config, restarter=restarter
+    )
+    manager.pr_reviewer = pr_reviewer  # 077 F2: GET /api/pr-reviews reads it
+    # end 077 Task 9
     prwatch_delta.bind(core, config)  # P2 Task 8
     # 055 Task 5: the review conversation on GitHub
     from switchboard.review_gh import flow as review_flow
@@ -831,7 +844,9 @@ def build(
             from switchboard.core import knobs  # 054 Task 2: the review model
 
             await prwatch_judge.run_next(
-                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
+                job_core,
+                judge,
+                knobs.section(job_core, config.settings, "pr_watch"),
                 now=now,
             )
 
@@ -1143,10 +1158,35 @@ def build(
         if linear is not None and linear_autopoll:
             background.append(asyncio.create_task(linear.forever()))
         # end M4L Task 10
+        # 077 Task 9: a reviewer that cannot start is off, said once
+        reviewer_on = False
+        review_notice = pr_review_notice
+        if pr_reviewer is not None:
+            try:
+                await pr_reviewer.start()
+                reviewer_on = True
+            except Exception as error:
+                log.warning("the PR reviewer did not start: %s", type(error).__name__)
+                review_notice = pr_review_service.start_failed_text(error)
+                with contextlib.suppress(Exception):
+                    await pr_reviewer.stop()
+        if review_notice is not None:
+            try:
+                await send_notice(review_notice)
+            except Exception:
+                log.exception("could not send the PR review notice")
+        # end 077 Task 9
         event_hooks.start()  # M4R Task 7
         try:
             yield
         finally:
+            # 077 Task 9: no Slack socket or review outlives the loop
+            if pr_reviewer is not None and reviewer_on:
+                try:
+                    await pr_reviewer.stop()
+                except Exception:
+                    log.exception("stopping the PR reviewer failed")
+            # end 077 Task 9
             live.stop()
             run_live.stop()  # workspace Task 2
             await host_commands.stop()  # fullaccess: its group is killed

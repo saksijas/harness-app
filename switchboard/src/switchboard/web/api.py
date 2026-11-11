@@ -947,6 +947,18 @@ def api_router(
 
     router.include_router(gate_router(core))
     # end 034 Task 3
+    # 077 Task 11: the PR reviews page (read-only)
+    from switchboard.web.pr_reviews_api import pr_reviews_router
+
+    router.include_router(
+        pr_reviews_router(
+            core,
+            manager.config.config_dir,
+            # 077 F2: the daemon's reviewer (app.py), read per request
+            lambda: getattr(manager, "pr_reviewer", None),
+        )
+    )
+    # end 077 Task 11
     # 052 Task 4: Home's Fleet section (crew's drain, stop-all, captain queue)
     from switchboard.web.crew_api import crew_router
 
