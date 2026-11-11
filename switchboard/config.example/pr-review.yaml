@@ -1,0 +1,114 @@
+# Slack-triggered, comment-only PR review (switchboard.pr_review).
+#
+# Copy to pr-review.yaml in the config directory and set `enabled: true`.
+# Absent, or with `enabled: false`, the reviewer is off: no Slack connection
+# and no worker. `switchboard doctor` checks all of it.
+#
+# Never put a credential in this file. A token is named by reference:
+#   { keychain: "<service>/<account>" }   read from the macOS Keychain
+#   { env: "<NAME>" }                     read from the environment
+
+# Off by default. Nothing connects to Slack or reviews until this is true.
+enabled: false
+
+# Minutes a restart waits for reviews in flight (bounded by
+# self_update.max_wait_minutes).
+drain_minutes: 20
+
+slack:
+  # Socket Mode app-level token (xapp-...) and bot token (xoxb-...).
+  app_token: { keychain: "hermes-orchestrator-slack/app" }
+  bot_token: { keychain: "hermes-orchestrator-slack/bot" }
+  # The channel ids a mention is accepted in (Slack: channel details ->
+  # the id at the bottom). Invite the bot to each.
+  channels: []
+  # Slack user ids allowed to request a review, or ["*"] for anyone in the
+  # channels above. Reviews post under YOUR GitHub login (each review names
+  # who asked).
+  requesters: []
+  # On start, mentions from this far back that were never handled.
+  catch_up_hours: 24
+  # Trying it out: review fully and answer in the Slack thread with the
+  # findings, but post nothing to GitHub.
+  dry_run: false
+
+# The repositories reviewed (required: none is served by default). Each needs
+# prompts/pr-review/references/<name>.md and calibration-<name>.md.
+repos:
+  - example-org/example-repo
+
+# Per served repository (its spelling in repos), optional:
+#   guidance_paths: the repository's own guidance, read at the PR's merge
+#                   base (files or directories; .md files are read).
+#   passes:         domain passes; a pass runs when a reviewed path matches
+#                   its pattern (a Python regex; ignore_case: true for any case).
+#   lender_check:   findings in these categories need a production example:
+#                   an example matching only `test` is dropped; one with no
+#                   `production` match is listed as not verified. Both
+#                   patterns ignore case. verify_question is the verifier's
+#                   extra check for those categories.
+#   escalation:     who a needs-human review hands the call to. owners are
+#                   GitHub logins (no @), mentioned in the review body.
+#                   design_drift_findings: this many verified design-drift
+#                   findings make the review needs-human on their own.
+#                   A needs-human review always posts as a COMMENT.
+rules:
+  example-org/example-repo:
+    guidance_paths: [CLAUDE.md, AGENTS.md, docs/review]
+    passes:
+      - { name: rollout, pattern: '(/migrations/|feature-?flag)', ignore_case: true }
+      - { name: auth-tenant, pattern: '(auth|permission|middleware)', ignore_case: true }
+    # lender_check:
+    #   production: '\b(prod-lender-a|prod-lender-b)\b'
+    #   test: '\b(?:test-lender)\b'
+    #   categories: [pricing, auth-tenant, audience]
+    #   verify_question: >-
+    #     Is the lender example a production lender (prod-lender-a,
+    #     prod-lender-b), not test-lender?
+    # escalation:
+    #   owners: [design-lead]
+    #   design_drift_findings: 5
+
+# Which Switchboard accounts (accounts.yaml aliases) reviews run on, in the
+# order they are tried. Each provider's list is tried in order, then the other
+# provider's when fallback is any. An account that is cooling down, disabled,
+# logged out or unhealthy is skipped. A Claude account also needs a review
+# token in the Keychain (service switchboard-review-token, account <alias>).
+#   fallback: any (default) | same_provider | none
+accounts:
+  codex: [codex-a]
+  claude: [claude-a, claude-b, claude-c]
+  fallback: any
+
+# auto: Opus reviews and Codex verifies when a Codex login is usable
+# ("mixed"), otherwise Opus does both ("claude"). A Slack request can pick
+# one with `profile:<id>`.
+default_profile: auto
+
+# The GitHub review each review posts. comment: always a COMMENT.
+# verdict: merge-ready APPROVEs and needs-changes REQUESTs CHANGES
+# (incomplete and needs-human stay a COMMENT, and so does your own PR).
+# Reviews post as your gh login, so an approval counts as yours.
+review_event: comment
+
+# More profiles (or overrides of the built-in "claude" and "mixed"):
+# profiles:
+#   opus-sonnet:
+#     reviewer: { provider: claude, model: claude-opus-5-5, effort: high }
+#     verifier: { provider: claude, model: claude-sonnet-5-5, effort: medium }
+
+# required (default): no model session can read your home directory
+# outside the review (Claude: a macOS sandbox-exec profile; Codex: a
+# generated read-only permission profile). Only turn it off on a host where
+# that is impossible, and know that a session can then read any file you can.
+isolation:
+  sandbox: required
+
+limits:
+  max_minutes: 25            # one whole review, reviewer + verifiers
+  max_turns_per_call: 150   # one tool call is one turn; big PRs need many
+  verify_concurrency: 4
+  review_concurrency: 3      # reviews at once; never two of the same PR
+  max_verified_findings: 12  # candidates beyond this are listed as not verified
+  max_attempts: 2
+  lease_minutes: 40

@@ -167,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         ("login", "log an account in and verify it (needs a terminal)"),
         ("disable", "stop using an account until `account enable`"),
         ("enable", "make an account usable again"),
+        ("review-token", "store (or --remove) the Claude token PR reviews use"),
     ):
         # M3c Task 6 fixes: each command's exit codes in its --help.
         p = account.add_parser(
@@ -175,6 +176,10 @@ def main(argv: list[str] | None = None) -> int:
             description=DESCRIPTIONS[name],
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
+        if name == "review-token":
+            p.add_argument(
+                "--remove", action="store_true", help="delete the stored token"
+            )
         if name == "enable":
             p.add_argument(
                 "--clear-cooldown",
@@ -306,6 +311,11 @@ def main(argv: list[str] | None = None) -> int:
 
     eval_cli.add_parsers(sub)
     # end P3 Task 1
+    # 077 Task 10: pr-review run|list|show|usage|learn|doctor.
+    from switchboard.pr_review import cli as pr_review_cli
+
+    pr_review_cli.add_parsers(sub)
+    # end 077 Task 10
     # P2c Task 7: helpers [--task <id>] (helpers/cli.py).
     from switchboard.helpers import cli as helpers_cli
 
@@ -605,6 +615,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "pr":
         return pr_cli.run(args, config)
     # end P2 Task 4
+    # 077 Task 10
+    if args.command == "pr-review":
+        return pr_review_cli.run(args, config)
+    # end 077 Task 10
     # P3 Task 1
     if args.command == "eval":
         return eval_cli.run(args, config)
