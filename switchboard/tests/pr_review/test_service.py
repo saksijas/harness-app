@@ -585,6 +585,7 @@ async def test_drain_minutes_bounds_the_wait(world, core, config, monkeypatch) -
     assert sessions.live_process_groups() == []
     request = w.service.store.request(rid)
     assert request.state == "received" and "restart" in request.detail
+    assert request.attempts == 0  # 077 F8: a cut review keeps its attempts
     assert w.slack.texts("1.1") == []  # no failure reply for a cut-off
 
 
@@ -600,6 +601,7 @@ async def test_stop_kills_model_processes_and_requeues(world) -> None:
     with pytest.raises(ProcessLookupError):
         os.killpg(group, 0)
     assert w.service.store.request(rid).state == "received"
+    assert w.service.store.request(rid).attempts == 0  # 077 F8: not counted
 
 
 async def test_post_in_flight_holds_the_restart(world, core, config) -> None:
@@ -903,3 +905,42 @@ async def test_a_daemon_start_leaves_a_live_cli_review_alone(world) -> None:
     await w.service.stop()
     assert store.request(cli_row.request_id).state == "reviewing"
     assert store.request(orphan).state == "received"
+
+
+# -- 077 F8: a self-update restart waits drain_minutes for a review ----------------
+
+
+async def test_a_15_minute_review_outlasts_the_self_update_wait(
+    world, core, config, monkeypatch
+) -> None:
+    now = [0.0]
+    monkeypatch.setattr(restart, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(service_module, "monotonic", lambda: now[0])
+    gate = threading.Event()
+
+    def fifteen_minutes(kw: dict[str, Any]) -> ReviewOutcome:
+        assert gate.wait(10)
+        return ready(kw)
+
+    restarter = restart.Restarter(
+        core, config, SimpleNamespace(_moving=set(), _opening={})
+    )
+    w = world(review=FakeReview(fifteen_minutes), restarter=restarter)  # drain 20
+    [rid] = await w.service.submit(mention("1.1", pr_url()))
+    await w.service.dispatch_once()
+    await wait_for(lambda: "pr-review jo-loans#7" in restarter.busy())
+    # self_update.max_wait_minutes (10) is the request's own wait
+    assert (
+        restarter.request_self("r1", "pr-review.yaml changed", wait_seconds=600)[
+            "status"
+        ]
+        == "pending"
+    )
+    now[0] = 15 * 60.0
+    await asyncio.sleep(0.05)  # the service polls its review
+    assert restarter.blocking() == ["pr-review jo-loans#7"]
+    gate.set()
+    await w.service.settle()
+    request = w.service.store.request(rid)
+    assert request.state != "received" and request.attempts == 1
+    assert restarter.blocking() == []

@@ -100,6 +100,9 @@ _ANSWERED_MAX: Final = 500
 OFF: Final = "PR review is off"
 #: Seconds a model process gets after SIGTERM before SIGKILL.
 KILL_GRACE_S: Final = 3.0
+#: 077 F8: a restart holds for a review this long past drain_minutes, so the
+#: service cuts the review (and requeues it) before the restarter stops waiting.
+DRAIN_MARGIN_S: Final = 60.0
 LOCK_FILE: Final = "serve.lock"
 
 
@@ -281,6 +284,7 @@ class PrReviewService:
                     request_id,
                     state="received",
                     detail="the daemon stopped during the review; it runs again",
+                    refund_attempt=True,
                 )
         await self.kill_models()
         self._release_lock()
@@ -701,6 +705,7 @@ class PrReviewService:
                 state="received",
                 detail="cut off by a daemon restart; it runs again",
                 owner=self.owner,
+                refund_attempt=True,
             )
             return
         record_outcome(
@@ -730,7 +735,15 @@ class PrReviewService:
         renew_every = self._lease.total_seconds() / 3
         try:
             with contextlib.ExitStack() as hold:
-                hold.enter_context(restart.in_flight(label))
+                # 077 F8: a config or self-update restart waits up to
+                # drain_minutes for it (past self_update.max_wait_minutes);
+                # the margin lets the drain below cut it first.
+                hold.enter_context(
+                    restart.in_flight(
+                        label,
+                        min_wait_s=self.cfg.drain_minutes * 60 + DRAIN_MARGIN_S,
+                    )
+                )
                 renewed = monotonic()
                 while True:
                     done, _ = await asyncio.wait({future}, timeout=self._poll_s)

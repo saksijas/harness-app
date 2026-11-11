@@ -465,17 +465,21 @@ class PrReviewStore:
         state: str,
         detail: str | None,
         owner: str | None = None,
+        refund_attempt: bool = False,
     ) -> None:
         """Back to ``received`` (a retryable failure) or a terminal state.
-        With ``owner``, only while it holds the lease (else LeaseLost)."""
+        With ``owner``, only while it holds the lease (else LeaseLost).
+        ``refund_attempt`` (077 F8): the claim's attempt is given back (a
+        review a restart cut off was not the PR's failure)."""
 
         assert state == "received" or state in TERMINAL_STATES
+        refund = ", attempts = MAX(attempts - 1, 0)" if refund_attempt else ""
         with self.core.tx() as connection:
             _hold_lease(connection, request_id, owner)
             connection.execute(
                 "UPDATE pr_review_requests SET state = ?, lease_owner = NULL, "
-                "lease_expires_at = NULL, detail = ?, updated_at = ? WHERE request_id "
-                "= ?",
+                f"lease_expires_at = NULL, detail = ?, updated_at = ?{refund} "
+                "WHERE request_id = ?",
                 (state, detail, _stamp(self.clock), request_id),
             )
 
