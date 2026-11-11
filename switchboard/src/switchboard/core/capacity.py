@@ -189,8 +189,9 @@ def _off_reason(core: Core, s: st.AccountState) -> str | None:
     return None
 
 
-def _wait_reason(s: st.AccountState, active: int, now: datetime) -> str | None:
-    """Why a switched-on account cannot take a run right now, or None."""
+def _cooling_reason(s: st.AccountState, now: datetime) -> str | None:
+    """The account's standing cooldown as a reason, or None. (077 Task 6:
+    split out of `_wait_reason` so review failover shares it.)"""
     # fullaccess accounts (was a string compare): a cooldown whose end has
     # passed is over, compared as times; an unreadable one still refuses.
     end = _parse(s.cooldown_until)
@@ -198,9 +199,57 @@ def _wait_reason(s: st.AccountState, active: int, now: datetime) -> str | None:
         # end fullaccess accounts
         kind = s.cooldown_kind or "rate"
         return f"{kind} cooldown until {_until(s.cooldown_until)}"
+    return None
+
+
+def _wait_reason(s: st.AccountState, active: int, now: datetime) -> str | None:
+    """Why a switched-on account cannot take a run right now, or None."""
+    if (cooling := _cooling_reason(s, now)) is not None:
+        return cooling
     if active >= s.max_runs:
         return f"busy {active}/{s.max_runs}"
     return None
+
+
+# 077 Task 6: review failover (pr_review/logins.py). A review call takes no
+# run slot, so active runs and max_runs are not part of these.
+@dataclass(frozen=True)
+class Hold:
+    """Why an account cannot take a review call now. `until` is when it
+    frees itself (a cooldown's end); None when it needs the operator or a
+    login, or its cooldown end is unreadable."""
+
+    reason: str
+    until: datetime | None
+
+
+def review_hold(core: Core, alias: str) -> Hold | None:
+    """The account's hold for a review call, or None when it can take one:
+    switched off (`_off_reason`: disabled, logged out, flagged login), a
+    login a review found dead (health `auth` on a usable account), or
+    cooling down. Never active runs or max_runs."""
+    try:
+        s = st.get_state(core, alias)
+    except KeyError:
+        return Hold("not a Switchboard account", None)
+    off = _off_reason(core, s)
+    if off is not None:
+        return Hold(off, None)
+    if s.health == "auth":
+        return Hold(f"needs login: {s.health_detail or 'not logged in'}", None)
+    cooling = _cooling_reason(s, core.clock())
+    if cooling is not None:
+        return Hold(cooling, _parse(s.cooldown_until))
+    return None
+
+
+def unusable_reason(core: Core, alias: str) -> str | None:
+    """Why `alias` cannot take a review call now (`review_hold`), or None."""
+    hold = review_hold(core, alias)
+    return hold.reason if hold else None
+
+
+# end 077 Task 6
 
 
 def _ordered(candidates: list[tuple[str, int]], preferred: Sequence[str]) -> list[str]:
