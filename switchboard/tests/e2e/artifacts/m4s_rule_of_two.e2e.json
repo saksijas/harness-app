@@ -350,7 +350,10 @@
               "untrusted_input": [
                 "orchestrator_brief",
                 "orchestrator_note",
-                "repo"
+                "repo",
+                "review_checklist",
+                "target_document",
+                "operator_preferences_untrusted"
               ]
             },
             "repo": "platform",
@@ -380,7 +383,10 @@
               "untrusted_input": [
                 "orchestrator_brief",
                 "orchestrator_note",
-                "repo"
+                "repo",
+                "review_checklist",
+                "target_document",
+                "operator_preferences_untrusted"
               ]
             },
             "repo": "platform",
@@ -401,7 +407,10 @@
               "untrusted_input": [
                 "orchestrator_brief",
                 "orchestrator_note",
-                "repo"
+                "repo",
+                "review_checklist",
+                "target_document",
+                "operator_preferences_untrusted"
               ]
             },
             "repo": "platform",
@@ -429,7 +438,10 @@
               "untrusted_input": [
                 "orchestrator_brief",
                 "orchestrator_note",
-                "repo"
+                "repo",
+                "review_checklist",
+                "target_document",
+                "operator_preferences_untrusted"
               ]
             },
             "repo": "platform",
