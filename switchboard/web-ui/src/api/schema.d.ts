@@ -1208,6 +1208,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/integrations/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Integrations */
+        post: operations["refresh_integrations_api_integrations_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/issues": {
         parameters: {
             query?: never;
@@ -1219,6 +1236,23 @@ export interface paths {
         get: operations["list_issues_api_issues_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/issues/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Issues */
+        post: operations["refresh_issues_api_issues_refresh_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5080,6 +5114,8 @@ export interface components {
              * @default /settings/accounts
              */
             accounts_href: string;
+            /** As Of */
+            as_of?: string | null;
             /**
              * Connectors
              * @default []
@@ -5088,6 +5124,11 @@ export interface components {
             github: components["schemas"]["GithubIntegrationOut"];
             /** Mcp */
             mcp: components["schemas"]["McpRowOut"][];
+            /**
+             * Refreshing
+             * @default false
+             */
+            refreshing: boolean;
             telegram: components["schemas"]["TelegramOut"];
         };
         /** InterruptDayOut */
@@ -5139,10 +5180,17 @@ export interface components {
         };
         /** IssuesOut */
         IssuesOut: {
+            /** As Of */
+            as_of?: string | null;
             /** Fetched At */
             fetched_at: string;
             /** Problems */
             problems: string[];
+            /**
+             * Refreshing
+             * @default false
+             */
+            refreshing: boolean;
             /** Rows */
             rows: components["schemas"]["IssueRowOut"][];
         };
@@ -11069,6 +11117,37 @@ export interface operations {
             };
         };
     };
+    refresh_integrations_api_integrations_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_issues_api_issues_get: {
         parameters: {
             query?: {
@@ -11084,6 +11163,37 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_issues_api_issues_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

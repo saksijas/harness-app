@@ -4,9 +4,12 @@
 (every repo with a `github` slug) and Linear issues. It reads through the
 existing read-only paths (`IssuesApi.list_updated`/`viewer_login`, whose argv
 the allowlist checks, and `LinearClient.discover`/`viewer`, whose GraphQL
-documents are fixed), and caches the whole answer for ISSUES_CACHE_S, so
-opening the page twice asks GitHub and Linear once. The tab filters the
-cached rows.
+documents are fixed). 083 S2: the whole answer is the `issues` snapshot
+(web/snapshots.py) that a background refresher keeps: a read never calls
+GitHub or Linear, and carries the snapshot's `as_of` and `refreshing`;
+`POST /issues/refresh` starts a refresh. A refresh reads every repo and
+Linear at once (`asyncio.gather`), each call bounded by CALL_TIMEOUT_S. The
+tab filters the snapshot's rows.
 
 `POST /issues/start {"ref"}` is the operator's own chat message `Start work
 on <ref>.` (ruling S10): the orchestrator then calls `open_task` with the
@@ -22,7 +25,8 @@ failure is one fixed sentence, never the provider's text.
 
 Test seam: `app.state.issues_sources`, when set, is a callable returning
 `(IssuesApi | None, LinearClient | None, [problems])` and replaces the
-daemon's own sources (tests/e2e/look_server.py).
+daemon's own sources (tests/e2e/look_server.py). A snapshot made from other
+sources is dropped at the next read (053).
 """
 
 import asyncio
@@ -31,7 +35,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from switchboard.config import Config
@@ -51,8 +55,9 @@ from switchboard.prwatch.gh_reads import RateLimited, ReadError
 from switchboard.steps import clean
 from switchboard.web import cards
 from switchboard.web.linear_api import issue_url as linear_issue_url
+from switchboard.web.snapshots import REFRESH_TIMEOUT_S, Snapshot, Snapshots
 
-ISSUES_CACHE_S = 60
+CALL_TIMEOUT_S = 20.0  # 083 S2: one gh or Linear call
 LINEAR_PAGES = 2
 REF_RE = re.compile(
     r"^(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|linear:[A-Z][A-Z0-9]*-[0-9]+)$"
@@ -82,8 +87,13 @@ class IssueRowOut(BaseModel):
 
 class IssuesOut(BaseModel):
     rows: list[IssueRowOut]
-    fetched_at: str
+    fetched_at: str  # "" while the snapshot was never filled
     problems: list[str]
+    # 083 S2: when the snapshot was read (None: not yet), and whether a
+    # refresh is running
+    as_of: str | None = None
+    refreshing: bool = False
+    # end 083 S2
 
 
 class StartIn(BaseModel):
@@ -108,6 +118,8 @@ def _utc(when: datetime | str | None) -> str:
 
 
 def _gh_problem(exc: Exception) -> str:
+    if isinstance(exc, TimeoutError):  # 083 S2
+        return "GitHub: timed out"
     if isinstance(exc, RateLimited):
         return f"GitHub: rate limited{_utc(exc.retry_at)}"
     if isinstance(exc, ReadError):
@@ -119,6 +131,8 @@ def _gh_problem(exc: Exception) -> str:
 
 
 def _linear_problem(exc: Exception) -> str:
+    if isinstance(exc, TimeoutError):  # 083 S2
+        return "Linear: timed out"
     if isinstance(exc, LinearAuthError):
         return "Linear: not signed in"
     if isinstance(exc, LinearRateLimited):
@@ -134,6 +148,18 @@ def _plain(values: Any) -> list[str]:
 # --- the rows ------------------------------------------------------------------
 
 
+async def _timed(call: Awaitable[Any]) -> Any:
+    """083 S2: one gh or Linear call, bounded."""
+    return await asyncio.wait_for(call, CALL_TIMEOUT_S)
+
+
+_GH_ERRORS = (ReadError, RateLimited, TimeoutError)
+
+
+def _stops(exc: Exception) -> bool:
+    return isinstance(exc, RateLimited) or getattr(exc, "kind", None) == "auth"
+
+
 async def _github_rows(
     config: Config, gh: IssuesApi, problems: list[str]
 ) -> list[IssueRowOut]:
@@ -145,24 +171,34 @@ async def _github_rows(
         return []
     viewer: str | None = None
     try:
-        viewer = (await gh.viewer_login()).casefold()
-    except (ReadError, RateLimited) as exc:
+        viewer = (await _timed(gh.viewer_login())).casefold()
+    except _GH_ERRORS as exc:
         problems.append(_gh_problem(exc))
-        if isinstance(exc, RateLimited) or exc.kind == "auth":
+        if _stops(exc):
             return []
-    rows: list[IssueRowOut] = []
-    for repo in repos.values():
-        slug = repo.github or ""
-        try:
-            listed = await gh.list_updated(
-                slug, label=None, assignee=None, since=None, include_prs=True
+    # 083 S2: every repo at once; an unexpected error fails the refresh (the
+    # snapshot keeps its last good value)
+    listed_all = await asyncio.gather(
+        *(
+            _timed(
+                gh.list_updated(
+                    repo.github or "", label=None, assignee=None, since=None,
+                    include_prs=True,
+                )
             )
-        except (ReadError, RateLimited) as exc:
-            line = _gh_problem(exc)
+            for repo in repos.values()
+        ),
+        return_exceptions=True,
+    )  # fmt: skip
+    rows: list[IssueRowOut] = []
+    for repo, listed in zip(repos.values(), listed_all, strict=True):
+        slug = repo.github or ""
+        if isinstance(listed, BaseException):
+            if not isinstance(listed, _GH_ERRORS):
+                raise listed
+            line = _gh_problem(listed)
             if line not in problems:
                 problems.append(line)
-            if isinstance(exc, RateLimited) or exc.kind == "auth":
-                break
             continue
         if listed.truncated:
             problems.append(f"GitHub: {slug} has more open items than are shown")
@@ -194,10 +230,10 @@ async def _linear_rows(
     label = config.settings.linear.label
     rows: list[IssueRowOut] = []
     try:
-        me = await client.viewer()
+        me = await _timed(client.viewer())
         after: str | None = None
         for _ in range(LINEAR_PAGES):
-            page = await client.discover(label=label, since=None, after=after)
+            page = await _timed(client.discover(label=label, since=None, after=after))
             for node in page.nodes:
                 mine = node.assignee_id is not None and node.assignee_id == me.id
                 routed = linear_route(node, config.repos)
@@ -223,7 +259,7 @@ async def _linear_rows(
             if not page.has_next or page.end_cursor is None:
                 break
             after = page.end_cursor
-    except LinearError as exc:
+    except (LinearError, TimeoutError) as exc:
         problems.append(_linear_problem(exc))
         return []
     return rows
@@ -242,13 +278,23 @@ async def issue_rows(
     that fails leaves the other's rows and adds one problem line. `problems`
     are lines the caller already has (a source that could not even start)."""
     lines = list(problems or [])
-    rows: list[IssueRowOut] = []
-    if gh is not None:
-        rows += await _github_rows(config, gh, lines)
-    elif any(r.github for r in config.repos):
+    if gh is None and any(r.github for r in config.repos):
         lines.append("GitHub: not signed in")
-    if linear is not None:
-        rows += await _linear_rows(config, linear, lines)
+    gh_lines: list[str] = []
+    linear_lines: list[str] = []
+
+    async def nothing() -> list[IssueRowOut]:
+        return []
+
+    # 083 S2: GitHub and Linear at once; the lines keep GitHub's first
+    gh_rows, linear_rows = await asyncio.gather(
+        _github_rows(config, gh, gh_lines) if gh is not None else nothing(),
+        _linear_rows(config, linear, linear_lines)
+        if linear is not None
+        else nothing(),
+    )
+    lines += gh_lines + linear_lines
+    rows = gh_rows + linear_rows
     rows.sort(key=lambda r: r.updated_at, reverse=True)  # stable: ties keep order
     return IssuesOut(rows=rows, fetched_at=iso(core.clock()), problems=lines)
 
@@ -337,41 +383,62 @@ def issues_router(
     github: Callable[[], GitHubAuth | None] = lambda: None,
     gh_runner: Runner = run_cmd,
     linear: Callable[[], Any] | None = None,
+    # 083 S2: the daemon's snapshots, and the test seam's sources
+    # (`app.state.issues_sources`) read per call
+    snapshots: Snapshots | None = None,
+    sources_override: Callable[[], Sources | None] | None = None,
 ) -> APIRouter:
     """`chat` is the callable behind `POST /api/chat` (None: the orchestrator
     is off); `config()` the live config."""
     router = APIRouter()
     daemon = daemon_sources(config, github, gh_runner, linear)
-    cache: dict[str, Any] = {"at": None, "out": None, "from": None}
-    lock = asyncio.Lock()
 
-    async def fetch(request: Request) -> IssuesOut:
-        """The cached list (one read per ISSUES_CACHE_S, shared by callers).
-        053: kept for the sources that gave it: an answer read before the
-        test seam set its sources is not served after."""
-        async with lock:
-            now = core.clock()
-            override = getattr(request.app.state, "issues_sources", None)
-            sources = override or daemon
-            at: datetime | None = cache["at"]
-            fresh = at is not None and 0 <= (now - at).total_seconds() < ISSUES_CACHE_S
-            if fresh and cache["from"] is sources:
-                return cache["out"]
-            gh, client, problems = sources()
-            try:
-                out = await issue_rows(core, config(), gh, client, problems=problems)
-            finally:
-                if client is not None:
-                    await client.aclose()
-            cache["at"], cache["out"], cache["from"] = now, out, sources
-            return out
+    def sources() -> Sources:
+        override = sources_override() if sources_override is not None else None
+        return override or daemon
+
+    async def fetch() -> IssuesOut:
+        gh, client, problems = sources()()
+        try:
+            return await issue_rows(core, config(), gh, client, problems=problems)
+        finally:
+            if client is not None:
+                await client.aclose()
+
+    snap: Snapshot[IssuesOut] = Snapshot(
+        "issues",
+        fetch,
+        IssuesOut(rows=[], fetched_at="", problems=[]),
+        clock=core.clock,
+        timeout=REFRESH_TIMEOUT_S,
+        key=sources,
+    )
+    if snapshots is not None:
+        snapshots.add(snap)
+
+    def current() -> IssuesOut:
+        """The snapshot, never waiting, with its task links read fresh."""
+        out, as_of, refreshing = snap.get()
+        out = linked(core, config(), out)
+        return out.model_copy(
+            update={
+                "as_of": iso(as_of) if as_of is not None else None,
+                "refreshing": refreshing,
+            }
+        )
 
     @router.get("/issues")
-    async def list_issues(
-        request: Request, tab: Annotated[Tab, Query()] = "all"
-    ) -> IssuesOut:
-        out = linked(core, config(), await fetch(request))
+    async def list_issues(tab: Annotated[Tab, Query()] = "all") -> IssuesOut:
+        out = current()
         return out.model_copy(update={"rows": tab_rows(out.rows, tab)})
+
+    # 083 S2: Refresh starts the snapshot's refresh and answers at once
+    @router.post("/issues/refresh", status_code=202)
+    async def refresh_issues() -> IssuesOut:
+        snap.kick()
+        return current()
+
+    # end 083 S2
 
     @router.post(
         "/issues/start",
@@ -382,12 +449,12 @@ def issues_router(
             422: {"description": "not a github: or linear: ref"},
         },
     )
-    async def start_work(body: StartIn, request: Request) -> StartedOut:
+    async def start_work(body: StartIn) -> StartedOut:
         if REF_RE.fullmatch(body.ref) is None:
             raise HTTPException(422, "that is not an issue ref")
         if chat is None:
             raise HTTPException(409, "the orchestrator is off")
-        out = linked(core, config(), await fetch(request))
+        out = current()
         row = next((r for r in out.rows if r.ref == body.ref), None)
         if row is None:
             raise HTTPException(404, "that issue is not in the list")

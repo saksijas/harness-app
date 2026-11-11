@@ -6,7 +6,8 @@ One read for the GitHub, Telegram and MCP rows (Linear's status stays
 that gh (the external boundary).
 
 Ways it could fail, written down before the code:
-1. gh asked on every load (the answer is cached 60 s);
+1. gh asked on every load (083 S2: the GitHub rows are a snapshot only its
+   refresher fills; a read never runs gh);
 2. branch protection read as PASS on a 404, or a gh failure read as
    "unprotected" (it is "unreadable");
 3. an MCP server shown as pinned when its pin was superseded, or as defined
@@ -15,9 +16,17 @@ Ways it could fail, written down before the code:
    same prefix, or a Codex run for a Claude row;
 5. Telegram's token (or its file's path contents) in the response;
 6. the repo's `allow_mcp` shown as on when it is off.
+
+083 S2, the snapshot:
+7. a first read before any fill waits for gh, or is not a 200 saying
+   `refreshing`;
+8. a hanging gh delays the read;
+9. a refresh that raises empties the rows, or turns the read into a 500;
+10. two refreshes asked for at once run gh twice.
 """
 
 import json
+import threading
 from datetime import UTC, datetime
 
 from switchboard import attention_store
@@ -38,6 +47,11 @@ class FakeGh:
     def __init__(self) -> None:
         self.answers: dict[str, CommandResult] = {}
         self.log: list[str] = []
+        # 083 S2: a gh that hangs (up to 30 s, until the test releases it)
+        # or raises
+        self.hang: threading.Event | None = None
+        self.hung = threading.Event()
+        self.boom = False
 
     def reply(self, path: str, code: int = 0, out: str = "", err: str = "") -> None:
         self.answers[path] = CommandResult(code, out, err)
@@ -62,6 +76,11 @@ class FakeGh:
     def __call__(self, argv: list[str]) -> CommandResult:
         path = argv[argv.index("api") + 1]
         self.log.append(path)
+        if self.boom:
+            raise RuntimeError("gh exploded")
+        if self.hang is not None:
+            self.hung.set()
+            self.hang.wait(30)
         return self.answers.get(path, CommandResult(1, "", "gh: Not Found (HTTP 404)"))
 
 
@@ -84,6 +103,23 @@ def integrations(w: M4SWorld) -> dict:
     r = w.api("GET", "/api/integrations")
     assert r.status_code == 200, r.text
     return r.json()
+
+
+# 083 S2
+def snap(w: M4SWorld):
+    return w.app.state.snapshots["integrations.github"]
+
+
+def refresh(w: M4SWorld) -> dict:
+    """The refresher has run once more (after any in flight); the read."""
+    w.call(snap(w).settled)
+    assert w.call(snap(w).refresh) is True
+    out = integrations(w)
+    assert (out["refreshing"], out["as_of"] is not None) == (False, True)
+    return out
+
+
+# end 083 S2
 
 
 def mcp_row(out: dict, name: str, runtime: str = "claude", repo: str = "app") -> dict:
@@ -114,21 +150,22 @@ def test_github_rows_reuse_the_doctor_probes(tmp_path, monkeypatch):
     w, gh = world(tmp_path, monkeypatch)
     try:
         gh.protection(404, ruleset=[{"type": "deletion"}])
-        first = integrations(w)["github"]
+        first = refresh(w)["github"]
         row = first["repos"][0]
         assert (row["alias"], row["slug"], row["push"]) == ("app", SLUG, "yes")
         assert row["protection"] == "unprotected", row  # 2: a 404 is not PASS
         assert "unprotected" in row["detail"]
         integrations(w)
-        assert gh.calls("protection") == 1  # 1: cached 60 s
+        integrations(w)
+        assert gh.calls("protection") == 1  # 1: reads never run gh
         # a gh failure is unreadable, never unprotected
-        monkeypatch.setattr(integrations_api, "INTEGRATIONS_CACHE_S", 0)
         gh.protection(403, ruleset=None)
         gh.reply(
             f"repos/{SLUG}/branches/main/protection", 1, "", "gh: forbidden (HTTP 403)"
         )
         gh.reply(f"repos/{SLUG}/rules/branches/main", 1, "", "gh: forbidden (HTTP 403)")
-        assert integrations(w)["github"]["repos"][0]["protection"] == "unreadable"
+        assert integrations(w)["github"]["repos"][0]["protection"] == "unprotected"
+        assert refresh(w)["github"]["repos"][0]["protection"] == "unreadable"
         # rulesets plan fix: a free-plan private repo has neither rulesets
         # nor branch protection; GitHub's plan 403 for both is not unreadable
         plan = (
@@ -141,19 +178,19 @@ def test_github_rows_reuse_the_doctor_probes(tmp_path, monkeypatch):
         )
         gh.reply(f"repos/{SLUG}/branches/main/protection", 1, plan, plan_err)
         gh.reply(f"repos/{SLUG}/rules/branches/main", 1, plan, plan_err)
-        row = integrations(w)["github"]["repos"][0]
+        row = refresh(w)["github"]["repos"][0]
         assert row["protection"] == "unprotected", row
         assert "rulesets not available on this plan" in row["detail"]
         # the plan 403 for rulesets, another 403 for protection: unreadable
         gh.reply(
             f"repos/{SLUG}/branches/main/protection", 1, "", "gh: forbidden (HTTP 403)"
         )
-        assert integrations(w)["github"]["repos"][0]["protection"] == "unreadable"
+        assert refresh(w)["github"]["repos"][0]["protection"] == "unreadable"
         # end rulesets plan fix
         gh.protection(200, ruleset=None)
-        assert integrations(w)["github"]["repos"][0]["protection"] == "protected"
+        assert refresh(w)["github"]["repos"][0]["protection"] == "protected"
         gh.protection(404, ruleset=[{"type": "pull_request"}])
-        assert integrations(w)["github"]["repos"][0]["protection"] == "protected"
+        assert refresh(w)["github"]["repos"][0]["protection"] == "protected"
         w.record("github", rows=[[row["push"], row["protection"]]], cached=True)
         write_world_artifact(w, "look_integrations", "github")
     finally:
@@ -259,5 +296,88 @@ def test_telegram_status_never_carries_the_token(tmp_path, monkeypatch):
             token_in_response=TOKEN in text,
         )
         write_world_artifact(w, "look_integrations", "telegram")
+    finally:
+        w.stop()
+
+
+# --- 083 S2: the snapshot ------------------------------------------------------
+
+
+def test_first_read_answers_at_once_then_fills(tmp_path, monkeypatch):
+    w, gh = world(tmp_path, monkeypatch)
+    try:
+        gh.protection(200, ruleset=None)
+        hang = gh.hang = threading.Event()  # 7: the first fill cannot finish
+        first = integrations(w)
+        assert first["refreshing"] is True and first["as_of"] is None
+        assert first["github"]["repos"] == []
+        assert first["telegram"]["configured"] is True  # Core's rows are live
+        hang.set()
+        gh.hang = None
+        out = refresh(w)
+        assert [(r["alias"], r["protection"]) for r in out["github"]["repos"]] == [
+            ("app", "protected")
+        ]
+        w.record(
+            "1 first read, then filled",
+            first=[first["refreshing"], first["as_of"], first["github"]["repos"]],
+            filled=[out["refreshing"], out["as_of"] is not None,
+                    [r["protection"] for r in out["github"]["repos"]]],
+        )  # fmt: skip
+        write_world_artifact(w, "look_integrations", "snapshot_first")
+    finally:
+        if gh.hang is not None:
+            gh.hang.set()
+        w.stop()
+
+
+def test_a_hanging_gh_never_delays_the_read(tmp_path, monkeypatch):
+    w, gh = world(tmp_path, monkeypatch)
+    hang = threading.Event()
+    try:
+        gh.protection(200, ruleset=None)
+        good = refresh(w)["github"]
+        fetches = snap(w).fetches
+        gh.hang = hang  # 8: gh now hangs for 30 s unless released
+        a = w.api("POST", "/api/integrations/refresh")
+        b = w.api("POST", "/api/integrations/refresh")
+        assert (a.status_code, b.status_code) == (202, 202)
+        assert a.json()["refreshing"] is True and b.json()["refreshing"] is True
+        assert gh.hung.wait(10), "the refresh never reached gh"
+        out = integrations(w)  # answered while gh is still held
+        assert not hang.is_set()
+        assert out["refreshing"] is True
+        assert out["github"] == good  # the last good rows
+        assert snap(w).fetches == fetches + 1  # 10: two asks, one fetch
+        hang.set()
+        w.call(snap(w).settled)
+        assert integrations(w)["refreshing"] is False
+        assert snap(w).fetches == fetches + 1
+        w.record(
+            "1 gh hangs: the read answers from the snapshot; two refreshes, one fetch",
+            during=[out["refreshing"], out["github"] == good],
+            fetches=snap(w).fetches - fetches,
+        )
+        write_world_artifact(w, "look_integrations", "snapshot_hang")
+    finally:
+        hang.set()
+        w.stop()
+
+
+def test_a_failing_refresh_keeps_the_last_rows(tmp_path, monkeypatch):
+    w, gh = world(tmp_path, monkeypatch)
+    try:
+        gh.protection(200, ruleset=None)
+        good = refresh(w)
+        gh.boom = True  # 9: the refresher raises
+        assert w.call(snap(w).refresh) is False
+        out = integrations(w)  # still a 200
+        assert out["github"] == good["github"]
+        assert (out["as_of"], out["refreshing"]) == (good["as_of"], False)
+        w.record(
+            "1 a raising refresh keeps the last rows",
+            kept=out["github"] == good["github"], as_of_kept=True,
+        )  # fmt: skip
+        write_world_artifact(w, "look_integrations", "snapshot_fails")
     finally:
         w.stop()

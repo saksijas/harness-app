@@ -5,7 +5,8 @@
  * 3. an unpinned server shown as pinned, or allow_mcp off shown on;
  * 4. Telegram offering a connect form (it is status only).
  */
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test } from "vitest";
 import { json, mockApi, renderPage } from "../../test/utils";
 import { Integrations } from "./Integrations";
@@ -112,4 +113,32 @@ test("servers installed from chat are listed per scope", async () => {
   expect(table).toHaveTextContent(`sentry${HOSTILE}`);
   expect(table).toHaveTextContent("jams on app");
   expect(screen.getByText(/ask the orchestrator in chat/)).toBeInTheDocument();
+});
+
+// 083 S2: the GitHub rows are a server snapshot. Ways it can fail, written
+// first: 1. no age or no Refresh; 2. Refresh not reaching the server, or not
+// saying it is working; 3. an empty snapshot not saying it is refreshing.
+test("the repository checks say how old they are, and Refresh asks the server", async () => {
+  const at = new Date(Date.now() - 3 * 60_000).toISOString();
+  const calls = mockApi({
+    "GET /api/integrations": () => json({ ...DATA, as_of: at, refreshing: false }),
+    "GET /api/github": () => json({ configured: true, signed_in: true, login: "octo", fix: null }),
+    "POST /api/integrations/refresh": () => json({ ...DATA, as_of: at, refreshing: true }, 202),
+  });
+  renderPage(<Integrations />);
+  expect(await screen.findByText("As of 3 min ago")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/integrations/refresh")).toBe(true));
+  expect(await screen.findByText("Refreshing…")).toBeInTheDocument();
+});
+
+test("an empty snapshot says it is refreshing", async () => {
+  mockApi({
+    "GET /api/integrations": () =>
+      json({ ...DATA, github: { signed_in: false, login: null, repos: [] }, as_of: null, refreshing: true }),
+    "GET /api/github": () => json({ configured: true, signed_in: true, login: "octo", fix: null }),
+  });
+  renderPage(<Integrations />);
+  expect(await screen.findByText("Refreshing…")).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "GitHub repository checks" })).toBeNull();
 });

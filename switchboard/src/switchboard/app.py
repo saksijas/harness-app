@@ -300,6 +300,11 @@ def build(
     attention_store.bind_presence(core, presence)
     # end Pair Task 3
     repo_adds = RepoAdds()  # M3c Task 10
+    # 083 S2: Integrations' and Issues' snapshots, refreshed in the background
+    from switchboard.web.snapshots import Snapshots
+
+    snapshots = Snapshots()
+    # end 083 S2
     for runtime in runtimes.values():
         runtime.callbacks = manager
 
@@ -1143,6 +1148,9 @@ def build(
         if linear is not None and linear_autopoll:
             background.append(asyncio.create_task(linear.forever()))
         # end M4L Task 10
+        # 083 S2: the snapshots read since start, every 5 min
+        background.append(asyncio.create_task(snapshots.forever()))
+        # end 083 S2
         event_hooks.start()  # M4R Task 7
         try:
             yield
@@ -1152,6 +1160,7 @@ def build(
             await host_commands.stop()  # fullaccess: its group is killed
             for task in background:
                 await _stop(task)
+            await snapshots.stop()  # 083 S2: no fetch outlives the loop
             # Pair Task 3: no held-text timer outlives the loop
             if telegram is not None:
                 telegram.cancel_timers()
@@ -1219,6 +1228,10 @@ def build(
             engine=engine,  # M4 Task 17
             linear=lambda: getattr(app.state, "linear", None),  # M4L Task 11
             ask_client=lambda: getattr(app.state, "ask_client", None),  # 048 Task 4
+            # 083 S2
+            snapshots=snapshots,
+            issues_sources=lambda: getattr(app.state, "issues_sources", None),
+            # end 083 S2
         ),
         prefix="/api",
     )
@@ -1293,6 +1306,7 @@ def build(
     app.state.improve_jobs = improve_jobs
     # end P5a Task 9
     app.state.engine = engine  # M4 Task 11b
+    app.state.snapshots = snapshots  # 083 S2
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)
     # P2b Task 8 (None: GitHub issues are off)

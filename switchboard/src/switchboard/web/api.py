@@ -236,6 +236,11 @@ def api_router(
     # `app.state.ask_client`; tests: a fake); None or None returned: a
     # ModelClient on this daemon's config.
     ask_client: Callable[[], Any] | None = None,
+    # 083 S2: the daemon's snapshots (the lifespan refreshes them; a set of
+    # its own when None) and the Issues page's test seam per call
+    snapshots: Any | None = None,
+    issues_sources: Callable[[], Any] | None = None,
+    # end 083 S2
 ) -> APIRouter:
     """`chat` records a user_to_orch message and wakes the orchestrator; None
     when the orchestrator is off. The only locks are the Tailscale header and
@@ -977,7 +982,11 @@ def api_router(
     from switchboard.web.integrations_api import integrations_router
 
     router.include_router(decisions_router(core))
-    router.include_router(integrations_router(manager, github, gh_runner))
+    # 083 S2: the GitHub rows are a snapshot the daemon refreshes
+    from switchboard.web.snapshots import Snapshots
+
+    snaps = snapshots if snapshots is not None else Snapshots()
+    router.include_router(integrations_router(manager, github, gh_runner, snaps))
     # end Pair Task 24
     # Pair Task 16: the shared task card (GET /api/tasks/{id}/card).
     from switchboard.web.cards import cards_router
@@ -1056,6 +1065,8 @@ def api_router(
             github=lambda: github,
             gh_runner=gh_runner,
             linear=linear,
+            snapshots=snaps,  # 083 S2
+            sources_override=issues_sources,  # 083 S2
         )
     )
     # end Pair Task 22

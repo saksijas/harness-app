@@ -48,6 +48,40 @@
         "used": true
       }
     ],
+    "snapshot_fails": [
+      {
+        "as_of_kept": true,
+        "kept": true,
+        "step": "1 a raising refresh keeps the last rows"
+      }
+    ],
+    "snapshot_first": [
+      {
+        "filled": [
+          false,
+          true,
+          [
+            "protected"
+          ]
+        ],
+        "first": [
+          true,
+          null,
+          []
+        ],
+        "step": "1 first read, then filled"
+      }
+    ],
+    "snapshot_hang": [
+      {
+        "during": [
+          true,
+          true
+        ],
+        "fetches": 1,
+        "step": "1 gh hangs: the read answers from the snapshot; two refreshes, one fetch"
+      }
+    ],
     "telegram": [
       {
         "chat_bound": true,
