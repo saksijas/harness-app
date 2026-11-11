@@ -204,7 +204,7 @@ async def test_answered_question_and_duplicates_are_not_replayed(
         await orch.handle(await described(orch, "question", {"question_id": q.id}))
         await orch.handle(await described(orch, "run_idle", {"run_id": run.id}))
         await orch.handle(await described(orch, "run_idle", {"run_id": run.id}))
-        assert len(orch._kept) == 3
+        assert len(orch._kept) == 2  # the repeat run_idle folded when kept
         core.answer_question(q.id, {"behavior": "allow"}, by="user", via="web")
         clock.t = NOW + timedelta(hours=3)
         orch._limit_reset_fired("claude-a")
@@ -229,7 +229,7 @@ async def test_kept_wakes_survive_a_restart(core, config, clock) -> None:
     replayed = drain(again)
     assert [e.kind for e in replayed] == ["run_idle"]
     assert replayed[0].replayed and replayed[0].kept_at == kept_at
-    assert replayed[0].subject == f"run:{run.id}"
+    assert replayed[0].subject.startswith(f"run:{run.id}@")
     assert core.get_kv(KEPT_WAKES_KEY) is None
 
 
@@ -310,3 +310,99 @@ def test_replay_after_limit_is_on_by_default() -> None:
     from switchboard.config import Settings
 
     assert Settings.model_fields["orchestrator_replay_after_limit"].default is True
+
+
+# 078 review fixes
+
+
+async def test_all_down_timer_with_nothing_usable_rearms_without_a_notice(
+    core, config, clock
+) -> None:
+    accounts = setup(core, config)
+    cool(core, "claude-a", 72)  # a weekly limit: days, not an hour
+    cool(core, "claude-b", 72)
+    _, run = idle_run(core)
+    orch, _ = make(core, accounts)
+    try:
+        await orch.handle(await described(orch, "run_idle", {"run_id": run.id}))
+        first = orch._timer
+        assert first is not None
+        clock.t = NOW + timedelta(hours=1)  # the hourly cap fires: still down
+        orch._timer_fired()
+        assert drain(orch) == [] and len(orch._kept) == 1
+        assert orch._timer is not None and orch._timer is not first  # re-armed
+        assert feed_notices(core) == []
+    finally:
+        await orch.close()
+
+
+async def test_degraded_recovery_posts_no_limit_notice(core, config, clock) -> None:
+    accounts = setup(core, config)
+    cool(core, "claude-a", 2)
+    cool(core, "claude-b", 2)
+    _, run = idle_run(core)
+    orch, _ = make(core, accounts)
+    try:
+        await orch.handle(await described(orch, "run_idle", {"run_id": run.id}))
+        orch._degraded = True
+        clock.t = NOW + timedelta(hours=3)
+        await orch._succeeded()
+        assert [e.kind for e in drain(orch)] == ["run_idle"]
+        assert all("limit reset" not in n for n in feed_notices(core))
+    finally:
+        await orch.close()
+
+
+async def test_a_run_idle_from_an_older_turn_is_dropped(core, config, clock) -> None:
+    accounts = setup(core, config)
+    cool(core, "claude-a", 2)
+    cool(core, "claude-b", 2)
+    _, run = idle_run(core)
+    orch, _ = make(core, accounts)
+    try:
+        await orch.handle(await described(orch, "run_idle", {"run_id": run.id}))
+        # the operator resumed the run during the limit; it went idle again
+        core.set_run_status(run.id, "running")
+        core.set_run_status(run.id, "idle", summary="second turn")
+        clock.t = NOW + timedelta(hours=3)
+        orch._limit_reset_fired("claude-a")
+        assert drain(orch) == []
+        assert "(1 dropped as stale)" in feed_notices(core)[0]
+    finally:
+        await orch.close()
+
+
+async def test_keep_coalesces_and_caps_at_200(core, config, caplog) -> None:
+    accounts = setup(core, config)
+    orch, _ = make(core, accounts)
+    try:
+        orch._keep(WakeEvent("plan_run", "013: Core runs a plan task"))
+        orch._keep(WakeEvent("plan_run", "013: Core runs a plan task"))
+        assert len(orch._kept) == 1  # one wake, kept once
+        for i in range(205):
+            orch._keep(WakeEvent("run_idle", f"wake {i}", subject=f"run:r{i}"))
+        assert len(orch._kept) == 200 and len(stored(core)) == 200
+        texts = [e.text for e in orch._kept]
+        assert texts[0] == "wake 5" and texts[-1] == "wake 204"  # oldest dropped
+        assert "kept wakes over the cap" in caplog.text
+    finally:
+        await orch.close()
+
+
+async def test_a_transient_error_keeps_the_wake(core, config, monkeypatch) -> None:
+    accounts = setup(core, config)
+    _, run = idle_run(core)
+    orch, _ = make(core, accounts)
+    try:
+        event = await described(orch, "run_idle", {"run_id": run.id})
+
+        def broken(*a):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(core, "get_run", broken)
+        assert orch._stale(event, core.clock()) is False
+        monkeypatch.undo()
+        gone = WakeEvent("run_idle", "x", subject="run:r_missing@1")
+        assert orch._stale(gone, core.clock()) is True
+    finally:
+        await orch.close()

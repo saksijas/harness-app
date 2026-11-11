@@ -363,7 +363,9 @@ non-user ones are stored in the kv key `orch.kept_wakes`, so a restart replays t
 A limit hit mid-turn arms a timer at that account's reset (+5 s; it checks again at
 least hourly); when it fires and any account is usable the kept wakes are replayed,
 after dropping each whose subject moved on (task closed, question answered, run no longer
-idle, failed task no longer a draft), each kept over 12 hours ago, and duplicates. One
+idle or idle since a later turn, failed task no longer a draft), each kept over 12
+hours ago, and duplicates (folded already when kept; at most 200 kept, the oldest
+dropped). The all-down timer replays nothing while no account is usable. One
 quiet Feed notice (never Telegram) says "Recovered after the <account> limit reset:
 replayed N wakes (M dropped as stale)." `orchestrator_replay_after_limit` (default
 `true`) turns it off: then only user messages and composed task wakes are kept, in

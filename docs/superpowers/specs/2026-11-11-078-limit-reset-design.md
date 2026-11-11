@@ -52,3 +52,10 @@ replays nothing and re-arms; closed task dropped as stale; answered question dro
 duplicate run_idle coalesced; kv survives a restart via `recover()`; 12-hour cap; the
 all-accounts-down timer still flushes user messages and kept wakes; user messages as
 before (not in kv, never capped, no notice); flag off drops non-user wakes; default on.
+
+**Review fixes.** The all-down timer checks `accounts.choose()` first and re-arms
+instead of flushing while nothing is usable; the notice is posted only for a replay on
+a usable account (never from the degraded `_succeeded` path). A `run_idle` subject is
+`run:<id>@<idle event id>`: a later turn's idle makes it stale. `_keep` folds duplicates
+and caps kept non-user wakes at 200 (oldest dropped, logged). In `_stale` only
+`NotFound` drops a wake; any other error keeps it.
