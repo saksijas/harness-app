@@ -1489,9 +1489,9 @@ The grammar is `@bot <PR link> [profile:x] [context: paths] [review-thread|revie
    ```
 3. Copy `config.example/pr-review.yaml` to `pr-review.yaml` in the config directory. Fill in `slack.channels`, `slack.requesters` (Slack member ids, or `["*"]`), `repos`, `rules` and `accounts`; each served repository needs `prompts/pr-review/references/<name>.md` and `calibration-<name>.md`.
 4. `gh auth login` as the daemon's user, with access to every served repository.
-5. `switchboard pr-review doctor --config DIR`; every line `ok` (`warn` on Codex if you have none).
-6. Set `slack.dry_run: true` to try it in Slack without posting, or run `switchboard pr-review run <PR> --dry-run` without Slack.
-7. Set `enabled: true`. The daemon restarts on the config change and connects to Slack. Mentions from the last `slack.catch_up_hours` that were never handled are picked up.
+5. `switchboard pr-review doctor --config DIR`; read any `warn` and decide (Codex is a `warn` if you have none); only a `fail` blocks. Its `reviewer` line is the daemon's own state (running, Slack connected, last event), or `could not check` when the daemon is not running.
+6. Set `slack.dry_run: true` to try it in Slack without posting, or run `switchboard pr-review run <PR> --dry-run --config DIR` without Slack.
+7. Set `enabled: true`. The daemon restarts on the config change (with `self_update` off, run `switchboard restart`) and connects to Slack; the PR reviews page then reads `Slack: connected` and `Reviewer: running`. Mentions from the last `slack.catch_up_hours` that were never handled are picked up. The page lists requests whenever `pr-review.yaml` exists, so CLI dry runs show while the reviewer is off.
 
 **Operating it.**
 
@@ -1818,13 +1818,13 @@ switchboard serve --config DIR
 switchboard restart --config DIR                    # 060: the running daemon restarts in place
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
   [--mode plan|code|review|review_stack] [--persona NAME]
-switchboard pr-review run PR_URL [--dry-run] [--full]  # 077: review one PR now; --dry-run posts nothing
-switchboard pr-review list [--state failed]         # recent PR review requests
-switchboard pr-review show REQUEST_ID               # runs, calls, findings, the posted body
-switchboard pr-review usage [--days 7]              # tokens and shell commands per day, repo, role
-switchboard pr-review learn [--days 7] [--out DIR]  # what became of each finding
-switchboard pr-review doctor [--live]               # tokens, gh, knowledge, logins, sandbox
-switchboard pr-review shadow --days 14              # replay Harness's reviews, compare (cutover)
+switchboard pr-review run PR_URL --config DIR [--dry-run] [--full]  # 077: review one PR now; --dry-run posts nothing
+switchboard pr-review list --config DIR [--state failed]  # recent PR review requests
+switchboard pr-review show REQUEST_ID --config DIR  # runs, calls, findings, the posted body
+switchboard pr-review usage --config DIR [--days 7]  # tokens and shell commands per day, repo, role
+switchboard pr-review learn --config DIR [--days 7] [--out DIR]  # what became of each finding
+switchboard pr-review doctor --config DIR [--live]  # tokens, gh, knowledge, logins, sandbox, reviewer state
+switchboard pr-review shadow --config DIR --days 14  # replay Harness's reviews, compare (cutover)
 switchboard account review-token ALIAS [--remove]   # the Claude token PR reviews use
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
 switchboard account list [--json]                   # status, usage and fix line; never probes
