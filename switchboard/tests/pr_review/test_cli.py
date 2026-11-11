@@ -612,6 +612,22 @@ def test_doctor_service_line_from_the_daemons_state(tmp_path: Path) -> None:
     assert off.level == "ok" and "off" in off.detail
 
 
+def test_doctor_says_the_reviewer_is_off_when_disabled(tmp_path: Path) -> None:
+    """Cutover step 2 and the rollback: `ok reviewer: off (enabled: false)`
+    without reading service.json (here missing, then stale)."""
+    from switchboard.pr_review.doctor import service_check
+
+    off = service_check(tmp_path, enabled=False)
+    expected = ("ok", "reviewer", "off (enabled: false)")
+    assert (off.level, off.name, off.detail) == expected
+    root = tmp_path / "pr-review"
+    root.mkdir()
+    status = {"pid": 4242, "running": False, "updated_at": 0.0}
+    (root / "service.json").write_text(json.dumps(status))
+    off = service_check(tmp_path, enabled=False, alive=lambda pid: False)
+    assert (off.level, off.name, off.detail) == expected
+
+
 # -- 077 F4: a clean exit -----------------------------------------------------------
 
 

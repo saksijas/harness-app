@@ -472,12 +472,15 @@ def service_check(
     """077 F2: the daemon's reviewer, from the state it writes every
     ``STATUS_EVERY_S`` (``<state dir>/pr-review/service.json``). A missing,
     unreadable or stale file, or a daemon that is gone, is "could not
-    check": a warn, never a fail."""
+    check": a warn, never a fail. A reviewer the config turns off
+    (``enabled: false`` or no file) is ``off`` without reading the file."""
 
     import time
 
     from switchboard.pr_review.service import STATUS_EVERY_S, STATUS_FILE
 
+    if not enabled:  # enabled: false or no pr-review.yaml: nothing to read
+        return Check("ok", "reviewer", "off (enabled: false)")
     path = state_dir / "pr-review" / STATUS_FILE
     when = time.time() if now is None else now
     try:
