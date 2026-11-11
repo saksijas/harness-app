@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { test } from "@playwright/test";
 import { needChromium } from "./look";
 
@@ -7,7 +7,7 @@ import { needChromium } from "./look";
 needChromium();
 
 const ROUTE = process.env.SHOOT_ROUTE ?? "/";
-const OUT = "/tmp/shoot";
+const OUT = process.env.SHOOT_OUT ?? "/tmp/shoot/manual"; // shoot.sh gives a per-run folder
 const SIZES = [
   { width: 390, height: 844, hasTouch: true },
   { width: 1280, height: 800, hasTouch: false },
@@ -45,7 +45,10 @@ for (const size of SIZES) {
         const path = new URL(route.request().url()).pathname;
         if (path === "/api/events") return route.abort();
         // a path with no fixture is a 404, so a page shows its error state, not a crash
-        if (!(path in FIXTURES)) return route.fulfill({ status: 404, json: { detail: "no fixture" } });
+        if (!(path in FIXTURES)) {
+          appendFileSync(`${OUT}/404.txt`, `${path}\n`); // shoot.sh lists these at the end
+          return route.fulfill({ status: 404, json: { detail: "no fixture" } });
+        }
         return route.fulfill({ json: FIXTURES[path] });
       });
       await page.goto(`/app${ROUTE === "/" ? "/" : ROUTE}`);

@@ -8,27 +8,29 @@ The rules for using them are in `../DESIGN.md`.
 
 | Token | Value |
 |---|---|
-| `--bg` | `#0b0b0d` |
-| `--surface-1` | `#141418` |
-| `--surface-2` | `#1c1c22` |
-| `--surface-3` | `#26262e` |
-| `--border` | `rgb(255 255 255 / .08)` |
-| `--text` | `#f2f2f5` |
-| `--text-2` | `#a8a8b3` |
-| `--text-3` | `#8c8c98` |
-| `--accent` | `#8594ff` |
-| `--accent-bubble` | `#2a2f5a` |
-| `--on-accent` | `#0b0b0d` |
-| `--working` | `#5aa9ff` |
-| `--attention` | `#ffb547` |
-| `--success` | `#4fd18b` |
-| `--danger` | `#ff7070` |
-| `--info` | `#8fb8ec` |
-| `--on-danger` | `#0b0b0d` |
+| `--bg` | `#151615` |
+| `--surface-1` | `#272827` |
+| `--surface-2` | `#343534` |
+| `--surface-3` | `#444544` |
+| `--border-subtle` | `rgb(255 255 255 / 0.04)` |
+| `--border` | `rgb(255 255 255 / 0.06)` |
+| `--border-strong` | `rgb(255 255 255 / 0.08)` |
+| `--text` | `#f6f6f6` |
+| `--text-2` | `#d0d0d0` |
+| `--text-3` | `#bebebe` |
+| `--accent` | `#76e190` |
+| `--accent-bubble` | `#243f2b` |
+| `--on-accent` | `#151615` |
+| `--working` | `#b7d5ff` |
+| `--attention` | `#f3d784` |
+| `--success` | `#9aefaf` |
+| `--danger` | `#ffc6bd` |
+| `--info` | `#97e9db` |
+| `--on-danger` | `#151615` |
 | `--canvas` | `#fff` |
 | `--control-border` | `color-mix(in srgb, var(--text) 40%, transparent)` |
-| `--scrim` | `rgb(0 0 0 / .5)` |
-| `--highlight` | `inset 0 1px 0 rgb(255 255 255 / .06)` |
+| `--scrim` | `rgb(0 0 0 / 0.4)` |
+| `--shadow-overlay` | `0 4px 16px var(--scrim)` |
 | `--working-surface` | `color-mix(in srgb, var(--working) 14%, transparent)` |
 | `--attention-surface` | `color-mix(in srgb, var(--attention) 14%, transparent)` |
 | `--success-surface` | `color-mix(in srgb, var(--success) 14%, transparent)` |
@@ -39,9 +41,10 @@ The rules for using them are in `../DESIGN.md`.
 | `--success-edge` | `color-mix(in srgb, var(--success) 40%, transparent)` |
 | `--danger-edge` | `color-mix(in srgb, var(--danger) 40%, transparent)` |
 | `--info-edge` | `color-mix(in srgb, var(--info) 40%, transparent)` |
-| `--font` | `ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif` |
+| `--font` | `"Inter Variable", ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif` |
 | `--mono` | `ui-monospace, "SF Mono", "JetBrains Mono", monospace` |
 | `--fs-xs` | `12px` |
+| `--fs-13` | `13px` |
 | `--fs-sm` | `14px` |
 | `--fs-md` | `16px` |
 | `--fs-lg` | `20px` |
@@ -54,8 +57,9 @@ The rules for using them are in `../DESIGN.md`.
 | `--s5` | `24px` |
 | `--s6` | `32px` |
 | `--r-sm` | `8px` |
-| `--r-md` | `14px` |
+| `--r-md` | `12px` |
 | `--r-pill` | `999px` |
+| `--r-sheet` | `14px` |
 | `--content-max` | `46rem` |
 | `--panel-w` | `20rem` |
 | `--rail-w` | `88px` |
@@ -66,7 +70,10 @@ The rules for using them are in `../DESIGN.md`.
 | `--z-palette` | `60` |
 | `--ease` | `cubic-bezier(.2,.8,.2,1)` |
 | `--dur-fast` | `120ms` |
-| `--dur` | `220ms` |
+| `--dur` | `180ms` |
+| `--dur-sheet` | `280ms` |
+| `--ease-out` | `cubic-bezier(0,0,.2,1)` |
+| `--ease-in` | `cubic-bezier(.4,0,1,1)` |
 | `--tap` | `44px` |
 | `--gutter` | `var(--s4)` |
 | `--line-gap` | `var(--s1)` |
@@ -84,26 +91,27 @@ The rules for using them are in `../DESIGN.md`.
 
 | Token | Value |
 |---|---|
-| `--bg` | `#f4f8fb` |
-| `--surface-1` | `#ffffff` |
-| `--surface-2` | `#eef3f8` |
-| `--surface-3` | `#e2eaf2` |
-| `--border` | `#d5dfe9` |
-| `--text` | `#1d2733` |
-| `--text-2` | `#4d5967` |
-| `--text-3` | `#5e6a77` |
-| `--accent` | `#2b609c` |
-| `--accent-bubble` | `#dbe7f6` |
+| `--bg` | `#f9faf9` |
+| `--surface-1` | `#fdfefd` |
+| `--surface-2` | `#f3f4f3` |
+| `--surface-3` | `#e0e1e0` |
+| `--border-subtle` | `rgb(0 0 0 / 0.04)` |
+| `--border` | `rgb(0 0 0 / 0.06)` |
+| `--border-strong` | `rgb(0 0 0 / 0.08)` |
+| `--text` | `#0a0a0a` |
+| `--text-2` | `#323232` |
+| `--text-3` | `#646464` |
+| `--accent` | `#005c17` |
+| `--accent-bubble` | `#effaf2` |
 | `--on-accent` | `#ffffff` |
-| `--working` | `#1b62ae` |
-| `--attention` | `#8a5300` |
-| `--success` | `#1c7042` |
-| `--danger` | `#b0362c` |
-| `--info` | `#2f5f9e` |
+| `--working` | `#004fc0` |
+| `--attention` | `#5f4800` |
+| `--success` | `#005c17` |
+| `--danger` | `#b01600` |
+| `--info` | `#005748` |
 | `--on-danger` | `#ffffff` |
-| `--control-border` | `#7a8796` |
-| `--scrim` | `rgb(0 0 0 / .4)` |
-| `--highlight` | `none` |
+| `--control-border` | `#828282` |
+| `--scrim` | `rgb(0 0 0 / 0.24)` |
 | `--working-surface` | `color-mix(in srgb, var(--working) 8%, transparent)` |
 | `--attention-surface` | `color-mix(in srgb, var(--attention) 8%, transparent)` |
 | `--success-surface` | `color-mix(in srgb, var(--success) 8%, transparent)` |
@@ -114,26 +122,27 @@ The rules for using them are in `../DESIGN.md`.
 
 | Token | Value |
 |---|---|
-| `--bg` | `#f4f8fb` |
-| `--surface-1` | `#ffffff` |
-| `--surface-2` | `#eef3f8` |
-| `--surface-3` | `#e2eaf2` |
-| `--border` | `#d5dfe9` |
-| `--text` | `#1d2733` |
-| `--text-2` | `#4d5967` |
-| `--text-3` | `#5e6a77` |
-| `--accent` | `#2b609c` |
-| `--accent-bubble` | `#dbe7f6` |
+| `--bg` | `#f9faf9` |
+| `--surface-1` | `#fdfefd` |
+| `--surface-2` | `#f3f4f3` |
+| `--surface-3` | `#e0e1e0` |
+| `--border-subtle` | `rgb(0 0 0 / 0.04)` |
+| `--border` | `rgb(0 0 0 / 0.06)` |
+| `--border-strong` | `rgb(0 0 0 / 0.08)` |
+| `--text` | `#0a0a0a` |
+| `--text-2` | `#323232` |
+| `--text-3` | `#646464` |
+| `--accent` | `#005c17` |
+| `--accent-bubble` | `#effaf2` |
 | `--on-accent` | `#ffffff` |
-| `--working` | `#1b62ae` |
-| `--attention` | `#8a5300` |
-| `--success` | `#1c7042` |
-| `--danger` | `#b0362c` |
-| `--info` | `#2f5f9e` |
+| `--working` | `#004fc0` |
+| `--attention` | `#5f4800` |
+| `--success` | `#005c17` |
+| `--danger` | `#b01600` |
+| `--info` | `#005748` |
 | `--on-danger` | `#ffffff` |
-| `--control-border` | `#7a8796` |
-| `--scrim` | `rgb(0 0 0 / .4)` |
-| `--highlight` | `none` |
+| `--control-border` | `#828282` |
+| `--scrim` | `rgb(0 0 0 / 0.24)` |
 | `--working-surface` | `color-mix(in srgb, var(--working) 8%, transparent)` |
 | `--attention-surface` | `color-mix(in srgb, var(--attention) 8%, transparent)` |
 | `--success-surface` | `color-mix(in srgb, var(--success) 8%, transparent)` |
@@ -146,6 +155,7 @@ The rules for using them are in `../DESIGN.md`.
 |---|---|
 | `--dur-fast` | `0ms` |
 | `--dur` | `0ms` |
+| `--dur-sheet` | `0ms` |
 
 ## `@media (min-width: 1024px) > :root`
 
