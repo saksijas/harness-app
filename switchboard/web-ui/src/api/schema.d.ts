@@ -1037,6 +1037,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/improve/prefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Pref */
+        post: operations["add_pref_api_improve_prefs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/prefs/{pref_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit Pref */
+        put: operations["edit_pref_api_improve_prefs__pref_id__put"];
+        post?: never;
+        /** Delete Pref */
+        delete: operations["delete_pref_api_improve_prefs__pref_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/prefs/{pref_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep Pref */
+        post: operations["keep_pref_api_improve_prefs__pref_id__keep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/improve/studies": {
         parameters: {
             query?: never;
@@ -1289,7 +1341,8 @@ export interface paths {
          * Publish Output
          * @description 409 detail {code, message} with code `refused` or `findings` (then
          *     `findings` and `findings_digest`, sent back as `allow_findings`), as
-         *     the plan docs PR's; 502 `failed`.
+         *     the plan docs PR's; 502 `failed`. As a job those are the failed job's
+         *     result `{status, detail}`.
          */
         post: operations["publish_output_api_jams__jam_id__outputs__output_id__publish_post"];
         delete?: never;
@@ -1377,6 +1430,23 @@ export interface paths {
         put?: never;
         /** Unarchive Jam */
         post: operations["unarchive_jam_api_jams__jam_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Job */
+        get: operations["read_job_api_jobs__job_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1732,6 +1802,40 @@ export interface paths {
         };
         /** Plugins */
         get: operations["plugins_api_plugins_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reviews */
+        get: operations["list_reviews_api_pr_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-reviews/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One Review */
+        get: operations["one_review_api_pr_reviews__request_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4884,12 +4988,37 @@ export interface components {
         };
         /** ImproveOut */
         ImproveOut: {
+            /**
+             * Auto Start
+             * @default false
+             */
+            auto_start: boolean;
             /** Enabled */
             enabled: boolean;
             /** Findings */
             findings: components["schemas"]["FindingOut"][];
             /** Helpers */
             helpers: components["schemas"]["ImproveHelperOut"][];
+            /**
+             * Ladder
+             * @default []
+             */
+            ladder: components["schemas"]["LadderOut"][];
+            /**
+             * Prefs
+             * @default []
+             */
+            prefs: components["schemas"]["PrefOut"][];
+            /**
+             * Prefs Cap
+             * @default 0
+             */
+            prefs_cap: number;
+            /**
+             * Prefs Chars
+             * @default 0
+             */
+            prefs_chars: number;
             spend: components["schemas"]["SpendOut"];
             /**
              * Studies
@@ -5194,6 +5323,30 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** JobAcceptedOut */
+        JobAcceptedOut: {
+            /** Job Id */
+            job_id: string;
+        };
+        /** JobOut */
+        JobOut: {
+            /** Created At */
+            created_at: string;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Result */
+            result?: unknown;
+            /** Status */
+            status: string;
+            /** Subject */
+            subject: string;
+            /** Updated At */
+            updated_at: string;
+        };
         /** KnobOut */
         KnobOut: {
             /** Choices */
@@ -5251,6 +5404,21 @@ export interface components {
             knobs?: components["schemas"]["KnobOut"][];
             /** Note */
             note?: string | null;
+        };
+        /** LadderOut */
+        LadderOut: {
+            /** Category */
+            category: string;
+            /** Clean */
+            clean: number;
+            /** Decisions */
+            decisions: number;
+            /** Earned */
+            earned: boolean;
+            /** Rung */
+            rung: number;
+            /** Rung Name */
+            rung_name: string;
         };
         /** LinearDeliverIn */
         LinearDeliverIn: {
@@ -6118,6 +6286,110 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** PrReviewDetailOut */
+        PrReviewDetailOut: {
+            /** Accounts */
+            accounts: string[];
+            /** Blocking */
+            blocking: number;
+            /** Created At */
+            created_at: string;
+            /** Detail */
+            detail: string | null;
+            /** Findings */
+            findings: number;
+            /** Id */
+            id: string;
+            /** Pr Number */
+            pr_number: number;
+            /** Profile Id */
+            profile_id: string | null;
+            /** Repo */
+            repo: string;
+            /** Requester Name */
+            requester_name: string | null;
+            /** Review Url */
+            review_url: string | null;
+            /** Runs */
+            runs: components["schemas"]["PrReviewRunOut"][];
+            /** State */
+            state: string;
+            /** Status */
+            status: string | null;
+        };
+        /** PrReviewOut */
+        PrReviewOut: {
+            /** Accounts */
+            accounts: string[];
+            /** Blocking */
+            blocking: number;
+            /** Created At */
+            created_at: string;
+            /** Detail */
+            detail: string | null;
+            /** Findings */
+            findings: number;
+            /** Id */
+            id: string;
+            /** Pr Number */
+            pr_number: number;
+            /** Profile Id */
+            profile_id: string | null;
+            /** Repo */
+            repo: string;
+            /** Requester Name */
+            requester_name: string | null;
+            /** Review Url */
+            review_url: string | null;
+            /** State */
+            state: string;
+            /** Status */
+            status: string | null;
+        };
+        /** PrReviewRunOut */
+        PrReviewRunOut: {
+            /** Accounts */
+            accounts: string[];
+            /** Blocking */
+            blocking: number;
+            /** Error */
+            error: string | null;
+            /** Findings */
+            findings: number;
+            /** Finished At */
+            finished_at: string;
+            /** Head Sha */
+            head_sha: string;
+            /** Outcome */
+            outcome: string;
+            /** Review Url */
+            review_url: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status: string | null;
+        };
+        /** PrReviewServiceOut */
+        PrReviewServiceOut: {
+            /** Connected */
+            connected: boolean;
+            /** Last Event At */
+            last_event_at: string | null;
+            /** Running */
+            running: boolean;
+        };
+        /** PrReviewsOut */
+        PrReviewsOut: {
+            /** Configured */
+            configured: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Items */
+            items: components["schemas"]["PrReviewOut"][];
+            service: components["schemas"]["PrReviewServiceOut"];
+        };
         /** PrStackRowOut */
         PrStackRowOut: {
             /** Base */
@@ -6233,6 +6505,38 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** PrefEditIn */
+        PrefEditIn: {
+            /** Section */
+            section?: string | null;
+            /** Text */
+            text?: string | null;
+        };
+        /** PrefIn */
+        PrefIn: {
+            /**
+             * Section
+             * @default rules
+             */
+            section: string;
+            /** Text */
+            text: string;
+        };
+        /** PrefOut */
+        PrefOut: {
+            /** Core Owned */
+            core_owned: boolean;
+            /** Id */
+            id: string;
+            /** Provenance */
+            provenance: string;
+            /** Section */
+            section: string;
+            /** Sources */
+            sources: string[];
+            /** Text */
+            text: string;
+        };
         /** ProposalOut */
         ProposalOut: {
             /** Brief */
@@ -6249,6 +6553,8 @@ export interface components {
             rating: number;
             /** Risk */
             risk: string;
+            /** Score */
+            score?: number | null;
             /** Study Url */
             study_url: string | null;
             /** Value */
@@ -6303,6 +6609,11 @@ export interface components {
             answered_by: string | null;
             /** Answered Via */
             answered_via: string | null;
+            /**
+             * Auto Answer Eligible
+             * @default false
+             */
+            auto_answer_eligible: boolean;
             /** Body */
             body: {
                 [key: string]: unknown;
@@ -9299,6 +9610,15 @@ export interface operations {
                     "application/json": components["schemas"]["CrewOut"];
                 };
             };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAcceptedOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -10501,6 +10821,161 @@ export interface operations {
             };
         };
     };
+    add_pref_api_improve_prefs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrefIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefOut"];
+                };
+            };
+            /** @description refused: the reason */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    edit_pref_api_improve_prefs__pref_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                pref_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrefEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefOut"];
+                };
+            };
+            /** @description no such line */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused: the reason */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_pref_api_improve_prefs__pref_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                pref_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description no such line */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    keep_pref_api_improve_prefs__pref_id__keep_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                pref_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefOut"];
+                };
+            };
+            /** @description no such line */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not an Inbox line, or refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     queue_study_api_improve_studies_post: {
         parameters: {
             query?: never;
@@ -11048,6 +11523,15 @@ export interface operations {
                     "application/json": components["schemas"]["JamOutputOut"];
                 };
             };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAcceptedOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -11188,6 +11672,15 @@ export interface operations {
                     "application/json": components["schemas"]["JamOut"];
                 };
             };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAcceptedOut"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -11220,6 +11713,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JamOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_api_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -12087,6 +12620,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_reviews_api_pr_reviews_get: {
+        parameters: {
+            query?: {
+                state?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrReviewsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    one_review_api_pr_reviews__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrReviewDetailOut"];
                 };
             };
             /** @description Validation Error */

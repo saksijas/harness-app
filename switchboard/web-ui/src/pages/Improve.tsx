@@ -10,9 +10,15 @@
 // grant offer (Core's, `idea.offer`) shows Make this grant instead of Start.
 //
 // 032 Task 4: the Research Scout's rated proposals (`idea.proposal`) have
-// their own group, best rated first, with the stars, effort, risk, why, where
-// it lands, the evidence links (as text) and the draft brief Start carries.
+// their own group, ranked for you first (033), with the stars, effort, risk,
+// why, where it lands, the evidence links (as text) and the draft brief Start
+// carries.
 // "Research Scout" lists the studies and takes a link to study.
+//
+// 033 Task 4: "What Switchboard learned": the preferences memory planner and
+// reviewer agents read (each line with its section, who wrote it and the
+// rows it came from; edit, delete, Keep an Inbox line, add one), and the
+// ladder of trust per kind of proposal. A proposal shows its ranked score.
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -22,11 +28,12 @@ import {
   useGrantIdea, // asks Task 5
   useImprove,
   usePasteIdeas,
+  usePrefChange, // 033 Task 4
   useQueueStudy, // 032 Task 4
   useSaveBucket,
   useStartIdea,
 } from "../api/queries";
-import type { Idea, Proposal, Study } from "../api/types";
+import type { Idea, LadderRow, Pref, Proposal, Study } from "../api/types";
 import { useConfirm } from "../components/ConfirmDialog";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorNotice, Notice } from "../components/Notice";
@@ -47,9 +54,16 @@ const SOURCES: { id: string; label: string; intro?: string }[] = [
   {
     id: "proposal",
     label: "Research Scout proposals",
-    intro: "Upgrades from studying similar projects, best rated first. Nothing starts until you tap Start.",
+    intro: "Upgrades from studying similar projects, ranked for you first. Nothing starts until you tap Start.",
   },
   // end 032 Task 4
+  // 033 Task 4: rung 3's prompt and checklist proposals
+  {
+    id: "prefs",
+    label: "From what Switchboard learned",
+    intro: "Prompt and review checklist changes from your repeated corrections. Nothing changes until you tap Start.",
+  },
+  // end 033 Task 4
   { id: "miner", label: "From your past work" },
   { id: "scout", label: "From the web" },
   { id: "paste", label: "Pasted by you" },
@@ -71,6 +85,19 @@ const HELPERS: Record<string, { label: string; note?: string }> = {
 const RISK: Record<string, string> = { low: "low risk", medium: "some risk", high: "high risk" };
 const EFFORT: Record<string, string> = { S: "small", M: "medium", L: "large" };
 
+// 033 Task 4: the score for you, then the rating, then the newest (spec §4,
+// as the digest ranks). The API lists findings oldest first, so a later one
+// is newer.
+function byRank(all: Idea[]): (a: Idea, b: Idea) => number {
+  const at = new Map(all.map((f, i) => [f.id, i]));
+  const rank = (f: Idea) => f.proposal?.score ?? f.proposal?.rating ?? 0;
+  return (a, b) =>
+    rank(b) - rank(a) ||
+    (b.proposal?.rating ?? 0) - (a.proposal?.rating ?? 0) ||
+    (at.get(b.id) ?? 0) - (at.get(a.id) ?? 0);
+}
+// end 033 Task 4
+
 function stars(rating: number): string {
   const n = Math.max(0, Math.min(5, Math.round(rating)));
   return "\u2605".repeat(n) + "\u2606".repeat(5 - n);
@@ -81,6 +108,10 @@ function ProposalDetail({ p }: { p: Proposal }) {
     <>
       <p className="improve-stars">
         <span aria-label={`Rated ${p.rating} of 5`}>{stars(p.rating)}</span>{" "}
+        {/* 033 Task 4 */}
+        {p.score != null && p.score !== p.rating && (
+          <span className="muted small">ranked {p.score.toFixed(1)} for you · </span>
+        )}
         <span className="muted small">
           {EFFORT[p.effort] ?? p.effort} job · {RISK[p.risk] ?? p.risk}
           {p.fit && p.fit !== "new" ? ` · extends roadmap item ${p.fit}` : " · new to the roadmap"}
@@ -353,10 +384,10 @@ function Ideas() {
         />
       )}
       {SOURCES.map(({ id, label, intro }) => {
-        // 032 Task 4: proposals in their own group, best rated first
+        // 032 Task 4: proposals in their own group, best ranked first
         const group =
           id === "proposal"
-            ? shown.filter((f) => f.proposal).sort((a, b) => (b.proposal?.rating ?? 0) - (a.proposal?.rating ?? 0))
+            ? shown.filter((f) => f.proposal).sort(byRank(shown))
             : shown.filter((f) => f.source === id && !f.proposal);
         if (group.length === 0) return null;
         return (
@@ -526,6 +557,162 @@ function ThisWeek() {
   );
 }
 
+// 033 Task 4
+const SECTIONS: Record<string, string> = {
+  rules: "Rules",
+  facts: "Facts",
+  patterns: "Patterns",
+  inbox: "Inbox (agents don't read it until you keep a line)",
+};
+const PROVENANCE: Record<string, string> = {
+  operator: "your words",
+  core: "from your actions",
+  untrusted: "written by an agent or a PR",
+};
+
+function PrefRow({ p }: { p: Pref }) {
+  const change = usePrefChange();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(p.text);
+  return (
+    <li>
+      {editing ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            change.mutate({ op: "edit", id: p.id, text }, { onSuccess: () => setEditing(false) });
+          }}
+        >
+          <label htmlFor={`pref-${p.id}`}>Edit this line</label>
+          <input id={`pref-${p.id}`} value={text} maxLength={300} onChange={(e) => setText(e.target.value)} />
+          <div className="actions">
+            <button type="submit" disabled={!text.trim() || change.isPending}>
+              Save
+            </button>
+            <button type="button" className="secondary" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <span>{p.text}</span>
+      )}{" "}
+      <span className="muted small">
+        {PROVENANCE[p.provenance] ?? p.provenance}
+        {p.sources.length > 0 ? ` · from ${p.sources.join(", ")}` : ""}
+      </span>
+      {!editing && (
+        <div className="actions">
+          {p.section === "inbox" && (
+            <button type="button" disabled={change.isPending} onClick={() => change.mutate({ op: "keep", id: p.id })}>
+              Keep
+            </button>
+          )}
+          <button type="button" className="secondary" onClick={() => setEditing(true)}>
+            Edit
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={change.isPending}
+            onClick={() => change.mutate({ op: "delete", id: p.id })}
+          >
+            Delete
+          </button>
+        </div>
+      )}
+      {change.isError && <ErrorNotice error={change.error} />}
+    </li>
+  );
+}
+
+function LadderLine({ row }: { row: LadderRow }) {
+  return (
+    <li>
+      <strong>{row.category}</strong>{" "}
+      <span className="muted small">
+        step {row.rung} of 4 ({row.rung_name}) · {row.decisions} decided · {row.clean} clean in the current run
+      </span>
+    </li>
+  );
+}
+
+function Learned() {
+  const improve = useImprove();
+  const add = usePrefChange();
+  const [text, setText] = useState("");
+  const data = improve.data;
+  const prefs = data?.prefs ?? [];
+  const ladder = data?.ladder ?? [];
+  return (
+    <section aria-labelledby="learned-heading">
+      <h2 id="learned-heading">What Switchboard learned</h2>
+      <p className="muted small">
+        From what you started, dismissed, merged and wrote. Planning and review agents read these lines. A line never
+        widens a permission or skips a gate: those live in Settings → Permission grants and the repo config.
+      </p>
+      {improve.isPending && <ListSkeleton label="Loading what was learned" />}
+      {data?.prefs_cap ? (
+        <p className="muted small">
+          {data.prefs_chars ?? 0} of {data.prefs_cap} characters used.
+        </p>
+      ) : null}
+      {Object.entries(SECTIONS).map(([id, label]) => {
+        const lines = prefs.filter((p) => p.section === id);
+        if (lines.length === 0) return null;
+        return (
+          <div key={id}>
+            <h3>{label}</h3>
+            <ul className="improve-prefs" aria-label={label}>
+              {lines.map((p) => (
+                <PrefRow key={p.id} p={p} />
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (text.trim())
+            add.mutate({ op: "add", section: "rules", text: text.trim() }, { onSuccess: () => setText("") });
+        }}
+      >
+        <label htmlFor="pref-new">Add a preference</label>
+        <input
+          id="pref-new"
+          value={text}
+          maxLength={300}
+          placeholder="Plans list the risks first"
+          onChange={(e) => setText(e.target.value)}
+        />
+        <div className="actions">
+          <button type="submit" disabled={!text.trim() || add.isPending}>
+            Add
+          </button>
+        </div>
+      </form>
+      {add.isError && <ErrorNotice error={add.error} />}
+      {data && ladder.length > 0 && (
+        <>
+          <h3>Trust by kind of proposal</h3>
+          <p className="muted small">
+            {data.auto_start
+              ? "A kind that earned it (9 of its last 10 started and merged as-is) may be started by Switchboard. You still approve the plan and merge. One dismissal steps it back."
+              : "Auto-start is off: nothing starts until you tap Start."}
+          </p>
+          <ul className="improve-ladder" aria-label="Trust by kind">
+            {ladder.map((row) => (
+              <LadderLine key={row.category} row={row} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+// end 033 Task 4
+
 export function Improve() {
   return (
     <>
@@ -533,6 +720,7 @@ export function Improve() {
       <Ideas />
       <PasteIdeas />
       <ResearchScout /> {/* 032 Task 4 */}
+      <Learned /> {/* 033 Task 4 */}
       <ThisWeek />
     </>
   );

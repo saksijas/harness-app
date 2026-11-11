@@ -770,3 +770,54 @@ def test_accept_login_refuses_a_login_another_alias_holds(
     s = st.get_state(core, "claude-a")
     assert (s.health, s.fingerprint) == ("drift", before.fingerprint)
     assert capacity.pick_account(core, "claude", ["claude-a"]) == "claude-b"
+
+
+# 077 T5: account review-token --------------------------------------------------
+
+
+def test_review_token_cli_never_echoes(tmp_path, monkeypatch, capsys):
+    import io
+    import subprocess
+
+    from switchboard.pr_review import sessions
+
+    token = "sk-ant-oat01-SECRETSECRET"
+    cfg = setup(tmp_path)
+    seen: list[tuple[list[str], str | None]] = []
+
+    def runner(argv, stdin):
+        seen.append((argv, stdin))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(sessions, "_security", runner)
+    monkeypatch.setattr("sys.stdin", io.StringIO(token + "\n"))
+    assert main(["account", "review-token", "claude-a", "--config", str(cfg)]) == 0
+    captured = capsys.readouterr()
+    assert token not in captured.out + captured.err
+    ((argv, stdin),) = seen
+    assert argv == ["security", "-i"]  # the token is on stdin, never in argv
+    assert token not in " ".join(argv)
+    assert stdin == (
+        f"add-generic-password -U -s switchboard-review-token -a claude-a -w {token}\n"
+    )
+
+    seen.clear()
+    assert (
+        main(["account", "review-token", "claude-a", "--remove", "--config", str(cfg)])
+        == 0
+    )
+    ((argv, stdin),) = seen
+    assert argv[:2] == ["security", "delete-generic-password"]
+    assert argv[argv.index("-a") + 1] == "claude-a" and stdin is None
+
+
+def test_review_token_cli_refuses_bad_input(tmp_path, monkeypatch, capsys):
+    import io
+
+    cfg = setup(tmp_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    assert main(["account", "review-token", "claude-a", "--config", str(cfg)]) == 2
+    monkeypatch.setattr("sys.stdin", io.StringIO("bad token; rm -rf\n"))
+    assert main(["account", "review-token", "claude-a", "--config", str(cfg)]) == 1
+    assert "rm -rf" not in capsys.readouterr().err
+    assert main(["account", "review-token", "nope", "--config", str(cfg)]) == 2

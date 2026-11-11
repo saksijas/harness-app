@@ -14,8 +14,12 @@ from switchboard.core.runs import RunManager
 from switchboard.improve import (  # P5a Tasks 5, 8; asks Task 4: asks
     asks,
     bucket,
+    ladder,  # 033 Task 4
+    prefs_store,  # 033 Task 4
     proposals,
+    rerank,  # 033 Task 4
     scout,
+    signals,  # 033 Task 4
     store,
     study,  # 032 Task 2
     study_store,  # 032 Task 2
@@ -84,6 +88,7 @@ class ProposalOut(BaseModel):
     lands: str
     brief: str  # the draft brief Start carries
     study_url: str | None
+    score: float | None = None  # 033 Task 4: the stars adjusted for its kind
 
 
 class StudyOut(BaseModel):
@@ -110,6 +115,38 @@ class StudyQueuedOut(BaseModel):
 
 
 # end 032 Task 4
+
+
+# 033 Task 4: what Switchboard learned (plain text; sources are row ids)
+class PrefOut(BaseModel):
+    id: str
+    section: str  # rules | facts | patterns | inbox
+    text: str
+    provenance: str  # operator | core | untrusted
+    sources: list[str]  # "kind:ref", e.g. "finding:imp_1"
+    core_owned: bool  # Core keeps it up to date until you edit it
+
+
+class PrefIn(BaseModel):
+    section: str = "rules"
+    text: str
+
+
+class PrefEditIn(BaseModel):
+    text: str | None = None
+    section: str | None = None
+
+
+class LadderOut(BaseModel):
+    category: str  # a proposal kind
+    rung: int  # 1 remember | 2 re-rank | 3 propose | 4 earned
+    rung_name: str
+    decisions: int
+    clean: int  # of the decisions in the current window
+    earned: bool
+
+
+# end 033 Task 4
 
 
 class FindingOut(BaseModel):
@@ -147,6 +184,13 @@ class ImproveOut(BaseModel):
     helpers: list[ImproveHelperOut]
     enabled: bool
     studies: list[StudyOut] = []  # 032 Task 4: newest first
+    # 033 Task 4
+    prefs: list[PrefOut] = []
+    prefs_cap: int = 0
+    prefs_chars: int = 0
+    ladder: list[LadderOut] = []
+    auto_start: bool = False
+    # end 033 Task 4
 
 
 class StartIn(BaseModel):
@@ -182,7 +226,9 @@ def _offer_out(r: sqlite3.Row) -> IdeaOfferOut | None:
 
 
 # 032 Task 4
-def _proposal_out(r: sqlite3.Row) -> ProposalOut | None:
+def _proposal_out(
+    r: sqlite3.Row, rates: dict[str, rerank.Rate] | None = None  # 033 Task 4
+) -> ProposalOut | None:
     """The proposal Core stored on a study's finding, re-cleaned."""
     try:
         ev = json.loads(r["evidence_json"] or "{}")
@@ -197,6 +243,7 @@ def _proposal_out(r: sqlite3.Row) -> ProposalOut | None:
             lands=_plain(p.get("lands", ""), 200),
             brief=str(p.get("brief", ""))[:4000],
             study_url=scout._link(st.get("url")) if isinstance(st, dict) else None,
+            score=rerank.row_score(r, rates or {}),  # 033 Task 4
         )  # fmt: skip
     except (KeyError, TypeError, ValueError):
         return None
@@ -215,6 +262,38 @@ def _study_out(r: sqlite3.Row) -> StudyOut:
 
 
 # end P5a Task 8
+
+
+# 033 Task 4
+def _pref_out(p: prefs_store.Pref) -> PrefOut:
+    return PrefOut(
+        id=p.id, section=p.section, text=_plain(p.text, prefs_store.LINE_MAX),
+        provenance=p.provenance,
+        sources=[
+            _plain(f"{x.get('kind')}:{x.get('ref')}", 80)
+            for x in p.sources if isinstance(x, dict)
+        ],
+        core_owned=p.key is not None,
+    )  # fmt: skip
+
+
+def _ladder_out(settings: object, sigs: list[signals.Signal]) -> list[LadderOut]:
+    window = settings.auto_start_window  # type: ignore[attr-defined]
+    needed = settings.auto_start_needed  # type: ignore[attr-defined]
+    out = []
+    for category, ds in sorted(ladder.decisions(sigs).items()):
+        n = ladder.rung(ds, window=window, needed=needed)
+        tail = ladder.window_of(ds, window)
+        row = LadderOut(
+            category=category, rung=n, rung_name=ladder.RUNGS[n],
+            decisions=len(ds), clean=sum(d.outcome == "clean" for d in tail),
+            earned=n == 4,
+        )  # fmt: skip
+        out.append(row)
+    return out
+
+
+# end 033 Task 4
 
 
 def improve_router(manager: RunManager) -> APIRouter:
@@ -258,7 +337,9 @@ def improve_router(manager: RunManager) -> APIRouter:
     # P5a Task 8: the Improve page.
     engine = manager.workflow_guard
 
-    def finding_out(r: sqlite3.Row) -> FindingOut:
+    def finding_out(
+        r: sqlite3.Row, rates: dict[str, rerank.Rate] | None = None  # 033
+    ) -> FindingOut:
         kind = r["kind"]
         unmeasured = kind in proposals.UNMEASURED
         offer = _offer_out(r)  # asks Task 4
@@ -276,7 +357,7 @@ def improve_router(manager: RunManager) -> APIRouter:
             needs_confirmation=unmeasured,
             confirm_text=proposals.CONFIRM_TEXT if unmeasured else None,
             offer=offer,  # asks Task 4
-            proposal=_proposal_out(r),  # 032 Task 4
+            proposal=_proposal_out(r, rates),  # 032 Task 4; 033 Task 4: rates
         )
 
     @router.get("", response_model=ImproveOut)
@@ -292,8 +373,13 @@ def improve_router(manager: RunManager) -> APIRouter:
             except ValueError:
                 last = None
             helpers.append(ImproveHelperOut(name=name, last_run=last))
+        # 033 Task 4: ranked for the operator; what was learned and earned
+        s = config.settings.improve
+        sigs = signals.collect(core.conn, now)
+        rates = rerank.kind_rates(sigs)
+        # end 033 Task 4
         return ImproveOut(
-            findings=[finding_out(r) for r in rows],
+            findings=[finding_out(r, rates) for r in rows],
             spend=SpendOut(
                 week_usd=round(store.week_spend(core.conn, store.week_of(now)), 4),
                 cap_usd=config.settings.improve.max_usd_per_week,
@@ -301,7 +387,88 @@ def improve_router(manager: RunManager) -> APIRouter:
             helpers=helpers,
             enabled=config.settings.improve.enabled,
             studies=[_study_out(r) for r in study_store.rows(core.conn)],  # 032
+            # 033 Task 4
+            prefs=[_pref_out(p) for p in prefs_store.rows(core.conn)],
+            prefs_cap=s.prefs_max_chars,
+            prefs_chars=prefs_store.total_chars(core.conn),
+            ladder=_ladder_out(s, sigs),
+            auto_start=s.auto_start,
+            # end 033 Task 4
         )
+
+    # 033 Task 4: the operator sees and edits the preferences memory. A
+    # refusal (the guard, the cap, an empty or long line) is a 422 with its
+    # reason and writes nothing.
+    def _pref_write(fn: object) -> PrefOut:
+        try:
+            with core.tx():
+                got = fn()  # type: ignore[operator]
+        except prefs_store.PrefRefused as exc:
+            code = 404 if str(exc).startswith("no preference") else 422
+            raise HTTPException(code, str(exc)) from exc
+        return _pref_out(got)
+
+    @router.post(
+        "/prefs",
+        response_model=PrefOut,
+        responses={422: {"description": "refused: the reason"}},
+    )
+    async def add_pref(body: PrefIn) -> PrefOut:
+        cap = config.settings.improve.prefs_max_chars
+
+        def write() -> prefs_store.Pref:
+            pid = prefs_store.add_tx(
+                core.conn, section=body.section, text=body.text, cap=cap,
+                now=core.clock(),
+            )  # fmt: skip
+            got = prefs_store.get(core.conn, pid)
+            assert got is not None
+            return got
+
+        return _pref_write(write)
+
+    @router.put(
+        "/prefs/{pref_id}",
+        response_model=PrefOut,
+        responses={
+            404: {"description": "no such line"},
+            422: {"description": "refused: the reason"},
+        },
+    )
+    async def edit_pref(pref_id: str, body: PrefEditIn) -> PrefOut:
+        cap = config.settings.improve.prefs_max_chars
+
+        def write() -> prefs_store.Pref:
+            return prefs_store.edit_tx(
+                core.conn, pref_id, text=body.text, section=body.section, cap=cap,
+                now=core.clock(),
+            )  # fmt: skip
+
+        return _pref_write(write)
+
+    @router.post(
+        "/prefs/{pref_id}/keep",
+        response_model=PrefOut,
+        responses={
+            404: {"description": "no such line"},
+            422: {"description": "not an Inbox line, or refused"},
+        },
+    )
+    async def keep_pref(pref_id: str) -> PrefOut:
+        cap = config.settings.improve.prefs_max_chars
+        return _pref_write(
+            lambda: prefs_store.keep_tx(core.conn, pref_id, cap=cap, now=core.clock())
+        )
+
+    @router.delete("/prefs/{pref_id}", responses={404: {"description": "no such line"}})
+    async def delete_pref(pref_id: str) -> dict[str, bool]:
+        with core.tx():
+            gone = prefs_store.delete_tx(core.conn, pref_id, now=core.clock())
+        if not gone:
+            raise HTTPException(404, f"no preference {pref_id!r}")
+        return {"ok": True}
+
+    # end 033 Task 4
 
     # 032 Task 2: "Study a link" (the same queue as chat's queue_study)
     @router.post(

@@ -18,6 +18,8 @@ dependencies = [
   # StreamingResponse then runs listen_for_disconnect and cancels a stream
   # whose client went away. Check web/stream.py's slot release on upgrades.
   "uvicorn==0.41.0",
+  # 077: Slack Socket Mode speaks the WebSocket protocol directly (no slack_sdk).
+  "websockets==17.2",
   # M5 Task 1: LangGraph library execution (MIT). Exact pins: the save format
   # and the strict msgpack allowlist belong to langgraph-checkpoint;
   # langchain-core is pinned at or above 1.2.5 (CVE-2025-68664).
@@ -67,12 +69,19 @@ switchboard = [
     # P5a Task 6: the UX reviewer's rubric.
     "improve/prompts/*.md",
     # end P5a Task 6
+    # 077 Task 1: the PR reviewer's knowledge files.
+    "prompts/pr-review/*.md",
+    "prompts/pr-review/*/*.md",
+    # end 077 Task 1
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["live: talks to real agent runtimes (opt-in: -m live)"]
+markers = [
+    "live: talks to real agent runtimes (opt-in: -m live)",
+    "real_tools: may run the real gh, claude, codex or security (077 F1 guard off)",
+]
 addopts = "-m 'not live'"
 
 [tool.ruff]

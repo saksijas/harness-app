@@ -184,6 +184,10 @@ def test_budget_defaults_are_spec_7_3():  # (5)
         "max_task_cost_usd": 60.0,
         "extend_percent": 50,
         "codex_usd_per_mtok": None,
+        # 056 D10 (caps, 0 = off) and D12 (budget_mode frugal's model)
+        "daily_usd": 0.0,
+        "weekly_usd": 0.0,
+        "frugal_model": "claude-haiku-5-5",
     }
     assert settings().budget == b
 

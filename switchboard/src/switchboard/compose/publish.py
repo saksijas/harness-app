@@ -28,7 +28,8 @@ through #90's `push_task_branch`. Its checks, in order:
    operator's own act; the floor runs again).
 
 `open_pr` opens the task's one PR from its branch's GitHub tip, after the
-same plan check at that tip.
+same plan check at that tip. 016 salvage: its body goes through
+`plain_text.hygiene` first (internal phrasing in plain words).
 
 031 Task 12 (F21): in an eval instance (`EvalInstance` for `--workflow b`
 registers `CAPTURES[core]`), GitHub is the instance's `ComposeCapture`:
@@ -60,6 +61,7 @@ from switchboard.workflow import (
     exfil_scan,  # 031 Task 12
     github_pr,
     gitops,
+    plain_text,  # 016 salvage
 )
 from switchboard.workflow import records as wrecords
 from switchboard.workflow.pr_verify import PrCheck  # 031 Task 12
@@ -443,6 +445,7 @@ async def open_pr(
     "position", "branch", "base"}`; Refused when the task continues an
     adopted PR (B-R28), the head is not pushed or already has a PR, the base
     is not the stack's top or the head is not on it."""
+    body = plain_text.hygiene(body)  # 016 salvage
     lock = _LOCKS.setdefault(core, {}).setdefault(task_id, asyncio.Lock())
     async with lock:
         c = open_task(core, task_id)
@@ -468,6 +471,17 @@ async def open_pr(
         auth, tip = await checked_tip(
             core, config, wake, task_id, repo, head, action="open_pr"
         )
+        # 076 Task 3: only on a head a review passed; 013's plan tasks are
+        # reviewed on GitHub after their PR opens (spec open question 1)
+        from switchboard.compose import review_gate
+
+        if (
+            review_gate.on(repo)
+            and not tree
+            and (why := review_gate.refusal(core, task_id, head, tip))
+        ):
+            raise Refused(why)
+        # end 076 Task 3
         if stack and not (tree and want == repo.default_branch):
             why = await _checked_stack(core, config, auth, repo, want, tip)
             if why:

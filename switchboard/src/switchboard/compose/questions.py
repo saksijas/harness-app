@@ -15,6 +15,7 @@ from switchboard.compose.admit import _UNSAFE
 from switchboard.core import mockups
 from switchboard.core.models import Question, agent_title
 from switchboard.core.service import Core
+from switchboard.workflow import deadlines  # 075c
 from switchboard.workflow import questions as wq
 from switchboard.workflow import records as wrecords
 from switchboard.workflow.transitions import Conflict
@@ -153,12 +154,18 @@ def raise_ask_tx(
     recommendation: str | None = None,
     require_why: bool = False,  # outside the operator's message
     agent: str | None = None,  # builders decide
+    # 075c: an optional deadline and default, and the agent's risk label
+    deadline_minutes: Any = None,
+    default_answer: Any = None,
+    risk: Any = None,
 ) -> str:
     """`ask_operator`: the question (cleaned, at most QUESTION_MAX) with 1 to
     ASK_MAX_OPTIONS options (one line each, at most OPTION_MAX, distinct),
     and an open point in the notebook that its answer closes. With `agent`
     (builders decide), an agent of this task whose question it is: Core
-    stores its id and capability (the asks check counts by it). ValueError,
+    stores its id and capability (the asks check counts by it). 075c: an
+    optional `deadline_minutes`, `default_answer` (one of the options) and
+    `risk` (low or normal, normal by default; deadlines.fields). ValueError,
     with nothing written, for anything else."""
     text = notebook._clean(question) if isinstance(question, str) else ""
     if not text:
@@ -174,6 +181,12 @@ def raise_ask_tx(
         raise ValueError(f"an option is at most {OPTION_MAX} characters")
     if len(set(cleaned)) != len(cleaned):
         raise ValueError("the options must differ")
+    # 075c: checked before anything is written (workflow/deadlines.py)
+    timing = deadlines.fields(
+        core, cleaned, deadline_minutes=deadline_minutes,
+        default_answer=default_answer, risk=risk, clean=_one_line,
+    )  # fmt: skip
+    # end 075c
     # orchestrator first: one open question first (as _raise_tx), then why
     if require_why and not (
         why and _one_line(why) and recommendation and _one_line(recommendation)
@@ -210,6 +223,7 @@ def raise_ask_tx(
     # end orchestrator first
     if asker is not None:  # builders decide
         body["agent"], body["capability"] = asker.agent_id, asker.capability
+    body.update(timing)  # 075c
     return _raise_tx(core, task_id, body)
 
 

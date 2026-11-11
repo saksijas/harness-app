@@ -25,7 +25,7 @@ from dataclasses import dataclass  # 031 Task 6 fix
 from pathlib import Path
 from typing import Any, Literal
 
-from switchboard.compose import admit, approval, notebook, publish, records
+from switchboard.compose import admit, approval, notebook, plan_graph, publish, records
 from switchboard.compose.ceiling import ceiling_for, resolve_start
 from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
@@ -426,12 +426,28 @@ NOTES_HEAD = "Repo notes from the operator (standing instructions for this repo)
 # end 063
 
 
+# 033 Task 3
+PREFS_CAPABILITIES = ("build", "review")
+
+
+def _prefs_parts(core: Any, agent: Agent) -> list[str]:
+    from switchboard.improve import prefs_store
+
+    if agent.capability not in PREFS_CAPABILITIES:
+        return []
+    return prefs_store.prompt_parts(core.conn, fence)
+
+
+# end 033 Task 3
+
+
 def prompt_for(
     core: Core,
     agent: Agent,
     gh: str | None = None,
     push: bool = False,
     notes: str | None = None,  # 063: the repo's agent_notes
+    prefs: bool = False,  # 033 Task 3: improve.prefs_enabled
 ) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
@@ -448,6 +464,10 @@ def prompt_for(
         # 063 agent notes: the operator's, so outside the brief's fence
         *([f"{NOTES_HEAD}\n{notes.strip()}"] if notes and notes.strip() else []),
         # end 063
+        # 033 Task 3: the operator's preferences, for the agents that plan
+        # (build) and review; an agent's or a PR's words only inside a fence
+        *(_prefs_parts(core, agent) if prefs else []),
+        # end 033 Task 3
         fence(BRIEF_LABEL, child.body or ""),
         *_docs_parts(core, agent),  # 015: the review documents, fenced
     ]
@@ -613,6 +633,12 @@ class ComposeAgentHandler:
             if piped.summary is not None:
                 summary = piped.summary
             # end CC4 Task 5
+            # 076b: a plan task's review goes to its builder: keep the findings
+            elif plan_graph.of_reviewer(core, agent.agent_id) is not None:
+                summary = review_pipeline.summary_of(
+                    body.get("text"), list(body.get("findings") or [])
+                )
+            # end 076b
             gate = admission_check.on_verdict(self.manager, core, agent, body)
             if gate.bounce is not None:
                 return gate.bounce
@@ -635,6 +661,13 @@ class ComposeAgentHandler:
         if name == worker_tools.VERDICT_TOOL:
             passed = review_flow.process_pass(core, agent.task_id, body)
         # end 070
+        # 076 Task 2: the reviewed head, read before the verdict's transaction
+        from switchboard.compose import review_gate
+
+        reviewed = None
+        if name == worker_tools.VERDICT_TOOL:
+            reviewed = review_gate.head_of(core, self.manager.config, agent)
+        # end 076 Task 2
         with core.tx():
             if guard is not None:  # 069 Task 3
                 review_guard.record_tx(core, agent, guard)
@@ -645,6 +678,10 @@ class ComposeAgentHandler:
                 if passed:  # 070 D2
                     line = process_demands.review_line(agent.agent_id, passed)
                 notebook.core_line_tx(core, agent.task_id, line)
+                ok = review_gate.passes(  # 076 Task 2
+                    body["kind"], flagged=bool(gate.admits), process=bool(passed)
+                )
+                review_gate.record_tx(core, agent, body["kind"], reviewed, ok)
                 if summary.strip():  # CC4 Task 5: with the kept findings
                     notebook.summary_tx(core, agent.task_id, agent.agent_id, summary)
             else:
@@ -700,6 +737,11 @@ class ComposeAgentHandler:
 
             await review_pipeline.on_review_idle(self.manager, core, agent)
             # end CC4 Task 5
+            # 076b: a plan task's reviewer: Core acts on its verdict
+            from switchboard.compose import plan_run
+
+            plan_run.on_review_idle(core, agent)
+            # end 076b
         # end 029
         # 031 Task 7
         if (waker := getattr(self.manager, "compose_waker", None)) is not None:

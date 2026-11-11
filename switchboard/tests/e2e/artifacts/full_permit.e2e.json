@@ -1,0 +1,94 @@
+{
+  "addopts": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: no evidence recorded: PYTEST_ADDOPTS may narrow the run"
+    ]
+  },
+  "changed-mid-run": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: no evidence recorded: the tree changed during the run"
+    ]
+  },
+  "changed-mid-run-again": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: no evidence recorded: the tree changed during the run"
+    ]
+  },
+  "dirty": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: no evidence recorded: the tree has uncommitted changes"
+    ]
+  },
+  "first-pass": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: evidence recorded for <sha>"
+    ]
+  },
+  "narrowed": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x> -k one",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: no evidence recorded: pytest arguments narrow the run"
+    ]
+  },
+  "red": {
+    "exit": 1,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 1, ruff 0, workers 0, <secs>"
+    ]
+  },
+  "red-again": {
+    "exit": 1,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 1, ruff 0, workers 0, <secs>"
+    ]
+  },
+  "rerun": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: evidence recorded for <sha>"
+    ]
+  },
+  "same-tree": {
+    "exit": 0,
+    "lines": [
+      "full: already passed at <sha> (tree <sha>, <at>); pass --rerun to run it again"
+    ]
+  },
+  "waits-then-reuses": {
+    "exit": 0,
+    "lines": [
+      "full: waiting for the full-suite permit (held by pid <pid> in <tree> since <at>)",
+      "full: already passed at <sha> (tree <sha>, <at>); pass --rerun to run it again"
+    ]
+  }
+}

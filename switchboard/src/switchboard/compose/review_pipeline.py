@@ -383,7 +383,7 @@ def _result_line(
 def _accept(
     core: Any, agent: Any, body: dict[str, Any], filt: Filtered, passes: int,
     unreached: list[str], *, unanswered: bool = False, admits: list | None = None,
-    guard: Any = None,
+    guard: Any = None, reviewed: str | None = None,  # 076 Task 2
 ) -> Gate:  # fmt: skip
     """The RESULT and its Core line in one transaction; `unanswered` (D8):
     with the verdict line and summary too, as handle_tool writes them, and
@@ -419,6 +419,14 @@ def _accept(
             kind = str(body.get("kind") or "")
             line = admission_check.review_line(agent.agent_id, kind, lines)
             notebook.core_line_tx(core, agent.task_id, line)
+            # 076 Task 2: the held verdict's head, as handle_tool records it
+            from switchboard.compose import review_gate
+            from switchboard.review_gh import flow as review_flow
+
+            process = bool(review_flow.process_pass(core, agent.task_id, out))
+            ok = review_gate.passes(kind, flagged=bool(admits), process=process)
+            review_gate.record_tx(core, agent, kind, reviewed, ok)
+            # end 076 Task 2
             if summary:
                 notebook.summary_tx(core, agent.task_id, agent.agent_id, summary)
     return Gate(out, summary=summary)
@@ -450,8 +458,12 @@ async def on_review_idle(manager: Any, core: Any, agent: Any) -> None:
         admits = admission_check.held_admissions(
             manager, core, agent, {**held, "findings": filt.kept}
         )
+        from switchboard.compose import review_gate  # 076 Task 2
+
+        reviewed = review_gate.head_of(core, manager.config, agent)
         gate = _accept(core, agent, held, filt, len(rnd), list(last["unreached"]),
-                       unanswered=True, admits=admits, guard=guard)  # fmt: skip
+                       unanswered=True, admits=admits, guard=guard,
+                       reviewed=reviewed)  # fmt: skip
         from switchboard.review_gh import flow as review_flow
 
         lines = [a.line for a in admits]

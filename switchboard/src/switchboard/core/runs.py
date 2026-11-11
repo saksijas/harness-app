@@ -1766,6 +1766,7 @@ class RunManager:
                     first = prompt_for(
                         self.core, agent, push=push,
                         notes=self._repo_agent_notes(agent),  # 063
+                        prefs=self.config.settings.improve.prefs_enabled,  # 033
                     )  # fmt: skip
                     text = f"{first}\n\n{text}"
                 # end 031 Task 6
@@ -2509,6 +2510,7 @@ class RunManager:
             text = core_text = prompt_for(
                 self.core, agent, push=self.agent_pushes(agent),  # agents push
                 notes=self._repo_agent_notes(agent),  # 063
+                prefs=self.config.settings.improve.prefs_enabled,  # 033 Task 3
             )
             # 030: the first run after a context hand-off gets its text
             if (handoff := self._pending_handoff(task.id, run.id)) is not None:
@@ -3918,17 +3920,19 @@ class RunManager:
         return (row[0],) if row and row[0] else ()
 
     # gate (carry 10): the one global-slot rule for every starter
-    def global_slot_free(self) -> bool:
+    def global_slot_free(self, *, background: bool = False) -> bool:
         """A `max_concurrent_runs` slot is free. Runs that lend their slot
         still count as active, so the cap grows by what they lend: waiting
         parents of a running helper (P2c Task 3, H6) and runs waiting for a
         usage limit's reset (Pair Task 11). Scout and the spare-quota backlog
-        ask the same question as a task start."""
+        ask the same question as a task start, as `background` work (016
+        salvage: host memory's yellow level holds it)."""
         return capacity.has_global_slot(
             self.core,
             knobs.value(self.core, self.config.settings, "max_concurrent_runs")
             + self._lent_slots()
             + self._lent_waits(),
+            background=background,
         )
 
     # end gate (carry 10)
@@ -4580,6 +4584,18 @@ class RunManager:
                 refuse_first_answer(self.core, found, answer)
             # end orchestrator first
         # end M4 Task 13a
+        # 075c: Core answers in the operator's name only what the exclusion
+        # list allows, checked here whatever called it; the operator's later
+        # answer to a question Core auto-answered is a correction.
+        from switchboard.workflow import deadlines
+
+        if via == deadlines.VIA:
+            if by != deadlines.BY:
+                raise ValueError("only Core answers at a deadline")
+            deadlines.require_eligible(found, self.config.settings)
+        elif deadlines.auto_answered(found):
+            return await deadlines.correct(self, found, answer, by=by, via=via)
+        # end 075c
         if found.run_id is None:
             if self.workflow_guard is None:
                 raise ValueError("delivery workflows are not running in this daemon")

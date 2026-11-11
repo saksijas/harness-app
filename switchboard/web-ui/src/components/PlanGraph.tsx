@@ -8,6 +8,7 @@ import { type PlanTask, usePlanGraph } from "../api/plan";
 const CHIP: Record<string, string> = {
   pending: "waiting",
   building: "waiting",
+  reviewing: "waiting", // 076b: pushed; Core's review runs before its PR
   built: "waiting",
   approved: "done",
   merged: "done",

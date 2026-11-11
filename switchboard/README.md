@@ -355,6 +355,22 @@ Claude does not) are passed over while another is under it, and the least used s
 runs when all are over. Why each other account was not picked goes into the run's events
 and into the "waiting for a usable account" note.
 
+<!-- 078 -->**Orchestrator replay after a limit reset.** While every Claude account the
+orchestrator can use is at its limit, its wakes are kept instead of dropped: user
+messages (as before) and every wake Core can re-derive (`run_idle`, `task_start_failed`,
+`question`, merged `events`, `routine_question`, `plan_run`, composed `task_event`). The
+non-user ones are stored in the kv key `orch.kept_wakes`, so a restart replays them too.
+A limit hit mid-turn arms a timer at that account's reset (+5 s; it checks again at
+least hourly); when it fires and any account is usable the kept wakes are replayed,
+after dropping each whose subject moved on (task closed, question answered, run no longer
+idle or idle since a later turn, failed task no longer a draft), each kept over 12
+hours ago, and duplicates (folded already when kept; at most 200 kept, the oldest
+dropped). The all-down timer replays nothing while no account is usable. One
+quiet Feed notice (never Telegram) says "Recovered after the <account> limit reset:
+replayed N wakes (M dropped as stale)." `orchestrator_replay_after_limit` (default
+`true`) turns it off: then only user messages and composed task wakes are kept, in
+memory.<!-- end 078 -->
+
 <!-- fullaccess accounts -->**Fallback.** `account_fallback` (default `true`): no delivery
 step waits while any account is free. With none of the persona's runtime's accounts
 ready, the step runs on a ready account of the other runtime, with that runtime's default
@@ -449,6 +465,39 @@ review:
   loop_guard: true   # default false
 ```
 <!-- end 069 -->
+
+<!-- 076 -->**Review before PR (per repo, off by default).** A composed task's `open_pr` is
+refused until a review agent's latest verdict at the PR head's SHA passed: an approve that
+does not admit a failure, or `changes` with only process demands. An approve of an older
+SHA is stale, and a `changes` at the head refuses until a review of a new head passes. Each
+PR of a stack needs a review of its own head. The refusal names the SHA and the
+`checkout_ref` to review. Core's plan tasks (013) are exempt; 076b reviews them. On in `repos.yaml`:
+
+```yaml
+repos:
+  - alias: app
+    review:
+      required_before_pr: true   # default false
+```
+<!-- end 076 -->
+
+<!-- 076b -->**A review per plan task before its PR (per repo, off by default).** When Core runs a
+plan's tasks (013), it pushes each task's branch and then spawns a composed review agent at
+that pushed head. The task shows `reviewing`, and its PR opens only once a review of its own
+passes that head. Another task's review never counts, even at the same commit. On a `changes`,
+Core sends the findings to that task's own builder, and the builder's next push is reviewed again.
+Once the `review.github_rounds` cap is used up, or on an escalate or an approve that admits a
+failure, the task is parked (`failed`, no PR) and the operator is asked one question. The tick
+re-checks every `reviewing` task, so a verdict that lands across a restart is still acted on.
+On in `repos.yaml`:
+
+```yaml
+repos:
+  - alias: app
+    review:
+      per_plan_task: true   # default false
+```
+<!-- end 076b -->
 
 <!-- 002a -->**Reviewer-fix (off by default).** A composed review's `changes` verdict may carry a
 small mechanical `fix` for the findings it names: a diff of at most 3 files and 50 changed lines that only modifies files
@@ -1393,6 +1442,72 @@ PRs. A squash merge restacks the dependents that are not pushed yet; Core never
 force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-in-parallel-013).
 <!-- end 013 -->
 
+<!-- 075c -->
+### Question deadlines and low-risk auto-answers (075c)
+
+`ask_operator` may carry `deadline_minutes` (1 to 1440), `default_answer` (one of its
+options) and `risk` (`low` or `normal`; normal by default). The question card shows the
+countdown and the default. At half the deadline Core sends one reminder (always, even with
+auto-answer off). A question that reaches its deadline without a reminder (the daemon was
+down, or the laptop slept through both points) is never answered then: you get a reminder
+and a fresh 15 minutes first. The card's "Core may answer with it" note comes from the
+server (`auto_answer_eligible`: the setting on and outside the exclusion list), never from
+the agent's label.
+
+```yaml
+questions:
+  auto_answer_low_risk: false   # on: Core answers a low-risk question with its default
+```
+
+On, at the deadline Core answers with the default through the same compare-and-set an
+answer of yours takes (your earlier answer wins), records `question.auto_answered` (who,
+what, why) and posts one quiet line: "Auto-answered '<q>' with '<default>' (deadline
+passed). Reply to change it." Your later answer (the card, a Telegram reply to that line or
+to the question) reaches the task as a correction; Core's answer stays on record. Core
+never trusts the agent's label alone: permission questions, plan approvals, CI/config
+Allows, caps, failures, routine questions and anything worded about push, merge or publish,
+money, data, deletes, credentials, permissions, plans or CI/config are never auto-answered
+(`workflow/deadlines.py`, `question.deadline_passed` records why).
+
+**Residual risk.** The exclusion list for a free-text ask is only a list of words. "Proceed
+with step 4?" labelled low can be answered "Yes" when step 4 is a push or a delete, and no
+question kind can catch that. The real safeguards are the gates further down, which Core's
+answer never opens:
+
+- A plan waiver needs the operator's own answer: `waive_plan_on_answer_tx` refuses
+  `answered_by: core`.
+- The push-to-CI Allow is a separate question store.
+- Merges stay yours.
+- Permissions are their own question kind.
+- The secrets scan, no force-push and nothing pushed to the default branch still hold.
+
+Turn `auto_answer_low_risk` on only if you accept that a low-risk ask may move work forward
+in your name, up to those gates.
+<!-- end 075c -->
+
+### Slow calls run as jobs (075d)
+
+A few dashboard actions call something slow (crew's CLI, `git` and `gh` for a jam's
+publish, a fetch for its refresh). With `slow_calls_as_jobs: true` in `config.yaml`
+(default off) they answer `202 {job_id}` at once and run in the background as a
+**job**: a row in `jobs` (`queued`, `running`, then `done` or `failed`, with `result`
+or `error`). Converted: `POST /api/crew/{action}`, `POST /api/jams/{id}/outputs/{o}/publish`,
+`POST /api/jams/{id}/refresh`. Their usual 404 and 409 checks still answer inline.
+
+- `GET /api/jobs/{id}` reads a job. `result` is what the inline call would have
+  answered; a call that failed with an HTTP error keeps it as `result: {status, detail}`.
+- `job.started` and `job.finished` (subject `job`) go out on `/api/events/stream`; the
+  page waits for `job.finished` and polls `GET /api/jobs/{id}` every 2 s as a fallback
+  (a reconnect, a missed event).
+- A second identical request while one runs joins the running job.
+- A job still `running` when the daemon starts is `failed` ("interrupted by restart").
+- Every mutation button in the dashboard shows it is working (disabled, dimmed,
+  `aria-busy`) and shows its error under the button (`useAction`, `ActionButton`).
+
+`PYTHONPATH=. uv run pytest scripts/time_mutations.py -s -q` times the mutation
+endpoints (p50 and p95) on the E2E world; the numbers are in
+`docs/superpowers/specs/2026-11-11-075d-slow-calls-as-jobs-design.md`.
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -1436,6 +1551,66 @@ within bounds, with crew's latest trial and a Pin (crew's own pin) to keep one f
 Switchboard registers `docs/protocol/protocol.yaml` with crew, so crew's learner can propose
 edits to those rule files. Its PRs (label `crew:proposal`) are labelled `protocol` and get one
 eval comment. Switchboard never merges them. It needs crew 0.1.2 or later. See HOW-IT-WORKS §5h.
+
+## PR review from Slack
+
+Someone mentions the bot with a PR link in your review channel. Switchboard reviews the PR and posts a review on GitHub under the daemon's `gh` login: a COMMENT by default, or, with `review_event: verdict`, an approval or a change request. It replaces the Harness Slack reviewer (`com.josystem.harness-pr-review`); the cutover steps are in [the 077 cutover runbook](../docs/superpowers/plans/2026-11-11-077-cutover.md). Design: [spec](../docs/superpowers/specs/2026-11-11-077-pr-reviewer-bot-design.md).
+
+```
+@bot https://github.com/acme/app/pull/123
+@bot <PR link> profile:claude context: docs/specs/foo.md, packages/pricing/README.md
+@bot re-review            (in the thread, after the author pushes)
+@bot re-review full       (the whole PR again, not only what changed)
+@bot <PR link> review-emoji    (reactions only, no thread replies)
+@bot <PR link> review-silent   (no reactions, no replies)
+```
+
+The grammar is `@bot <PR link> [profile:x] [context: paths] [review-thread|review-emoji|review-silent]`, or `re-review [full]` inside a thread. A re-review keeps the thread's mode.
+
+**What the thread shows.** 👀, then `reviewing ...`, then `💬 N finding(s) · <status> · review ↗`, or ⚠️ with the reason. `review-emoji` drops the replies and ends with one reaction on the mention (✅ merge-ready, 💬 needs changes, 🔁 head already reviewed, 🙋 needs a human, 🧪 dry run); `review-silent` shows nothing at all. A failure (❌), a refused mention (🚫) and a mention that does not parse (❓) are never quiet.
+
+**Statuses.**
+- `posted`: the review is on GitHub.
+- `duplicate`: this head was already reviewed by this release.
+- `blocked`: the output guard saw something secret-shaped. Nothing was posted and the body was not stored.
+- `needs-human`: the repository's escalation rule fired; it posts as a COMMENT and mentions the owners.
+- `failed`: the detail says why. A merged or closed PR ends `refused` and no model is called.
+
+**Posting.** With `review_event: comment` (the default) every review is a COMMENT. With `review_event: verdict`: `merge-ready` APPROVEs, `needs-changes` (a confirmed blocking finding) REQUESTs CHANGES, `incomplete` and `needs-human` stay COMMENT, and so does your own PR (GitHub refuses a verdict on it). A fix plus a `re-review` that comes back `merge-ready` approves and replaces the earlier change request. Re-reviews are incremental: earlier findings are reported resolved, still open or obsolete, and only files whose change differs get full depth (`re-review full` reads everything). Several requests queued for one PR fold into the newest.
+
+**Logins.** Reviews use the accounts in `accounts.yaml` through `accounts:` in `pr-review.yaml`: Codex first, then the next login, then Claude (`fallback: any`). When a call hits a usage limit it moves to the next login and the limit is written into that account's cooldown, so the limit is shared with builders: a busy review day can push builders onto another login and the other way round. If every login is held the review fails with the earliest reset and `re-review` after that works. A Claude login also needs its own token: run `switchboard account review-token <alias>` (stored in the Keychain as `switchboard-review-token/<alias>`); a Claude account without one is skipped. A Codex account that another tool also drains should carry `shared: true` until the Harness job is retired.
+
+**Set up (once).**
+1. Create the Slack app from the Harness manifest (Socket Mode, `connections:write` app token, bot token), invite it to the channel and copy the channel id.
+2. Store both tokens; each command prompts without echoing:
+   ```sh
+   security add-generic-password -s hermes-orchestrator-slack -a app -w
+   security add-generic-password -s hermes-orchestrator-slack -a bot -w
+   ```
+3. Copy `config.example/pr-review.yaml` to `pr-review.yaml` in the config directory. Fill in `slack.channels`, `slack.requesters` (Slack member ids, or `["*"]`), `repos`, `rules` and `accounts`; each served repository needs `prompts/pr-review/references/<name>.md` and `calibration-<name>.md`.
+4. `gh auth login` as the daemon's user, with access to every served repository.
+5. `switchboard pr-review doctor --config DIR`; read any `warn` and decide (Codex is a `warn` if you have none); only a `fail` blocks. Its `reviewer` line is the daemon's own state (running, Slack connected, last event), or `could not check` when the daemon is not running.
+6. Set `slack.dry_run: true` to try it in Slack without posting, or run `switchboard pr-review run <PR> --dry-run --config DIR` without Slack.
+7. Set `enabled: true`. The daemon restarts on the config change (with `self_update` off, run `switchboard restart`) and connects to Slack; the PR reviews page then reads `Slack: connected` and `Reviewer: running`. Mentions from the last `slack.catch_up_hours` that were never handled are picked up. The page lists requests whenever `pr-review.yaml` exists, so CLI dry runs show while the reviewer is off.
+
+**Operating it.**
+
+| Want | Command |
+|---|---|
+| Recent requests | the dashboard's Agents, **PR reviews** page, or `switchboard pr-review list [--state failed] --config DIR` |
+| One request: runs, calls, findings, posted body | `switchboard pr-review show <request id> --config DIR` |
+| Review one PR from the terminal | `switchboard pr-review run <PR> [--dry-run] [--full] [--force] --config DIR` |
+| Tokens per day, repo, scope and role; the shell commands Codex ran | `switchboard pr-review usage --days 7 --config DIR` |
+| What the reviews teach (findings' fates, refuted candidates, late findings) | `switchboard pr-review learn --days 7 [--out DIR] --config DIR` |
+| Prove the sandbox and the logins | `switchboard pr-review doctor --config DIR`; `doctor --live` makes one small real call per login (run after every `claude` or `codex` upgrade) |
+| Compare with the Harness bot before cutover | `switchboard pr-review shadow --days 14 --config DIR` |
+
+**What keeps a review contained.**
+- **Sandbox.** Claude runs `--restricted --tools Read,Grep,Glob` with an empty per-run config directory under a `sandbox-exec` profile; Codex runs under a generated read-only, no-network permission profile. Your home directory is denied (`isolation.sandbox: required`), and each call's login copy lives in a private directory deleted when the call ends. No GitHub or Slack token is in a session's environment.
+- **Instruction files removed.** `CLAUDE.md`, `AGENTS.md`, `.claude/` and `.codex/` are deleted from the PR head before any session starts; the target repository's guidance is read at the merge base instead.
+- **Output guard.** A body with anything secret-shaped is `blocked` and never posted.
+- **Single instance.** One daemon owns the Slack connection and the queue; two requests for one PR run one after the other, with `limits.review_concurrency` reviews at a time.
+- **Restart drain.** A daemon restart waits up to `drain_minutes` (bounded by `self_update.max_wait_minutes`) for reviews in flight, so self-update can be delayed by up to 20 minutes while a review runs; the drain is logged and shown on Home. A review cut off anyway is requeued and finishes after the restart.
 
 ## Dashboard
 
@@ -1685,7 +1860,7 @@ Configuration (`config.example/`):
 | --- | --- |
 | `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`; 056: `daily_usd`, `weekly_usd`, `frugal_model`; and top-level `budget_mode`) and `hooks.events` (operator event hooks); 057: `compose.wake_coalesce_s` (90), `compose.wake_skip_routine`, `compose.limit_quiet`, `compose.wake_rewake_s` (60), `compose.max_wakes_per_hour` (6), `compose.wake_slim` and `orchestrator_wake_model` (`claude-sonnet-5-5`), each defaulting to the cheaper wake; 055: `review:` (`github_conversation`, off by default, and `github_rounds`, 3; 038: `fallback`, `claude` or `wait`, and `fallback_after_min`, 10); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs); 038: optional `shared` and `shared_reason` (another tool drains it: reviews prefer Claude) |
-| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
+| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `review.required_before_pr` (076), `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
 **Changing settings from chat.** Ask the orchestrator to change a setting in your own
 message and it calls `change_config` with dotted keys (`connectors.claude`) and a
@@ -1698,7 +1873,8 @@ an invisible or control character, a change that would add, drop or repeat a com
 key of `accounts.yaml` or `repos.yaml`, and the keys it never changes from chat (Core's
 deny set, `config_changes.DENIED`; you edit them by hand): executables and CLI paths
 (`claude_cli`, `worker_cli`, `codex_cli`, `codex_worker_cli`, `gh_cli`,
-`delivery.check_worker_cli`, `mockups.browser`), credential and config dirs
+`delivery.check_worker_cli`, `mockups.browser`, `code_graph.server`,
+`code_graph.builder`), credential and config dirs
 (`gh_config_dir`, `linear_config_dir`, `telegram_token_file`, `home_read_allow`), worker
 isolation (`worker_user`, `codex_worker_user`, `worker_group`, `home_confinement`),
 `hooks`, `plugin_dir`, the state, worktree and repo roots (`db_path`, `worktree_root`,
@@ -1743,6 +1919,14 @@ switchboard serve --config DIR
 switchboard restart --config DIR                    # 060: the running daemon restarts in place
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
   [--mode plan|code|review|review_stack] [--persona NAME]
+switchboard pr-review run PR_URL --config DIR [--dry-run] [--full]  # 077: review one PR now; --dry-run posts nothing
+switchboard pr-review list --config DIR [--state failed]  # recent PR review requests
+switchboard pr-review show REQUEST_ID --config DIR  # runs, calls, findings, the posted body
+switchboard pr-review usage --config DIR [--days 7]  # tokens and shell commands per day, repo, role
+switchboard pr-review learn --config DIR [--days 7] [--out DIR]  # what became of each finding
+switchboard pr-review doctor --config DIR [--live]  # tokens, gh, knowledge, logins, sandbox, reviewer state
+switchboard pr-review shadow --config DIR --days 14  # replay Harness's reviews, compare (cutover)
+switchboard account review-token ALIAS [--remove]   # the Claude token PR reviews use
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
 switchboard account list [--json]                   # status, usage and fix line; never probes
 switchboard account check [ALIAS] [--accept-login]  # probe now
@@ -2325,6 +2509,7 @@ uv run sb-test touched            # touched tests, ruff, web checks
 uv run sb-test touched --dry-run  # what it would run, and why
 uv run sb-test full               # the whole pytest suite in parallel, then ruff (035)
 uv run sb-test full --record-durations  # the same, and refresh tests/durations.json
+uv run sb-test full --rerun       # run even when this clean tree passed before (016 salvage)
 ```
 
 `sb-test` is `python -m switchboard.devtools.testsel`. Both tiers run pytest under
@@ -2336,6 +2521,25 @@ config and the real uv cache. The longest files start first
 (`switchboard.devtools.testorder`, from `tests/durations.json`), and `pytest-timeout`
 (900 s per test) is a hang net, not a budget. `full` writes its junit report to
 `.sb-test/` (git-ignored). Nothing is retried: a flake is fixed at its cause.
+
+<!-- 016 salvage -->
+`full` holds the repository's full-suite permit (an OS file lock in the git common dir,
+`sb-test/full.lock`, shared by every worktree), so two full suites never run at once on
+one checkout's repository: a second one prints `full: waiting for the full-suite permit
+(held by pid N in PATH since T)` and starts when the first ends. A pass on a clean tree
+(nothing uncommitted, no pytest arguments, no `PYTEST_ADDOPTS`, the same tree when the
+run ends as when it started) is recorded by tree SHA in
+`sb-test/full-evidence.json`; a later `full` on the same tree, from any worktree,
+prints `full: already passed at COMMIT` and runs nothing (`--rerun` runs it anyway,
+and `--record-durations` or a set `PYTEST_ADDOPTS` always runs). A failure, a dirty
+tree, a tree that changed during the run or a narrowed run records nothing.
+<!-- end 016 salvage -->
+<!-- 016s-a -->
+With `SB_TEST_TYPECHECK_PERMIT=1`, the web plan's `tsc --noEmit` also takes a per-repository
+`typecheck` permit (`sb-test/typecheck.lock`, same mechanism), so only one typecheck runs
+per repository at a time; a second prints `typecheck: waiting for the typecheck permit`.
+Off by default.
+<!-- end 016s-a -->
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
 adds the staged, unstaged and untracked files; `--changed F...` names the files instead
@@ -2516,3 +2720,19 @@ compares the transcript with `tests/e2e/artifacts/m2b_flow.e2e.json`
 a message; with `CI` set, a missing Chromium fails the run instead.
 `tests/test_deploy.py` checks the files in `deploy/` (and runs `shellcheck` on the
 wrappers when it is installed).
+
+<!-- 016s-a -->
+## Host pressure: disk, load and checkpoints (016s-a)
+
+On top of the memory floor (`settings.host_pressure`), two more signals can hold new
+workers; all are off until set. `yellow_free_disk_gib` / `red_free_disk_gib` watch free
+disk (the lower of the state dir and the worktrees root); `yellow_load_ratio` /
+`red_load_ratio` watch the one-minute load per core. The worst level across memory, disk
+and load wins, with the same hysteresis (`calm_samples`), and the hold message names the
+cause (`host is under pressure (red: disk: 3.0 GiB free, host_pressure)`).
+
+`checkpoint_on_red: true` sends every running builder one message on each entry into red:
+"The host is under pressure (CAUSE). Commit your work now and stop at a clean point; you'll
+be resumed." Nothing is killed or interrupted. Spec:
+`docs/superpowers/specs/2026-11-11-016s-a-host-pressure-rest-design.md`.
+<!-- end 016s-a -->

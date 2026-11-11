@@ -1266,11 +1266,140 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 071
-    # 058 Task 1: app databases (core/app_db.py, spec 2026-11-11-058 D4): the
-    # templates restored from a dump, and which task owns which copy. 47 is
-    # reserved for 033 (#216).
+    # 033 Task 1: `prefs` (sb/improve/prefs.py, rung 3) joins
+    # improve_findings.source, rebuilt as migration 26 did; the operator's
+    # preferences memory (sb/improve/prefs_store.py), one row per line with
+    # its provenance and source events; `key` marks Core's own lines.
+    (
+        47,
+        (
+            "CREATE TABLE improve_findings_new(id TEXT PRIMARY KEY,"
+            " source TEXT NOT NULL"
+            " CHECK(source IN ('scout','miner','ux','bucket','paste','agent',"
+            "'asks','prefs')),"
+            " kind TEXT NOT NULL CHECK(kind IN ('script','doc','ui','copy',"
+            "'rule','prompt','instructions','idea')),"
+            " fingerprint TEXT NOT NULL UNIQUE, title TEXT NOT NULL,"
+            " summary TEXT NOT NULL, detail_md TEXT NOT NULL,"
+            " evidence_json TEXT NOT NULL DEFAULT '{}', est_usd_saved REAL,"
+            " est_minutes_saved REAL,"
+            " state TEXT NOT NULL CHECK(state IN ('new','starting','started',"
+            "'dismissed','done')),"
+            " task_id TEXT REFERENCES tasks(id),"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "INSERT INTO improve_findings_new (id, source, kind, fingerprint,"
+            " title, summary, detail_md, evidence_json, est_usd_saved,"
+            " est_minutes_saved, state, task_id, created_at, updated_at)"
+            " SELECT id, source, kind, fingerprint, title, summary, detail_md,"
+            " evidence_json, est_usd_saved, est_minutes_saved, state, task_id,"
+            " created_at, updated_at FROM improve_findings",
+            "DROP TABLE improve_findings",
+            "ALTER TABLE improve_findings_new RENAME TO improve_findings",
+            "CREATE INDEX improve_findings_state"
+            " ON improve_findings(state, created_at)",
+            "CREATE TABLE operator_prefs(id TEXT PRIMARY KEY,"
+            " section TEXT NOT NULL"
+            " CHECK(section IN ('rules','facts','patterns','inbox')),"
+            " text TEXT NOT NULL,"
+            " provenance TEXT NOT NULL"
+            " CHECK(provenance IN ('operator','core','untrusted')),"
+            " sources_json TEXT NOT NULL DEFAULT '[]', key TEXT UNIQUE,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        ),
+    ),
+    # end 033 Task 1
+    # 075d: `jobs`, the slow calls the web API runs in the background
+    # (core/job_store.py): one row per call, kind + subject name what it is.
     (
         48,
+        (
+            "CREATE TABLE jobs(id TEXT PRIMARY KEY, kind TEXT NOT NULL,"
+            " subject TEXT NOT NULL,"
+            " status TEXT NOT NULL"
+            " CHECK(status IN ('queued','running','done','failed')),"
+            " result_json TEXT, error TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX jobs_open ON jobs(kind, subject, status)",
+        ),
+    ),
+    # end 075d
+    # 077 Task 1: the PR reviewer's requests, runs and outbox
+    # (switchboard/pr_review/store.py), ported from Harness migrations 0149, 0187
+    # (notify) and 0188 (scope); additive.
+    (
+        49,
+        (
+            "CREATE TABLE pr_review_requests ("
+            " request_id TEXT PRIMARY KEY,"
+            " source TEXT NOT NULL CHECK (source IN ('slack', 'cli')),"
+            " slack_channel TEXT, slack_ts TEXT, thread_ts TEXT,"
+            " requester TEXT NOT NULL, requester_name TEXT,"
+            " repo TEXT NOT NULL,"
+            " pr_number INTEGER NOT NULL CHECK (pr_number > 0),"
+            " profile_id TEXT,"
+            " context_json TEXT NOT NULL DEFAULT '[]',"
+            " state TEXT NOT NULL CHECK (state IN ('received', 'reviewing',"
+            " 'posted', 'dry_run', 'duplicate', 'blocked', 'failed',"
+            " 'refused')),"
+            " attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),"
+            " force INTEGER NOT NULL DEFAULT 0 CHECK (force IN (0, 1)),"
+            " lease_owner TEXT, lease_expires_at TEXT, detail TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+            " notify TEXT NOT NULL DEFAULT 'thread'"
+            " CHECK (notify IN ('thread', 'emoji', 'silent')),"
+            " scope TEXT NOT NULL DEFAULT 'auto'"
+            " CHECK (scope IN ('auto', 'full')),"
+            " dry_run INTEGER NOT NULL DEFAULT 0 CHECK (dry_run IN (0, 1)),"
+            " CHECK (source = 'cli' OR"
+            " (slack_channel IS NOT NULL AND slack_ts IS NOT NULL)))",
+            "CREATE UNIQUE INDEX pr_review_requests_slack_message"
+            " ON pr_review_requests(slack_channel, slack_ts, repo, pr_number)"
+            " WHERE source = 'slack'",
+            "CREATE INDEX pr_review_requests_state"
+            " ON pr_review_requests(state, created_at)",
+            "CREATE TABLE pr_review_runs ("
+            " run_id TEXT PRIMARY KEY,"
+            " request_id TEXT NOT NULL REFERENCES pr_review_requests(request_id),"
+            " repo TEXT NOT NULL, pr_number INTEGER NOT NULL,"
+            " head_sha TEXT NOT NULL, merge_base TEXT,"
+            " release_id TEXT NOT NULL, profile_id TEXT NOT NULL,"
+            " profile_hash TEXT NOT NULL, prompts_hash TEXT NOT NULL,"
+            " code_hash TEXT NOT NULL,"
+            " outcome TEXT NOT NULL CHECK (outcome IN ('posted', 'dry_run',"
+            " 'duplicate', 'blocked', 'failed')),"
+            " final_status TEXT,"
+            " status_reasons_json TEXT NOT NULL DEFAULT '[]',"
+            " findings_json TEXT NOT NULL DEFAULT '[]',"
+            " coverage_json TEXT NOT NULL DEFAULT '{}',"
+            " calls_json TEXT NOT NULL DEFAULT '[]',"
+            " body_markdown TEXT, github_review_id INTEGER,"
+            " github_review_url TEXT, error TEXT,"
+            " started_at TEXT NOT NULL, finished_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX pr_review_runs_posted_once"
+            " ON pr_review_runs(repo, pr_number, head_sha, release_id)"
+            " WHERE outcome = 'posted'",
+            "CREATE INDEX pr_review_runs_request ON pr_review_runs(request_id)",
+            "CREATE TABLE pr_review_effects ("
+            " effect_id TEXT PRIMARY KEY,"
+            " request_id TEXT NOT NULL REFERENCES pr_review_requests(request_id),"
+            " run_id TEXT REFERENCES pr_review_runs(run_id),"
+            " operation TEXT NOT NULL CHECK (operation IN ('github_review',"
+            " 'slack_reply', 'slack_reaction_add', 'slack_reaction_remove')),"
+            " state TEXT NOT NULL CHECK (state IN ('pending', 'completed',"
+            " 'failed')),"
+            " attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),"
+            " request_json TEXT NOT NULL, response_json TEXT, error TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX pr_review_effects_pending"
+            " ON pr_review_effects(state, created_at)",
+        ),
+    ),
+    # end 077 Task 1
+    # 058 Task 1: app databases (core/app_db.py, spec 2026-11-11-058 D4): the
+    # templates restored from a dump, and which task owns which copy.
+    # Renumbered from 48 at the merge of main (033, 075d, 077 took 47-49).
+    (
+        50,
         (
             "CREATE TABLE app_db_templates(id INTEGER PRIMARY KEY,"
             " repo TEXT NOT NULL, label TEXT NOT NULL,"

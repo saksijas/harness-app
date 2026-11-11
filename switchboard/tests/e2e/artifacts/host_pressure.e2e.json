@@ -1,0 +1,21 @@
+[
+  {
+    "first_run": "running",
+    "held_task_runs": 1,
+    "levels": [
+      [
+        "red",
+        1.0
+      ],
+      [
+        "yellow",
+        8.0
+      ],
+      [
+        "green",
+        8.0
+      ]
+    ],
+    "step": "low memory holds new workers, never running ones"
+  }
+]

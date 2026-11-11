@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { agentKeys } from "../api/agents"; // 048 Task 5
+import { notifyJobEvent } from "../api/jobs"; // 075d
 import { situationKeys } from "../api/situation"; // 050 Task 3
 import { ghIssueKeys, keys, linearKeys, prWatchKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
@@ -226,6 +227,7 @@ export function LiveEventsProvider({
           return;
         }
         appendActivity(client, event);
+        notifyJobEvent(event); // 075d: a job that finished
         for (const key of keysFor(event)) stale.set(JSON.stringify(key), key);
         flushTimer ??= setTimeout(flush, flushMs);
         for (const listener of listeners.current) {
