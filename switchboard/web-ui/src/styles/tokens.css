@@ -51,7 +51,7 @@
   --measure: 120ch; --fs-chat: 15px; --fs-mono: 13px;
   /* end CLI Chat Task 1 */
   /* 083 T5: the terminal look's character-cell steps */
-  --ch-1: 1ch; --ch-2: 2ch; --ch-3: 3ch;
+  --ch-1: 1ch; --ch-3: 3ch;
   /* end 083 T5 */
   --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
 }

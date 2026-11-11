@@ -85,7 +85,6 @@ The rules for using them are in `../DESIGN.md`.
 | `--fs-chat` | `15px` |
 | `--fs-mono` | `13px` |
 | `--ch-1` | `1ch` |
-| `--ch-2` | `2ch` |
 | `--ch-3` | `3ch` |
 | `--safe-b` | `env(safe-area-inset-bottom)` |
 | `--safe-t` | `env(safe-area-inset-top)` |

@@ -77,6 +77,9 @@ Sources are tagged: [platform] `@jo/ui` AGENTS.md, [jo-loans] gui CLAUDE.md, [sb
 | Nothing to show / failed | `EmptyState`, one next action |
 
 Rows before cards [research A7]: use a card only for something with its own actions or several facts. Cards inside cards are banned.
+<!-- 083 T5 -->
+Exception: virtualized lists (Agents, Tasks, Feed past 100 rows) use rows, not a table.
+<!-- end 083 T5 -->
 
 ## 6. Discipline [jo-loans]
 - Never restyle a component from outside: no CSS that changes color, background, border, radius, height, padding or font of a component from the page's stylesheet. Layout (width, margin, align) is fine.

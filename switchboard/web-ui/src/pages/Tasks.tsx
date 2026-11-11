@@ -70,7 +70,7 @@ export function Tasks() {
   }, [view]);
   // 083 T5: Home's cards open /tasks?view=…: the matching section scrolls into view
   const VIEW_SECTION: Record<string, string> = { moving: "moving", working: "moving", snoozed: "snoozed", "needs-you": "needs_you", needs_you: "needs_you", done: "done" };
-  const target = view ? VIEW_SECTION[view] : undefined;
+  const target = view && Object.hasOwn(VIEW_SECTION, view) ? VIEW_SECTION[view] : undefined;
   const loaded = list.isSuccess;
   useEffect(() => {
     if (!target || !loaded) return;

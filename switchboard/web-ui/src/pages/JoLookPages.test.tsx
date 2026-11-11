@@ -9,6 +9,7 @@
 // 5. the board is in the way of the empty state (it shows with nothing to count).
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Link } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { taskRow, tasks } from "../test/fixtures";
@@ -95,6 +96,45 @@ describe("Tasks (083 T5)", () => {
     renderApp(<App />, { route: "/tasks?view=working", taskRows: rows, routes: { "GET /api/pr-watches": () => json([]) } });
     expect(await screen.findByRole("button", { name: /Moving/ })).toHaveAttribute("aria-expanded", "true");
     await vi.waitFor(() => expect(scrolled).toContain("tasks-moving"));
+  });
+  it("?view=done and ?view=needs-you scroll to their sections; an unknown or inherited name scrolls nowhere", async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    mockMatchMedia(true);
+    for (const [view, id] of [["done", "tasks-done"], ["needs-you", "tasks-needs_you"]] as const) {
+      scrolled.length = 0;
+      const r = renderApp(<App />, { route: `/tasks?view=${view}`, taskRows: rows, routes: { "GET /api/pr-watches": () => json([]) } });
+      await screen.findByRole("region", { name: "Snoozed" });
+      await vi.waitFor(() => expect(scrolled).toEqual([id]));
+      r.unmount();
+    }
+    for (const view of ["bogus", "constructor", "toString"]) {
+      scrolled.length = 0;
+      const r = renderApp(<App />, { route: `/tasks?view=${view}`, taskRows: rows, routes: { "GET /api/pr-watches": () => json([]) } });
+      await screen.findByRole("region", { name: "Snoozed" });
+      await new Promise((go) => setTimeout(go, 30));
+      expect(scrolled).toEqual([]);
+      r.unmount();
+    }
+  });
+  it("?view changing while the page is mounted scrolls again", async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    mockMatchMedia(true);
+    renderApp(
+      <>
+        <App />
+        <Link to="/tasks?view=done">to done</Link>
+      </>,
+      { route: "/tasks?view=snoozed", taskRows: rows, routes: { "GET /api/pr-watches": () => json([]) } },
+    );
+    await vi.waitFor(() => expect(scrolled).toEqual(["tasks-snoozed"]));
+    await userEvent.click(screen.getByRole("link", { name: "to done" }));
+    await vi.waitFor(() => expect(scrolled).toEqual(["tasks-snoozed", "tasks-done"]));
   });
   it("has no board while there are no tasks", async () => {
     mockMatchMedia(true);
