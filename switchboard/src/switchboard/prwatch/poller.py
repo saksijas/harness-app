@@ -135,6 +135,14 @@ async def poll_due(
                 log.exception("recording the failure of watch %s failed", watch.id)
         # end P2 final
         polled.append(watch.id)
+    # 071: the operator's Merge presses, after the watches' pass
+    from switchboard.prwatch import merge_lane
+
+    try:
+        await merge_lane.drive_due(core, settings, auth, now=now, runner=runner)
+    except Exception:
+        log.exception("driving the merge lane failed")
+    # end 071
     return polled
 
 

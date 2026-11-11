@@ -85,7 +85,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [070](#070--process-demands-never-block) | Process demands never block | shipped (#204) | S | none |
 | 058 | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | ready | M | infra#1 |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | shipped (#203) | S–M | none |
-| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | idea | L | CC4, 035 |
+| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | built (071 merge lane; reviewer-fix off by default) | L | CC4, 035 |
 
 Shipped from the 2026-11-03 queue: 056 (#171), 055 (#173), 052 (#167), 054, then 057 (#175), 038 with CC8, 029, 042, review-outcome learning and 013 (#176 stack), 015 (#182). Their sections below stay until the next roadmap cleanup.
 
@@ -344,7 +344,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | shipped (#176 stack) | S | 041 (shipped) |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | shipped (#176 stack) | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
-| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
+| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | reviewer-fix and the merge built with 071; the bot open | L | CC4, 015 |
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | shipped (#202) | M | none |
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | shipped (#213) | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | shipped (#204) | S | none |
@@ -384,6 +384,8 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 ### 071 — Merge lane: one Merge press, then Core carries it in
 
 **Status:** idea. **Size:** M–L. **Added:** 2026-11-10. **Source:** control-center §6 and §6.1 (`factory/direct-merge.ts`).
+
+**Built (2026-11-10)**, spec [2026-11-10-071-merge-lane-design](../specs/2026-11-10-071-merge-lane-design.md): `prwatch/merge_lane.py`, migration 45, the Merge button and the "Merge blocked" line on the PR row. **Follow-up 071b:** a Telegram Merge button and a `switchboard pr merge` CLI.
 
 **Take:** the operator presses Merge once on a reviewed PR. Core then: re-checks the head equals the decided head; merges main in when `BEHIND` (the operator's Merge carries over when the new head's first parent is the decided head); waits for required checks; merges with the first allowed method, never bypassing a rule; enqueues instead when the repo has a merge queue. A decided PR the lane can't act on for 10 min shows "⚠ Merge blocked · checks / review / behind / GitHub", never silence. Stays within the operator-merges rule: the press is the operator's merge. Replaces the merge half of 002a.
 
@@ -798,6 +800,8 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **PR reviewer bot.** A separate milestone: review PRs that Switchboard did not open. It needs 017's watcher and the M4b read-only rules, and CC4's review pipeline ([phase 4](#cc4--review-pipeline-in-code)).
 - **Reviewer-fix.** The M4 spec section 6.7 deferral: the reviewer applies a small mechanical correction itself. Harness limited this to roughly 3 files, 50 changed lines and 30 minutes. Stays deferred while the reviewer is read-only forever (015 rule).
 - **Auto-merge.** Out of scope so far; revisit once there is enough live history of delivered PRs. **Required reading first:** the Harness merge incident model (a [merge with unknown outcome](../reference/harness/docs/merge-and-ci/merge-unknown-outcome.md) and [249 CI custody](../reference/harness/docs/merge-and-ci/infra-249-ci-custody.md); code at `git show f93f54b^:src/hermes_orchestrator/{github,gh_merge_transport,ci_settlement}.py`). httpx's default 5 s timeout killed three of three merge calls on the client while GitHub completed them, so the merge looked failed. Fix: record `attempted` before the call, treat an unclassifiable result as a bounded wait and reconcile from GitHub; a merged head's owner until CI is green; a cancelled workflow is not a failed merge; group CI failures by root-cause signature. Switchboard never merges today, so this is dormant. Size M.
+
+**Built (2026-11-10)** with 071, spec [2026-11-10-071-merge-lane-design](../specs/2026-11-10-071-merge-lane-design.md). The merge with an unknown outcome follows the Harness model in the merge lane (D5, D9). Reviewer-fix (D10, D11) is behind `review.reviewer_fix`, off until 008 judges it, and the reviewer stays read-only. Auto-merge is not built: 071's one press replaces it. The PR reviewer bot is still open.
 
 **Plans:** [summary](../plans/followups/2026-10-07-followup-002-deferred-from-m4-summary.md).
 

@@ -676,6 +676,11 @@ class ComposeAgentHandler:
                 said += admission_check.FLAGGED_NOTE
             if passed and not said:  # 070 D2: the conversation is off
                 said = PASSED_NOTE.format(n=len(passed))
+            # 002a reviewer-fix: the verdict's `fix`, built as a commit
+            from switchboard.compose import reviewer_fix
+
+            said += await reviewer_fix.on_verdict(self.manager, core, agent, body)
+            # end 002a
             return REPORTED + said
         # end 055 Task 5
         return REPORTED

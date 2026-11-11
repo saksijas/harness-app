@@ -1211,6 +1211,12 @@ class PrWatchSettings(BaseModel):
     delta_quiet_minutes: int = 30
     delta_fix_margin_lines: int = 12
     merge_next_enabled: bool = True
+    # 071: the merge lane (the operator's Merge press; nothing merges without
+    # it), "Merge blocked" after this long, one merge call's lease
+    merge_lane: bool = True
+    merge_blocked_minutes: int = Field(default=10, ge=1, le=1440)
+    merge_lease_minutes: int = Field(default=6, ge=2, le=60)
+    # end 071
 
 
 # end P2 Task 2
@@ -1504,6 +1510,11 @@ class ReviewSettings(BaseModel):
     # event listed on the task card with Reopen (compose/review_guard.py)
     loop_guard: bool = False
     # end 069 Task 2
+    # 002a reviewer-fix (spec 2026-11-10-071 D11): a review's small `fix`
+    # diff becomes a labelled commit for the idle builder
+    # (compose/reviewer_fix.py). Off until 008 judges it.
+    reviewer_fix: bool = False
+    # end 002a
 
 
 # end 055 Task 1
