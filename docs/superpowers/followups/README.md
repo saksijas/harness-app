@@ -359,7 +359,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | idea | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
 | [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | idea | M–L | 002a (replaces its merge half) |
-| [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
+| [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | built (on per repo with `e2e`) | L | 058 |
 | [073](#073--human-qa-hand-off) | Human QA hand-off | idea | M | none |
 | [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | idea | S | 038 |
 | [075](#075--small-factory-ui-items) | Small Factory UI items | building (a, b, d); 075c, 075d idea | S each | none |
@@ -399,7 +399,9 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 ### 072 — E2E proof stage with annotated screenshots
 
-**Status:** idea. **Size:** L. **Added:** 2026-11-10. **Source:** control-center §4.8 (`server/factory/e2e.ts`, `scripts/e2e/annotate.js`, `prompts/jobs/factory-e2e.md`).
+**Status:** built (2026-11-11; on for a repo with `e2e` and `app_db` in `repos.yaml`). **Spec and plan:** [design](../specs/2026-11-11-072-e2e-proof-design.md), [plan](../specs/2026-11-11-072-e2e-proof-plan.md). **Follow-ups (named, not built):** 072a a Telegram `pw:e2e` button; 072b Core-side pixel checks of the PII masking; 072c retrying a failed evidence upload or comment without a new walk.
+
+**Was:** idea. **Size:** L. **Added:** 2026-11-10. **Source:** control-center §4.8 (`server/factory/e2e.ts`, `scripts/e2e/annotate.js`, `prompts/jobs/factory-e2e.md`).
 
 **Take:** an "E2E" button on a reviewed PR. An agent runs the PR branch on a fresh app DB (058), walks only the change in a browser, and takes numbered, PII-masked screenshots. Verdict `confirmed` → one PR comment with the images (stored on an orphan `e2e-evidence` branch of the repo, since GitHub has no comment-attachment API); `not_confirmed` → back to the builder with the evidence; `blocked` → the reason on the card. A suspected defect is checked against the last release on a baseline slot.
 
