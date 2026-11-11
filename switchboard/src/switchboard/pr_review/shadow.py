@@ -97,6 +97,8 @@ class ShadowRow:
     detail: str = ""
     #: The PR's head is not the head Harness reviewed.
     moved: bool = False
+    #: The base is the Harness-time base (False: compare failed, live base).
+    base_pinned: bool = True
 
     @property
     def errored(self) -> bool:
@@ -125,7 +127,7 @@ class ShadowReport:
 
     @property
     def unmoved(self) -> list[ShadowRow]:
-        return [r for r in self.counted if not r.moved]
+        return [r for r in self.counted if not r.moved and r.base_pinned]
 
     @property
     def unmoved_agreed(self) -> int:
@@ -162,6 +164,7 @@ class ShadowGitHub(GhGitHub):
         self._pinned: dict[PrRef, str] = {}
         self._live: dict[PrRef, str] = {}
         self._bases: dict[PrRef, str] = {}
+        self._base_ok: dict[PrRef, bool] = {}
 
     def pin(self, ref: PrRef, sha: str) -> None:
         self._pinned[ref] = sha
@@ -250,6 +253,12 @@ class ShadowGitHub(GhGitHub):
         # even if the PR has since merged.
         return replace(pr, head_sha=sha, base_sha=base, state="open")
 
+    def base_pinned(self, ref: PrRef) -> bool:
+        """Whether the base was pinned to the Harness-time base (False when
+        the compare call failed and the live base is in use)."""
+
+        return self._base_ok.get(ref, True)
+
     def live_head(self, ref: PrRef) -> str | None:
         """The PR's head as GitHub has it now (seen by the last pull)."""
 
@@ -276,15 +285,19 @@ class ShadowGitHub(GhGitHub):
         if ref in self._bases:
             return self._bases[ref]
         base = pr.base_sha
+        pinned = False
         try:
             pages = self._compare(ref, pr.base_ref, sha)
             merge_base = (
                 (pages[0].get("merge_base_commit") or {}).get("sha") if pages else None
             )
-            if isinstance(merge_base, str) and merge_base and merge_base != sha:
-                base = merge_base
+            if isinstance(merge_base, str) and merge_base:
+                pinned = True  # a head already in the base keeps the live base
+                if merge_base != sha:
+                    base = merge_base
         except GitHubError:
-            pass  # checkout still takes the merge-base against the pinned head
+            pass  # checkout takes the merge-base against the live base
+        self._base_ok[ref] = pinned
         self._bases[ref] = base
         return base
 
@@ -293,7 +306,8 @@ class ShadowGitHub(GhGitHub):
         if sha is None:
             return super().files(ref)
         base = self._bases.get(ref)
-        if base is None:
+        if base is None or not self._base_ok.get(ref, False):
+            # Not pinned: the diff comes from the live PR, so the files do too.
             return super().files(ref)
         files: list[ChangedFile] = []
         for page in self._compare(ref, base, sha):
@@ -448,6 +462,7 @@ def shadow_row(
     row = _replay_row(harness, github=github, **kwargs)
     live = github.live_head(harness.ref)
     row.moved = live is not None and live != harness.sha
+    row.base_pinned = github.base_pinned(harness.ref)
     return row
 
 
@@ -478,7 +493,8 @@ def render_report(report: ShadowReport, *, days: int, today: str) -> str:
             f"| {h.status or 'unknown'} ({h.event}) | {row.status} "
             f"| {len(h.findings)} | {len(row.findings)} | {row.matched} "
             f"| {', '.join(row.accounts) or '-'} | {mark}"
-            f"{' (PR moved since Harness review)' if row.moved else ''} |"
+            f"{' (PR moved since Harness review)' if row.moved else ''}"
+            f"{' (base not pinned)' if not row.base_pinned else ''} |"
         )
     lines += [
         "",
@@ -489,8 +505,10 @@ def render_report(report: ShadowReport, *, days: int, today: str) -> str:
         "",
         "Caveat: the head, its base and its changed files are pinned to what "
         "Harness reviewed, but the closure audit reads the PR's threads as they "
-        "are now. A PR flagged as moved can disagree for that reason alone, so "
-        "judge the cutover on the unmoved line.",
+        "are now. A PR flagged as moved, or whose base could not be pinned, "
+        "can disagree "
+        "for that reason alone and is left out of the unmoved line (it still "
+        "counts in the overall one), so judge the cutover on the unmoved line.",
     ]
     disagreements = [r for r in report.counted if not r.agrees]
     if disagreements:

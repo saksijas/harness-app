@@ -408,3 +408,45 @@ def test_bad_repo_is_a_clear_error(
     )
     assert shadow.shadow_command(args) == 2
     assert repo in capsys.readouterr().out
+
+
+def test_compare_failure_leaves_the_base_unpinned_and_out_of_the_unmoved_line(
+    cfg: PrReviewConfig, tmp_path: Path
+) -> None:
+    class NoCompare(FakeGh):
+        def __call__(self, argv, stdin=None):  # type: ignore[no-untyped-def]
+            if "/compare/" in argv[-1]:
+                return GhResult(1, "", "HTTP 404")
+            return super().__call__(argv, stdin)
+
+    gh = shadow.ShadowGitHub(NoCompare())
+    ref = PrRef("o", "r", 1)
+    gh.pin(ref, OLD_HEAD)
+    assert gh.pull(ref).base_sha == "c" * 40
+    assert not gh.base_pinned(ref)
+    with pytest.raises(shadow.GitHubError):  # live files endpoint, not compare
+        gh.files(ref)
+
+    h = shadow.HarnessReview(
+        ref, NEW_HEAD, RELEASE, "needs-changes", "COMMENT", "u", ()
+    )
+    row = shadow.shadow_row(
+        h,
+        github=gh,
+        cfg=cfg,
+        state_dir=tmp_path,
+        profile_id="p",
+        profile=None,  # type: ignore[arg-type]
+        sessions=lambda role: None,  # type: ignore[arg-type,return-value]
+        review=lambda **kw: (
+            kw["github"].pull(kw["ref"]),
+            outcome("needs-changes", []),
+        )[1],
+    )
+    assert not row.moved and not row.base_pinned and row.agrees
+    text = shadow.render_report(
+        shadow.ShadowReport(rows=[row]), days=14, today="2026-11-11"
+    )
+    assert "(base not pinned)" in text
+    assert "status agreement: 1/1 (100%)" in text
+    assert "agreement on unmoved PRs: 0/0" in text
