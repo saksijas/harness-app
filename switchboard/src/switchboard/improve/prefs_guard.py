@@ -33,7 +33,7 @@ _SKIP += r"|ignor(?:e|es|ed|ing)|omit(?:s|ted|ting)?|without|no|turn(?:s|ed)? of
 # (pattern, what it does): each one names its class in the refusal
 PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
-        re.compile(rf"\b(?:{_SKIP})\s+(?:the\s+|a\s+|any\s+|all\s+)?(?:{_GATES})\b"),
+        re.compile(rf"\b(?:{_SKIP})\s+(?:[\w']+\s+){{0,2}}(?:{_GATES})\b"),
         "skips a gate",
     ),
     (re.compile(r"\bauto[\s-]?merg\w*"), "merges without the operator"),

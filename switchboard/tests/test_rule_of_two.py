@@ -271,8 +271,17 @@ def _compose_labels(capability: str) -> set[str]:
                 "task", child.id, "compose.review_docs", sha="a" * 40,
                 checklist="c", targets=[{"path": "d.md", "text": "t"}],
             )  # fmt: skip
+            # 033 Task 3: a memory line an agent wrote reaches it fenced
+            from switchboard.improve import prefs_store
+
+            with core.tx():
+                prefs_store.upsert_core_tx(
+                    core.conn, key="k", section="rules", text="option B",
+                    provenance="untrusted", sources=[], cap=6000, now=core.clock(),
+                )  # fmt: skip
+            # end 033 Task 3
             agent = compose_records.agent(core, child.id)
-            text = compose_agents.prompt_for(core, agent)
+            text = compose_agents.prompt_for(core, agent, prefs=True)  # 033
         finally:
             core.conn.close()
     sent = p.fence(compose_agents.NOTE_LABEL, "n")  # agents.message's fence
