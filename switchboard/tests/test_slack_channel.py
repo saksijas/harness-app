@@ -347,3 +347,29 @@ async def test_stop_ends_loop_promptly_after_a_failed_cycle() -> None:
     assert n["c"] == 2
     await asyncio.wait_for(channel.stop(), 1)
     assert channel._task is None
+
+
+# -- 077 F2: the connection state the PR reviews page and doctor show ---------------
+
+
+async def test_connected_while_the_socket_is_open_and_last_event_time() -> None:
+    log: list = []
+    seen: list[tuple[bool, float | None]] = []
+    channel = None
+
+    async def handler(event):
+        assert channel is not None
+        seen.append((channel.connected, channel.last_event_at))
+
+    sock = FakeSocket([envelope("e1", MENTION)], log)
+
+    async def connect(url):
+        return sock
+
+    channel = make(log, FakeTransport(), connect, handler=handler)
+    assert channel.connected is False and channel.last_event_at is None
+    await run_until_done(channel)
+    [(connected, last)] = seen
+    assert connected is True and isinstance(last, float)
+    assert channel.connected is False  # the socket ended
+    assert channel.last_event_at == last

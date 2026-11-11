@@ -31,11 +31,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fcntl
+import json
 import logging
 import os
 import signal
 import socket
 import threading
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
@@ -106,6 +108,11 @@ DRAIN_MARGIN_S: Final = 60.0
 #: 077 F9: stop() waits this long for a GitHub post in flight (gh's timeout).
 POST_WAIT_S: Final = GH_TIMEOUT_SECONDS
 LOCK_FILE: Final = "serve.lock"
+#: 077 F2: the reviewer's state for `pr-review doctor` (another process):
+#: {pid, running, connected, last_event_at, updated_at}, under the state dir's
+#: pr-review/, rewritten every STATUS_EVERY_S while it runs.
+STATUS_FILE: Final = "service.json"
+STATUS_EVERY_S: Final = 30.0
 
 
 class ServiceRefused(Exception):
@@ -201,10 +208,52 @@ class PrReviewService:
         #: 077 F9: GitHub posts under way, and stop() has begun.
         self._posting = 0
         self._stopping = False
+        self._running = False  # 077 F2: between a start and a stop
 
     @property
     def root(self) -> Path:
         return self.state_dir / "pr-review"
+
+    # -- 077 F2: what the PR reviews page and doctor show ------------------------
+
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    @property
+    def connected(self) -> bool:
+        """The Slack Socket Mode connection is open."""
+
+        return bool(getattr(self.slack, "connected", False))
+
+    @property
+    def last_event_at(self) -> float | None:
+        """When (epoch seconds) Slack last sent anything on the socket."""
+
+        last = getattr(self.slack, "last_event_at", None)
+        return float(last) if isinstance(last, (int, float)) else None
+
+    def write_status(self) -> None:
+        status = {
+            "pid": os.getpid(),
+            "running": self.running,
+            "connected": self.connected,
+            "last_event_at": self.last_event_at,
+            "updated_at": time.time(),
+        }
+        path = self.root / STATUS_FILE
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(status))
+            tmp.replace(path)
+        except OSError as error:
+            _LOGGER.warning("pr-review status not written: %s", error)
+
+    async def _status_forever(self) -> None:
+        while True:
+            self.write_status()
+            await asyncio.sleep(STATUS_EVERY_S)
 
     def _bind(self) -> asyncio.AbstractEventLoop:
         """Bind to the running loop (Core's thread). The CoreFleet is built
@@ -267,7 +316,10 @@ class PrReviewService:
                 self._forever("outbox", self.drain_effects, self._outbox_wake)
             ),
             asyncio.create_task(self.catch_up()),
+            asyncio.create_task(self._status_forever()),
         ]
+        self._running = True
+        self.write_status()
 
     async def stop(self) -> None:
         if self.slack is not None:
@@ -300,6 +352,9 @@ class PrReviewService:
                     refund_attempt=True,
                 )
         await self.kill_models()
+        if self._running:
+            self._running = False
+            self.write_status()
         self._release_lock()
 
     async def kill_models(self) -> None:

@@ -1,10 +1,13 @@
 // 077 Task 11: Agents → PR reviews. The Slack-triggered PR reviewer's requests,
 // newest first: the PR, who asked, a state pill, the review's status, findings
 // (blocking in bold), the accounts the model calls ran on, and a link to the
-// posted review. Read-only. When pr-review.yaml is missing or `enabled: false`
-// the page says it is not set up. The state filter is kept in the URL.
+// posted review. Read-only. When pr-review.yaml is missing the page says it is
+// not set up; when it exists the list is shown whatever the reviewer's state (a
+// CLI dry run is listed while the reviewer is off), under a line with the
+// daemon's real state: "Slack: connected / disconnected · last event …" and
+// "Reviewer: running / off" (077 F2/F14). The state filter is kept in the URL.
 import { useSearchParams } from "react-router";
-import { type PrReview, usePrReviews } from "../api/prReviews";
+import { type PrReview, type PrReviews as PrReviewsData, usePrReviews } from "../api/prReviews";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorNotice } from "../components/Notice";
 import { ListSkeleton } from "../components/Skeleton";
@@ -49,6 +52,19 @@ function Row({ r }: { r: PrReview }) {
   );
 }
 
+function ServiceState({ service }: { service: PrReviewsData["service"] }) {
+  return (
+    <p className="pr-review-service muted small" aria-label="Reviewer state">
+      <span>
+        Slack: {service.connected ? "connected" : "disconnected"}
+        {service.last_event_at ? ` · last event ${ago(service.last_event_at)}` : ""}
+      </span>
+      {" · "}
+      <span>{service.running ? "Reviewer: running" : "Reviewer: off"}</span>
+    </p>
+  );
+}
+
 export function PrReviews() {
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "";
@@ -61,7 +77,7 @@ export function PrReviews() {
       </header>
       {view.isError && <ErrorNotice error={view.error} onRetry={() => void view.refetch()} />}
       {view.isPending && <ListSkeleton rows={4} />}
-      {view.data && !view.data.enabled && (
+      {view.data && !view.data.configured && (
         <EmptyState
           title="PR review from Slack is not set up"
           body={
@@ -72,8 +88,9 @@ export function PrReviews() {
           }
         />
       )}
-      {view.data?.enabled && (
+      {view.data?.configured && (
         <>
+          <ServiceState service={view.data.service} />
           <div className="tasks-filters" role="group" aria-label="State">
             <button type="button" className="inbox-filter" aria-pressed={state === ""} onClick={() => pick("")}>
               All

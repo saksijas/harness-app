@@ -452,6 +452,66 @@ def _login_checks(
     return checks
 
 
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def service_check(
+    state_dir: Path,
+    *,
+    enabled: bool,
+    now: float | None = None,
+    alive: Callable[[int], bool] = _pid_alive,
+) -> Check:
+    """077 F2: the daemon's reviewer, from the state it writes every
+    ``STATUS_EVERY_S`` (``<state dir>/pr-review/service.json``). A missing,
+    unreadable or stale file, or a daemon that is gone, is "could not
+    check": a warn, never a fail."""
+
+    import time
+
+    from switchboard.pr_review.service import STATUS_EVERY_S, STATUS_FILE
+
+    path = state_dir / "pr-review" / STATUS_FILE
+    when = time.time() if now is None else now
+    try:
+        status = json.loads(path.read_text())
+        pid = int(status["pid"])
+        updated = float(status["updated_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return Check(
+            "warn",
+            "reviewer",
+            f"could not check: no state from the daemon at {path} (is it running?)",
+        )
+    if not alive(pid) or when - updated > 3 * STATUS_EVERY_S:
+        return Check(
+            "warn",
+            "reviewer",
+            f"could not check: the daemon's last state (pid {pid}) is "
+            f"{int(when - updated)}s old; is the daemon running?",
+        )
+    if not status.get("running"):
+        level = "warn" if enabled else "ok"
+        why = "" if enabled else " (enabled: false)"
+        return Check(level, "reviewer", f"off{why}")
+    last = status.get("last_event_at")
+    seen = (
+        f" · last event {int(when - float(last))}s ago"
+        if isinstance(last, (int, float))
+        else " · no event yet"
+    )
+    if status.get("connected"):
+        return Check("ok", "reviewer", f"running · Slack connected{seen}")
+    return Check("warn", "reviewer", f"running · Slack disconnected{seen}")
+
+
 def run_doctor(
     *,
     cfg: PrReviewConfig,
@@ -488,6 +548,7 @@ def run_doctor(
         )
     )
     checks.extend(_slack_checks(cfg, present, secret))
+    add(service_check(state_dir, enabled=present and cfg.enabled))
 
     gh = github or GhGitHub()
     try:

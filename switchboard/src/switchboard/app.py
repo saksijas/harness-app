@@ -602,7 +602,10 @@ def build(
         from switchboard.compose.wakes import ComposeWaker
 
         compose_waker = ComposeWaker(
-            core, orchestrator, core.clock, settings.compose  # 057
+            core,
+            orchestrator,
+            core.clock,
+            settings.compose,  # 057
         )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
@@ -755,6 +758,7 @@ def build(
     pr_reviewer, pr_review_notice = pr_review_service.from_config(
         core, config, restarter=restarter
     )
+    manager.pr_reviewer = pr_reviewer  # 077 F2: GET /api/pr-reviews reads it
     # end 077 Task 9
     prwatch_delta.bind(core, config)  # P2 Task 8
     # 055 Task 5: the review conversation on GitHub
@@ -812,7 +816,9 @@ def build(
             from switchboard.core import knobs  # 054 Task 2: the review model
 
             await prwatch_judge.run_next(
-                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
+                job_core,
+                judge,
+                knobs.section(job_core, config.settings, "pr_watch"),
                 now=now,
             )
 

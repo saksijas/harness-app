@@ -1000,3 +1000,25 @@ async def test_a_refusal_in_a_quiet_mode_still_replies(world, mode) -> None:
         f"⏭️ Skipped {REPO}#7: it is already merged, so nothing was reviewed."
     ]
     assert ("+", "1.1", "no_entry_sign") in w.slack.marks
+
+
+# -- 077 F2: the reviewer says whether it runs and whether Slack is connected ------
+
+
+async def test_running_connected_and_the_status_file(world, tmp_path) -> None:
+    w = world()
+    w.slack.connected, w.slack.last_event_at = True, 1_762_855_200.0
+    assert w.service.running is False
+    await w.service.start()
+    try:
+        assert w.service.running is True and w.service.connected is True
+        assert w.service.last_event_at == 1_762_855_200.0
+        status = json.loads((w.service.root / service_module.STATUS_FILE).read_text())
+        assert status["pid"] == os.getpid()
+        assert status["running"] is True and status["connected"] is True
+        assert status["last_event_at"] == 1_762_855_200.0
+    finally:
+        await w.service.stop()
+    assert w.service.running is False
+    status = json.loads((w.service.root / service_module.STATUS_FILE).read_text())
+    assert status["running"] is False

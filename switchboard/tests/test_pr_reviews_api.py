@@ -8,6 +8,7 @@ Failure modes, written before the code:
 """
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -32,7 +33,7 @@ def _yaml(enabled: bool) -> str:
     )
 
 
-def _world(config, core, tmp_path, yaml_text):
+def _world(config, core, tmp_path, yaml_text, reviewer=None):
     cfg_dir = tmp_path / "cfg"
     cfg_dir.mkdir()
     if yaml_text is not None:
@@ -40,6 +41,7 @@ def _world(config, core, tmp_path, yaml_text):
     config._config_dir = cfg_dir  # the private attr load_config sets
     capacity.sync_accounts(core, config.accounts)
     manager = RunManager(core, config, {})
+    manager.pr_reviewer = reviewer  # app.py sets the daemon's service
     app = FastAPI()
     app.include_router(api_router(manager), prefix="/api")
     return TestClient(app)
@@ -75,7 +77,8 @@ def _run(
 @pytest.fixture
 def seeded(config, core, tmp_path, monkeypatch):
     monkeypatch.setenv("SB_T11_SLACK", SECRET)
-    client = _world(config, core, tmp_path, _yaml(True))
+    running = SimpleNamespace(running=True, connected=True, last_event_at=None)
+    client = _world(config, core, tmp_path, _yaml(True), reviewer=running)
     store = PrReviewStore(core)
     rid, _ = store.insert_request(
         source="cli", requester="u", requester_name="Ana", repo="octo/app", pr_number=7
@@ -131,11 +134,50 @@ def test_no_secret_or_body_in_output(seeded):
     assert SECRET not in text and "BODY-TEXT" not in text
 
 
-@pytest.mark.parametrize(
-    "yaml_text", [None, None, "enabled: false\nrepos: [octo/app]\n"]
-)
-def test_off_returns_not_set_up(config, core, tmp_path, yaml_text):
-    client = _world(config, core, tmp_path, yaml_text)
+OFF = {"running": False, "connected": False, "last_event_at": None}
+
+
+def test_missing_file_returns_not_set_up(config, core, tmp_path):
+    client = _world(config, core, tmp_path, None)
     r = client.get("/api/pr-reviews", headers=H)
-    assert r.status_code == 200 and r.json() == {"enabled": False, "items": []}
+    assert r.status_code == 200
+    assert r.json() == {
+        "enabled": False, "configured": False, "service": OFF, "items": [],
+    }  # fmt: skip
     assert client.get("/api/pr-reviews/x", headers=H).status_code == 404
+
+
+# -- 077 F2/F14: the service's state; the list whenever the file exists ------------
+
+
+@pytest.mark.parametrize("yaml_text", [_yaml(True), "enabled: false\nrepos: [a/b]\n"])
+def test_a_reviewer_that_is_not_running_still_lists(config, core, tmp_path, yaml_text):
+    """A CLI dry run is listed while the daemon's reviewer is off."""
+    client = _world(config, core, tmp_path, yaml_text)
+    store = PrReviewStore(core)
+    rid, _ = store.insert_request(
+        source="cli", requester="u", repo="octo/app", pr_number=7, state="dry_run"
+    )
+    got = client.get("/api/pr-reviews", headers=H).json()
+    assert got["enabled"] is False and got["configured"] is True
+    assert got["service"] == OFF
+    assert [i["id"] for i in got["items"]] == [rid]
+    assert client.get(f"/api/pr-reviews/{rid}", headers=H).status_code == 200
+
+
+def test_the_running_service_state_is_shown(config, core, tmp_path, monkeypatch):
+    monkeypatch.setenv("SB_T11_SLACK", SECRET)
+    reviewer = SimpleNamespace(
+        running=True, connected=True, last_event_at=1_762_855_200.0
+    )
+    client = _world(config, core, tmp_path, _yaml(True), reviewer=reviewer)
+    got = client.get("/api/pr-reviews", headers=H).json()
+    assert got["enabled"] is True and got["configured"] is True
+    assert got["service"] == {
+        "running": True,
+        "connected": True,
+        "last_event_at": "2025-11-11T10:00:00+00:00",
+    }
+    reviewer.connected = False
+    got = client.get("/api/pr-reviews", headers=H).json()
+    assert got["service"]["connected"] is False and got["enabled"] is True

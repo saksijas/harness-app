@@ -575,3 +575,38 @@ def test_a_cli_run_leaves_the_daemons_effects_alone(
         ("github_review", "pending", 0),
         ("slack_reply", "pending", 0),
     ]
+
+
+# -- 077 F2: doctor reads the daemon's reviewer state ------------------------------
+
+
+def test_doctor_service_line_from_the_daemons_state(tmp_path: Path) -> None:
+    from switchboard.pr_review.doctor import service_check
+
+    root = tmp_path / "pr-review"
+    now = 1_762_855_200.0
+    unreachable = service_check(tmp_path, enabled=True, now=now)
+    assert unreachable.level == "warn" and "could not check" in unreachable.detail
+    root.mkdir()
+
+    def write(**status: Any) -> None:
+        base = {"pid": 4242, "running": True, "connected": True}
+        base |= {"last_event_at": now - 60, "updated_at": now - 5}
+        (root / "service.json").write_text(json.dumps(base | status))
+
+    write()
+    ok = service_check(tmp_path, enabled=True, now=now, alive=lambda pid: True)
+    assert ok.level == "ok" and ok.name == "reviewer"
+    assert "running" in ok.detail and "Slack connected" in ok.detail
+    write(connected=False)
+    down = service_check(tmp_path, enabled=True, now=now, alive=lambda pid: True)
+    assert down.level == "warn" and "Slack disconnected" in down.detail
+    write()
+    dead = service_check(tmp_path, enabled=True, now=now, alive=lambda pid: False)
+    assert dead.level == "warn" and "could not check" in dead.detail
+    write(updated_at=now - 3600)
+    stale = service_check(tmp_path, enabled=True, now=now, alive=lambda pid: True)
+    assert stale.level == "warn" and "could not check" in stale.detail
+    write(running=False, connected=False)
+    off = service_check(tmp_path, enabled=False, now=now, alive=lambda pid: True)
+    assert off.level == "ok" and "off" in off.detail

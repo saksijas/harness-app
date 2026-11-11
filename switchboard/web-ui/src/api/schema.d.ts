@@ -6329,12 +6329,24 @@ export interface components {
             /** Status */
             status: string | null;
         };
+        /** PrReviewServiceOut */
+        PrReviewServiceOut: {
+            /** Connected */
+            connected: boolean;
+            /** Last Event At */
+            last_event_at: string | null;
+            /** Running */
+            running: boolean;
+        };
         /** PrReviewsOut */
         PrReviewsOut: {
+            /** Configured */
+            configured: boolean;
             /** Enabled */
             enabled: boolean;
             /** Items */
             items: components["schemas"]["PrReviewOut"][];
+            service: components["schemas"]["PrReviewServiceOut"];
         };
         /** PrStackRowOut */
         PrStackRowOut: {

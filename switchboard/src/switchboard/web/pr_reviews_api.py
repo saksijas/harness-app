@@ -1,16 +1,22 @@
 """077 Task 11: the PR reviews page's read-only API.
 
-- `GET /pr-reviews?state=&limit=` -> `PrReviewsOut`: `{enabled, items}`, newest
-  first. `{"enabled": false, "items": []}` when `pr-review.yaml` is missing,
-  invalid or has `enabled: false`.
+- `GET /pr-reviews?state=&limit=` -> `PrReviewsOut`: `{enabled, configured,
+  service, items}`, newest first. `configured`: `pr-review.yaml` exists; the
+  list is read whenever it does (a CLI dry run shows while the reviewer is
+  off), and is empty with `configured: false` ("not set up") when it does
+  not. `service` (077 F2): the daemon's reviewer, `running`, its Slack
+  socket `connected` and `last_event_at` (any Socket Mode message);
+  `enabled` is `service.running`.
 - `GET /pr-reviews/{id}` -> `PrReviewDetailOut`: the item plus its runs. 404
-  when the reviewer is off or the id is unknown.
+  when pr-review.yaml is missing or the id is unknown.
 
 Nothing here writes. Only request and run columns are shown: no config value,
 no Slack token and no model output beyond counts and the review link.
 """
 
 import json
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from switchboard.core.service import Core
-from switchboard.pr_review.config import PrReviewConfigError, load_pr_review_config
+from switchboard.pr_review.config import config_path
 from switchboard.pr_review.store import PrReviewStore
 
 DETAIL_MAX = 300
@@ -58,8 +64,16 @@ class PrReviewDetailOut(PrReviewOut):
     runs: list[PrReviewRunOut]
 
 
+class PrReviewServiceOut(BaseModel):
+    running: bool
+    connected: bool
+    last_event_at: str | None
+
+
 class PrReviewsOut(BaseModel):
     enabled: bool
+    configured: bool
+    service: PrReviewServiceOut
     items: list[PrReviewOut]
 
 
@@ -129,18 +143,33 @@ def _item(
     }
 
 
-def pr_reviews_router(core: Core, config_dir: Path | None) -> APIRouter:
+def service_out(reviewer: Any) -> PrReviewServiceOut:
+    """The daemon's reviewer (`PrReviewService`, or None when it is off)."""
+
+    if reviewer is None:
+        return PrReviewServiceOut(running=False, connected=False, last_event_at=None)
+    last = getattr(reviewer, "last_event_at", None)
+    return PrReviewServiceOut(
+        running=bool(getattr(reviewer, "running", False)),
+        connected=bool(getattr(reviewer, "connected", False)),
+        last_event_at=(
+            datetime.fromtimestamp(last, UTC).isoformat(timespec="seconds")
+            if isinstance(last, (int, float))
+            else None
+        ),
+    )
+
+
+def pr_reviews_router(
+    core: Core,
+    config_dir: Path | None,
+    reviewer: Callable[[], Any] | None = None,
+) -> APIRouter:
     router = APIRouter()
     store = PrReviewStore(core)
 
-    def enabled() -> bool:
-        if config_dir is None:
-            return False
-        try:
-            config = load_pr_review_config(config_dir)
-        except PrReviewConfigError:
-            return False
-        return config is not None and config.enabled
+    def configured() -> bool:
+        return config_dir is not None and config_path(config_dir).is_file()
 
     def build(request: dict[str, Any]) -> tuple[dict[str, Any], list[PrReviewRunOut]]:
         raw = store.runs_for(request["request_id"])
@@ -151,17 +180,22 @@ def pr_reviews_router(core: Core, config_dir: Path | None) -> APIRouter:
     async def list_reviews(
         state: str | None = None, limit: int = Query(50, ge=1, le=200)
     ) -> PrReviewsOut:
-        if not enabled():
-            return PrReviewsOut(enabled=False, items=[])
+        service = service_out(reviewer() if reviewer is not None else None)
+        if not configured():
+            return PrReviewsOut(
+                enabled=False, configured=False, service=service, items=[]
+            )
         items = [
             PrReviewOut(**build(r)[0])
             for r in store.list_requests(state=state or None, limit=limit)
         ]
-        return PrReviewsOut(enabled=True, items=items)
+        return PrReviewsOut(
+            enabled=service.running, configured=True, service=service, items=items
+        )
 
     @router.get("/pr-reviews/{request_id}")
     async def one_review(request_id: str) -> PrReviewDetailOut:
-        if not enabled():
+        if not configured():
             raise HTTPException(404, "PR review from Slack is not set up.")
         row = core.conn.execute(
             "SELECT * FROM pr_review_requests WHERE request_id = ?", (request_id,)

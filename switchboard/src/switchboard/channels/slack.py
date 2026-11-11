@@ -189,6 +189,10 @@ class SlackChannel:
         self._sleep = sleep
         self._task: asyncio.Task[None] | None = None
         self._bot_user: str | None = None
+        #: 077 F2: the Socket Mode connection is open, and when (epoch
+        #: seconds) its last message arrived (any envelope, hello included).
+        self.connected = False
+        self.last_event_at: float | None = None
 
     def __repr__(self) -> str:
         return "SlackChannel(tokens=***)"
@@ -307,6 +311,7 @@ class SlackChannel:
                 backoff = min(backoff * 2, BACKOFF_MAX)
                 continue
             backoff = BACKOFF_START
+            self.connected = True
             try:
                 if not await self._serve(connection):
                     return
@@ -320,6 +325,7 @@ class SlackChannel:
                 await self._sleep(backoff)
                 backoff = min(backoff * 2, BACKOFF_MAX)
             finally:
+                self.connected = False
                 with contextlib.suppress(Exception):
                     await connection.close()
 
@@ -336,6 +342,7 @@ class SlackChannel:
             except asyncio.CancelledError:
                 raise
             # any other recv error propagates to _run's backoff-and-reconnect
+            self.last_event_at = time.time()
             try:
                 envelope = json.loads(raw)
             except ValueError:
