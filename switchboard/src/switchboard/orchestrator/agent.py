@@ -57,6 +57,7 @@ from switchboard.core.snapshot import (  # M4S final fix C: idle_summary, notes
     status_snapshot,
     worker_notes,
 )
+from switchboard.core.store import iso  # 078
 from switchboard.orchestrator.account import (  # orchestrator failover
     ACCOUNT_KEY,
     SESSION_ACCOUNT_KEY,
@@ -169,6 +170,56 @@ class WakeEvent:
     # is counted once (compose.caps.count_turn_tx).
     wake_id: str | None = None
     # end 031 Task 8
+    # 078: what the wake is about ("run:<id>", "task:<id>", "question:<id>"),
+    # when it was first kept over a usage limit (iso), and a merged wake's
+    # own events (each kept on its own). Not part of a wake's identity.
+    subject: str | None = dataclasses.field(default=None, compare=False)
+    kept_at: str | None = dataclasses.field(default=None, compare=False)
+    parts: tuple["WakeEvent", ...] = dataclasses.field(default=(), compare=False)
+    # end 078
+
+
+# 078: wakes kept while the orchestrator's accounts are at their usage limit
+# (besides the user messages, which the replay marker keeps), in kv as a
+# JSON list, replayed at the reset and by `recover()` after a restart.
+KEPT_WAKES_KEY = "orch.kept_wakes"
+REPLAY_KINDS = (
+    "run_idle", "task_start_failed", "question", "events", "routine_question",
+    "plan_run", "task_event",
+)  # fmt: skip
+KEPT_MAX_AGE = timedelta(hours=12)
+RESET_GRACE_S = 5.0
+RECOVERED_KIND = "orchestrator.limit_recovered"
+_CLOSED_TASK = ("done", "cancelled")
+
+
+def _dump_wake(e: "WakeEvent") -> dict[str, Any]:
+    return {
+        "kind": e.kind, "text": e.text, "question_ids": list(e.question_ids),
+        "about_question": e.about_question, "task_ids": list(e.task_ids),
+        "reason": e.reason, "wake_id": e.wake_id, "subject": e.subject,
+        "kept_at": e.kept_at,
+    }  # fmt: skip
+
+
+def _load_wake(d: dict[str, Any]) -> "WakeEvent":
+    return WakeEvent(
+        str(d["kind"]), str(d["text"]),
+        question_ids=tuple(d.get("question_ids") or ()),
+        about_question=d.get("about_question"),
+        task_ids=tuple(d.get("task_ids") or ()),
+        reason=d.get("reason"), wake_id=d.get("wake_id"),
+        subject=d.get("subject"), kept_at=d.get("kept_at"),
+    )  # fmt: skip
+
+
+def _wake_key(e: "WakeEvent") -> tuple[Any, ...]:
+    """Two kept wakes with one key are one wake (the later one wins)."""
+    about = e.subject or e.text
+    return (e.kind, about, e.reason, e.task_ids, e.question_ids)
+
+
+# end 078
 
 
 # M4 Task 16: routine questions are informational wakes (they may share a
@@ -270,6 +321,8 @@ def _merge(events: list[WakeEvent]) -> WakeEvent:
     return WakeEvent(
         "events", f"{len(events)} events since your last wake:\n{lines}",
         question_ids=ids,
+        replayed=any(e.replayed for e in events),  # 078: a replay's retry note
+        parts=tuple(events),  # 078: kept one by one over a usage limit
     )  # fmt: skip
 
 
@@ -307,8 +360,17 @@ class Orchestrator:
         accounts: OrchestratorAccounts | None = None,
         # attachments Task 3: where the chat's files are (None: not listed).
         attachments_dir: Path | None = None,
+        # 078: keep and replay wakes over a usage-limit reset (app.build:
+        # settings.orchestrator_replay_after_limit)
+        replay_after_limit: bool = False,
     ) -> None:
         self.attachments_dir = attachments_dir  # attachments Task 3
+        # 078
+        self.replay_after_limit = replay_after_limit
+        self._limit_miss = False  # this wake found no account or hit limits
+        self._reset_timers: dict[str, asyncio.TimerHandle] = {}
+        self._reset_alias: str | None = None  # the account whose limit reset
+        # end 078
         self.accounts = accounts
         self._open_account: str | None = None  # the account the session opened on
         self._note = ""  # one line for the next user prompt (a fresh session)
@@ -430,7 +492,10 @@ class Orchestrator:
 
         On the very first boot (no marker yet) existing history is adopted as
         handled instead of replayed.
+
+        078: first the wakes kept over a usage limit (kv), still current.
         """
+        self._recover_kept()  # 078
         try:
             raw = self.core.get_kv(LAST_USER_MSG_KEY)
             if raw is None:
@@ -457,6 +522,33 @@ class Orchestrator:
                 "The orchestrator could not check for messages lost in a restart; "
                 "resend anything that got no reply."
             )
+
+    # 078
+    def _recover_kept(self) -> None:
+        """Re-submit the wakes kept in kv before a restart (the stale ones
+        dropped); a composed task's counts as woken for its kind meanwhile
+        (ComposeWaker.kept), so a repeat folds into it. Never raises."""
+        if not self.replay_after_limit:
+            return
+        try:
+            raw = self.core.get_kv(KEPT_WAKES_KEY)
+            if raw is None:
+                return
+            events = [_load_wake(d) for d in json.loads(raw)]
+            self.core.set_kv(KEPT_WAKES_KEY, None)
+        except Exception:
+            log.exception("the wakes kept over a usage limit were not read")
+            return
+        events, _ = self._current(events)
+        for event in events:
+            if self.compose is not None:
+                try:
+                    self.compose.kept(event)
+                except Exception:
+                    log.exception("a kept %s wake was not folded", event.kind)
+            self.submit(dataclasses.replace(event, replayed=True))
+
+    # end 078
 
     async def listener(self, kind: str, data: dict[str, Any]) -> None:
         """RunManager listener. Never raises and never awaits the brain: it runs
@@ -494,6 +586,7 @@ class Orchestrator:
                 "run_idle",
                 f"Run {run.id} of task {task.id} ({title}) finished its turn "
                 f"and is idle. Its summary:\n{summary}",
+                subject=f"run:{run.id}",  # 078
             )
         if kind == "task_start_failed":
             task = self.core.get_task(data["task_id"])
@@ -507,6 +600,7 @@ class Orchestrator:
                 "task_start_failed",
                 f"Task {task.id} ({title}) could not start and is a draft "
                 f"again:\n{error}",
+                subject=f"task:{task.id}",  # 078
             )
         if kind == "question":
             q = self.core.get_question(data["question_id"])
@@ -522,8 +616,9 @@ class Orchestrator:
                 from switchboard.workflow.routine import wake_text
 
                 return WakeEvent(
-                    "routine_question", wake_text(self.core, q), question_ids=(q.id,)
-                )
+                    "routine_question", wake_text(self.core, q), question_ids=(q.id,),
+                    subject=f"question:{q.id}",  # 078
+                )  # fmt: skip
             # end M4 Task 13a
             run = self.core.get_run(q.run_id)
             # M4 Wave 3 review B (M1): any other question of a step run went
@@ -541,6 +636,7 @@ class Orchestrator:
                 "it again.",
                 # chat approvals: a reply in this wake is the card's note
                 about_question=q.id if q.kind == "permission" else None,
+                subject=f"question:{q.id}",  # 078
             )
         return None
 
@@ -676,11 +772,22 @@ class Orchestrator:
         # way, re-submitted once on recovery; meanwhile a repeat of it is
         # folded into it (ComposeWaker.kept)
         if not handled and event.kind == TASK_WAKE and event.reason:
-            self._kept.append(event)
+            self._keep(event)  # 078: stamped, and in kv
             if self.compose is not None:
                 self.compose.kept(event)
             return
         # end 031 Task 7 correction 1
+        # 078: any other wake Core can re-derive is kept too when no account
+        # could run it (every one at its limit), and replayed at the reset
+        if (
+            not handled
+            and self.replay_after_limit
+            and self._limit_miss
+            and event.kind in REPLAY_KINDS
+        ):
+            self._keep(event)
+            return
+        # end 078
         # Not reached on cancellation: an unfinished message is replayed.
         if event.message_rowid is not None:
             self._mark_finished(event.message_rowid)
@@ -693,6 +800,7 @@ class Orchestrator:
         account (each account at most once), instead of retrying the
         limited one until the orchestrator is declared unavailable."""
         tried = 0
+        self._limit_miss = False  # 078
         while True:
             self._limited = None
             ok = await self._handle_on_account(event)
@@ -700,6 +808,7 @@ class Orchestrator:
                 return ok
             tried += 1
             if tried >= len(self.accounts.config.accounts):
+                self._limit_miss = True  # 078: every account hit its limit
                 return ok
             log.warning(
                 "orchestrator account %s hit its limit; trying the next one",
@@ -709,6 +818,7 @@ class Orchestrator:
     async def _handle_on_account(self, event: WakeEvent) -> bool:
         # orchestrator failover: the account this wake runs on, chosen first.
         if not await self._pick_account(event):
+            self._limit_miss = True  # 078: no account is ready
             return False
         if self._deferred:
             return True
@@ -778,11 +888,12 @@ class Orchestrator:
         alias = self.accounts.current()
         try:
             limit = cooldowns.parse_limit_text(reply.text, self.core.clock())
-            cooldowns.apply_limit(self.core, alias, limit)
+            until = cooldowns.apply_limit(self.core, alias, limit)
         except Exception:
             log.exception("could not record the orchestrator's limit on %s", alias)
             return
         self._limited = alias
+        self._arm_reset(alias, until)  # 078
 
     # end limit failover
 
@@ -823,6 +934,7 @@ class Orchestrator:
         elif self.core.get_kv(ACCOUNT_KEY) is None:
             self.core.set_kv(ACCOUNT_KEY, choice.alias)
         if self._kept:
+            self._reset_alias = self._reset_alias or choice.alias  # 078
             self._flush_kept(event)
         return True
 
@@ -877,10 +989,164 @@ class Orchestrator:
         self._timer = None
         self._flush_kept(None)
 
+    # 078
+    def _arm_reset(self, alias: str, until: datetime) -> None:
+        """Fire `_limit_reset_fired(alias)` at `until` (+5 s); an hour at
+        most, then it checks again."""
+        if not self.replay_after_limit:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        old = self._reset_timers.pop(alias, None)
+        if old is not None:
+            old.cancel()
+        delay = (until - self.core.clock()).total_seconds() + RESET_GRACE_S
+        self._reset_timers[alias] = loop.call_later(
+            min(max(delay, 1.0), 3600.0), self._limit_reset_fired, alias
+        )
+
+    def _limit_reset_fired(self, alias: str) -> None:
+        """`alias`'s limit should have reset: when any account is usable,
+        the kept wakes are replayed; else wait for the first one back."""
+        self._reset_timers.pop(alias, None)
+        if self.accounts is None:
+            return
+        try:
+            choice = self.accounts.choose()
+        except Exception:
+            log.exception("the orchestrator's accounts were not read")
+            return
+        if choice.alias is None:
+            if choice.until is not None:
+                self._arm_reset(alias, choice.until)
+            return
+        if self._kept:
+            self._reset_alias = alias
+            self._flush_kept(None)
+
+    def _keep(self, event: WakeEvent) -> None:
+        """Keep `event` for the replay (a merged wake: each of its events),
+        stamped when first kept, and write the kept wakes to kv."""
+        now = iso(self.core.clock())
+        items = event.parts if event.kind == "events" and event.parts else (event,)
+        for e in items:
+            self._kept.append(e if e.kept_at else dataclasses.replace(e, kept_at=now))
+        self._persist_kept()
+
+    def _persist_kept(self) -> None:
+        """kv holds the kept wakes other than user messages (the replay
+        marker keeps those). Never raises."""
+        if not self.replay_after_limit:
+            return
+        rows = [_dump_wake(e) for e in self._kept if e.kind != USER_WAKE]
+        try:
+            self.core.set_kv(KEPT_WAKES_KEY, json.dumps(rows) if rows else None)
+        except Exception:
+            log.exception("the wakes kept over a usage limit were not stored")
+
+    def _stale(self, e: WakeEvent, now: datetime) -> bool:
+        """The wake's subject has moved on (task closed, question answered,
+        run no longer idle, gone), or it was kept over 12 hours ago."""
+        try:
+            if e.kept_at is not None:
+                at = datetime.fromisoformat(e.kept_at)
+                if now - at > KEPT_MAX_AGE:
+                    return True
+            what, _, sid = (e.subject or "").partition(":")
+            if what and self._moved_on(what, sid):
+                return True
+            for qid in e.question_ids:
+                if self.core.get_question(qid).status != "pending":
+                    return True
+            if e.task_ids and all(
+                self.core.get_task(t).status in _CLOSED_TASK for t in e.task_ids
+            ):
+                return True
+        except Exception:
+            return True  # its subject is gone
+        return False
+
+    def _moved_on(self, what: str, sid: str) -> bool:
+        """A run no longer idle (or its task closed), a failed task no
+        longer a draft, a question no longer pending (raises: gone)."""
+        if what == "run":
+            run = self.core.get_run(sid)
+            task = self.core.get_task(run.task_id)
+            return run.status != "idle" or task.status in _CLOSED_TASK
+        if what == "task":
+            return self.core.get_task(sid).status != "draft"
+        if what == "question":
+            return self.core.get_question(sid).status != "pending"
+        return False
+
+    def _current(self, events: list[WakeEvent]) -> tuple[list[WakeEvent], int]:
+        """The kept wakes still worth a replay, duplicates coalesced (the
+        later wins, at the first one's place), and how many were stale.
+        User messages pass as they are."""
+        now = self.core.clock()
+        out: dict[Any, WakeEvent] = {}
+        dropped = 0
+        for i, e in enumerate(events):
+            if e.kind == USER_WAKE:
+                out[("user", i)] = e
+            elif self._stale(e, now):
+                dropped += 1
+            else:
+                key = _wake_key(e)
+                if key in out:
+                    e = dataclasses.replace(e, kept_at=out[key].kept_at)
+                out[key] = e
+        return list(out.values()), dropped
+
+    def _recovered(self, replayed: int, dropped: int) -> None:
+        """One quiet Feed notice (web, Unread: never a push). Never raises."""
+        from switchboard import attention_store
+        from switchboard.attention import Event
+
+        which = f"the {self._reset_alias}" if self._reset_alias else "a"
+        wakes = "wake" if replayed == 1 else "wakes"
+        text = (
+            f"Recovered after {which} limit reset: replayed {replayed} {wakes} "
+            f"({dropped} dropped as stale)."
+        )
+        try:
+            with self.core.tx():
+                mid = self.core._record_message_tx(
+                    "core_to_user", "web", text, kind="notice"
+                )
+                attention_store.record_tx(
+                    self.core,
+                    Event(
+                        RECOVERED_KIND, f"limit_reset:{mid}", None, self.core.clock()
+                    ),
+                    message_id=mid,
+                )
+        except Exception:
+            log.exception("the limit-reset notice was not recorded")
+
+    def _take_kept(self) -> list[WakeEvent]:
+        """The kept wakes to replay now (kv cleared); with replay on, the
+        stale ones dropped and the Feed told when any other than a user
+        message was kept."""
+        kept, self._kept = self._kept, []
+        if not self.replay_after_limit:
+            return kept
+        others = sum(1 for e in kept if e.kind != USER_WAKE)
+        kept, dropped = self._current(kept)
+        self._persist_kept()
+        if others:
+            self._recovered(sum(1 for e in kept if e.kind != USER_WAKE), dropped)
+        self._reset_alias = None
+        return kept
+
+    # end 078
+
     def _flush_kept(self, current: WakeEvent | None) -> None:
         """Re-queue the user messages kept while no account was ready, in
         order, ahead of `current` when that is a user message too."""
-        kept, self._kept = self._kept, []
+        kept = self._take_kept()  # 078
         if current is not None and current.kind == USER_WAKE and kept:
             kept.append(current)
             self._deferred = True
@@ -893,7 +1159,7 @@ class Orchestrator:
         self._degraded = False
         await self._warn("The orchestrator recovered and is handling events.")
         # Kept messages go first, ahead of anything queued meanwhile.
-        kept, self._kept = self._kept, []
+        kept = self._take_kept()  # 078
         waiting = [self.queue.get_nowait() for _ in range(self.queue.qsize())]
         for event in kept:
             self.queue.put_nowait(dataclasses.replace(event, replayed=True))
@@ -1445,6 +1711,9 @@ class Orchestrator:
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
+        for handle in self._reset_timers.values():  # 078
+            handle.cancel()
+        self._reset_timers.clear()
         # M4S final fix C: a non-user wake's session cut off mid-wake too.
         if self._live is not None and self._live is not self.brain:
             await self._close_session(self._live)

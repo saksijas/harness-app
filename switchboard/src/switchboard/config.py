@@ -1742,6 +1742,10 @@ class Settings(BaseModel):
     # the chat, answers, plan approval and resume keep orchestrator_model
     orchestrator_wake_model: str | None = "claude-sonnet-5-5"
     orchestrator_account: str | None = None
+    # 078: wakes that arrive while the orchestrator's accounts are at their
+    # usage limit are kept (kv `orch.kept_wakes`) and replayed at the reset.
+    # On by default: it only replays work the system already owed.
+    orchestrator_replay_after_limit: bool = True
     worker_user: str | None = None
     worker_cli: Path | None = None
     # Codex workers. Laptop mode: the codex binary (None = `codex` on PATH).
