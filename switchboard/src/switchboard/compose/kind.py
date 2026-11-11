@@ -17,8 +17,11 @@ from switchboard.compose import notebook, records
 from switchboard.compose import questions as compose_questions  # 031 Task 8
 from switchboard.core import mockups  # 031 Task 3 correction 2
 from switchboard.core.models import Question
+from switchboard.workflow import (
+    deadlines,  # 075c
+    transitions,
+)
 from switchboard.workflow import questions as wq
-from switchboard.workflow import transitions
 from switchboard.workflow.engine import Action, Finish, InvariantBroken, Wait
 from switchboard.workflow.records import Step, WorkflowView
 from switchboard.workflow.transitions import Conflict
@@ -76,10 +79,19 @@ class ComposeKind:
             close = "cancelled"
         elif compose == "ask" and action == "answer":
             said = answer.get("choice") or answer.get("text")
-            notebook.core_line_tx(core, task_id, f"Operator answered: {said}")
+            # 075c: Core's answer at the deadline is never the operator's
+            if by == deadlines.BY:
+                notebook.core_line_tx(
+                    core, task_id,
+                    f"Core auto-answered (deadline passed, low risk): {said}",
+                )  # fmt: skip
+            else:
+                notebook.core_line_tx(core, task_id, f"Operator answered: {said}")
+            # end 075c
             notebook.close_point_tx(core, task_id, str(q.body["open_point"]))
             # 031 Task 8: an ask answered at the turn cap renews it (B-R14)
-            if compose_caps.at_cap(core, task_id):
+            # 075c: the operator's answer only, never Core's at a deadline
+            if by != deadlines.BY and compose_caps.at_cap(core, task_id):
                 compose_caps.renew_tx(
                     core, task_id, why="the operator answered its question",
                     question_id=q.id,

@@ -124,6 +124,12 @@ is the gate), test fallout from a removal the brief asks for, a review \
 finding outside the brief (a follow-up, not a question) and a choice a repo \
 convention settles are not scope. Before ask_operator on an agent's \
 question, check it sent a recommendation, and pass it on.
+- ask_operator may carry deadline_minutes and default_answer (one of its \
+options) when work can go on with a default; the operator is reminded at \
+half the deadline. Set risk low only when that default is safe to take \
+unasked, never for push, merge or publish, money, data, deletes, \
+credentials, permissions, plan approval or CI/config: Core checks the words \
+itself and refuses those whatever the label. Otherwise leave risk normal.
 - Call wait_for or finish before your turn ends; a task left with nothing \
 armed costs the operator an interrupt. Each wake costs money: wait_for wakes \
 you only when a decision is needed (no agent busy, an agent ended, the \

@@ -282,6 +282,10 @@ class ReviewConfig(BaseModel):
     # 076 Task 2: open_pr only on a head a composed review passed
     required_before_pr: bool = False
     # end 076 Task 2
+    # 076b: Core reviews each 013 plan task's pushed head with a composed
+    # review agent before it opens that task's PR (compose/plan_run.py)
+    per_plan_task: bool = False
+    # end 076b
 
 
 class PublishConfig(BaseModel):
@@ -842,63 +846,6 @@ class EvalHarvestConfig(BaseModel):
 # end P3 Task 2
 
 
-# 058 Task 1: the repo's app databases (spec 2026-11-11-058 D1): a role on the
-# operator's local Postgres that may CREATE DATABASE. No password in the URL
-# (~/.pgpass, PGPASSFILE or trust) and no remote host, so a typo never points
-# Core at a shared or staging server; the input is never echoed in an error.
-_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
-
-
-class AppDbConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-
-    admin_url: str = Field(min_length=1, max_length=500)
-    bin_dir: str | None = Field(default=None, min_length=1, max_length=500)
-    create_on_start: bool = True
-
-    @field_validator("admin_url")
-    @classmethod
-    def _local_no_password(cls, v: str) -> str:
-        from urllib.parse import parse_qs, urlsplit
-
-        if not v.startswith(("postgresql://", "postgres://")):
-            raise ValueError("admin_url must be a postgresql:// URL")
-        try:
-            u = urlsplit(v)
-            query = parse_qs(u.query)
-            host = u.hostname
-        except ValueError:
-            raise ValueError("admin_url is not a valid URL") from None
-        if u.password is not None or "password" in query:
-            raise ValueError(
-                "admin_url may not carry a password; use ~/.pgpass, PGPASSFILE"
-                " or trust auth"
-            )
-        hosts = [host] if host else []
-        hosts += query.get("host", [])
-        if not hosts:
-            raise ValueError("admin_url needs a local host or ?host=/socket/dir")
-        for h in hosts:
-            if not (h in _LOCAL_HOSTS or h.startswith("/")):
-                raise ValueError(
-                    "admin_url must name a local Postgres (localhost, 127.0.0.1,"
-                    " ::1 or a socket directory)"
-                )
-        if u.path.strip("/") == "" or "/" in u.path.strip("/"):
-            raise ValueError("admin_url must name a database, e.g. /postgres")
-        return v
-
-    @field_validator("bin_dir")
-    @classmethod
-    def _absolute(cls, v: str | None) -> str | None:
-        if v is not None and not v.startswith("/"):
-            raise ValueError("bin_dir must be an absolute path")
-        return v
-
-
-# end 058 Task 1
-
-
 # 072: the E2E proof stage (spec 2026-11-11-072 D2). Operator config only.
 class E2eConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -987,6 +934,100 @@ class QaConfig(BaseModel):
 
 
 # end 073
+# 058 Task 1: the repo's app databases (spec 2026-11-11-058 D1): a role on the
+# operator's local Postgres that may CREATE DATABASE. No password in the URL
+# (~/.pgpass, PGPASSFILE or trust) and no remote host, so a typo never points
+# Core at a shared or staging server; the input is never echoed in an error.
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+# The only query keys admin_url may carry: none of them moves the connection
+# (libpq's hostaddr, dbname, service and options all would).
+_APP_DB_QUERY_KEYS = frozenset(
+    {"host", "port", "user", "sslmode", "connect_timeout", "application_name"}
+)
+
+
+class AppDbSeedStep(BaseModel):
+    """One step of the repo's own migrations and seeds (spec 058 D9): an
+    argv, never a shell string, run in a fresh checkout of the default
+    branch with DATABASE_URL naming the template being built."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run: list[str] = Field(min_length=1, max_length=64)
+    cwd: str = "."
+    timeout_seconds: int = Field(default=1800, ge=1, le=3 * 3600)
+
+    @field_validator("run")
+    @classmethod
+    def _argv(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("cwd")
+    @classmethod
+    def _cwd(cls, v: str) -> str:
+        return _relative_inside(v, "cwd", allow_dot=True)
+
+
+class AppDbConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    admin_url: str = Field(min_length=1, max_length=500)
+    bin_dir: str | None = Field(default=None, min_length=1, max_length=500)
+    create_on_start: bool = True
+    # The repo's migrations and seed scripts, in order: `appdb refresh`
+    # builds the template from them (the operator's decision of 2026-11-11:
+    # seeded test data, never a prod or staging copy).
+    seed: list[AppDbSeedStep] = Field(default_factory=list, max_length=10)
+
+    @field_validator("admin_url")
+    @classmethod
+    def _local_no_password(cls, v: str) -> str:
+        from urllib.parse import parse_qs, urlsplit
+
+        if not v.startswith(("postgresql://", "postgres://")):
+            raise ValueError("admin_url must be a postgresql:// URL")
+        try:
+            u = urlsplit(v)
+            query = parse_qs(u.query, keep_blank_values=True)
+            host = u.hostname
+        except ValueError:
+            raise ValueError("admin_url is not a valid URL") from None
+        if set(query) - _APP_DB_QUERY_KEYS - {"password"}:
+            raise ValueError(
+                "admin_url's query may only carry "
+                + ", ".join(sorted(_APP_DB_QUERY_KEYS))
+            )
+        if u.password is not None or "password" in query:
+            raise ValueError(
+                "admin_url may not carry a password; use ~/.pgpass, PGPASSFILE"
+                " or trust auth"
+            )
+        hosts = [host] if host else []
+        hosts += query.get("host", [])
+        if not hosts:
+            raise ValueError("admin_url needs a local host or ?host=/socket/dir")
+        for h in hosts:
+            if not (h in _LOCAL_HOSTS or h.startswith("/")):
+                raise ValueError(
+                    "admin_url must name a local Postgres (localhost, 127.0.0.1,"
+                    " ::1 or a socket directory)"
+                )
+        if u.path.strip("/") == "" or "/" in u.path.strip("/"):
+            raise ValueError("admin_url must name a database, e.g. /postgres")
+        return v
+
+    @field_validator("bin_dir")
+    @classmethod
+    def _absolute(cls, v: str | None) -> str | None:
+        if v is not None and not v.startswith("/"):
+            raise ValueError("bin_dir must be an absolute path")
+        return v
+
+
+# end 058 Task 1
 
 
 class RepoConfig(BaseModel):
@@ -1351,6 +1392,15 @@ class HostPressureSettings(BaseModel):
     # new run start; running workers are never stopped
     yellow_free_gib: float | None = Field(default=None, gt=0)
     red_free_gib: float | None = Field(default=None, gt=0)
+    # 016s-a: free disk (the lower of the state dir and the worktrees root)
+    # and the one-minute load per core; None: that signal is off
+    yellow_free_disk_gib: float | None = Field(default=None, gt=0)
+    red_free_disk_gib: float | None = Field(default=None, gt=0)
+    yellow_load_ratio: float | None = Field(default=None, gt=0)
+    red_load_ratio: float | None = Field(default=None, gt=0)
+    # 016s-a: on entering red, each running builder is asked once to commit
+    # and stop at a clean point (never killed or interrupted)
+    checkpoint_on_red: bool = False
     # calmer samples in a row (one per tick) before the level relaxes a step
     calm_samples: int = Field(default=3, ge=1, le=100)
 
@@ -1361,10 +1411,35 @@ class HostPressureSettings(BaseModel):
             raise ValueError(
                 "host_pressure.red_free_gib must not exceed yellow_free_gib"
             )
+        # 016s-a: disk is a floor (red lower), load a ceiling (red higher)
+        y, r = self.yellow_free_disk_gib, self.red_free_disk_gib
+        if y is not None and r is not None and r > y:
+            raise ValueError(
+                "host_pressure.red_free_disk_gib must not exceed yellow_free_disk_gib"
+            )
+        y, r = self.yellow_load_ratio, self.red_load_ratio
+        if y is not None and r is not None and r < y:
+            raise ValueError(
+                "host_pressure.red_load_ratio must not be below yellow_load_ratio"
+            )
         return self
 
 
 # end 016 salvage
+
+
+# 075c: question deadlines (workflow/deadlines.py). A composed task's
+# ask_operator question may carry a deadline and a default; the reminder at
+# half the deadline always goes. Off: Core never answers in the operator's
+# name. On: a low-risk question outside the exclusion list is answered with
+# its default at the deadline.
+class QuestionsSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    auto_answer_low_risk: bool = False
+
+
+# end 075c
 
 
 # P2b Task 1: GitHub issues intake (sb/github_issues).
@@ -1761,6 +1836,10 @@ class Settings(BaseModel):
     host_pressure: HostPressureSettings = Field(  # 016 salvage
         default_factory=HostPressureSettings
     )
+    questions: QuestionsSettings = Field(default_factory=QuestionsSettings)  # 075c
+    # 075d: slow calls (crew controls, jam publish and refresh) answer 202
+    # {job_id} and run as jobs (GET /api/jobs/{id}); off: they answer inline.
+    slow_calls_as_jobs: bool = False
     # 056 Task 3 (043): frugal | normal | wild; Home can override it
     budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its
@@ -1844,6 +1923,10 @@ class Settings(BaseModel):
     # the chat, answers, plan approval and resume keep orchestrator_model
     orchestrator_wake_model: str | None = "claude-sonnet-5-5"
     orchestrator_account: str | None = None
+    # 078: wakes that arrive while the orchestrator's accounts are at their
+    # usage limit are kept (kv `orch.kept_wakes`) and replayed at the reset.
+    # On by default: it only replays work the system already owed.
+    orchestrator_replay_after_limit: bool = True
     worker_user: str | None = None
     worker_cli: Path | None = None
     # Codex workers. Laptop mode: the codex binary (None = `codex` on PATH).

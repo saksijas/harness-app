@@ -1,9 +1,12 @@
 """058: app databases per build worktree (spec 2026-11-11-058-app-databases).
 
-The operator's staging dump is restored once into a template DB on the local
-Postgres (`refresh`); each build worktree gets `CREATE DATABASE "<SB_DB_NAME>"
-TEMPLATE "<template>"` (`create`), a fresh copy on `reset`, and `drop` when
-the task closes (`on_close`) or the workspace sweep finds it closed.
+A template DB on the local Postgres is built from the repo's own migrations
+and seed scripts (`refresh`: `app_db.seed`, run in a fresh checkout of the
+default branch), or restored from a dump file the operator passes; never a
+copy of production or staging data. Each build worktree gets
+`CREATE DATABASE "<SB_DB_NAME>" TEMPLATE "<template>"` (`create`), a fresh
+copy on `reset`, and `drop` when the task closes (`on_close`) or the
+workspace sweep finds it closed.
 
 Runs in the daemon or the CLI, outside the sandbox: hooks and checks are
 offline and cannot reach a host Postgres. Postgres is the operator's `psql`
@@ -26,13 +29,14 @@ import hashlib
 import logging
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
-from switchboard.config import AppDbConfig, Config, RepoConfig
+from switchboard.config import AppDbConfig, AppDbSeedStep, Config, RepoConfig
 from switchboard.core.service import Core, NotFound
 from switchboard.core.workspace_env import slug_for
 
@@ -57,6 +61,7 @@ class AppDbError(Exception):
         super().__init__(f"{op} failed: {reason}")
         self.op = op
         self.reason = reason
+        self.log_path: Path | None = None  # a refresh's seed output
 
 
 @dataclass(frozen=True)
@@ -79,16 +84,46 @@ class Template:
     current: bool
     created_at: str
     in_use: int
+    source: str = "seed"  # seed | dump
+    source_ref: str = ""  # the seeded commit, or the dump's sha256
 
 
 # --- Postgres -------------------------------------------------------------------
 
 
-def _run(argv: list[str], timeout: float) -> tuple[int, str, str]:
-    """The one subprocess boundary (tests replace it): (exit, stdout, stderr)."""
-    env = {**os.environ, "PGCONNECT_TIMEOUT": "10"}
+_PG_REDIRECT_ENV = frozenset(
+    {"PGHOST", "PGHOSTADDR", "PGDATABASE", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS"}
+)
+
+
+# A seed step must reach the template being built, never a database URL the
+# daemon's own environment happens to carry (a prod or staging one).
+_DB_URL_ENV = re.compile(r"(DATABASE|DB|DIRECT|POSTGRES|PG)_?URL", re.IGNORECASE)
+
+
+def _run(
+    argv: list[str],
+    timeout: float,
+    *,
+    cwd: Path | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
+    """The one subprocess boundary (tests replace it): (exit, stdout, stderr).
+    `cwd` and `extra_env` are a seed step's."""
+    # admin_url alone names the server and database: no PG* default moves it.
+    env = {k: v for k, v in os.environ.items() if k not in _PG_REDIRECT_ENV}
+    if extra_env is not None:
+        env = {k: v for k, v in env.items() if not _DB_URL_ENV.search(k)}
+        env.update(extra_env)
+    env["PGCONNECT_TIMEOUT"] = "10"
     proc = subprocess.run(
-        argv, capture_output=True, text=True, timeout=timeout, env=env, check=False
+        argv,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=env,
+        cwd=cwd,
+        check=False,
     )
     return proc.returncode, proc.stdout, proc.stderr
 
@@ -144,7 +179,12 @@ class PgClient:
             return self.cfg.admin_url
         ident(db)
         u = urlsplit(self.cfg.admin_url)
-        return urlunsplit((u.scheme, u.netloc, f"/{db}", u.query, u.fragment))
+        # A query dbname would win over the path: never keep one (the other
+        # parts keep their spelling).
+        query = "&".join(
+            p for p in u.query.split("&") if unquote(p.partition("=")[0]) != "dbname"
+        )
+        return urlunsplit((u.scheme, u.netloc, f"/{db}", query, u.fragment))
 
     def _go(self, argv: list[str], timeout: float) -> str:
         try:
@@ -193,6 +233,38 @@ class PgClient:
             argv = [self._tool("pg_restore"), "--no-owner", "--no-acl"]
             argv += ["--exit-on-error", "-d", self.url(db), str(dump)]
         self._go(argv, RESTORE_TIMEOUT)
+
+    def seed(
+        self, db: str, checkout: Path, steps: list[AppDbSeedStep], log_path: Path
+    ) -> None:
+        """The repo's migrations and seeds, in order, against `db`: each step
+        sees DATABASE_URL (and SB_APP_DB_URL) naming it, SB_DB_NAME its name,
+        and no database URL from the daemon's environment. The output goes to
+        `log_path` (the state dir); the reason is the step and its exit,
+        never the output."""
+        ident(db)
+        url = self.url(db)
+        env = {"DATABASE_URL": url, "SB_APP_DB_URL": url, "SB_DB_NAME": db}
+        root = checkout.resolve()
+        with log_path.open("w", encoding="utf-8") as log_f:
+            os.chmod(log_path, 0o600)
+            for n, step in enumerate(steps, 1):
+                cwd = (root / step.cwd).resolve()
+                if cwd != root and root not in cwd.parents:
+                    raise PgFailed(f"seed step {n}: cwd outside the checkout")
+                log_f.write(f"$ {' '.join(step.run)}  (cwd {step.cwd})\n")
+                try:
+                    code, out, err = _run(
+                        step.run, step.timeout_seconds, cwd=cwd, extra_env=env
+                    )
+                except FileNotFoundError:
+                    raise PgFailed(f"seed step {n}: command not found") from None
+                except subprocess.TimeoutExpired:
+                    raise PgFailed(f"seed step {n}: timed out") from None
+                log_f.write(out[-65536:] + err[-65536:] + f"\n[exit {code}]\n")
+                log_f.flush()
+                if code != 0:
+                    raise PgFailed(f"seed step {n}: exit {code}")
 
     def seal(self, db: str) -> None:
         """A template nobody connects to, so a copy never meets a session."""
@@ -284,13 +356,19 @@ def templates(core: Core, alias: str) -> list[Template]:
             current=bool(r["current"]),
             created_at=r["created_at"],
             in_use=int(r["in_use"]),
+            source=r["source"],
+            source_ref=r["source_ref"],
         )
         for r in rows
     ]
 
 
-def _template_tx(core: Core, alias: str, baseline: str | None) -> Any:
-    """The ready template a copy is made from (inside the caller's tx)."""
+def _template_tx(
+    core: Core, alias: str, baseline: str | None, seeded_only: bool = False
+) -> Any:
+    """The ready template a copy is made from (inside the caller's tx).
+    `seeded_only`: one built from the repo's seeds, never a dump (072's E2E
+    run, whose screenshots leave the machine)."""
     if baseline is None:
         row = core.conn.execute(
             "SELECT * FROM app_db_templates WHERE repo = ? AND current = 1",
@@ -299,8 +377,7 @@ def _template_tx(core: Core, alias: str, baseline: str | None) -> Any:
         if row is None:
             raise AppDbRefused(
                 f"repo {alias} has no current template; run `switchboard appdb"
-                f" refresh {alias} --dump FILE` (or --label L --current for a"
-                " baseline)"
+                f" refresh {alias}` (or --label L --current for a baseline)"
             )
     else:
         row = core.conn.execute(
@@ -316,6 +393,12 @@ def _template_tx(core: Core, alias: str, baseline: str | None) -> Any:
         raise AppDbRefused(
             f"template {row['label']} of {alias} is {row['state']}; see"
             f" `switchboard appdb templates {alias}`"
+        )
+    if seeded_only and row["source"] != "seed":
+        raise AppDbRefused(
+            f"template {row['label']} of {alias} was restored from a dump, not"
+            f" seeded; run `switchboard appdb refresh {alias}`"
+            + (f" --label {baseline}" if baseline else "")
         )
     return row
 
@@ -338,17 +421,22 @@ def _failed(core: Core, task_id: str, op: str, reason: str) -> None:
 
 
 async def create(
-    core: Core, config: Config, task_id: str, *, baseline: str | None = None
+    core: Core,
+    config: Config,
+    task_id: str,
+    *,
+    baseline: str | None = None,
+    seeded_only: bool = False,
 ) -> AppDb:
     """The task's DB, copied from the current template or `baseline`. An
     existing ready DB is returned as is (on another baseline: refused, use
-    `reset`)."""
+    `reset`). `seeded_only`: refused unless the template was seeded."""
     task = _open_task(core, task_id)
     repo, cfg = _cfg(config, task.repo)
     db = slug_for(repo.alias, task.id)
     with core.tx():
         task = _open_task(core, task_id)  # again, under the write lock
-        tpl = _template_tx(core, repo.alias, baseline)
+        tpl = _template_tx(core, repo.alias, baseline, seeded_only)
         have = _row(core, task_id)
         if have is not None:
             if have["state"] == "ready" and (
@@ -489,7 +577,7 @@ def _dump_ok(dump: Path) -> Path:
     try:
         real = dump.resolve(strict=True)
     except (OSError, RuntimeError):
-        raise AppDbRefused(f"dump {dump} does not exist; pass --dump FILE") from None
+        raise AppDbRefused(f"dump {dump} does not exist") from None
     if real.is_dir():
         if not (real / "toc.dat").is_file():
             raise AppDbRefused(f"dump {dump} is a directory without toc.dat")
@@ -498,26 +586,94 @@ def _dump_ok(dump: Path) -> Path:
     return real
 
 
+class _Source:
+    """Where a template's data comes from: the repo's seed steps in a fresh
+    checkout of its default branch, or a dump file the operator passed."""
+
+    def __init__(self, kind: str, name: str, ref: str) -> None:
+        self.kind, self.name, self.ref = kind, name, ref
+
+
+def _state_dir(config: Config) -> Path:
+    """`<state>/app_db` (0700): seed checkouts and their logs."""
+    d = config.settings.db_path.parent / "app_db"
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return d
+
+
+def _seed_paths(config: Config, name: str) -> tuple[Path, Path]:
+    d = _state_dir(config)
+    return d / f"{name}.checkout", d / f"{name}.seed.log"
+
+
+def _seed_checkout(repo: RepoConfig, path: Path, sha: str, guard: str | None) -> None:
+    from switchboard.core import worktrees
+
+    if os.path.lexists(path):  # a crash left one: never reuse it
+        _seed_release(repo, path)
+    worktrees.add_detached(repo, path, sha, git_config=guard)
+
+
+def _seed_release(repo: RepoConfig, path: Path) -> None:
+    from switchboard.core import worktrees
+
+    if path.is_symlink():
+        path.unlink()
+        return
+    try:
+        worktrees.release_worktree(repo, path)
+    except Exception:
+        log.warning("seed checkout %s: git worktree remove failed", path)
+    shutil.rmtree(path, ignore_errors=True)
+
+
 async def refresh(
     core: Core,
     config: Config,
     alias: str,
-    dump: Path,
+    dump: Path | None = None,
     *,
     label: str | None = None,
     current: bool | None = None,
 ) -> Template:
-    """A new template restored from `dump`. No label: a staging snapshot,
-    made current, older unused snapshots pruned. A label: a pinned baseline,
-    current only with `current=True`."""
+    """A new template. By default it is built from the repo's own migrations
+    and seed scripts (`app_db.seed`) in a fresh checkout of the default
+    branch; `dump` restores an operator-provided file instead. No label: a
+    snapshot, made current, older unused snapshots pruned. A label: a pinned
+    baseline, current only with `current=True`."""
     repo, cfg = _cfg(config, alias)
     pinned = label is not None
     if label is not None and not LABEL_RE.fullmatch(label):
         raise AppDbRefused(
             f"label {label[:40]!r} must be 1-24 of [a-z0-9_] (e.g. v1_4_0)"
         )
-    real = _dump_ok(dump)
-    digest = await asyncio.to_thread(lambda: "dir" if real.is_dir() else _sha256(real))
+    real: Path | None = None
+    guard: str | None = None
+    if dump is not None:
+        real = _dump_ok(dump)
+        digest = await asyncio.to_thread(
+            lambda: "dir" if real.is_dir() else _sha256(real)
+        )
+        source = _Source("dump", dump.name[:200], digest)
+    else:
+        if not cfg.seed:
+            raise AppDbRefused(
+                f"repo {alias} has no app_db.seed in repos.yaml; add the repo's"
+                " migrate and seed commands there (or pass --dump FILE)"
+            )
+        from switchboard.core import worktrees
+
+        sha = await asyncio.to_thread(worktrees.branch_head, repo, repo.default_branch)
+        if sha is None:
+            raise AppDbRefused(
+                f"repo {alias} has no local branch {repo.default_branch!r} to"
+                " seed from; fetch it first"
+            )
+        try:
+            guard = await worktrees.guard_git_config(core, repo, config)
+        except worktrees.WorktreeError as exc:
+            raise AppDbRefused(str(exc)) from None
+        source = _Source("seed", repo.default_branch[:200], sha)
     label = label or _stamp(core)
     make_current = (not pinned) if current is None else current
     name = template_name(repo.alias, label)
@@ -533,28 +689,45 @@ async def refresh(
         now = core.now()
         tid = core.conn.execute(
             "INSERT INTO app_db_templates (repo, label, db_name, pinned, current,"
-            " state, dump_name, dump_sha256, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, 0, 'restoring', ?, ?, ?, ?)",
-            (repo.alias, label, name, int(pinned), dump.name[:200], digest, now, now),
-        ).lastrowid
+            " state, source, source_name, source_ref, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, 0, 'restoring', ?, ?, ?, ?, ?)",
+            (repo.alias, label, name, int(pinned), source.kind, source.name,
+             source.ref, now, now),
+        ).lastrowid  # fmt: skip
     pg = PgClient(cfg)
+    checkout, log_path = _seed_paths(config, name)
     try:
         await _pg(pg.drop, name)
         await _pg(pg.create_empty, name)
-        await _pg(pg.restore, name, real)
+        if real is not None:
+            await _pg(pg.restore, name, real)
+        else:
+            try:
+                await asyncio.to_thread(
+                    _seed_checkout, repo, checkout, source.ref, guard
+                )
+            except Exception:
+                log.exception("repo %s: the seed checkout failed", alias)
+                raise PgFailed("seed checkout failed") from None
+            await _pg(pg.seed, name, checkout, list(cfg.seed), log_path)
         await _pg(pg.seal, name)
     except PgFailed as exc:
         try:
             await _pg(pg.drop, name)
         except PgFailed:
-            log.warning("template %s: dropping the half-restored DB failed", name)
+            log.warning("template %s: dropping the half-built DB failed", name)
         with core.tx():
             core.conn.execute(
                 "DELETE FROM app_db_templates WHERE id = ? AND state = 'restoring'",
                 (tid,),
             )
             core._event("repo", alias, "app_db.failed", op="refresh", reason=exc.reason)
-        raise AppDbError("refresh", exc.reason) from None
+        err = AppDbError("refresh", exc.reason)
+        err.log_path = log_path if log_path.exists() else None
+        raise err from None
+    finally:
+        if real is None:
+            await asyncio.to_thread(_seed_release, repo, checkout)
     with core.tx():
         if make_current:
             core.conn.execute(
@@ -567,7 +740,8 @@ async def refresh(
         )
         core._event(
             "repo", alias, "app_db.template_ready", label=label, db_name=name,
-            current=make_current, pinned=pinned,
+            current=make_current, pinned=pinned, source=source.kind,
+            source_ref=source.ref[:40],
         )  # fmt: skip
     if make_current:
         try:

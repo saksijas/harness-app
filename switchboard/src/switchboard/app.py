@@ -29,6 +29,7 @@ from switchboard.config import (
 )
 from switchboard.core import (  # M4S T13; P1 Task 2: workspace_sweep
     capacity,
+    job_store,  # 075d
     mockup_render,  # mockups Task 5
     persona_seed,
     workspace_sweep,
@@ -565,6 +566,7 @@ def build(
             wake=wake,
             accounts=OrchestratorAccounts(core, config, use_account),
             attachments_dir=settings.attachments_dir,  # attachments Task 3
+            replay_after_limit=settings.orchestrator_replay_after_limit,  # 078
         )
         # end M4 Task 16
         manager.listeners.append(orch.listener)
@@ -602,7 +604,10 @@ def build(
         from switchboard.compose.wakes import ComposeWaker
 
         compose_waker = ComposeWaker(
-            core, orchestrator, core.clock, settings.compose  # 057
+            core,
+            orchestrator,
+            core.clock,
+            settings.compose,  # 057
         )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
@@ -643,6 +648,32 @@ def build(
         )
 
     # end M4 Task 13a
+
+    # 075c: question deadlines (workflow/deadlines.py). The reminder is a
+    # task-less interrupt (it never replaces the question's own item); the
+    # auto-answer notice is a quiet item on the question's task. Both name
+    # the question, so a Telegram reply to them answers (or corrects) it.
+    from switchboard.workflow import deadlines as question_deadlines
+
+    async def question_notice(
+        text: str,
+        *,
+        event: str,
+        task_id: str | None = None,
+        question_id: str | None = None,
+    ) -> None:
+        quiet = event == question_deadlines.NOTICE_EVENT
+        if telegram is not None:
+            await telegram.send_to_user(
+                text, kind="notice", event=event, question_id=question_id,
+                task_id=task_id if quiet else None,
+            )  # fmt: skip
+        else:
+            core.record_message(
+                "orch_to_user", "web", text, kind="notice", question_id=question_id
+            )
+
+    # end 075c
 
     # P1 Task 7: the job runner (jobs/runner.py); spare_quota is its one job
     # for now. Its tick has its own try, after the other work.
@@ -747,6 +778,16 @@ def build(
         else None
     )
     # end 060 self-restart
+    # 077 Task 9: the PR reviewer, only with pr-review.yaml `enabled: true`;
+    # a bad file or a missing Slack token is one Home notice, never a failed
+    # start
+    from switchboard.pr_review import service as pr_review_service
+
+    pr_reviewer, pr_review_notice = pr_review_service.from_config(
+        core, config, restarter=restarter
+    )
+    manager.pr_reviewer = pr_reviewer  # 077 F2: GET /api/pr-reviews reads it
+    # end 077 Task 9
     prwatch_delta.bind(core, config)  # P2 Task 8
     # 055 Task 5: the review conversation on GitHub
     from switchboard.review_gh import flow as review_flow
@@ -808,7 +849,9 @@ def build(
             from switchboard.core import knobs  # 054 Task 2: the review model
 
             await prwatch_judge.run_next(
-                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
+                job_core,
+                judge,
+                knobs.section(job_core, config.settings, "pr_watch"),
                 now=now,
             )
 
@@ -859,11 +902,30 @@ def build(
                 # end M3c Task 9
                 # 016 salvage: host memory, before anything starts a worker
                 hp = settings.host_pressure
-                if hp.red_free_gib or hp.yellow_free_gib:
+                if (
+                    hp.red_free_gib
+                    or hp.yellow_free_gib
+                    or hp.red_free_disk_gib
+                    or hp.yellow_free_disk_gib
+                    or hp.red_load_ratio
+                    or hp.yellow_load_ratio
+                ):
                     from switchboard.core import host_pressure
 
-                    free = await asyncio.to_thread(host_pressure.read_free_bytes)
-                    host_pressure.observe(core, hp, free)
+                    free = disk = load = None
+                    if hp.red_free_gib or hp.yellow_free_gib:
+                        free = await asyncio.to_thread(host_pressure.read_free_bytes)
+                    if hp.red_free_disk_gib or hp.yellow_free_disk_gib:
+                        disk = await asyncio.to_thread(
+                            host_pressure.read_free_disk,
+                            config.db_path.parent,
+                            config.worktree_root,
+                        )
+                    if hp.red_load_ratio or hp.yellow_load_ratio:
+                        load = host_pressure.read_load_ratio()
+                    host_pressure.observe(core, hp, free, disk, load)
+                    if hp.checkpoint_on_red:
+                        await host_pressure.request_checkpoints(core, manager)
                 # end 016 salvage
                 await manager.pump_queue()
                 await manager.check_stalls()
@@ -911,6 +973,14 @@ def build(
             except Exception:
                 log.exception("routine question escalation failed; will retry")
             # end M4 Task 13a
+            # 075c: question deadlines (reminders, low-risk auto-answers)
+            try:
+                await question_deadlines.sweep(
+                    manager, settings, notify=question_notice
+                )
+            except Exception:
+                log.exception("the question deadline sweep failed; will retry")
+            # end 075c
             # yolo mode: a grant made outside the daemon (`switchboard grants
             # add`, a repos.yaml yolo turned on) answers the permission
             # questions already waiting that it covers.
@@ -1000,6 +1070,15 @@ def build(
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
+        # 075c: a deadline that passed while the daemon was down gets a
+        # reminder and a fresh grace period, never an answer at startup
+        try:
+            await question_deadlines.on_startup(
+                manager, settings, notify=question_notice
+            )
+        except Exception:
+            log.exception("the question deadline startup grace failed")
+        # end 075c
         # P5a Task 9 (ruling R10): findings a crash left `starting`.
         try:
             from switchboard.improve.schedule import recover_starting
@@ -1008,6 +1087,11 @@ def build(
         except Exception:
             log.exception("resetting starting improvement findings failed")
         # end P5a Task 9
+        # 075d: jobs the old daemon was running end `failed`
+        try:
+            job_store.fail_interrupted(core)
+        except Exception:
+            log.exception("failing the interrupted jobs failed")
         # 048 Task 2: agent sessions a crash left running end `failed`
         try:
             from switchboard.core import agent_sessions
@@ -1079,10 +1163,35 @@ def build(
         if linear is not None and linear_autopoll:
             background.append(asyncio.create_task(linear.forever()))
         # end M4L Task 10
+        # 077 Task 9: a reviewer that cannot start is off, said once
+        reviewer_on = False
+        review_notice = pr_review_notice
+        if pr_reviewer is not None:
+            try:
+                await pr_reviewer.start()
+                reviewer_on = True
+            except Exception as error:
+                log.warning("the PR reviewer did not start: %s", type(error).__name__)
+                review_notice = pr_review_service.start_failed_text(error)
+                with contextlib.suppress(Exception):
+                    await pr_reviewer.stop()
+        if review_notice is not None:
+            try:
+                await send_notice(review_notice)
+            except Exception:
+                log.exception("could not send the PR review notice")
+        # end 077 Task 9
         event_hooks.start()  # M4R Task 7
         try:
             yield
         finally:
+            # 077 Task 9: no Slack socket or review outlives the loop
+            if pr_reviewer is not None and reviewer_on:
+                try:
+                    await pr_reviewer.stop()
+                except Exception:
+                    log.exception("stopping the PR reviewer failed")
+            # end 077 Task 9
             live.stop()
             run_live.stop()  # workspace Task 2
             await host_commands.stop()  # fullaccess: its group is killed
@@ -1114,6 +1223,7 @@ def build(
             # recorded as failed), not left running past shutdown; M3c Task 10
             # fixes: "Check now" probes and the picker's listing too.
             await repo_adds.stop()
+            await job_store.stop(core)  # 075d
             if orchestrator is not None:
                 await orchestrator.close()
             # M4 Task 11b: kicked workflow work stops before sessions close.

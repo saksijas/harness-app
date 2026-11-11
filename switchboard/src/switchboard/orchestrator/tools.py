@@ -854,7 +854,14 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "taste: resolve everything else with your tools. Outside the "
         "operator's message pass why (one line: why your tools could not "
         "resolve it) and recommendation (what you would pick and why). When "
-        "it is an agent's question, pass agent (its id).",
+        "it is an agent's question, pass agent (its id). Optional "
+        "deadline_minutes (1 to 1440) and default_answer (one of the options): "
+        "the operator is reminded at half the deadline. Pass risk low only "
+        "when the default is safe to take unasked: never for push, merge or "
+        "publish, money, data, deletes, credentials, permissions, plan "
+        "approval or CI/config; Core checks the words itself and may then "
+        "answer a low-risk question with its default at the deadline. Risk "
+        "is normal by default.",
         _schema(
             {
                 "task": {"type": "string", "maxLength": ID_MAX},
@@ -869,6 +876,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                 "why": {"type": "string", "maxLength": 300},
                 "recommendation": {"type": "string", "maxLength": 500},
                 "agent": {"type": "string", "maxLength": ID_MAX},  # builders decide
+                # 075c
+                "deadline_minutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+                "default_answer": {"type": "string", "maxLength": 400},
+                "risk": {"type": "string", "enum": ["low", "normal"]},
+                # end 075c
             },
             ["task", "question", "options"],
         ),

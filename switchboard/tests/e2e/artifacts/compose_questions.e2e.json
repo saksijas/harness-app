@@ -21,6 +21,7 @@
         "Magic link"
       ],
       "question": "OAuth or magic link?",
+      "risk": "normal",
       "summary_plain": "OAuth or magic link?",
       "task_id": "t1",
       "task_title": "Add login"

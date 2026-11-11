@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from switchboard.core.runs import RunManager
 from switchboard.core.service import NotFound
 from switchboard.jams import distil, service, store
+from switchboard.web.jobs_api import JobAcceptedOut, accepted
 from switchboard.web.workspace_api import last_line, state_word
 
 
@@ -243,13 +244,18 @@ def jams_router(
     # end 047 Task 5
 
     # 047 Task 7: publish, send as task, refresh
-    @router.post("/jams/{jam_id}/outputs/{output_id}/publish")
+    @router.post(
+        "/jams/{jam_id}/outputs/{output_id}/publish",
+        # 075d: with slow_calls_as_jobs on, 202 {job_id}; its result is the JamOutputOut
+        responses={202: {"model": JobAcceptedOut}},
+    )
     async def publish_output(
         jam_id: str, output_id: str, body: JamPublishIn
     ) -> JamOutputOut:
         """409 detail {code, message} with code `refused` or `findings` (then
         `findings` and `findings_digest`, sent back as `allow_findings`), as
-        the plan docs PR's; 502 `failed`."""
+        the plan docs PR's; 502 `failed`. As a job those are the failed job's
+        result `{status, detail}`."""
         from switchboard.jams import publish
         from switchboard.workflow import docs_pr
 
@@ -259,28 +265,42 @@ def jams_router(
             raise HTTPException(
                 409, {"code": "refused", "message": "This daemon has no engine."}
             )
-        try:
-            out = await publish.publish(
-                engine, jam.jam_id, output_id, body.version,
-                allow_findings=body.allow_findings,
-            )  # fmt: skip
-        except NotFound as exc:
-            raise HTTPException(404, f"not found: {exc}") from exc
-        except docs_pr.DocsPrNeedsConfirm as exc:
-            raise HTTPException(
-                409,
-                {
-                    "code": "findings",
-                    "message": str(exc),
-                    "findings": exc.findings,
-                    "findings_digest": exc.digest,
-                },
-            ) from exc
-        except docs_pr.DocsPrRefused as exc:
-            raise HTTPException(409, {"code": "refused", "message": str(exc)}) from exc
-        except docs_pr.DocsPrFailed as exc:
-            raise HTTPException(502, {"code": "failed", "message": str(exc)}) from exc
-        return output_out(out)
+
+        async def run() -> JamOutputOut:
+            try:
+                out = await publish.publish(
+                    engine, jam.jam_id, output_id, body.version,
+                    allow_findings=body.allow_findings,
+                )  # fmt: skip
+            except NotFound as exc:
+                raise HTTPException(404, f"not found: {exc}") from exc
+            except docs_pr.DocsPrNeedsConfirm as exc:
+                raise HTTPException(
+                    409,
+                    {
+                        "code": "findings",
+                        "message": str(exc),
+                        "findings": exc.findings,
+                        "findings_digest": exc.digest,
+                    },
+                ) from exc
+            except docs_pr.DocsPrRefused as exc:
+                raise HTTPException(
+                    409, {"code": "refused", "message": str(exc)}
+                ) from exc
+            except docs_pr.DocsPrFailed as exc:
+                raise HTTPException(
+                    502, {"code": "failed", "message": str(exc)}
+                ) from exc
+            return output_out(out)
+
+        if manager.config.settings.slow_calls_as_jobs:  # 075d
+            return accepted(  # type: ignore[return-value]
+                core.start_job(
+                    "jam.publish", f"{jam.jam_id}:{output_id}:{body.version}", run
+                )
+            )
+        return await run()
 
     @router.post("/jams/{jam_id}/outputs/{output_id}/send")
     async def send_output(jam_id: str, output_id: str, body: JamSendIn) -> JamOutputOut:
@@ -298,13 +318,27 @@ def jams_router(
             raise HTTPException(409, str(exc)) from exc
         return output_out(out)
 
-    @router.post("/jams/{jam_id}/refresh")
+    @router.post(
+        "/jams/{jam_id}/refresh",
+        # 075d: with slow_calls_as_jobs on, 202 {job_id}; its result is the JamOut
+        responses={202: {"model": JobAcceptedOut}},
+    )
     async def refresh_jam(jam_id: str) -> JamOut:
         jam = found(jam_id)
-        try:
-            return jam_out(await service.refresh(manager, jam.jam_id, engine=engine))
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
+
+        async def run() -> JamOut:
+            try:
+                return jam_out(
+                    await service.refresh(manager, jam.jam_id, engine=engine)
+                )
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+
+        if manager.config.settings.slow_calls_as_jobs:  # 075d
+            return accepted(  # type: ignore[return-value]
+                core.start_job("jam.refresh", jam.jam_id, run)
+            )
+        return await run()
 
     # end 047 Task 7
 

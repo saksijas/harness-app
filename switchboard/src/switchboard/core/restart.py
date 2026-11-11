@@ -71,12 +71,19 @@ REQUEST_FILE = "restart.request"  # 060 self-restart: `switchboard restart`
 # a CI Allow, compose publish). In-process counts.
 ORCH_TURN = "the orchestrator's turn"
 _IN_FLIGHT: dict[str, int] = {}
+# 077 F8: work that holds a request_self longer than its own wait (a PR
+# review: `pr_review.drain_minutes`), seconds from the request
+_MIN_WAIT: dict[str, float] = {}
 
 
 @contextlib.contextmanager
-def in_flight(what: str) -> Iterator[None]:
-    """`what` keeps the daemon from restarting while the block runs."""
+def in_flight(what: str, *, min_wait_s: float | None = None) -> Iterator[None]:
+    """`what` keeps the daemon from restarting while the block runs. With
+    `min_wait_s` (077 F8), a request_self waits for it at least that long
+    after the request, even past its own `wait_seconds`."""
     _IN_FLIGHT[what] = _IN_FLIGHT.get(what, 0) + 1
+    if min_wait_s:
+        _MIN_WAIT[what] = max(_MIN_WAIT.get(what, 0.0), min_wait_s)
     try:
         yield
     finally:
@@ -85,6 +92,7 @@ def in_flight(what: str) -> Iterator[None]:
             _IN_FLIGHT[what] = left
         else:
             _IN_FLIGHT.pop(what, None)
+            _MIN_WAIT.pop(what, None)
 
 
 # end fullaccess fixes
@@ -155,6 +163,7 @@ class Restarter:
         self.reason: str | None = None
         self.allow_running = False
         self.deadline: float | None = None
+        self.asked_at: float | None = None  # 077 F8: when request_self came
         # end 060 self-restart
 
     @property
@@ -218,7 +227,9 @@ class Restarter:
     # end fullaccess fixes
 
     def request(
-        self, request_id: str, message_id: str | None = None  # fullaccess fixes
+        self,
+        request_id: str,
+        message_id: str | None = None,  # fullaccess fixes
     ) -> dict[str, Any]:
         """Restart now when idle, else pending until idle. fullaccess
         fixes: the asking turn alone restarts once it ends; a message whose
@@ -266,7 +277,13 @@ class Restarter:
         busy = self.busy()
         if self.allow_running:
             busy = [b for b in busy if not b.endswith(" (running)")]
-        if busy and self.deadline is not None and time.monotonic() >= self.deadline:
+        now = time.monotonic()
+        if busy and self.deadline is not None and now >= self.deadline:
+            # 077 F8: work registered with a longer minimum still holds it
+            asked = self.deadline if self.asked_at is None else self.asked_at
+            held = [b for b in busy if b in _MIN_WAIT and now < asked + _MIN_WAIT[b]]
+            if held:
+                return held
             log.warning("restarting anyway after the wait: %s", "; ".join(busy))
             return []
         return busy
@@ -281,7 +298,8 @@ class Restarter:
             return {"status": "restarting", "request_id": self.requested}
         self.message_id, self.reason = None, reason
         self.allow_running = True
-        self.deadline = time.monotonic() + wait_seconds
+        self.asked_at = time.monotonic()
+        self.deadline = self.asked_at + wait_seconds
         blocking = self.blocking()
         if not blocking:
             self.trigger(request_id)

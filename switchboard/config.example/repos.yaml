@@ -189,6 +189,9 @@ repos: []
 #       # latest verdict at the PR head's SHA passed (an approve, or changes
 #       # with only process demands); each PR of a stack needs its own.
 #       # required_before_pr: false
+#       # 076b: true has Core review each plan task's pushed head (013) with
+#       # a composed review agent before it opens that task's PR.
+#       # per_plan_task: false
 #     # Approved deliveries open ready-for-review PRs; true opens drafts.
 #     # A "Publish draft (not approved)" PR is always a draft.
 #     publish:
@@ -222,6 +225,21 @@ repos: []
 #         - name: Ana
 #           github: ana-qa
 #       preview_url: https://pr-{number}.preview.example.com   # optional
+#     # --- App databases (058) -----------------------------------------------
+#     # A Postgres DB per build worktree, copied from a template that
+#     # `switchboard appdb refresh <alias>` builds from the repo's own
+#     # migrations and seed scripts (seeded test data, never a prod or staging
+#     # copy). admin_url: a local server, no password (~/.pgpass or trust).
+#     # Each seed step is an argv list run in a fresh checkout of
+#     # default_branch with DATABASE_URL naming the template.
+#     app_db:
+#       admin_url: postgresql://postgres@127.0.0.1:5432/postgres
+#       bin_dir: /opt/homebrew/opt/postgresql@17/bin   # optional
+#       seed:
+#         - run: [pnpm, install, --frozen-lockfile]
+#         - run: [pnpm, --filter, "@jo/database", db:migrate:deploy]
+#         - run: [pnpm, --filter, "@jo/database-scripts", db:seed]
+#           timeout_seconds: 3600
 #     # --- Hooks (M4R) -------------------------------------------------------
 #     # Operator hooks at fixed points of a delivery. Only this file (and
 #     # switchboard.yaml's hooks.events) can define them: a repo file, an

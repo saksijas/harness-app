@@ -45,6 +45,7 @@ from switchboard.web import (
     admin_api,  # 060 self-restart
     agents_api,  # 048 Task 3
     helpers_api,  # P2c Task 7
+    jobs_api,  # 075d
     linear_api,  # M4L Task 11
     situation_api,  # 050 Task 2
     transcript_api,  # workspace Task 2
@@ -96,6 +97,7 @@ from switchboard.web.prwatch_api import pr_stack_out  # stacked PRs Task 5
 from switchboard.web.prwatch_api import watch_line as prwatch_line  # P2 Task 4
 from switchboard.web.stream import EventStreams
 from switchboard.web.task_stage import task_out  # P2e Task 3
+from switchboard.workflow import deadlines  # 075c
 from switchboard.workflow import questions as wq  # M4 Task 9
 from switchboard.workflow import records as wf_records  # M4 Task 17
 
@@ -297,6 +299,7 @@ def api_router(
     agents_api.add_routes(router, manager, run_live, found, ask_client)  # 048
     situation_api.add_routes(router, manager, found)  # 050 Task 2
     admin_api.add_routes(router, manager)  # 060 self-restart
+    jobs_api.add_routes(router, core)  # 075d
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:
@@ -309,6 +312,9 @@ def api_router(
         # mockups Task 4
         extra["mockups"] = [mockup_out(m) for m in mockups.for_question(core, q)]
         # end mockups Task 4
+        extra["auto_answer_eligible"] = deadlines.eligible(  # 075c
+            q, manager.config.settings
+        )
         return QuestionOut(**asdict(q), **extra)
 
     # end M4 Task 9
@@ -941,6 +947,18 @@ def api_router(
 
     router.include_router(gate_router(core))
     # end 034 Task 3
+    # 077 Task 11: the PR reviews page (read-only)
+    from switchboard.web.pr_reviews_api import pr_reviews_router
+
+    router.include_router(
+        pr_reviews_router(
+            core,
+            manager.config.config_dir,
+            # 077 F2: the daemon's reviewer (app.py), read per request
+            lambda: getattr(manager, "pr_reviewer", None),
+        )
+    )
+    # end 077 Task 11
     # 052 Task 4: Home's Fleet section (crew's drain, stop-all, captain queue)
     from switchboard.web.crew_api import crew_router
 

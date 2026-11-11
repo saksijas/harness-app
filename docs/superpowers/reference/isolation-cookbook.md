@@ -30,14 +30,17 @@ Hooks and validation commands run offline under M4S, and nothing the operator se
 
 ## Postgres on the host: let Core make the database (058)
 
-A host Postgres is out of reach of hooks and checks, but not of Core. Give the repo an `app_db` in `repos.yaml` and Core makes `$SB_DB_NAME` on it per build worktree, copied from a template it restored from your dump, and drops it when the task closes:
+A host Postgres is out of reach of hooks and checks, but not of Core. Give the repo an `app_db` in `repos.yaml` and Core makes `$SB_DB_NAME` on it per build worktree, copied from a template it builds from the repo's own migrations and seed scripts (seeded test data, never a prod or staging copy), and drops it when the task closes:
 
 ```yaml
 app_db:
   admin_url: postgresql://postgres@127.0.0.1:5432/postgres   # no password: ~/.pgpass
+  seed:                     # argv lists, run in a fresh checkout of default_branch
+    - run: [pnpm, --filter, "@jo/database", db:migrate:deploy]
+    - run: [pnpm, --filter, "@jo/database-scripts", db:seed]
 ```
 
-Then `switchboard appdb refresh <alias> --dump stage.dump` once (and again for fresh data). The agent's app points at `postgresql://<host>:<port>/$SB_DB_NAME`; say the host in the repo's `agent_notes` or `.env.test`. Checks still cannot reach it: use the recipes below for them.
+Then `switchboard appdb refresh <alias>` once (and again after the seeds change); each step sees `DATABASE_URL` naming the template, never a URL from the daemon's environment. `--dump FILE` restores a file instead, an opt-in for a synthetic or anonymised dump. The agent's app points at `postgresql://<host>:<port>/$SB_DB_NAME`; say the host in the repo's `agent_notes` or `.env.test`. Checks still cannot reach it: use the recipes below for them.
 
 ## SQLite: a copy per delivery
 

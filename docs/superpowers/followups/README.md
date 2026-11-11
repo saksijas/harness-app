@@ -83,7 +83,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | shipped (#202) | M | none |
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | shipped (#213) | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | shipped (#204) | S | none |
-| [058](#058--app-databases-per-worktree) | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | built (on per repo with `app_db`) | M | infra#1 |
+| [058](#058--app-databases-per-worktree) | App databases per worktree (seeded template DB → a copy per task; seeded test data, decided 2026-11-11) | built (on per repo with `app_db`) | M | infra#1 |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | shipped (#203) | S–M | none |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | built (071 merge lane; reviewer-fix off by default) | L | CC4, 035 |
 
@@ -95,9 +95,9 @@ Shipped from the 2026-11-03 queue: 056 (#171), 055 (#173), 052 (#167), 054, then
 
 **Problem.** A builder that runs the app (jo-loans: Postgres) needs a database with realistic data. Each task has a database name (`SB_DB_NAME`, 018), but nothing makes the database, and hooks and checks run offline, so `createdb -T` against the host Postgres is out of their reach.
 
-**Take.** The operator's staging dump file is restored once into a template DB on the local Postgres (`switchboard appdb refresh <alias> --dump FILE`). Each build worktree then gets `CREATE DATABASE "<SB_DB_NAME>" TEMPLATE ...` from the daemon (outside the sandbox) at its start, dropped when the task closes and by the workspace sweep after a crash. `core/app_db.py` gives create / reset / drop / info and pinned baseline templates, the interface 072 uses.
+**Take.** A template DB on the local Postgres is built from the repo's own migrations and seed scripts (`switchboard appdb refresh <alias>`, the `app_db.seed` steps in `repos.yaml`, run in a fresh checkout of the default branch). Seeded test data only, never a prod or staging copy (operator, 2026-11-11); `--dump FILE` stays as an opt-in. Each build worktree then gets `CREATE DATABASE "<SB_DB_NAME>" TEMPLATE ...` from the daemon (outside the sandbox) at its start, dropped when the task closes and by the workspace sweep after a crash. `core/app_db.py` gives create / reset / drop / info and pinned baseline templates, the interface 072 uses.
 
-**Follow-ups (named, not built):** an `after_restore` command (run the app's migrations on a new template); doctor checks for `app_db` (tools on PATH, server reachable); the real-Postgres test (`tests/test_058_app_db_pg.py`) run where a cluster can start.
+**Follow-ups (named, not built):** doctor checks for `app_db` (tools on PATH, server reachable); the real-Postgres test (`tests/test_058_app_db_pg.py`) run where a cluster can start.
 
 ### 056 — Token spend: who burns what, with caps and a budget mode
 
@@ -354,11 +354,12 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | shipped (#176 stack) | S | 041 (shipped) |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | shipped (#176 stack) | L | 007 (018 shipped) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | shipped (#217); 016s-a open | S to M | 013 |
-| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | reviewer-fix and the merge built with 071; the bot open | L | CC4, 015 |
+| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | reviewer-fix and the merge built with 071; the bot built as 077 (#223 stack) | L | CC4, 015 |
+| [077](../specs/2026-11-11-077-pr-reviewer-bot-design.md) | PR reviewer bot: Slack mention, review on GitHub, replaces the Harness job ([cutover](../plans/2026-11-11-077-cutover.md)) | built (#223 stack); cutover pending | L | 002a, CC4 |
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | shipped (#202) | M | none |
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | shipped (#213) | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | shipped (#204) | S | none |
-| [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | idea | M–L | 002a (replaces its merge half) |
+| [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | shipped (#215, with 002a reviewer-fix) | M–L | 002a (replaces its merge half) |
 | [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | built (on per repo with `e2e`) | L | 058 |
 | [073](#073--human-qa-hand-off) | Human QA hand-off | shipped (#211) | M | none |
 | [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | shipped (#206) | S | 038 |
@@ -824,7 +825,7 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **Reviewer-fix.** The M4 spec section 6.7 deferral: the reviewer applies a small mechanical correction itself. Harness limited this to roughly 3 files, 50 changed lines and 30 minutes. Stays deferred while the reviewer is read-only forever (015 rule).
 - **Auto-merge.** Out of scope so far; revisit once there is enough live history of delivered PRs. **Required reading first:** the Harness merge incident model (a [merge with unknown outcome](../reference/harness/docs/merge-and-ci/merge-unknown-outcome.md) and [249 CI custody](../reference/harness/docs/merge-and-ci/infra-249-ci-custody.md); code at `git show f93f54b^:src/hermes_orchestrator/{github,gh_merge_transport,ci_settlement}.py`). httpx's default 5 s timeout killed three of three merge calls on the client while GitHub completed them, so the merge looked failed. Fix: record `attempted` before the call, treat an unclassifiable result as a bounded wait and reconcile from GitHub; a merged head's owner until CI is green; a cancelled workflow is not a failed merge; group CI failures by root-cause signature. Switchboard never merges today, so this is dormant. Size M.
 
-**Built (2026-11-10)** with 071, spec [2026-11-10-071-merge-lane-design](../specs/2026-11-10-071-merge-lane-design.md). The merge with an unknown outcome follows the Harness model in the merge lane (D5, D9). Reviewer-fix (D10, D11) is behind `review.reviewer_fix`, off until 008 judges it, and the reviewer stays read-only. Auto-merge is not built: 071's one press replaces it. The PR reviewer bot is still open.
+**Built (2026-11-10)** with 071, spec [2026-11-10-071-merge-lane-design](../specs/2026-11-10-071-merge-lane-design.md). The merge with an unknown outcome follows the Harness model in the merge lane (D5, D9). Reviewer-fix (D10, D11) is behind `review.reviewer_fix`, off until 008 judges it, and the reviewer stays read-only. Auto-merge is not built: 071's one press replaces it. The PR reviewer bot was built as 077 ([design](../specs/2026-11-11-077-pr-reviewer-bot-design.md), [cutover](../plans/2026-11-11-077-cutover.md)); the bot half closes once Harness is retired.
 
 **Plans:** [summary](../plans/followups/2026-10-07-followup-002-deferred-from-m4-summary.md).
 
@@ -843,6 +844,72 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 **Skip:** the Obsidian memory (needs the app and approvals, overlaps our task notes) and its git hooks (our hook guard would flag them).
 
 **Risks:** exact upstream pins (`graphifyy==0.9.93`) and private upstream APIs; it refuses to start on any other version. Measure with the Phase 3 evals before keeping it.
+
+---
+
+## Control-center round 2 (operator picks, 2026-11-11)
+
+**Why.** A second survey of Jo's control-center found four features Switchboard still lacks. The operator picked all four on 2026-11-11. The first round became 068–075. The survey also listed ideas that were not picked: browser notifications, "Ask DEV to check" on a finding, idle-session parking and remote servers.
+
+**Also in flight on 2026-11-11 (Phase 4 leftovers):** 077 (the PR reviewer bot, replacing Harness's), 078 (recovery after a usage-limit reset), 016s-a, 076b, 075c (low-risk questions only, as the operator decided) and 075d.
+
+| ID | Item | Status | Size | Depends on |
+| --- | --- | --- | --- | --- |
+| 079 | Reviewer wiki: sourced fact pages per repo, picked per PR | idea | L | 077, CC7 |
+| 080 | Review post-filter and a second pass | idea | S–M | 077, CC4 |
+| 081 | CI watcher with saved failure logs and CircleCI holds | idea | M | 017, 071 |
+| 082 | Ticket judge (duplicate tickets) and a launch guard | idea | M | M4L, 010 |
+
+### 079 — Reviewer wiki
+
+**Status:** idea. **Size:** L. **Added:** 2026-11-11 (operator). **Source:** control-center `app/src/server/wiki/` (`select.ts`, `maintain.ts`, `feed.ts`, `lint.ts`, `validate.ts`, `weekly.ts`) and `pages/Wiki.tsx`.
+
+**What.**
+- **Pages.** Dated fact pages per repo and product (lenders, flags, past decisions), each with its sources.
+- **Selection.** Up to 5 pages are picked for a PR by its paths, keywords and lenders, and go into the reviewer's and builder's prompts.
+- **Upkeep.** A maintainer turn feeds in redacted findings, jobs, Linear and decision files as reviews settle. Eight code checks gate every wiki commit and roll it back on failure.
+- **Weekly lint.** It finds contradictions, stale facts (by re-running a `verify:` query) and dismissal drift.
+- **Wiki tab.** Edit, regenerate and accept.
+
+**Why.** CC7 holds only rules. The wiki holds facts that come with sources, so reviews and builds get better over time.
+
+**Start with:** the pages, selection per PR, and the commit gate. The lint and the UI come later.
+
+### 080 — Review post-filter and a second pass
+
+**Status:** idea. **Size:** S–M. **Added:** 2026-11-11 (operator). **Source:** control-center `jobs/postfilter.ts`, `jobs/second-pass.ts`, `checked-defects.ts`.
+
+**What.**
+- **Post-filter.**
+  - Drop nits, and drop findings with confidence under 0.5.
+  - A "high" finding with no tool evidence is capped at medium.
+  - A finding with no anchor becomes a draft.
+  - Duplicates are removed.
+- **Second pass, in the same session.** It finishes unchecked checklist items, tries to refute each finding, and names the 3 most likely defects when a code PR has zero findings.
+
+**First step.** Diff these rules against what 077's ported pipeline and CC4 already do. Port only the gaps.
+
+### 081 — CI watcher with saved failure logs and CircleCI holds
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-11 (operator). **Source:** control-center `ci/watcher.ts`, `ci/checks.ts`.
+
+**What.**
+- **Per-check buckets,** with `ci.ignore_checks`.
+- **Saved failure logs.** The failing step's log is saved per check (`ci/<sha7>-<check>.log`) and shown in a CI table on the task.
+- **States** `ci_watching` and `ci_fixing`, with Poll now and Re-watch.
+- **CircleCI holds.** Approval holds are approved through the API (opt-in per repo).
+
+**Why.** Green-CI delivery without the operator reading CI pages.
+
+**Overlap.** It builds on 017's watcher, 028's failure classification and 071's merge lane.
+
+### 082 — Ticket judge and launch guard
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-11 (operator). **Source:** control-center `jobs/triage.ts` (task path), `prompts/jobs/ticket-judge.md`, `jobs/guard.ts`.
+
+**What.**
+- **Ticket judge.** Before a pasted or chat task starts, keyword overlap finds up to 6 Linear tickets from the last 60 days. A tool-less judge answers `{ticket, confidence, reason}`. At confidence 0.7 or more it reuses that ticket, otherwise it creates one. A preview shows the choice before Start.
+- **Launch guard.** Just before a session starts, a re-check confirms that no second live session exists for the same task or PR. This closes the create-then-launch race.
 
 ---
 
