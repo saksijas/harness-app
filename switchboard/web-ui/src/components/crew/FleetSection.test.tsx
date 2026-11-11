@@ -9,7 +9,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { FleetSection } from "./FleetSection";
 import { crewView, drainFlag } from "../../test/crewFixtures";
-import { json, renderApp } from "../../test/utils";
+import { json, latestSource as latest, renderApp } from "../../test/utils";
 
 describe("FleetSection", () => {
   it("shows the flags, the controls and the captain queue in order", async () => {
@@ -90,5 +90,43 @@ describe("FleetSection", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Drain" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("crew drain timed out");
+  });
+
+  // 075d: with slow_calls_as_jobs on, the control answers 202 {job_id}
+  it("waits for the job when the control runs as one, then shows the result", async () => {
+    let state = crewView();
+    let polls = 0;
+    renderApp(<FleetSection />, {
+      routes: {
+        "GET /api/crew": () => json(state),
+        "POST /api/crew/drain": () => json({ job_id: "job_1" }, 202),
+        "GET /api/jobs/job_1": () => {
+          polls += 1;
+          if (polls < 2) return json({ id: "job_1", status: "running", result: null });
+          state = crewView({ drain: drainFlag });
+          return json({ id: "job_1", status: "done", result: state });
+        },
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Drain" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Drain" })).toBeDisabled());
+    latest().emit({ id: 5, at: "t", subject_type: "job", subject_id: "job_1", kind: "job.finished", data: {} } as never);
+    expect(await screen.findByRole("button", { name: "Undrain" })).toBeInTheDocument();
+  });
+
+  it("shows a failed job's error like the inline failure", async () => {
+    renderApp(<FleetSection />, {
+      routes: {
+        "GET /api/crew": () => json(crewView()),
+        "POST /api/crew/drain": () => json({ job_id: "job_2" }, 202),
+        "GET /api/jobs/job_2": () =>
+          json({
+            id: "job_2", status: "failed", error: "crew unavailable: timed out",
+            result: { status: 503, detail: "crew unavailable: timed out" },
+          }),
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Drain" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("crew unavailable: timed out");
   });
 });

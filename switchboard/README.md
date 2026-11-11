@@ -1442,6 +1442,29 @@ PRs. A squash merge restacks the dependents that are not pushed yet; Core never
 force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-in-parallel-013).
 <!-- end 013 -->
 
+### Slow calls run as jobs (075d)
+
+A few dashboard actions call something slow (crew's CLI, `git` and `gh` for a jam's
+publish, a fetch for its refresh). With `slow_calls_as_jobs: true` in `config.yaml`
+(default off) they answer `202 {job_id}` at once and run in the background as a
+**job**: a row in `jobs` (`queued`, `running`, then `done` or `failed`, with `result`
+or `error`). Converted: `POST /api/crew/{action}`, `POST /api/jams/{id}/outputs/{o}/publish`,
+`POST /api/jams/{id}/refresh`. Their usual 404 and 409 checks still answer inline.
+
+- `GET /api/jobs/{id}` reads a job. `result` is what the inline call would have
+  answered; a call that failed with an HTTP error keeps it as `result: {status, detail}`.
+- `job.started` and `job.finished` (subject `job`) go out on `/api/events/stream`; the
+  page waits for `job.finished` and polls `GET /api/jobs/{id}` every 2 s as a fallback
+  (a reconnect, a missed event).
+- A second identical request while one runs joins the running job.
+- A job still `running` when the daemon starts is `failed` ("interrupted by restart").
+- Every mutation button in the dashboard shows it is working (disabled, dimmed,
+  `aria-busy`) and shows its error under the button (`useAction`, `ActionButton`).
+
+`PYTHONPATH=. uv run pytest scripts/time_mutations.py -s -q` times the mutation
+endpoints (p50 and p95) on the E2E world; the numbers are in
+`docs/superpowers/specs/2026-11-11-075d-slow-calls-as-jobs-design.md`.
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a

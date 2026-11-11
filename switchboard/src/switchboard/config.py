@@ -1683,6 +1683,9 @@ class Settings(BaseModel):
     host_pressure: HostPressureSettings = Field(  # 016 salvage
         default_factory=HostPressureSettings
     )
+    # 075d: slow calls (crew controls, jam publish and refresh) answer 202
+    # {job_id} and run as jobs (GET /api/jobs/{id}); off: they answer inline.
+    slow_calls_as_jobs: bool = False
     # 056 Task 3 (043): frugal | normal | wild; Home can override it
     budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its

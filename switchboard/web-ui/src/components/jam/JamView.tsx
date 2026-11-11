@@ -12,6 +12,7 @@ import { StateDot } from "../workspace/StateDot";
 import { Transcript } from "../workspace/Transcript";
 import { JamComposer } from "./JamComposer";
 import { OutputsPanel } from "./OutputsPanel";
+import { ActionButton } from "../../lib/useAction"; // 075d
 
 // from 1280px the Outputs panel sits beside the chat (as Workspace's panel)
 const BESIDE = "(min-width: 1280px)";
@@ -122,13 +123,9 @@ export function JamView({ jamId, desktop }: { jamId: string; desktop: boolean })
             </button>
           )}
           {archived ? (
-            <button type="button" onClick={() => unarchive.mutate()}>
-              Unarchive
-            </button>
+            <ActionButton run={() => unarchive.mutateAsync()}>Unarchive</ActionButton>
           ) : (
-            <button type="button" onClick={() => archive.mutate()}>
-              Archive
-            </button>
+            <ActionButton run={() => archive.mutateAsync()}>Archive</ActionButton>
           )}
         </div>
       </header>

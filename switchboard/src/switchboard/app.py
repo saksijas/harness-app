@@ -29,6 +29,7 @@ from switchboard.config import (
 )
 from switchboard.core import (  # M4S T13; P1 Task 2: workspace_sweep
     capacity,
+    job_store,  # 075d
     mockup_render,  # mockups Task 5
     persona_seed,
     workspace_sweep,
@@ -1023,6 +1024,11 @@ def build(
         except Exception:
             log.exception("resetting starting improvement findings failed")
         # end P5a Task 9
+        # 075d: jobs the old daemon was running end `failed`
+        try:
+            job_store.fail_interrupted(core)
+        except Exception:
+            log.exception("failing the interrupted jobs failed")
         # 048 Task 2: agent sessions a crash left running end `failed`
         try:
             from switchboard.core import agent_sessions
@@ -1129,6 +1135,7 @@ def build(
             # recorded as failed), not left running past shutdown; M3c Task 10
             # fixes: "Check now" probes and the picker's listing too.
             await repo_adds.stop()
+            await job_store.stop(core)  # 075d
             if orchestrator is not None:
                 await orchestrator.close()
             # M4 Task 11b: kicked workflow work stops before sessions close.

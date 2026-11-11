@@ -79,6 +79,7 @@ export function SessionHeader({ session }: { session: ChatSession }) {
           <button
             type="button"
             className="ghost"
+            disabled={patch.isPending}
             onClick={() => patch.mutate({ id: session.id, archived: false })}
           >
             Unarchive
@@ -88,6 +89,7 @@ export function SessionHeader({ session }: { session: ChatSession }) {
             <button
               type="button"
               className="ghost"
+              disabled={patch.isPending}
               onClick={() => patch.mutate({ id: session.id, archived: true })}
             >
               Archive
