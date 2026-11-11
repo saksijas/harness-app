@@ -902,7 +902,6 @@ def test_slack_dry_run_reviews_fully_answers_in_the_thread_and_posts_nothing(
     ]
 
 
-@pytest.mark.xfail(strict=True, reason="needs T10 fix 2: dry-run stored at receipt")
 def test_dry_run_is_decided_at_receipt_not_when_the_outcome_is_recorded(
     pr_factory: Callable[..., tuple[World, fx.PrReviewFakes]],
     tmp_path: Path,
@@ -933,4 +932,69 @@ def test_dry_run_is_decided_at_receipt_not_when_the_outcome_is_recorded(
     serve(w, 1)
     [request] = requests(w)
     assert request["state"] == "dry_run", request["detail"]
+    assert fakes.gh.posted == [] and no_review_posts(fakes)
+
+
+def cli_dry_run(w: World, fakes: fx.PrReviewFakes, *extra: str) -> int:
+    """``switchboard pr-review run <PR> --dry-run`` in this process, under the
+    fakes, while the daemon (and its workers) keep running."""
+
+    import argparse
+
+    from switchboard.pr_review import cli
+    from switchboard.pr_review.github import GhGitHub
+
+    parser = argparse.ArgumentParser()
+    cli.add_parsers(parser.add_subparsers(dest="command"))
+    args = parser.parse_args(
+        [
+            "pr-review",
+            "run",
+            f"{fx.PR_FULL}#{fx.PR_NUMBER}",
+            "--dry-run",
+            "--json",
+            *extra,
+            "--config",
+            str(w.cfg),
+        ]
+    )
+    # The CLI would re-point gh at the real login; the fake gh is passed in.
+    return cli.run(args, w.config, github=GhGitHub(fakes.gh))
+
+
+def test_cli_dry_run_posts_nothing_and_ends_dry_run(
+    pr_factory: Callable[..., tuple[World, fx.PrReviewFakes]],
+) -> None:
+    w, fakes = pr_factory()
+    fakes.models.respond(
+        reviewer=[{"structured": fx.candidates(fx.finding())}],
+        verifier=[{"structured": fx.CONFIRMED}],
+    )
+    assert cli_dry_run(w, fakes) == 0
+    [request] = requests(w)
+    assert (request["source"], request["state"]) == ("cli", "dry_run")
+    assert fakes.gh.posted == [] and no_review_posts(fakes)
+    assert not [r for r in requests(w) if r["state"] == "received"]
+
+
+def test_cli_dry_run_that_fails_once_is_never_posted_by_the_daemon(
+    pr_factory: Callable[..., tuple[World, fx.PrReviewFakes]],
+) -> None:
+    """A model error on the first call used to release the CLI's request to
+    ``received`` for a daemon worker, which posted it for real."""
+
+    w, fakes = pr_factory()
+    fakes.models.respond(
+        reviewer=[{"exit": 1, "stderr": "overloaded"}, {"structured": fx.candidates()}],
+        verifier=[{"structured": fx.CONFIRMED}],
+    )
+    cli_dry_run(w, fakes)
+    # Give a daemon worker the chance it must not take.
+    time.sleep(2)
+    [request] = requests(w)
+    assert request["source"] == "cli"
+    assert request["state"] in ("failed", "dry_run"), request["detail"]
+    assert request["state"] != "received"
+    # The first reviewer call really failed.
+    assert [r["role"] for r in fakes.models.records()].count("reviewer") >= 2
     assert fakes.gh.posted == [] and no_review_posts(fakes)
