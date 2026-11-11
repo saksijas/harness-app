@@ -1,8 +1,8 @@
 [
   {
     "cards_built_for": [
-      4,
-      4
+      5,
+      5
     ],
     "closed_tasks": 40,
     "rows": [
@@ -29,6 +29,12 @@
         "path": "worktrees/app/t4",
         "state": "Working",
         "title": "Reviewer"
+      },
+      {
+        "kind": "task",
+        "path": "worktrees/app/t5",
+        "state": "Working",
+        "title": "Orphan reviewer"
       }
     ],
     "step": "1 cards for the worktrees on disk only"

@@ -13,6 +13,8 @@ Failure modes, written before the code (AGENTS.md):
 3. The parent of the folded child is not among the built cards.
 4. The rows change: a row is missing, extra or reordered.
 5. The tree and the list disagree.
+7. A folded child whose parent's worktree is gone loses its row or state,
+   or its parent is built anyway.
 6. A second `cards_pass`/`cards_for` call per folded child is made.
 """
 
@@ -61,6 +63,23 @@ def _seed(w: TreeWorld) -> dict:
             " VALUES ('h1', ?, 'r_parent', 'review', 'b', 'running', ?, 'n', 'n')",
             (ids["open"][0], ids["child"]),
         )
+    # a folded child whose parent's worktree is gone: the child is its own row
+    ids["gone_parent"] = task("Gone parent", "active", real=False)
+    ids["orphan"] = task("Orphan reviewer", "active", real=True)
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO runs (id, task_id, runtime, role, account, worktree,"
+            " branch, status, last_activity_at, created_at)"
+            " VALUES ('r_gone', ?, 'claude', 'build', 'claude-a', NULL, 'b',"
+            " 'done', ?, ?)",
+            (ids["gone_parent"], core.now(), core.now()),
+        )
+        core.conn.execute(
+            "INSERT INTO helper_requests (id, parent_task_id, parent_run_id, kind,"
+            " brief, state, child_task_id, created_at, updated_at)"
+            " VALUES ('h2', ?, 'r_gone', 'review', 'b', 'running', ?, 'n', 'n')",
+            (ids["gone_parent"], ids["orphan"]),
+        )
     return ids
 
 
@@ -80,23 +99,25 @@ def test_fast_reads(tmp_path, monkeypatch):
         # `cards_for` reaches the pass through cards.py, the rows through
         # worktrees_api: wrap both so the spy sees every build
         monkeypatch.setattr(cards, "cards_pass", spy)
-        monkeypatch.setattr(worktrees_api, "cards_pass", spy, raising=False)
+        monkeypatch.setattr(worktrees_api, "cards_pass", spy)
         listed = w.api("GET", "/api/worktrees").json()["rows"]
         after_list = len(seen)
         tree = w.tree()
     finally:
         w.stop()
 
-    expect = ids["open"] + [ids["child"]]
+    expect = ids["open"] + [ids["child"], ids["orphan"]]
     on_disk = set(expect)
     assert after_list == 1  # 6: one pass for the list
     assert len(seen) == 2  # and one for the tree
     for call in seen:
         assert not set(call) & set(ids["closed"])  # 1
         assert set(call) == on_disk  # 3
+        assert ids["gone_parent"] not in call  # 7
     assert [r["task_id"] for r in listed] == expect  # 4
     by_task = {r["task_id"]: r for r in listed}
     assert by_task[ids["child"]]["state"] == "Working"  # 2
+    assert by_task[ids["orphan"]]["state"] == "Working"  # 7: its own row
     tree_rows = [
         x for r in tree["repos"] for x in r["worktrees"] if x["kind"] != "main"
     ]

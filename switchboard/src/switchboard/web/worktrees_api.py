@@ -279,14 +279,11 @@ async def worktree_rows(
         refresh_disk(on_disk, clock=clock)
     # 083 S1: cards only for the worktrees that exist on disk
     present = set(on_disk)
+    space_on_disk = {ws["task_id"] for ws in spaces if ws["path"] in present}
     wanted = list(
         dict.fromkeys(
             [t.id for t in tasks if t.worktree in present]
-            + [
-                tid
-                for tid, _ in space_tasks.items()
-                if any(ws["task_id"] == tid and ws["path"] in present for ws in spaces)
-            ]
+            + [tid for tid in space_tasks if tid in space_on_disk]
         )
     )
     got = cards_pass(core, wanted, now)
