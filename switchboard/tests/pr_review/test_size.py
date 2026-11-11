@@ -7,6 +7,7 @@ judged on its findings like any other.
 from __future__ import annotations
 
 from switchboard.pr_review.findings import VERDICTS, Finding
+from switchboard.pr_review.pipeline import gate_findings
 from switchboard.pr_review.status import final_status
 from switchboard.pr_review.triage import OVERSIZED_LINES, DiffFile, Triage, triage
 
@@ -48,9 +49,8 @@ def status(
     )
 
 
-def test_an_oversized_pr_is_triaged_oversized() -> None:
-    # gate_findings (the "no split finding" half) lives in pipeline.py.
-    assert oversized().oversized
+def test_an_oversized_pr_gets_no_split_finding() -> None:
+    assert gate_findings(oversized()) == []
 
 
 def test_no_blocking_finding_is_merge_ready_whatever_the_size() -> None:
