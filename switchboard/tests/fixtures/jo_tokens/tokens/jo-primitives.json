@@ -1,0 +1,199 @@
+{
+ "$description": "Fixture: the nodes of jo-primitives.json that the mapping reaches.",
+ "Color": {
+  "Base": {
+   "White": {
+    "$type": "color",
+    "$value": "#ffffff"
+   }
+  },
+  "Overlay": {
+   "Lighten": {
+    "200": {
+     "$type": "color",
+     "$value": "#ffffff0f"
+    },
+    "300": {
+     "$type": "color",
+     "$value": "#ffffff14"
+    },
+    "100": {
+     "$type": "color",
+     "$value": "#ffffff0a"
+    },
+    "1000": {
+     "$type": "color",
+     "$value": "#ffffff99"
+    },
+    "1200": {
+     "$type": "color",
+     "$value": "#ffffffcc"
+    },
+    "1400": {
+     "$type": "color",
+     "$value": "#fffffff5"
+    },
+    "1100": {
+     "$type": "color",
+     "$value": "#ffffffb8"
+    }
+   },
+   "Accent": {
+    "500": {
+     "$type": "color",
+     "$value": "{Color.Overlay.Green.500}",
+     "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+     "$extensions": {
+      "jo": {
+       "resolved": "#14b83d29",
+       "brandDerived": true
+      }
+     }
+    },
+    "200": {
+     "$type": "color",
+     "$value": "{Color.Overlay.Green.200}",
+     "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+     "$extensions": {
+      "jo": {
+       "resolved": "#14b83d0f",
+       "brandDerived": true
+      }
+     }
+    }
+   },
+   "Green": {
+    "500": {
+     "$type": "color",
+     "$value": "#14b83d29",
+     "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.500."
+    },
+    "200": {
+     "$type": "color",
+     "$value": "#14b83d0f",
+     "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.200."
+    }
+   },
+   "Darken": {
+    "800": {
+     "$type": "color",
+     "$value": "#00000066"
+    },
+    "200": {
+     "$type": "color",
+     "$value": "#0000000f"
+    },
+    "300": {
+     "$type": "color",
+     "$value": "#00000014"
+    },
+    "100": {
+     "$type": "color",
+     "$value": "#0000000a"
+    },
+    "600": {
+     "$type": "color",
+     "$value": "#0000003d"
+    },
+    "1000": {
+     "$type": "color",
+     "$value": "#00000099"
+    },
+    "1200": {
+     "$type": "color",
+     "$value": "#000000cc"
+    },
+    "1400": {
+     "$type": "color",
+     "$value": "#000000f5"
+    }
+   }
+  },
+  "Neutral": {
+   "950": {
+    "$type": "color",
+    "$value": "#151615"
+   },
+   "50": {
+    "$type": "color",
+    "$value": "#f9faf9"
+   }
+  },
+  "Accent": {
+   "400": {
+    "$type": "color",
+    "$value": "{Color.Green.400}",
+    "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+    "$extensions": {
+     "jo": {
+      "resolved": "#76e190",
+      "brandDerived": true
+     }
+    }
+   },
+   "800": {
+    "$type": "color",
+    "$value": "{Color.Green.800}",
+    "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+    "$extensions": {
+     "jo": {
+      "resolved": "#037c22",
+      "brandDerived": true
+     }
+    }
+   }
+  },
+  "Green": {
+   "400": {
+    "$type": "color",
+    "$value": "#76e190",
+    "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.400 \u2014 binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+   },
+   "800": {
+    "$type": "color",
+    "$value": "#037c22",
+    "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.800 \u2014 binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+   }
+  },
+  "Teal": {
+   "400": {
+    "$type": "color",
+    "$value": "#6ed9c7"
+   },
+   "800": {
+    "$type": "color",
+    "$value": "#007561"
+   }
+  },
+  "Yellow": {
+   "400": {
+    "$type": "color",
+    "$value": "#e8c454"
+   },
+   "800": {
+    "$type": "color",
+    "$value": "#816201"
+   }
+  },
+  "Blue": {
+   "400": {
+    "$type": "color",
+    "$value": "#94c0ff"
+   },
+   "800": {
+    "$type": "color",
+    "$value": "#004fc0"
+   }
+  },
+  "Red": {
+   "400": {
+    "$type": "color",
+    "$value": "#ff8a77"
+   },
+   "700": {
+    "$type": "color",
+    "$value": "#d61b00"
+   }
+  }
+ }
+}

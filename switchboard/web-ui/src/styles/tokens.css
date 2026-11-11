@@ -9,18 +9,20 @@
    16px on coarse pointers; --fs-mono): docs/superpowers/specs/2026-10-20-cli-style-full-width-dashboard-design-chat-every-page.md */
 :root {
   color-scheme: dark;
-  --bg: #0b0b0d; --surface-1: #141418; --surface-2: #1c1c22; --surface-3: #26262e;
-  --border: rgb(255 255 255 / .08);
-  --text: #f2f2f5; --text-2: #a8a8b3; --text-3: #8c8c98;
-  --accent: #8594ff; --accent-bubble: #2a2f5a; --on-accent: #0b0b0d;
-  --working: #5aa9ff; --attention: #ffb547; --success: #4fd18b; --danger: #ff7070;
-  --info: #8fb8ec;
-  --on-danger: #0b0b0d;
+  /* 083 T1: Jo palette via scripts/jo_tokens.py (tests/test_jo_tokens.py keeps it in step) */
+  --bg: #151615; --surface-1: #272827; --surface-2: #343534; --surface-3: #444544;
+  --border-subtle: rgb(255 255 255 / 0.04); --border: rgb(255 255 255 / 0.06); --border-strong: rgb(255 255 255 / 0.08);
+  --text: #f6f6f6; --text-2: #d0d0d0; --text-3: #b1b2b1;
+  --accent: #76e190; --accent-bubble: #243f2b; --on-accent: #151615;
+  --working: #b2cfff; --attention: #e8cc6c; --success: #79e292; --danger: #ffbeb6;
+  --info: #7ddecc;
+  --on-danger: #151615;
   /* mockups Task 6: what an agent's mockup is drawn on, in either theme */
   --canvas: #fff;
   --control-border: color-mix(in srgb, var(--text) 40%, transparent);
-  --scrim: rgb(0 0 0 / .5);
-  --highlight: inset 0 1px 0 rgb(255 255 255 / .06);
+  --scrim: rgb(0 0 0 / 0.4);
+  /* 083 T1: flat; the one shadow is the overlay's */
+  --shadow-overlay: 0 4px 16px var(--scrim);
   /* per-tone tint and edge (U15): 14% in dark, 8% in light */
   --working-surface: color-mix(in srgb, var(--working) 14%, transparent);
   --attention-surface: color-mix(in srgb, var(--attention) 14%, transparent);
@@ -32,14 +34,16 @@
   --success-edge: color-mix(in srgb, var(--success) 40%, transparent);
   --danger-edge: color-mix(in srgb, var(--danger) 40%, transparent);
   --info-edge: color-mix(in srgb, var(--info) 40%, transparent);
-  --font: ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif;
+  --font: "Inter Variable", ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; /* 083 T1 */
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
-  --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 28px; --lh: 1.5;
+  --fs-xs: 12px; --fs-13: 13px; /* 083 T1: dense tables and diffs */ --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 28px; --lh: 1.5;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-  --r-sm: 8px; --r-md: 14px; --r-pill: 999px;
+  --r-sm: 8px; --r-md: 12px; --r-pill: 999px;
+  --r-sheet: 14px; /* 083 T1: the top corners of sheets and dialogs only */
   --content-max: 46rem; --panel-w: 20rem; --rail-w: 88px; --tabbar-h: 56px;
   --z-tabbar: 20; --z-sheet: 40; --z-toast: 50; --z-palette: 60;
-  --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 220ms;
+  --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 180ms; --dur-sheet: 280ms;
+  --ease-out: cubic-bezier(0,0,.2,1); --ease-in: cubic-bezier(.4,0,1,1); /* 083 T1: out on enter, in on exit */
   --tap: 44px;
   /* CLI Chat Task 1 */
   --gutter: var(--s4); --line-gap: var(--s1); --turn-gap: var(--s3);
@@ -53,16 +57,15 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --bg: #f4f8fb; --surface-1: #ffffff; --surface-2: #eef3f8; --surface-3: #e2eaf2;
-    --border: #d5dfe9;
-    --text: #1d2733; --text-2: #4d5967; --text-3: #5e6a77;
-    --accent: #2b609c; --accent-bubble: #dbe7f6; --on-accent: #ffffff;
-    --working: #1b62ae; --attention: #8a5300; --success: #1c7042; --danger: #b0362c;
-    --info: #2f5f9e;
+    --bg: #f9faf9; --surface-1: #fdfefd; --surface-2: #f3f4f3; --surface-3: #e0e1e0;
+    --border-subtle: rgb(0 0 0 / 0.04); --border: rgb(0 0 0 / 0.06); --border-strong: rgb(0 0 0 / 0.08);
+    --text: #0a0a0a; --text-2: #323232; --text-3: #646464;
+    --accent: #036618; --accent-bubble: #effaf2; --on-accent: #ffffff;
+    --working: #004fc0; --attention: #755801; --success: #036c1a; --danger: #b61800;
+    --info: #006955;
     --on-danger: #ffffff;
-    --control-border: #7a8796;
-    --scrim: rgb(0 0 0 / .4);
-    --highlight: none;
+    --control-border: #8b8b8b;
+    --scrim: rgb(0 0 0 / 0.24);
     --working-surface: color-mix(in srgb, var(--working) 8%, transparent);
     --attention-surface: color-mix(in srgb, var(--attention) 8%, transparent);
     --success-surface: color-mix(in srgb, var(--success) 8%, transparent);
@@ -72,23 +75,22 @@
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f8fb; --surface-1: #ffffff; --surface-2: #eef3f8; --surface-3: #e2eaf2;
-  --border: #d5dfe9;
-  --text: #1d2733; --text-2: #4d5967; --text-3: #5e6a77;
-  --accent: #2b609c; --accent-bubble: #dbe7f6; --on-accent: #ffffff;
-  --working: #1b62ae; --attention: #8a5300; --success: #1c7042; --danger: #b0362c;
-  --info: #2f5f9e;
+  --bg: #f9faf9; --surface-1: #fdfefd; --surface-2: #f3f4f3; --surface-3: #e0e1e0;
+  --border-subtle: rgb(0 0 0 / 0.04); --border: rgb(0 0 0 / 0.06); --border-strong: rgb(0 0 0 / 0.08);
+  --text: #0a0a0a; --text-2: #323232; --text-3: #646464;
+  --accent: #036618; --accent-bubble: #effaf2; --on-accent: #ffffff;
+  --working: #004fc0; --attention: #755801; --success: #036c1a; --danger: #b61800;
+  --info: #006955;
   --on-danger: #ffffff;
-  --control-border: #7a8796;
-  --scrim: rgb(0 0 0 / .4);
-  --highlight: none;
+  --control-border: #8b8b8b;
+  --scrim: rgb(0 0 0 / 0.24);
   --working-surface: color-mix(in srgb, var(--working) 8%, transparent);
   --attention-surface: color-mix(in srgb, var(--attention) 8%, transparent);
   --success-surface: color-mix(in srgb, var(--success) 8%, transparent);
   --danger-surface: color-mix(in srgb, var(--danger) 8%, transparent);
   --info-surface: color-mix(in srgb, var(--info) 8%, transparent);
 }
-@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; } }
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 0ms; --dur: 0ms; --dur-sheet: 0ms; } }
 /* CLI Chat Task 1 */
 @media (min-width: 1024px) { :root { --gutter: var(--s5); } }
 @media (pointer: coarse) { :root { --fs-chat: var(--fs-md); } }
