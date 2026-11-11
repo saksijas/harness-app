@@ -20,9 +20,10 @@ from switchboard.pr_review.config import (
     load_pr_review_config,
 )
 from switchboard.pr_review.findings import Finding, apply_repo_rules
+from switchboard.pr_review.github import PrRef, PullRequest
 from switchboard.pr_review.prompts import verify_prompt
 from switchboard.pr_review.triage import DiffFile, triage
-from tests.pr_review.fakes import Checkout, PrRef, PullRequest
+from switchboard.pr_review.workspace import Checkout
 
 REPO = "example-org/example-repo"
 

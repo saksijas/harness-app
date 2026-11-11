@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from switchboard.pr_review.findings import Finding
+from switchboard.pr_review.github import ChangedFile, PrRef, PullRequest
 from switchboard.pr_review.markers import AGENT_MARKERS, WRITE_MARKER, is_agent_body
 from switchboard.pr_review.render import (
     ReviewView,
@@ -10,7 +11,6 @@ from switchboard.pr_review.render import (
     parse_head_marker,
     render_review,
 )
-from tests.pr_review.fakes import ChangedFile, PrRef, PullRequest
 
 HEAD = "a" * 40
 PATCH = "@@ -1,2 +1,3 @@\n a\n+b\n c\n"
