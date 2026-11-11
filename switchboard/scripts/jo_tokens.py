@@ -7,8 +7,8 @@ Usage: python scripts/jo_tokens.py PATH/TO/packages/ui [--format table|css|json]
 Reads tokens/jo-primitives.json, jo-theme-dark.json and jo-theme-light.json, follows the alias chain of
 each mapped Jo token to a hex, composites translucent overlays over the page (and surfaces over the
 surface below), then checks every text/surface pair the dashboard draws at the WCAG level the vitest
-suite (src/themeContrast.test.ts) enforces. A failing pair is never hand-fixed: the foreground (or the
-tint) is stepped toward the better extreme until it passes, and the row is reported as SUBSTITUTED.
+suite (src/themeContrast.test.ts) enforces. A failing pair is never hand-fixed: the token is moved along
+its own Jo ramp (same hue) to the nearest step that passes, and the row is reported as SUBSTITUTED.
 Standard library only. Exit 1 when a pair cannot be fixed or a mapped token is missing.
 """
 
@@ -117,6 +117,15 @@ class JoTokens:
             node = node[part]
         return node if isinstance(node, dict) and "$value" in node else None
 
+    @staticmethod
+    def _walk_node(tree: dict, path: str):
+        node = tree
+        for part in path.split("."):
+            if not isinstance(node, dict) or part not in node:
+                return None
+            node = node[part]
+        return node if isinstance(node, dict) else None
+
     def chain(self, path: str) -> tuple[str, list[str]]:
         """(hex, the alias chain walked). The theme file is tried first, then the primitives."""
         seen: list[str] = []
@@ -211,8 +220,15 @@ def _checks(v: dict[str, str], mode: str):
     return out
 
 
-def _step(color: str, toward: str) -> str:
-    return mix(toward, color, 0.02)  # 2% toward the extreme per step
+def _ramp(jo, ramps: dict, name: str, prim_path: str, base: str) -> None:
+    """Remember which primitive ramp a token came from, if it came from a numbered step."""
+    head, _, key = prim_path.rpartition(".")
+    if (
+        key.isdigit()
+        and name != "bg"
+        and JoTokens._walk_node(jo.prim, head) is not None
+    ):
+        ramps[name] = (head, key, base)
 
 
 def build(ui_dir: Path, mode: str) -> Result:
@@ -220,6 +236,9 @@ def build(ui_dir: Path, mode: str) -> Result:
     res = Result(mode)
     v = res.values
     info: dict[str, Row] = {}
+    ramps: dict[
+        str, tuple[str, str, str]
+    ] = {}  # token -> (ramp path, step, base token)
     for name, spec in MAPPING.items():
         kind = spec[0]
         if name in DARK_FIXED and mode == "dark":
@@ -237,6 +256,7 @@ def build(ui_dir: Path, mode: str) -> Result:
             raw, chain = jo.chain(spec[1])
             v[name] = over(raw, v["bg"]) if name != "bg" else raw[:7]
             info[name] = Row(name, spec[1], " > ".join(chain), raw, v[name])
+            _ramp(jo, ramps, name, chain[-1], "bg")
         elif kind == "over":
             cur = v[spec[1]]
             raws, chains = [], []
@@ -246,6 +266,8 @@ def build(ui_dir: Path, mode: str) -> Result:
                 raws.append(raw)
                 chains.append(" > ".join(chain))
             v[name] = cur
+            if len(spec[2]) == 1:
+                _ramp(jo, ramps, name, chains[0].split(" > ")[-1], spec[1])
             info[name] = Row(
                 name,
                 " + ".join(spec[2]) + f" over {spec[1]}",
@@ -261,46 +283,94 @@ def build(ui_dir: Path, mode: str) -> Result:
             r, g, b, a = parse_hex(raw)
             v[name] = f"rgb({r} {g} {b} / {round(a, 2):g})"
             info[name] = Row(name, path, " > ".join(chain), raw, v[name])
-    # Contrast: fix by stepping the offending token toward the better extreme, never by hand.
-    extremes = [
-        over(jo.hex("Color.Base.White"), "#ffffff"),
-        over(jo.hex("Color.Neutral.950"), "#ffffff"),
-    ]
+    # Contrast: a failing pair is fixed by walking the token's own Jo ramp (same hue, the
+    # direction that raises the failing ratio) to the nearest step that passes every pair it is
+    # in. No colour is ever invented: a token with no passing step is reported and the run fails.
+    extremes = [jo.hex("Color.Base.White")[:7], jo.hex("Color.Neutral.950")[:7]]
     fixed: dict[
         str, tuple[str, str, str]
     ] = {}  # token -> (original, label, ratio before)
-    for _ in range(80):
-        changed = False
-        for label, fg, bg, need, tok in _checks(v, mode):
-            r = ratio(fg, bg)
-            if r >= need:
-                continue
-            if tok not in fixed:
-                fixed[tok] = (v[tok], label, f"{r:.2f}")
-            if tok in ("on-accent", "on-danger"):
-                # a label on a fill jumps to whichever Jo extreme reads best on that fill
-                v[tok] = max(extremes, key=lambda c: ratio(c, bg))
-            else:
-                if tok == "accent-bubble":
-                    toward = (
-                        "#000000" if lum(v["text"]) > 0.5 else "#ffffff"
-                    )  # away from the text colour
-                else:
-                    toward = "#ffffff" if lum(bg) < 0.18 else "#000000"
-                v[tok] = _step(v[tok], toward)
-            changed = True
-        if not changed:
+    steps: dict[str, str] = {}  # token -> "Color.Red.400 -> Color.Red.300"
+    dead: set[str] = set()
+
+    def passes(tok: str) -> bool:
+        return all(
+            ratio(fg, bg) >= need
+            for _l, fg, bg, need, t in _checks(v, mode)
+            if t == tok
+        )
+
+    def candidates(tok: str, label: str):
+        ramp_path, key, base = ramps[tok]
+        ramp = JoTokens._walk_node(jo.prim, ramp_path)
+        keys = sorted((k for k in ramp if k.isdigit()), key=int)
+        i = keys.index(key)
+        up, down = keys[i + 1 :], keys[:i][::-1]
+
+        def val(k: str) -> tuple[str, str]:
+            raw, _ = jo.chain(f"{ramp_path}.{k}")
+            return raw, over(raw, v[base])
+
+        def gain(side: list[str]) -> float:
+            if not side:
+                return -1.0
+            old = v[tok]
+            v[tok] = val(side[0])[1]
+            lab = next(c for c in _checks(v, mode) if c[0] == label)
+            g = ratio(lab[1], lab[2])
+            v[tok] = old
+            return g
+
+        order = up if gain(up) >= gain(down) else down
+        return [(k, *val(k)) for k in order], ramp_path, key
+
+    for _ in range(300):
+        bad = next(
+            (
+                (c, ratio(c[1], c[2]))
+                for c in _checks(v, mode)
+                if ratio(c[1], c[2]) < c[3] and c[4] not in dead
+            ),
+            None,
+        )
+        if bad is None:
             break
+        (label, fg, bg, need, tok), r = bad
+        if tok not in fixed:
+            fixed[tok] = (v[tok], label, f"{r:.2f}")
+        if tok in ("on-accent", "on-danger"):
+            # a label on a fill is one of the two Jo extremes: white or Neutral.950
+            v[tok] = max(extremes, key=lambda c: ratio(c, bg))
+            steps[tok] = "Color.Base.White / Color.Neutral.950"
+            if not passes(tok):
+                dead.add(tok)
+            continue
+        if tok not in ramps:
+            dead.add(tok)
+            continue
+        cands, ramp_path, key = candidates(tok, label)
+        old = v[tok]
+        for k, raw, comp in cands:
+            v[tok] = comp
+            if passes(tok):
+                steps[tok] = f"{ramp_path}.{key} -> {ramp_path}.{k}"
+                info[tok].jo_value = raw
+                break
+        else:
+            v[tok] = old
+            dead.add(tok)
     for label, fg, bg, need, _tok in _checks(v, mode):
         if ratio(fg, bg) < need:
-            res.failures.append(f"{mode}: {label} = {ratio(fg, bg):.2f} < {need}")
+            res.failures.append(
+                f"{mode}: {label} = {ratio(fg, bg):.2f} < {need}: no step of its Jo ramp passes"
+            )
     for name in NAMES:
         row = info[name]
         row.value = v[name]
         if name in fixed:
             orig, label, before = fixed[name]
             row.status = "SUBSTITUTED"
-            row.note = f"{orig} -> {v[name]}; failed {label} at {before}"
+            row.note = f"{orig} -> {v[name]} ({steps.get(name, '?')}); failed {label} at {before}"
         res.rows.append(row)
     return res
 

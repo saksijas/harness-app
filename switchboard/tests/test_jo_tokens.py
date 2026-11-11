@@ -171,3 +171,135 @@ def test_cli_formats_and_errors(tmp_path, capsys):
     # no tokens at all
     assert jo.main([str(tmp_path / "nowhere")]) == 1
     capsys.readouterr()
+
+
+# --- fix round 1: substitution walks the token's own Jo ramp, never invents a colour ---
+
+
+def _primitive_hexes() -> set[str]:
+    found: set[str] = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "$value" in node:
+                if str(node["$value"]).startswith("#"):
+                    found.add(node["$value"][:7].lower())
+                return
+            for k, v in node.items():
+                if not k.startswith("$"):
+                    walk(v)
+
+    walk(json.loads((FIXTURE / "tokens" / "jo-primitives.json").read_text())["Color"])
+    return found
+
+
+def _edit_theme(ui: Path, mode: str, edit) -> None:
+    f = ui / "tokens" / f"jo-theme-{mode}.json"
+    data = json.loads(f.read_text())
+    edit(data)
+    f.write_text(json.dumps(data))
+
+
+def test_substitution_picks_the_nearest_passing_step_of_the_same_ramp(tmp_path):
+    # Start --danger (dark) at Red.500: the walk must go to the first of Red.400, .300, ...
+    # that passes, found here by trying every step independently.
+    ui = _fixture_with(tmp_path, lambda d: None)
+    _edit_theme(
+        ui,
+        "dark",
+        lambda d: d["Color"]["Text"]["Sentiment"]["Negative"].update(
+            {"$value": "{Color.Red.500}"}
+        ),
+    )
+    res = jo.build(ui, "dark")
+    row = next(r for r in res.rows if r.name == "danger")
+    assert row.status == "SUBSTITUTED"
+    prim = json.loads((ui / "tokens" / "jo-primitives.json").read_text())["Color"][
+        "Red"
+    ]
+    ramp = sorted((k for k in prim if k.isdigit()), key=int)
+    below = [k for k in reversed(ramp) if int(k) < 500]  # lighter first
+    values = dict(res.values)
+
+    def danger_passes(step: str) -> bool:
+        values["danger"] = prim[step]["$value"][:7]
+        return all(
+            jo.ratio(fg, bg) >= need
+            for _l, fg, bg, need, t in jo._checks(values, "dark")
+            if t == "danger"
+        )
+
+    expected = next(k for k in below if danger_passes(k))
+    assert res.values["danger"] == prim[expected]["$value"][:7]
+    assert f"Color.Red.500 -> Color.Red.{expected}" in row.note
+    for skipped in below[: below.index(expected)]:
+        assert not danger_passes(skipped), f"Red.{skipped} passes but was skipped"
+
+
+def test_light_substitution_walks_darker_and_stays_on_the_ramp():
+    res = jo.build(FIXTURE, "light")
+    notes = {r.name: r.note for r in res.rows}
+    assert "Color.Red.700 -> Color.Red.800" in notes["danger"]
+    assert "Color.Green.800 -> Color.Green.900" in notes["accent"]
+    dark = jo.build(FIXTURE, "dark")
+    assert (
+        "Color.Red.400 -> Color.Red.200"
+        in {r.name: r.note for r in dark.rows}["danger"]
+    )
+
+
+def test_no_passing_step_fails_loudly_and_never_invents_a_colour(tmp_path, capsys):
+    def flat(d):
+        for k, v in d["Color"]["Red"].items():
+            if k.isdigit():
+                v["$value"] = "#808080"
+
+    ui = _fixture_with(tmp_path, flat)
+    res = jo.build(ui, "dark")
+    assert any(
+        "danger" in f and "no step of its Jo ramp passes" in f for f in res.failures
+    )
+    assert res.values["danger"] == "#808080"  # left as Jo gave it, not nudged off the ramp
+    assert jo.main([str(ui), "--format", "css"]) == 1
+    assert "UNFIXABLE dark: --danger" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["dark", "light"])
+def test_every_emitted_hex_is_a_jo_primitive_or_a_documented_composite(mode):
+    res = jo.build(FIXTURE, mode)
+    prims = _primitive_hexes()
+    composite_ok = {"over", "solid"}
+    for row in res.rows:
+        if not re.fullmatch(r"#[0-9a-f]{6}", row.value):
+            continue  # rgb(r g b / a) borders and scrim carry a Jo primitive's rgb and alpha
+        if row.value in prims:
+            continue
+        # a composite: the Jo raws (alpha) laid over the token below, recomputable here
+        assert row.jo_value and row.name in composite_ok | set(jo.NAMES)
+        base = row.jo_path.rsplit(" over ", 1)[1] if " over " in row.jo_path else "bg"
+        cur = res.values[base]
+        for raw in row.jo_value.split():
+            assert raw.lower() in {p for p in _primitive_raws()}, (
+                f"{row.name}: {raw} is not a Jo primitive"
+            )
+            cur = jo.over(raw, cur)
+        assert cur == row.value, (
+            f"{row.name}: {row.value} is not {row.jo_value} over {base}"
+        )
+
+
+def _primitive_raws() -> set[str]:
+    raws: set[str] = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "$value" in node:
+                if str(node["$value"]).startswith("#"):
+                    raws.add(node["$value"].lower())
+                return
+            for k, v in node.items():
+                if not k.startswith("$"):
+                    walk(v)
+
+    walk(json.loads((FIXTURE / "tokens" / "jo-primitives.json").read_text())["Color"])
+    return raws

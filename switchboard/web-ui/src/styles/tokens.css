@@ -12,10 +12,10 @@
   /* 083 T1: Jo palette via scripts/jo_tokens.py (tests/test_jo_tokens.py keeps it in step) */
   --bg: #151615; --surface-1: #272827; --surface-2: #343534; --surface-3: #444544;
   --border-subtle: rgb(255 255 255 / 0.04); --border: rgb(255 255 255 / 0.06); --border-strong: rgb(255 255 255 / 0.08);
-  --text: #f6f6f6; --text-2: #d0d0d0; --text-3: #b1b2b1;
+  --text: #f6f6f6; --text-2: #d0d0d0; --text-3: #bebebe;
   --accent: #76e190; --accent-bubble: #243f2b; --on-accent: #151615;
-  --working: #b2cfff; --attention: #e8cc6c; --success: #79e292; --danger: #ffbeb6;
-  --info: #7ddecc;
+  --working: #b7d5ff; --attention: #f3d784; --success: #9aefaf; --danger: #ffc6bd;
+  --info: #97e9db;
   --on-danger: #151615;
   /* mockups Task 6: what an agent's mockup is drawn on, in either theme */
   --canvas: #fff;
@@ -60,11 +60,11 @@
     --bg: #f9faf9; --surface-1: #fdfefd; --surface-2: #f3f4f3; --surface-3: #e0e1e0;
     --border-subtle: rgb(0 0 0 / 0.04); --border: rgb(0 0 0 / 0.06); --border-strong: rgb(0 0 0 / 0.08);
     --text: #0a0a0a; --text-2: #323232; --text-3: #646464;
-    --accent: #036618; --accent-bubble: #effaf2; --on-accent: #ffffff;
-    --working: #004fc0; --attention: #755801; --success: #036c1a; --danger: #b61800;
-    --info: #006955;
+    --accent: #005c17; --accent-bubble: #effaf2; --on-accent: #ffffff;
+    --working: #004fc0; --attention: #5f4800; --success: #005c17; --danger: #b01600;
+    --info: #005748;
     --on-danger: #ffffff;
-    --control-border: #8b8b8b;
+    --control-border: #828282;
     --scrim: rgb(0 0 0 / 0.24);
     --working-surface: color-mix(in srgb, var(--working) 8%, transparent);
     --attention-surface: color-mix(in srgb, var(--attention) 8%, transparent);
@@ -78,11 +78,11 @@
   --bg: #f9faf9; --surface-1: #fdfefd; --surface-2: #f3f4f3; --surface-3: #e0e1e0;
   --border-subtle: rgb(0 0 0 / 0.04); --border: rgb(0 0 0 / 0.06); --border-strong: rgb(0 0 0 / 0.08);
   --text: #0a0a0a; --text-2: #323232; --text-3: #646464;
-  --accent: #036618; --accent-bubble: #effaf2; --on-accent: #ffffff;
-  --working: #004fc0; --attention: #755801; --success: #036c1a; --danger: #b61800;
-  --info: #006955;
+  --accent: #005c17; --accent-bubble: #effaf2; --on-accent: #ffffff;
+  --working: #004fc0; --attention: #5f4800; --success: #005c17; --danger: #b01600;
+  --info: #005748;
   --on-danger: #ffffff;
-  --control-border: #8b8b8b;
+  --control-border: #828282;
   --scrim: rgb(0 0 0 / 0.24);
   --working-surface: color-mix(in srgb, var(--working) 8%, transparent);
   --attention-surface: color-mix(in srgb, var(--attention) 8%, transparent);
