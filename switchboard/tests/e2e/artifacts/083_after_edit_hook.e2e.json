@@ -1,0 +1,28 @@
+[
+  {
+    "case": "missing node_modules",
+    "exit": 0,
+    "note": "skipped"
+  },
+  {
+    "case": "unparseable stdin",
+    "exit": 0
+  },
+  {
+    "case": "python file",
+    "exit": 0
+  },
+  {
+    "case": "padding 18px",
+    "exit": 2,
+    "names_line": "3"
+  },
+  {
+    "case": "clean css",
+    "exit": 0
+  },
+  {
+    "case": "hex and important",
+    "exit": 2
+  }
+]
