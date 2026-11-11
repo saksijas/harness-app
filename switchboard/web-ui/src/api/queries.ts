@@ -846,6 +846,27 @@ export const usePrWatchAction = () => {
 };
 // end P2 Task 4
 
+// 071: the operator's Merge press (at the head the row shows) and its cancel
+export const usePrMerge = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, head, cancel }: { id: string; head?: string; cancel?: boolean }) =>
+      cancel
+        ? unwrap(api.POST("/api/pr-watches/{watch_id}/merge/cancel", { params: { path: { watch_id: id } } }))
+        : unwrap(
+            api.POST("/api/pr-watches/{watch_id}/merge", {
+              params: { path: { watch_id: id } },
+              body: { head_sha: head ?? "" },
+            }),
+          ),
+    onSettled: () => {
+      for (const queryKey of [prWatchKeys.all, keys.tasks, keys.home, keys.boards, keys.taskList])
+        void client.invalidateQueries({ queryKey });
+    },
+  });
+};
+// end 071
+
 // P2e Task 5: Home (one request, cached 5 s on the server) and the Tasks list.
 // Both keep the previous data while a refetch runs or fails.
 export const useHome = () =>

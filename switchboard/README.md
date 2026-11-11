@@ -450,6 +450,28 @@ review:
 ```
 <!-- end 069 -->
 
+<!-- 002a -->**Reviewer-fix (off by default).** A composed review's `changes` verdict may carry a
+small mechanical `fix` for the findings it names: a diff of at most 3 files and 50 changed lines that only modifies files
+already in the change, never agent config. The reviewer stays read-only. Core builds the fix
+as a separate commit on the reviewed head (author `Switchboard reviewer-fix`). It writes
+nothing in any worktree. The notebook tells the orchestrator which idle build agent
+fast-forwards to it, and a fresh review checks only the fix. A fix out of bounds is refused:
+no commit is built, and its findings go to the builder as ordinary findings. On with:
+
+```yaml
+review:
+  reviewer_fix: true   # default false
+```
+<!-- end 002a -->
+
+<!-- 071 -->**The merge lane.** A task's reviewed PR has a Merge button on its PR row. Press it
+once and Core carries the PR in: it checks the head, merges main in when the PR is behind,
+waits for the required checks, and then merges with the first allowed method (or enqueues
+the PR in a merge queue). A press still waiting after 10 minutes shows "⚠ Merge blocked" and
+its reason. Agents never merge. The settings are `pr_watch.merge_lane` (default true),
+`merge_blocked_minutes` (10) and `merge_lease_minutes` (6).
+<!-- end 071 -->
+
 <!-- 042 -->**A code graph for builders and planners.** A repo with `code_graph: true` in
 `repos.yaml` (`add_repo` writes it) gives its Claude builders, planners and composed build
 and read agents graphify's MCP server (`code_graph`: `query_graph`, `get_node`,

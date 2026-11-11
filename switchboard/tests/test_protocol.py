@@ -142,8 +142,8 @@ async def test_a_proposal_with_rule_files_gets_the_eval_comment(
     edits = [c for c in gh.calls if c[1:3] == ["pr", "edit"]]
     assert len(edits) == 1 and edits[0][3] == "7" and "--add-label=protocol" in edits[0]
     (body,) = gh.bodies(7)
-    # 070, a deliberate change: version 4
-    assert "protocol v4" in body and "passed 4/4 (run r1)" in body
+    # 071/002a, a deliberate change: version 5
+    assert "protocol v5" in body and "passed 4/4 (run r1)" in body
     assert "`docs/review-checklist.md`" in body and "never merges" in body
     assert gh.bodies(8) == []  # not crew's proposal
     assert {v for v in gh.verbs()} <= {("pr", "list"), ("label", "create"),
