@@ -32,6 +32,8 @@ describe("primitives css", () => {
   });
   it("controls.css leaves .ui-b buttons alone", () => {
     const controls = readFileSync(new URL("../areas/controls.css", dir), "utf8");
-    expect(controls).toMatch(/button:not\(\.ui-b\),\s*\.button\s*{/);
+    // :where(...) adds no specificity: `button:where(:not(.ui-b))` stays (0,0,1), like the old `button`
+    expect(controls).toMatch(/button:where\(:not\(\.ui-b\)\),[^{]*\.button\s*{/);
+    expect(controls).not.toMatch(/button:not\(\.ui-b\)/);
   });
 });

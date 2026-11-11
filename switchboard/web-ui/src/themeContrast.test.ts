@@ -85,6 +85,9 @@ function suite(name: string, decls: string, mixPercent: number) {
           expect(ratio(token(t), tint())).toBeGreaterThanOrEqual(4.5));
       }
     }
+    for (const s of SURFACES)
+      it(`083 T3: the --accent focus ring on --${s} >= 3`, () =>
+        expect(ratio(token("accent"), token(s))).toBeGreaterThanOrEqual(3));
     /* end 083 T3 */
     it("idle send icon --text-3 on --surface-3 >= 3", () =>
       expect(ratio(token("text-3"), token("surface-3"))).toBeGreaterThanOrEqual(3));

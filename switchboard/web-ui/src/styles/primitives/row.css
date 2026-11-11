@@ -11,7 +11,7 @@
   border-bottom: 1px solid var(--border);
   color: var(--text);
 }
-.ui-row[data-interactive]:hover { background: var(--surface-2); }
+.ui-row[data-interactive]:hover { background: var(--surface-3); }
 .ui-row-status { flex: none; display: inline-flex; }
 .ui-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
 .ui-row-main {

@@ -36,10 +36,12 @@
 .ui-tile[data-tone="info"] { --tone-tint: var(--info-surface); --tone-edge: var(--info-edge); }
 .ui-tile[data-interactive] {
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out);
 }
-.ui-tile[data-interactive]:hover { border-color: var(--border-strong); }
-.ui-tile[data-interactive][data-tone]:not([data-tone="neutral"]):hover { border-color: var(--text-3); }
+/* DESIGN.md Surfaces: hover is the --surface-3 step (the tone tint still lies over it) */
+.ui-tile[data-interactive]:hover { background: var(--surface-3); }
+/* a toned tile's --text-3 hint on its tint over --surface-3 misses AA (themeContrast.test.ts), so it steps to --surface-2 */
+.ui-tile[data-interactive]:not([data-tone="neutral"]):hover { background: var(--surface-2); }
 @media (pointer: coarse) {
   .ui-tile[data-interactive] { min-height: var(--tap); }
 }
