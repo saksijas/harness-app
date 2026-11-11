@@ -28,7 +28,7 @@ def store(core: Core, clock: Clock) -> PrReviewStore:
 
 
 def slack(store: PrReviewStore, ts: str = "1.1", pr: int = 7) -> tuple[str, bool]:
-    return store.record_request(
+    return store.insert_request(
         source="slack",
         requester="U1",
         repo="a/b",
@@ -48,7 +48,7 @@ def test_duplicate_slack_event_one_request(store: PrReviewStore, core: Core) -> 
     other, fresh = slack(store, pr=8)
     assert fresh and other != first
     assert store.request(first) is not None
-    assert [r["request_id"] for r in store.requests()] == [other, first]
+    assert [r["request_id"] for r in store.list_requests()] == [other, first]
 
 
 def test_unique_key_holds_at_the_database(store: PrReviewStore, core: Core) -> None:
@@ -65,14 +65,14 @@ def test_expired_lease_requeues_until_max_attempts(
     store: PrReviewStore, clock: Clock
 ) -> None:
     request_id, _ = slack(store)
-    claimed = store.claim("w1", lease=timedelta(minutes=5))
+    claimed = store.claim_next("w1", lease=timedelta(minutes=5))
     assert claimed is not None and claimed.attempts == 1
     assert store.requeue_expired(max_attempts=2) == []
     clock.now += timedelta(minutes=6)
     assert store.requeue_expired(max_attempts=2) == []
     request = store.request(request_id)
     assert request is not None and request.state == "received"
-    again = store.claim("w2", lease=timedelta(minutes=5))
+    again = store.claim_next("w2", lease=timedelta(minutes=5))
     assert again is not None and again.attempts == 2
     clock.now += timedelta(minutes=6)
     assert store.requeue_expired(max_attempts=2) == [request_id]
@@ -82,7 +82,7 @@ def test_expired_lease_requeues_until_max_attempts(
 
 def test_renew_lease_keeps_a_claim_alive(store: PrReviewStore, clock: Clock) -> None:
     request_id, _ = slack(store)
-    store.claim("w1", lease=timedelta(minutes=5))
+    store.claim_next("w1", lease=timedelta(minutes=5))
     clock.now += timedelta(minutes=4)
     assert store.renew_lease(request_id, "w1", lease=timedelta(minutes=5))
     clock.now += timedelta(minutes=4)
@@ -112,9 +112,9 @@ def run_row(request_id: str) -> dict[str, object]:
 
 def test_finish_run_is_one_transaction(store: PrReviewStore, core: Core) -> None:
     request_id, _ = slack(store)
-    store.claim("w1", lease=timedelta(minutes=5))
+    store.claim_next("w1", lease=timedelta(minutes=5))
     with pytest.raises(Exception):  # noqa: B017 - an unserialisable effect payload
-        store.finish_run(
+        store.finish(
             request_id,
             request_state="posted",
             detail=None,
@@ -129,8 +129,8 @@ def test_finish_run_is_one_transaction(store: PrReviewStore, core: Core) -> None
 
 def test_finish_run_then_effects_lifecycle(store: PrReviewStore) -> None:
     request_id, _ = slack(store)
-    store.claim("w1", lease=timedelta(minutes=5))
-    run_id = store.finish_run(
+    store.claim_next("w1", lease=timedelta(minutes=5))
+    run_id = store.finish(
         request_id,
         request_state="posted",
         detail=None,

@@ -1309,7 +1309,7 @@ MIGRATIONS: list[Migration] = [
     ),
     # end 033 Task 1
     # 077 Task 1: the PR reviewer's requests, runs and outbox
-    # (sb/pr_review/store.py), ported from Harness migrations 0149, 0187
+    # (switchboard/pr_review/store.py), ported from Harness migrations 0149, 0187
     # (notify) and 0188 (scope); additive.
     (
         48,

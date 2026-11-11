@@ -113,7 +113,6 @@ class Effect:
 class PrReviewStore:
     def __init__(self, core: Core, *, clock: Clock = utc_now) -> None:
         self.core = core
-        self.database = core.conn
         self.clock = clock
 
     # -- requests ----------------------------------------------------------
@@ -182,14 +181,14 @@ class PrReviewStore:
         return request_id, True
 
     def request(self, request_id: str) -> ReviewRequest | None:
-        row = self.database.execute(
+        row = self.core.conn.execute(
             "SELECT * FROM pr_review_requests WHERE request_id = ?", (request_id,)
         ).fetchone()
         return None if row is None else ReviewRequest.from_row(row)
 
     def slack_message_seen(self, channel: str, ts: str) -> bool:
         return (
-            self.database.execute(
+            self.core.conn.execute(
                 "SELECT 1 FROM pr_review_requests WHERE source = 'slack' "
                 "AND slack_channel = ? AND slack_ts = ? LIMIT 1",
                 (channel, ts),
@@ -198,7 +197,7 @@ class PrReviewStore:
         )
 
     def latest_in_thread(self, channel: str, thread_ts: str) -> ReviewRequest | None:
-        row = self.database.execute(
+        row = self.core.conn.execute(
             "SELECT * FROM pr_review_requests WHERE source = 'slack' AND "
             "slack_channel = ? "
             "AND (thread_ts = ? OR slack_ts = ?) ORDER BY created_at DESC, rowid DESC "
@@ -336,7 +335,7 @@ class PrReviewStore:
     def superseded_by(self, request_id: str) -> list[ReviewRequest]:
         """The requests :meth:`claim_next` folded into ``request_id``."""
 
-        rows = self.database.execute(
+        rows = self.core.conn.execute(
             "SELECT * FROM pr_review_requests WHERE state = 'duplicate' AND "
             "detail = ? ORDER BY created_at, rowid",
             (f"{SUPERSEDED_PREFIX}{request_id}",),
@@ -377,7 +376,7 @@ class PrReviewStore:
         """The failed requests :meth:`retake_failed` pointed at
         ``request_id``."""
 
-        rows = self.database.execute(
+        rows = self.core.conn.execute(
             "SELECT * FROM pr_review_requests WHERE state = 'failed' AND "
             "detail LIKE ? ESCAPE '\\' ORDER BY created_at, rowid",
             (f"{RETAKEN_PREFIX}{request_id} · %".replace("_", "\\_"),),
@@ -390,7 +389,7 @@ class PrReviewStore:
         """The PR's latest posted review of a head other than ``head_sha``
         (the base an incremental re-review starts from), or ``None``."""
 
-        row = self.database.execute(
+        row = self.core.conn.execute(
             "SELECT run_id, head_sha, merge_base, prompts_hash, release_id, "
             "final_status, findings_json, coverage_json, github_review_url, "
             "started_at FROM pr_review_runs WHERE repo = ? AND pr_number = ? "
@@ -423,13 +422,13 @@ class PrReviewStore:
         sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
         return [
             dict(row)
-            for row in self.database.execute(sql, (*parameters, limit)).fetchall()
+            for row in self.core.conn.execute(sql, (*parameters, limit)).fetchall()
         ]
 
     def runs_for(self, request_id: str) -> list[dict[str, Any]]:
         return [
             dict(row)
-            for row in self.database.execute(
+            for row in self.core.conn.execute(
                 "SELECT * FROM pr_review_runs WHERE request_id = ? ORDER BY "
                 "started_at, rowid",
                 (request_id,),
@@ -450,7 +449,7 @@ class PrReviewStore:
         if release is not None:
             sql += " AND release_id = ?"
             parameters = (*parameters, release)
-        return self.database.execute(
+        return self.core.conn.execute(
             sql + " ORDER BY started_at DESC LIMIT 1", parameters
         ).fetchone()
 
@@ -524,7 +523,7 @@ class PrReviewStore:
             )
 
     def pending_effects(self, limit: int = 50) -> list[Effect]:
-        rows = self.database.execute(
+        rows = self.core.conn.execute(
             "SELECT effect_id, request_id, run_id, operation, attempts, request_json, "
             "updated_at FROM pr_review_effects WHERE state = 'pending' ORDER BY "
             "created_at, "
@@ -581,7 +580,7 @@ class PrReviewStore:
         release whose post permanently failed, newest first: posting it again
         answers a new request without reviewing again."""
 
-        row = self.database.execute(
+        row = self.core.conn.execute(
             "SELECT e.effect_id FROM pr_review_effects AS e JOIN pr_review_runs AS r "
             "ON r.run_id = e.run_id WHERE e.operation = 'github_review' AND "
             "e.state = 'failed' AND r.outcome = 'failed' AND r.github_review_id IS "
@@ -653,9 +652,3 @@ class PrReviewStore:
                 "= ?",
                 (error[:500], run_id),
             )
-
-    # The names the task interface lists, for the Harness methods above.
-    record_request = insert_request
-    claim = claim_next
-    finish_run = finish
-    requests = list_requests
