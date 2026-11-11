@@ -16,22 +16,52 @@ import urllib.request
 from pathlib import Path
 
 BUDGET_MS = 500.0
-_GET = re.compile(r'@router\.get\(\s*["\']([^"\']*)["\']')
-_PREFIX = re.compile(r'APIRouter\(\s*prefix\s*=\s*["\']([^"\']*)["\']')
+_GET = re.compile(r"@(\w+)\.get\(\s*[\"']([^\"']*)[\"']")
+_PREFIX = re.compile(
+    r"(\w+)\s*=\s*APIRouter\(\s*(?:[^)]*?)prefix\s*=\s*[\"']([^\"']*)[\"']"
+)
 
 
 def collect_paths(web_dir: Path) -> list[str]:
-    """GET paths without a path parameter, under /api, sorted and unique."""
+    """GET paths without a path parameter, under /api, sorted and unique.
+
+    Scans every .py file under web_dir (recursively) for `@<name>.get(...)`,
+    adding the prefix of `<name> = APIRouter(prefix=...)` from the same file.
+    """
     found: set[str] = set()
-    for src in sorted(web_dir.glob("*.py")):
+    for src in sorted(web_dir.rglob("*.py")):
         text = src.read_text(encoding="utf-8")
-        prefix_match = _PREFIX.search(text)
-        prefix = prefix_match.group(1) if prefix_match else ""
-        for path in _GET.findall(text):
+        prefixes = {name: pre for name, pre in _PREFIX.findall(text)}
+        for name, path in _GET.findall(text):
             if "{" in path:
                 continue
-            found.add("/api" + prefix + path)
+            found.add("/api" + prefixes.get(name, "") + path)
     return sorted(found)
+
+
+def openapi_paths(doc: dict) -> list[str]:
+    """GET paths without a path parameter from an OpenAPI document."""
+    return sorted(
+        k for k, v in doc.get("paths", {}).items() if "get" in v and "{" not in k
+    )
+
+
+def load_openapi(base: str, login: str, repo_file: Path | None) -> list[str] | None:
+    """The daemon's /openapi.json, else the repo file; None when neither works."""
+    req = urllib.request.Request(
+        base.rstrip("/") + "/openapi.json", headers={"Tailscale-User-Login": login}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return openapi_paths(json.loads(resp.read()))
+    except (OSError, ValueError):
+        pass
+    if repo_file is not None and repo_file.is_file():
+        try:
+            return openapi_paths(json.loads(repo_file.read_text(encoding="utf-8")))
+        except ValueError:
+            return None
+    return None
 
 
 def read_login(config: Path) -> str:
@@ -91,13 +121,23 @@ def main(argv: list[str] | None = None) -> int:
         default=Path.home() / "switchboard-config" / "switchboard.yaml",
     )
     ap.add_argument("--out", type=Path, default=Path.cwd())
+    ap.add_argument("--web-dir", type=Path, default=None)
     ap.add_argument(
-        "--web-dir", type=Path, default=here / "src" / "switchboard" / "web"
+        "--openapi",
+        type=Path,
+        default=None,
+        help="OpenAPI file used when the daemon does not serve /openapi.json",
     )
     args = ap.parse_args(argv)
 
-    paths = collect_paths(args.web_dir)
-    rows = run(args.base, paths, read_login(args.config))
+    login = read_login(args.config)
+    repo_openapi = args.openapi or (
+        here / "web-ui" / "openapi.json" if args.web_dir is None else None
+    )
+    paths = load_openapi(args.base, login, repo_openapi)
+    if not paths:
+        paths = collect_paths(args.web_dir or here / "src" / "switchboard" / "web")
+    rows = run(args.base, paths, login)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "speed-check.json").write_text(
         json.dumps({"budget_ms": BUDGET_MS, "reads": rows}, indent=2) + "\n",
@@ -111,6 +151,15 @@ def main(argv: list[str] | None = None) -> int:
         )
     slow = [r for r in rows if r["warm_ms"] >= BUDGET_MS]
     print(f"{len(rows)} reads, {len(slow)} at or over {BUDGET_MS:.0f} ms warm")
+    bad = [r for r in rows if r["status"] == 0 or r["status"] >= 500]
+    if bad or not any(200 <= r["status"] < 300 for r in rows):
+        for r in bad:
+            print(f"FAILED status {r['status']}: {r['path']}", file=sys.stderr)
+        print(
+            "daemon unreachable or erroring: the timings mean nothing",
+            file=sys.stderr,
+        )
+        return 2
     return 1 if slow else 0
 
 
