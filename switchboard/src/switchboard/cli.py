@@ -167,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         ("login", "log an account in and verify it (needs a terminal)"),
         ("disable", "stop using an account until `account enable`"),
         ("enable", "make an account usable again"),
+        ("review-token", "store (or --remove) the Claude token PR reviews use"),
     ):
         # M3c Task 6 fixes: each command's exit codes in its --help.
         p = account.add_parser(
@@ -175,6 +176,10 @@ def main(argv: list[str] | None = None) -> int:
             description=DESCRIPTIONS[name],
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
+        if name == "review-token":
+            p.add_argument(
+                "--remove", action="store_true", help="delete the stored token"
+            )
         if name == "enable":
             p.add_argument(
                 "--clear-cooldown",
