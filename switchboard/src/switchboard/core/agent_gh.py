@@ -18,25 +18,37 @@ Never anyone's: `git push`, `gh pr create|ready|merge` and token reads.
 Core publishes (runtimes/policy.CORE_PUBLISHES).
 
 The 036 seam: `access_for` decides who gets gh and `GhCredential` which
-credential they get. Today it is `ConfigDirCredential` (GH_CONFIG_DIR and
-an allowRead of that dir); follow-up 036 swaps in a per-task installation
-token, and no runtime code changes.
+credential they get. Without `github_app` it is `ConfigDirCredential`
+(GH_CONFIG_DIR and an allowRead of that dir); with it (036) it is
+`AppTokenCredential`, a GitHub App installation token Core mints per task,
+for the task's repo only, at most an hour, never the daemon's login (spec
+2026-11-11-036). A failed mint gives no gh, never a fallback.
 
-Accepted risk until 036: a sandboxed agent can read the daemon's gh login
-file (gh_config_dir is in its allowRead). The token-read deny, the blanked
-token names and the redaction of runtime events keep the token out of
-transcripts and logs; a prompt-injected shell could still read it.
+Accepted risk without `github_app`: a sandboxed agent can read the daemon's
+gh login file (gh_config_dir is in its allowRead). The token-read deny, the
+blanked token names and the redaction of runtime events keep the token out
+of transcripts and logs; a prompt-injected shell could still read it.
 """
 
 import asyncio
 import json
+import logging
 import re
 import sqlite3
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from switchboard.config import Config, repo_full_access
+
+if TYPE_CHECKING:
+    import httpx
+
+    from switchboard.config import GitHubAppSettings
+
+log = logging.getLogger(__name__)
 
 Level = Literal["read", "act"]
 # The names that would override the pinned config dir (core/github.TOKEN_ENVS,
@@ -84,8 +96,8 @@ class GhCredential(Protocol):
 @dataclass(frozen=True)
 class ConfigDirCredential:
     """The daemon's own gh login: GH_CONFIG_DIR, read through the Claude
-    sandbox's allowRead. 036 replaces this with a per-task installation
-    token; nothing else changes."""
+    sandbox's allowRead. With `github_app` set, 036's AppTokenCredential
+    replaces it; nothing else changes."""
 
     gh_dir: Path
 
@@ -105,6 +117,212 @@ class ConfigDirCredential:
 
     def describe(self) -> str:
         return LOGIN_SOURCE
+
+
+# --- 036: the GitHub App's per-task installation token ------------------------
+
+APP_SOURCE = "github_app"
+GITHUB_API = "https://api.github.com"
+MINT_TIMEOUT = 8.0
+REFRESH_MARGIN = 600.0  # a cached token with less left is minted again
+FAIL_BACKOFF = 60.0  # a failed mint is not asked again for this long
+# What each level's token may do. Never `contents: write`: Core publishes
+# (runtimes/policy.CORE_PUBLISHES).
+_READ_PERMS = {
+    "contents": "read", "pull_requests": "read", "issues": "read",
+    "actions": "read", "checks": "read", "metadata": "read",
+}  # fmt: skip
+APP_PERMISSIONS: dict[str, dict[str, str]] = {
+    "read": _READ_PERMS,
+    "act": {**_READ_PERMS, "pull_requests": "write", "issues": "write",
+            "actions": "write"},
+}  # fmt: skip
+_RANK = {"read": 1, "write": 2}
+# Tests swap in an httpx.MockTransport; None is the network.
+TRANSPORT: "httpx.BaseTransport | None" = None
+_clock = time.time
+
+
+@dataclass(frozen=True)
+class AppTokenCredential:
+    """A GitHub App installation token for one task's repo (036): GH_TOKEN,
+    no gh dir and so no allowRead. The token never reaches a file or repr."""
+
+    token: str = field(repr=False)
+    repo_slug: str
+    expires_at: float
+
+    def env(self) -> dict[str, str]:
+        return {
+            **dict.fromkeys(TOKEN_ENVS, ""),
+            "GH_TOKEN": self.token,
+            "GH_PROMPT_DISABLED": "1",
+            "GH_NO_UPDATE_NOTIFIER": "1",
+        }
+
+    def allow_read(self) -> tuple[Path, ...]:
+        return ()
+
+    def describe(self) -> str:
+        return APP_SOURCE
+
+
+class MintError(Exception):
+    """A mint that gave no usable token; the message is safe to log (a
+    status or an exception class, never a body)."""
+
+
+def app_jwt(app: "GitHubAppSettings", now: float | None = None) -> str:
+    """The App's RS256 JWT (9 minutes; iat 60 s back for clock drift).
+    OSError: the key cannot be read; ValueError: it cannot sign."""
+    import jwt
+
+    now = _clock() if now is None else now
+    key = app.private_key_path.read_bytes()
+    claims = {"iat": int(now) - 60, "exp": int(now) + 540, "iss": str(app.app_id)}
+    try:
+        return jwt.encode(claims, key, algorithm="RS256")
+    except jwt.PyJWTError as e:
+        raise ValueError(type(e).__name__) from e
+
+
+def _wider(got: Any, asked: dict[str, str]) -> bool:
+    if not isinstance(got, dict):
+        return True
+    return any(
+        k not in asked or _RANK.get(str(v), 9) > _RANK[asked[k]] for k, v in got.items()
+    )
+
+
+def _expiry(text: Any) -> float:
+    if not isinstance(text, str):
+        raise MintError("no expires_at")
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError as e:
+        raise MintError("a malformed expires_at") from e
+
+
+class AppTokens:
+    """Core's minter and per-task cache for one App installation. Keyed on
+    (task id, level, repo slug); a token is reused while more than
+    REFRESH_MARGIN of it is left; a failed key is not asked again for
+    FAIL_BACKOFF. Synchronous, as `access_for` is (spec D4)."""
+
+    def __init__(self, app: "GitHubAppSettings") -> None:
+        self.app = app
+        self._tokens: dict[tuple[str, str, str], AppTokenCredential] = {}
+        self._failed: dict[tuple[str, str, str], float] = {}
+
+    def credential(
+        self, task_id: str, level: Level, repo_slug: str
+    ) -> AppTokenCredential | None:
+        now = _clock()
+        key = (task_id, level, repo_slug.casefold())
+        got = self._tokens.get(key)
+        if got is not None and got.expires_at - now > REFRESH_MARGIN:
+            return got
+        if now - self._failed.get(key, float("-inf")) < FAIL_BACKOFF:
+            return None
+        # drop what has expired, so the cache never outgrows the live tasks
+        for k in [k for k, c in self._tokens.items() if c.expires_at <= now]:
+            del self._tokens[k]
+        try:
+            cred = self._mint(level, repo_slug, now)
+        except MintError as e:
+            self._tokens.pop(key, None)
+            self._failed[key] = now
+            log.warning(
+                "github app token for %s (%s) on %s: %s; the run gets no gh",
+                task_id, level, repo_slug, e,
+            )  # fmt: skip
+            return None
+        self._failed.pop(key, None)
+        self._tokens[key] = cred
+        return cred
+
+    def _mint(self, level: Level, repo_slug: str, now: float) -> AppTokenCredential:
+        import httpx
+
+        asked = APP_PERMISSIONS[level]
+        name = repo_slug.split("/", 1)[-1]
+        try:
+            bearer = app_jwt(self.app, now)
+        except (OSError, ValueError, TypeError) as e:
+            raise MintError(f"the private key cannot sign ({type(e).__name__})") from e
+        url = f"{GITHUB_API}/app/installations/{self.app.installation_id}/access_tokens"
+        try:
+            with httpx.Client(transport=TRANSPORT, timeout=MINT_TIMEOUT) as client:
+                res = client.post(
+                    url,
+                    headers={
+                        "Authorization": f"Bearer {bearer}",
+                        "Accept": "application/vnd.github+json",
+                        "X-GitHub-Api-Version": "2022-11-28",
+                    },
+                    json={"repositories": [name], "permissions": asked},
+                )
+        except httpx.HTTPError as e:
+            raise MintError(type(e).__name__) from e
+        if res.status_code != 201:
+            raise MintError(f"HTTP {res.status_code}")
+        try:
+            data = res.json()
+        except ValueError as e:
+            raise MintError("an answer that is not JSON") from e
+        token = data.get("token") if isinstance(data, dict) else None
+        if not isinstance(token, str) or not token.startswith("ghs_"):
+            raise MintError("no installation token in the answer")
+        repos = data.get("repositories")
+        repos = repos if isinstance(repos, list) else []
+        names = [
+            str(r.get("full_name", "")).casefold() for r in repos if isinstance(r, dict)
+        ]
+        if names != [repo_slug.casefold()]:
+            raise MintError("a token for other repositories than the task's")
+        if _wider(data.get("permissions"), asked):
+            raise MintError("a token with wider permissions than asked")
+        expires = _expiry(data.get("expires_at"))
+        if expires <= now:
+            raise MintError("an expired token")
+        return AppTokenCredential(token, repo_slug, expires)
+
+
+_MINTERS: dict[tuple[int, int, str], AppTokens] = {}
+
+
+def app_tokens(app: "GitHubAppSettings") -> AppTokens:
+    """The process's minter for `app` (one per App, installation and key)."""
+    key = (app.app_id, app.installation_id, str(app.private_key_path))
+    if key not in _MINTERS:
+        _MINTERS[key] = AppTokens(app)
+    return _MINTERS[key]
+
+
+def app_key_problem(app: "GitHubAppSettings") -> str | None:
+    """Doctor's offline check of the key: None when it signs and only its
+    owner can read it; else what is wrong, with its fix."""
+    path = app.private_key_path
+    try:
+        app_jwt(app)
+    except (OSError, ValueError, TypeError):
+        return (
+            f"github_app private key at {path} cannot sign: agents get no gh; "
+            "fix: save the App's private key (.pem) at that path"
+        )
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        mode = 0
+    if mode & 0o077:
+        return (
+            f"github_app private key at {path} is readable by others;"
+            f" fix: chmod 600 {path}"
+        )
+    return None
+
+
+# end 036
 
 
 def _resolved(path: Path) -> Path:
@@ -142,6 +360,7 @@ class GhAccess:
             if pr is None
             else {"slug": pr.slug, "number": pr.number, "head_ref": pr.head_ref},
             "gh_dir": str(self.secret_paths[0]) if self.secret_paths else "",
+            "secret_paths": [str(p) for p in self.secret_paths],  # 036
         }
 
     @classmethod
@@ -157,7 +376,10 @@ class GhAccess:
             if not isinstance(pr, dict)
             else OwnPr(str(pr["slug"]), int(pr["number"]), pr.get("head_ref")),
             credential=cred,
-            secret_paths=cred.allow_read(),
+            # 036: the gh dir and the App's key, when the context has them
+            secret_paths=tuple(Path(str(p)) for p in data["secret_paths"])
+            if isinstance(data.get("secret_paths"), list)
+            else cred.allow_read(),
         )
 
 
@@ -221,9 +443,12 @@ def access_for(
 ) -> GhAccess | None:
     """The run's gh, or None: gh_config_dir unset, a server, a repo that is
     not full access, a Pair run (a composed build agent is one), a repo
-    without `github`, or C0's Codex fallback. `act` for a build-capability
-    run that is not a helper, else `read`. The own PR is read now (every
-    run open), never cached."""
+    without `github`, C0's Codex fallback, or (036, `github_app` set) a
+    mint that failed. `act` for a build-capability run that is not a
+    helper, else `read`. The own PR is read now (every run open), never
+    cached. With `github_app` the credential is the task's App token, the
+    task's repo the only registered one (the token reads nothing else) and
+    the key a secret path besides the gh dir."""
     if not _eligible(config, task.repo, pair_role, compose_ceiling):
         return None
     if codex_fallback(
@@ -235,15 +460,26 @@ def access_for(
     level = _level(capability, helper, compose_ceiling)
     gh_dir = config.settings.gh_config_dir
     assert gh_dir is not None
-    cred = ConfigDirCredential(gh_dir)
+    login = ConfigDirCredential(gh_dir)
     registered = tuple(dict.fromkeys(str(r.github) for r in config.repos if r.github))
+    cred: GhCredential = login
+    secrets = login.allow_read()
+    # 036 Task 1: the task's App token, never the daemon's login
+    if (app := config.settings.github_app) is not None:
+        token = app_tokens(app).credential(task.id, level, str(repo.github))
+        if token is None:
+            return None
+        cred, registered = token, (str(repo.github),)
+        key = app.private_key_path
+        secrets = tuple(dict.fromkeys((*secrets, key, _resolved(key))))
+    # end 036 Task 1
     return GhAccess(
         level=level,
         repo_slug=str(repo.github),
         registered_slugs=registered,
         own_pr=own_pr(core, task, str(repo.github)) if level == "act" else None,
         credential=cred,
-        secret_paths=cred.allow_read(),
+        secret_paths=secrets,
     )
 
 

@@ -338,7 +338,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
 | [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | code shipped (#165); live checks pending the operator | M | Pair build |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
-| [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
+| [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | token built, PR pending (spec 2026-11-11-036); Pair on servers is 036b | L | Pair |
 | [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | idea | S | Pair |
 | [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | shipped (#176) | S | Pair |
 | [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | shipped (#176 stack) | S | 041 (shipped) |
@@ -681,7 +681,7 @@ Brainstorm after Pair lands.
 
 ### 036 — Pay down the laptop accepted risks: a per-task scoped GitHub token, Pair on servers
 
-**Status:** idea. **Effort:** L.
+**Status:** token built, PR pending: [036's spec](../specs/2026-11-11-036-scoped-github-token-design.md) and [plan](../plans/2026-11-11-036-scoped-github-token.md). With `github_app` set, agents' gh uses a per-task App installation token (`agent_gh.AppTokenCredential`) and doctor drops the gh-login-file risk. Pair on servers, refreshing a token mid-session, revoking it and the reviewer's App identity are follow-up 036b (spec, Not here). **Effort:** L.
 
 **Problem.** The laptop now carries several accepted risks:
 - YOLO everywhere;

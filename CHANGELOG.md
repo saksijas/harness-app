@@ -8,6 +8,15 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **036 a per-task GitHub App token for agents** (off by default, `github_app` in
+  `switchboard.yaml`: `app_id`, `installation_id`, `private_key_path`). With it, Core mints each
+  task's own installation token for the task's repo only (`read` or `act` permissions, never
+  `contents: write`, at most an hour, cached and minted again 10 minutes before expiry). Agents'
+  gh signs in with that token (`GH_TOKEN`), no longer with the daemon's login. The gh dir stays in
+  the sandbox's denyRead, and the key joins it. A failed or wrong mint gives the run no gh, never
+  a fallback. Doctor's `agents gh` names the App and drops the "gh login file" accepted risk, and
+  warns about a key that cannot sign or that others can read. Reads of other registered repos
+  need the daemon's login, so they are off with the App. Pair on servers stays refused (036b).
 - **037 cost on the board.** Each board card ends its meta line with what its task and its
   helper children have cost so far (`cost_usd` on `GET /api/board`), only when it is priced:
   a cost with no price is never shown as $0.

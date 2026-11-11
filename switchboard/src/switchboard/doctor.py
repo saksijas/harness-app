@@ -1163,7 +1163,12 @@ LAPTOP_CODEX_GH_RISK = (
     "no read-deny list; in server mode the gh dir is 0700, owned by the "
     "daemon user"
 )
-# agents gh: the accepted risk of core/agent_gh (until follow-up 036)
+# 036 Task 1
+LAPTOP_CODEX_APP_KEY_RISK = (
+    "that includes the GitHub App's private key {key}: Codex has no read-deny list"
+)
+# end 036 Task 1
+# agents gh: the accepted risk of core/agent_gh without `github_app` (036)
 AGENTS_GH_RISK = (
     "accepted risk: agents' sandboxes can read the daemon's gh login file "
     "(until 036, a per-task token)"
@@ -1323,6 +1328,21 @@ def agents_gh_checks(
                 warn=True,
             )
         ]  # fmt: skip
+    # 036 Task 1: a per-task App token, and the gh login file is no risk
+    if (app := s.github_app) is not None:
+        if (problem := agent_gh.app_key_problem(app)) is not None:
+            return [Check(name, True, problem, warn=True)]
+        detail = (
+            f"agents use a per-task GitHub App token (app {app.app_id}, "
+            f"installation {app.installation_id}; the task's repo only, at most "
+            f"1 h) on full-access repos: {', '.join(aliases)}; everyone reads, "
+            "builders act on their own PR; Core checks writes and publishes as "
+            f"{login} (gh_config_dir {cfg})"
+        )
+        if not agent_gh.CODEX_HOOKS_PROVEN and _has_codex(config):
+            detail += f"; codex full-access builders: no gh ({agent_gh.CODEX_FALLBACK})"
+        return [Check(name, True, detail)]
+    # end 036 Task 1
     detail = (
         f"agents use gh as {login} (gh_config_dir {cfg}) on full-access repos: "
         f"{', '.join(aliases)}; everyone reads, builders act on their own PR; "
@@ -3802,6 +3822,12 @@ def run_checks(
         risk = LAPTOP_CODEX_RISK
         if s.gh_config_dir is not None:
             risk += "; " + LAPTOP_CODEX_GH_RISK.format(gh_dir=s.gh_config_dir)
+        # 036 Task 1
+        if s.github_app is not None:
+            risk += "; " + LAPTOP_CODEX_APP_KEY_RISK.format(
+                key=s.github_app.private_key_path
+            )
+        # end 036 Task 1
         # M4L Task 9
         if s.linear_config_dir is not None:
             risk += "; " + LAPTOP_CODEX_LINEAR_RISK.format(

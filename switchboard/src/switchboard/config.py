@@ -1482,6 +1482,28 @@ class CrewSettings(BaseModel):
 # end 052 Task 1
 
 
+# 036 Task 1: a GitHub App whose per-task installation tokens agents' gh
+# signs in with (core/agent_gh.AppTokenCredential), never the daemon's login.
+# Absent: agents use gh_config_dir, as before.
+class GitHubAppSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    app_id: int = Field(gt=0)
+    installation_id: int = Field(gt=0)
+    # 0600, the daemon user's; in Config.sandbox_deny_read
+    private_key_path: Path
+
+    @field_validator("private_key_path")
+    @classmethod
+    def _key_is_absolute(cls, value: Path) -> Path:
+        if not value.is_absolute():
+            raise ValueError("github_app.private_key_path must be an absolute path")
+        return value
+
+
+# end 036 Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1690,6 +1712,9 @@ class Settings(BaseModel):
         return value
 
     # end M3c Task 8
+
+    # 036 Task 1: agents' gh credential (None: the daemon's gh_config_dir)
+    github_app: GitHubAppSettings | None = None
 
     # M4L Task 1: Linear intake. linear_config_dir is the daemon user's Linear
     # dir (0700, daemon-owned, e.g. /srv/switchboard/linear) holding the key
@@ -1978,8 +2003,8 @@ class Config(BaseModel):
     def _compose_not_on_server(self) -> Self:
         if self.settings.worker_user and self.settings.compose.enabled:
             raise ValueError(
-                "compose.enabled: true is refused in server mode until per-task "
-                "scoped tokens exist (roadmap 036)"
+                "compose.enabled: true is refused in server mode until the Pair "
+                "author signs in with a scoped token (roadmap 036b)"
             )
         return self
 
@@ -2014,6 +2039,10 @@ class Config(BaseModel):
         paths = [a.config_dir for a in self.accounts]
         if self.settings.gh_config_dir is not None:
             paths.append(self.settings.gh_config_dir)
+        # 036 Task 1: the GitHub App's private key, the gh dir's twin
+        if self.settings.github_app is not None:
+            paths.append(self.settings.github_app.private_key_path)
+        # end 036 Task 1
         # M4L Task 1: the Linear key's dir, the gh dir's twin.
         if self.settings.linear_config_dir is not None:
             paths.append(self.settings.linear_config_dir)

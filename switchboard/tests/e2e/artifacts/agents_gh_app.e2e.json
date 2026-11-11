@@ -1,0 +1,125 @@
+[
+  {
+    "builder": [
+      "act",
+      null
+    ],
+    "builder_env": {
+      "GH_TOKEN is the minted token": true,
+      "GITHUB_TOKEN blank": true,
+      "allowRead has the gh dir": false,
+      "denyRead has the gh dir": false,
+      "denyRead has the key": false,
+      "no GH_CONFIG_DIR": true,
+      "not the operator's GH_TOKEN": true,
+      "sandboxed": false
+    },
+    "events": [
+      {
+        "level": "act",
+        "login_source": "github_app",
+        "own_pr": null
+      }
+    ],
+    "planner": [
+      "read",
+      null
+    ],
+    "planner_env": {
+      "GH_TOKEN is the minted token": true,
+      "GITHUB_TOKEN blank": true,
+      "allowRead has the gh dir": false,
+      "denyRead has the gh dir": true,
+      "denyRead has the key": true,
+      "no GH_CONFIG_DIR": true,
+      "not the operator's GH_TOKEN": true,
+      "sandboxed": true
+    },
+    "registered": [
+      "octo/app"
+    ],
+    "step": "1 the planner reads and the builder acts on minted tokens; no gh dir"
+  },
+  {
+    "bodies": [
+      {
+        "permissions": {
+          "actions": "read",
+          "checks": "read",
+          "contents": "read",
+          "issues": "read",
+          "metadata": "read",
+          "pull_requests": "read"
+        },
+        "repositories": [
+          "app"
+        ]
+      },
+      {
+        "permissions": {
+          "actions": "write",
+          "checks": "read",
+          "contents": "read",
+          "issues": "write",
+          "metadata": "read",
+          "pull_requests": "write"
+        },
+        "repositories": [
+          "app"
+        ]
+      }
+    ],
+    "step": "2 the mint asks for one repo and the level's permissions"
+  },
+  {
+    "reminted": true,
+    "reused": true,
+    "step": "4 a token is reused per task, and minted again near expiry"
+  },
+  {
+    "failed": {
+      "500": {
+        "asked again": false,
+        "gh": null
+      },
+      "expired": {
+        "asked again": false,
+        "gh": null
+      },
+      "wider": {
+        "asked again": false,
+        "gh": null
+      },
+      "wrong repo": {
+        "asked again": false,
+        "gh": null
+      }
+    },
+    "step": "5 a failed or wrong mint: no gh, and not asked again at once"
+  },
+  {
+    "guarded": true,
+    "step": "7 the key is in denyRead and the guard refuses naming it"
+  },
+  {
+    "lines": {
+      "bad key": [
+        "WARN",
+        "github_app private key at <tmp>/bad.pem cannot sign: agents get no gh; fix: save the App's private key (.pem) at that path"
+      ],
+      "loose key": [
+        "WARN",
+        "github_app private key at <tmp>/app.pem is readable by others; fix: chmod 600 <tmp>/app.pem"
+      ],
+      "missing key": [
+        "WARN",
+        "github_app private key at <tmp>/nope.pem cannot sign: agents get no gh; fix: save the App's private key (.pem) at that path"
+      ],
+      "ok": [
+        "ok",
+        "agents use a per-task GitHub App token (app 4242, installation 777; the task's repo only, at most 1 h) on full-access repos: app; everyone reads, builders act on their own PR; Core checks writes and publishes as sb-bot (gh_config_dir <tmp>/gh)"
+      ]
+    },
+    "step": "8 doctor"
+  }
+]
