@@ -1,30 +1,15 @@
 // @vitest-environment node
-// 083 C1: the split lost no rule. The snapshot is today's styles.css (taken at
-// the split), compared on normalized text; tokens.css is the only file with a hex color.
+// 083 C1 guards. The one-time proof that the split lost no rule (every top-level rule of the
+// old styles.css found in the new files) lives in commit b09701ef, which still holds
+// split.snapshot.txt and the equality test; they were removed so later edits do not trip them.
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { allCss, importedFiles } from "./readCss";
+import { importedFiles } from "./readCss";
 
 const dir = new URL("./", import.meta.url);
 const norm = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
 
 describe("styles split (083 C1)", () => {
-  it("keeps every rule of the old styles.css", () => {
-    const old = readFileSync(new URL("split.snapshot.txt", dir), "utf8");
-    // Split into top-level chunks on closing braces at depth 0 and compare as sets with counts.
-    const chunks = (css: string) => {
-      const out: string[] = [];
-      let depth = 0, start = 0;
-      const t = norm(css);
-      for (let i = 0; i < t.length; i++) {
-        if (t[i] === "{") depth++;
-        else if (t[i] === "}" && --depth === 0) { out.push(t.slice(start, i + 1).trim()); start = i + 1; }
-      }
-      return out.sort();
-    };
-    expect(chunks(allCss())).toEqual(chunks(old));
-  });
-
   it("imports every file under styles/ exactly once", () => {
     const files = importedFiles();
     const onDisk = [
@@ -41,5 +26,10 @@ describe("styles split (083 C1)", () => {
       const hex = /#[0-9a-fA-F]{3,8}\b/.test(css.replace(/url\([^)]*\)/g, ""));
       expect(hex, f).toBe(f === "tokens.css");
     }
+  });
+
+  it("declares the layer order, first", () => {
+    const index = norm(readFileSync(new URL("index.css", dir), "utf8"));
+    expect(index.startsWith("@layer reset, tokens, base, primitives, patterns, features, utilities;")).toBe(true);
   });
 });
