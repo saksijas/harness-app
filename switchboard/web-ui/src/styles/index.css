@@ -8,6 +8,7 @@
                       action-card-chatpage, chat, chat-rows, attachments, workspace, jam
      T7 Settings, Integrations, Issues
                       areas/settings, integrations, issues, action-card-presets, polish-settings
+     T3 primitives    primitives/* (tile, stat-card, board, badge, button, row, stepper, stale-banner, gallery)
      shared           tokens, reset, base, areas/cards, controls, status, feedback, fleet,
                       task-card, action-card-frame, action-card-templates, polish-palette,
                       polish-wave, polish-toast
@@ -19,6 +20,17 @@
 @import "./tokens.css" layer(tokens);
 @import "./reset.css" layer(reset);
 @import "./base.css" layer(base);
+/* 083 T3: the shared components */
+@import "./primitives/tile.css" layer(primitives);
+@import "./primitives/stat-card.css" layer(primitives);
+@import "./primitives/board.css" layer(primitives);
+@import "./primitives/badge.css" layer(primitives);
+@import "./primitives/button.css" layer(primitives);
+@import "./primitives/row.css" layer(primitives);
+@import "./primitives/stepper.css" layer(primitives);
+@import "./primitives/stale-banner.css" layer(primitives);
+@import "./primitives/gallery.css" layer(primitives);
+/* end 083 T3 */
 @import "./areas/cards.css" layer(features);
 @import "./areas/chat.css" layer(features);
 @import "./areas/controls.css" layer(features);

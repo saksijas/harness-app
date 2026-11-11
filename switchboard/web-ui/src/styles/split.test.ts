@@ -15,6 +15,7 @@ describe("styles split (083 C1)", () => {
     const onDisk = [
       "tokens.css", "reset.css", "base.css",
       ...readdirSync(new URL("areas/", dir)).map((f) => `areas/${f}`),
+      ...readdirSync(new URL("primitives/", dir)).map((f) => `primitives/${f}`), // 083 T3
     ];
     expect([...files].sort()).toEqual(onDisk.sort());
     expect(new Set(files).size).toBe(files.length);

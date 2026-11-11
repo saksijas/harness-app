@@ -1,0 +1,24 @@
+/* 083 T3: Badge. Icon plus words on the tone's tint; text stays --text. */
+.ui-badge {
+  --tone-tint: var(--surface-2);
+  --tone-edge: var(--border);
+  --tone-ink: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 0 var(--s2);
+  border: 1px solid var(--tone-edge);
+  border-radius: var(--r-pill);
+  background: var(--tone-tint);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.ui-badge-icon { display: inline-flex; color: var(--tone-ink); }
+.ui-badge[data-tone="working"] { --tone-tint: var(--working-surface); --tone-edge: var(--working-edge); --tone-ink: var(--working); }
+.ui-badge[data-tone="attention"] { --tone-tint: var(--attention-surface); --tone-edge: var(--attention-edge); --tone-ink: var(--attention); }
+.ui-badge[data-tone="success"] { --tone-tint: var(--success-surface); --tone-edge: var(--success-edge); --tone-ink: var(--success); }
+.ui-badge[data-tone="danger"] { --tone-tint: var(--danger-surface); --tone-edge: var(--danger-edge); --tone-ink: var(--danger); }
+.ui-badge[data-tone="info"] { --tone-tint: var(--info-surface); --tone-edge: var(--info-edge); --tone-ink: var(--info); }
