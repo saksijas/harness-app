@@ -1022,3 +1022,31 @@ async def test_running_connected_and_the_status_file(world, tmp_path) -> None:
     assert w.service.running is False
     status = json.loads((w.service.root / service_module.STATUS_FILE).read_text())
     assert status["running"] is False
+
+
+# -- 077 F16: an unexpected error fails one effect's attempt, not the pass -------
+
+
+async def test_a_type_error_on_one_effect_does_not_block_the_next(world) -> None:
+    w = world()
+    store = w.service.store
+    rid, _ = store.insert_request(
+        source="slack", requester=USER, repo=REPO, pr_number=7,
+        slack_channel=CHANNEL, slack_ts="1.1", state="posted",
+    )  # fmt: skip
+    store.enqueue(rid, "a", "github_review", {"repo": REPO, "pr": None})  # TypeError
+    store.enqueue(
+        rid, "b", "slack_reply", {"channel": CHANNEL, "thread_ts": "1.1", "text": "hi"}
+    )
+    assert await w.service.drain_effects() == 1
+    assert w.slack.texts("1.1") == ["hi"]
+    rows = dict(
+        core_rows
+        for core_rows in store.core.conn.execute(
+            "SELECT operation, attempts FROM pr_review_effects WHERE request_id = ?",
+            (rid,),
+        ).fetchall()
+    )
+    assert rows == {"github_review": 1, "slack_reply": 1}
+    (effect,) = store.pending_effects()  # one attempt spent, retried later
+    assert effect.operation == "github_review"

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol
@@ -46,6 +47,8 @@ POST_BACKOFF_SECONDS: Final = {2: 60, 3: 300, 4: 600}
 VERDICT_EVENTS: Final = {"merge-ready": "APPROVE", "needs-changes": "REQUEST_CHANGES"}
 #: What the Slack reply adds for a review that is more than a comment.
 _EVENT_NOTES: Final = {"APPROVE": "approved", "REQUEST_CHANGES": "changes requested"}
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def review_event(cfg: PrReviewConfig, final_status: str | None) -> str:
@@ -658,6 +661,24 @@ async def drain_effects(
                 error
             )
             store.fail_effect(effect.effect_id, str(error), permanent=permanent)
+            if permanent and effect.operation == "github_review":
+                _post_failed(store, effect, error)
+            continue
+        except Exception as error:
+            # 077 F16: anything else (a bad payload, a bug) is one failed
+            # attempt of this effect; the pass goes on with the others. A
+            # retried post replays a review already on GitHub (its marker).
+            _LOGGER.warning(
+                "pr-review effect %s failed: %s",
+                effect.effect_id,
+                type(error).__name__,
+            )
+            permanent = effect.attempts + 1 >= MAX_EFFECT_ATTEMPTS
+            store.fail_effect(
+                effect.effect_id,
+                f"internal error: {type(error).__name__}: {str(error)[:200]}",
+                permanent=permanent,
+            )
             if permanent and effect.operation == "github_review":
                 _post_failed(store, effect, error)
             continue
