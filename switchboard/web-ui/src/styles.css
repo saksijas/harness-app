@@ -3965,3 +3965,7 @@ main { overflow-wrap: anywhere; }
 .plan-task {
   overflow-wrap: anywhere;
 }
+
+/* 075d: a button whose action is running (ActionButton, useAction) */
+button[data-pending] { opacity: 0.65; cursor: progress; }
+.action-error { display: block; margin-top: 0.25rem; font-size: var(--fs-sm); color: var(--danger); }
