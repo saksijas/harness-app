@@ -18,6 +18,12 @@ The ways it can fail, one step each:
    untracked test runs the suite and records nothing.
 5. `narrowed`: a filtered run (`-- -k x`) counts as evidence or reuses it.
    It runs and records nothing.
+5b. `addopts`: an inherited PYTEST_ADDOPTS (`-k one`) narrows the run
+   unseen, and the partial pass reuses or records evidence. It runs and
+   records nothing.
+5c. `changed-mid-run`: the tree changes while the suite runs (a test writes
+   an untracked file), and the pass is recorded for the tree it started on.
+   It records nothing.
 6. `red` / `red-again`: a failure is recorded as evidence. A committed red
    test fails twice; the second run is not skipped.
 7. `waits-then-reuses`: two full suites run at once on one repository, or a
@@ -120,6 +126,30 @@ def test_one_permit_and_one_pass_per_tree(tmp_path: Path, monkeypatch) -> None:
     lines = step("narrowed", "--", "-k", "one")
     assert any(x.startswith(ran) and x.endswith("-k one") for x in lines), lines
     assert "full: no evidence recorded: pytest arguments narrow the run" in lines
+
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k one")
+    lines = step("addopts")
+    assert steps["addopts"]["exit"] == 0, lines
+    assert any(x.startswith(ran) for x in lines), lines
+    assert "full: no evidence recorded: PYTEST_ADDOPTS may narrow the run" in lines
+    monkeypatch.delenv("PYTEST_ADDOPTS")
+
+    stray = tree / "stray.txt"
+    commit(
+        tree,
+        "tests/test_stray.py",
+        "from pathlib import Path\n\n\ndef test_stray():\n"
+        "    (Path(__file__).parents[2] / 'stray.txt').write_text('x')\n",
+    )
+    lines = step("changed-mid-run")
+    assert steps["changed-mid-run"]["exit"] == 0, lines
+    assert any(x.startswith(ran) for x in lines), lines
+    assert "full: no evidence recorded: the tree changed during the run" in lines
+    stray.unlink()
+    lines = step("changed-mid-run-again")
+    assert any(x.startswith(ran) for x in lines), lines
+    stray.unlink()
+    (tree / SB / "tests" / "test_stray.py").unlink()
 
     commit(tree, "tests/test_red.py", "def test_red():\n    assert 0\n")
     for name in ("red", "red-again"):

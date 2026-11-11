@@ -907,8 +907,12 @@ def full(
 ) -> int:
     """The whole suite under the repository's permit. A clean tree that
     passed before is not run again (unless `rerun`, or durations are wanted);
-    a pass of a clean tree with no narrowing pytest arguments is recorded."""
-    reuse = not (rerun or record or extra)
+    a pass of a clean tree with no narrowing pytest arguments is recorded,
+    if the tree is still the same once the run ends."""
+    # PYTEST_ADDOPTS reaches pytest through the step env and can narrow the
+    # run (`-k`, paths, `-x`) as `extra` does.
+    narrowed = bool(extra) or bool(os.environ.get("PYTEST_ADDOPTS", "").strip())
+    reuse = not (rerun or record or narrowed)
     if reuse and _reused(root, clean_state(root)):
         return 0
     with full_permit(root):
@@ -920,8 +924,12 @@ def full(
         if rc == 0:
             if extra:
                 _say("full: no evidence recorded: pytest arguments narrow the run")
+            elif narrowed:
+                _say("full: no evidence recorded: PYTEST_ADDOPTS may narrow the run")
             elif state is None:
                 _say("full: no evidence recorded: the tree has uncommitted changes")
+            elif clean_state(root) != state:
+                _say("full: no evidence recorded: the tree changed during the run")
             else:
                 record_evidence(root, state, secs)
                 _say(f"full: evidence recorded for {state.commit[:12]}")

@@ -2319,11 +2319,12 @@ config and the real uv cache. The longest files start first
 `sb-test/full.lock`, shared by every worktree), so two full suites never run at once on
 one checkout's repository: a second one prints `full: waiting for the full-suite permit
 (held by pid N in PATH since T)` and starts when the first ends. A pass on a clean tree
-(nothing uncommitted, no pytest arguments) is recorded by tree SHA in
+(nothing uncommitted, no pytest arguments, no `PYTEST_ADDOPTS`, the same tree when the
+run ends as when it started) is recorded by tree SHA in
 `sb-test/full-evidence.json`; a later `full` on the same tree, from any worktree,
 prints `full: already passed at COMMIT` and runs nothing (`--rerun` runs it anyway,
-and `--record-durations` always runs). A failure, a dirty tree or a narrowed run
-records nothing.
+and `--record-durations` or a set `PYTEST_ADDOPTS` always runs). A failure, a dirty
+tree, a tree that changed during the run or a narrowed run records nothing.
 <!-- end 016 salvage -->
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and

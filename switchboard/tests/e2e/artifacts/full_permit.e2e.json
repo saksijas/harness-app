@@ -1,4 +1,31 @@
 {
+  "addopts": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: no evidence recorded: PYTEST_ADDOPTS may narrow the run"
+    ]
+  },
+  "changed-mid-run": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: no evidence recorded: the tree changed during the run"
+    ]
+  },
+  "changed-mid-run-again": {
+    "exit": 0,
+    "lines": [
+      "$ python -m pytest -q -p no:cacheprovider --timeout <n> --junitxml <x>",
+      "$ python -m ruff check .",
+      "full: pytest 0, ruff 0, workers 0, <secs>",
+      "full: no evidence recorded: the tree changed during the run"
+    ]
+  },
   "dirty": {
     "exit": 0,
     "lines": [
