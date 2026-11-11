@@ -18,6 +18,8 @@ dependencies = [
   # StreamingResponse then runs listen_for_disconnect and cancels a stream
   # whose client went away. Check web/stream.py's slot release on upgrades.
   "uvicorn==0.41.0",
+  # 077: Slack Socket Mode speaks the WebSocket protocol directly (no slack_sdk).
+  "websockets==17.2",
   # M5 Task 1: LangGraph library execution (MIT). Exact pins: the save format
   # and the strict msgpack allowlist belong to langgraph-checkpoint;
   # langchain-core is pinned at or above 1.2.5 (CVE-2025-68664).
