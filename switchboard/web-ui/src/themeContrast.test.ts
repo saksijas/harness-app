@@ -73,6 +73,19 @@ function suite(name: string, decls: string, mixPercent: number) {
       it(`--accent (code text) on the 12% --accent-soft tint over --${surface} >= 4.5`, () =>
         expect(ratio(token("accent"), mixOver(token("accent"), token(surface), 0.12))).toBeGreaterThanOrEqual(4.5));
     }
+    /* 083 T3: the StatCard / Tile / Badge / StaleBanner text on each tone's tint, laid over the surfaces
+       a tile sits on: value --text, label --text-2, hint --text-3, and the tone's own icon colour. */
+    for (const surface of ["bg", "surface-1", "surface-2"]) {
+      for (const t of TONES) {
+        const tint = () => mixOver(token(t), token(surface), mixPercent / 100);
+        for (const body of BODY)
+          it(`083 T3: --${body} on the ${t} tint over --${surface} >= 4.5`, () =>
+            expect(ratio(token(body), tint())).toBeGreaterThanOrEqual(4.5));
+        it(`083 T3: the --${t} icon on its own tint over --${surface} >= 4.5`, () =>
+          expect(ratio(token(t), tint())).toBeGreaterThanOrEqual(4.5));
+      }
+    }
+    /* end 083 T3 */
     it("idle send icon --text-3 on --surface-3 >= 3", () =>
       expect(ratio(token("text-3"), token("surface-3"))).toBeGreaterThanOrEqual(3));
   });
@@ -106,10 +119,11 @@ describe("theme plumbing", () => {
     for (const s of ["surface-1", "surface-2"])
       expect(ratio(light("control-border"), light(s))).toBeGreaterThanOrEqual(3);
   });
+  // 083 T3: --border-strong left the banned list; T1 made it the third border tier
   it("the deprecated alias tokens are gone, and nothing uses one", () => {
     expect(fence).not.toMatch(/DEPRECATED|--input-border|--panel:|--honey|--lav/);
     const rest = css.slice(css.indexOf("/* end tokens */"));
-    expect(rest.match(/var\(--(panel|card|raised|muted|sub|faint|border-strong|input-border|input-bg|accent-soft|focus|ring|glow|shadow|ok|ok-soft|ok-edge|warn|notice-bg|alert-bg|mine|on-mine|lav|lav-soft|honey|honey-bg|honey-text|pill-bg|card-edge|send|on-send|send-idle|send-idle-icon|nav-active-bg|nav-active-text|nav-underline|chip-bg|chip-border|chip-name|code-bg|code-text|log-bg|err-edge|err-chip-bg|err-chip-text|r-lg)[,)]/g) ?? []).toEqual([]);
+    expect(rest.match(/var\(--(panel|card|raised|muted|sub|faint|input-border|input-bg|accent-soft|focus|ring|glow|shadow|ok|ok-soft|ok-edge|warn|notice-bg|alert-bg|mine|on-mine|lav|lav-soft|honey|honey-bg|honey-text|pill-bg|card-edge|send|on-send|send-idle|send-idle-icon|nav-active-bg|nav-active-text|nav-underline|chip-bg|chip-border|chip-name|code-bg|code-text|log-bg|err-edge|err-chip-bg|err-chip-text|r-lg)[,)]/g) ?? []).toEqual([]);
   });
   // 083 T1: the new tokens. Border tiers are decoration (not text), so the pair is "ordered and visible":
   // each tier is at least as strong as the one before; the scrim darkens the page in both themes.

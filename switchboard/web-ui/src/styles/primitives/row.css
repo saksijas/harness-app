@@ -1,0 +1,55 @@
+/* 083 T3: Row. Status chip, title, one meta line, then an action or a chevron.
+   An interactive row's title link is stretched over the whole row (::after);
+   its action sits above that cover. */
+.ui-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: var(--tap);
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+.ui-row[data-interactive]:hover { background: var(--surface-2); }
+.ui-row-status { flex: none; display: inline-flex; }
+.ui-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
+.ui-row-main {
+  display: block;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+a.ui-row-main, button.ui-row-main { cursor: pointer; }
+a.ui-row-main::after, button.ui-row-main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.ui-row-main:focus-visible { outline: 0; }
+.ui-row-main:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+.ui-row-meta {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-row-action { position: relative; z-index: 1; flex: none; display: inline-flex; }
+.ui-row-chevron { flex: none; display: inline-flex; color: var(--text-3); }

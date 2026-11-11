@@ -8,7 +8,8 @@ textarea {
   color: inherit;
 }
 
-button,
+/* 083 T3: .ui-b marks the buttons of the shared components (primitives/button.css); they style themselves */
+button:not(.ui-b),
 .button {
   min-height: 32px;
   padding: 6px 14px;

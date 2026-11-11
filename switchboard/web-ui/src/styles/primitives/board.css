@@ -1,0 +1,15 @@
+/* 083 T3: Board. Columns on a phone are data-min (1, 2 or 4); 2 from 640px up
+   (or data-min if higher); 4 from 1024px up. */
+.ui-board {
+  display: grid;
+  gap: var(--s3);
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+}
+.ui-board[data-min="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ui-board[data-min="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 640px) {
+  .ui-board[data-min="1"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  .ui-board[data-min] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

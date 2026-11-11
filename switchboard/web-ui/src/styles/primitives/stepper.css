@@ -1,0 +1,46 @@
+/* 083 T3: Stepper (Plan, Approve, Build ...). Mark plus label plus a hidden state word. */
+.ui-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+.ui-step { display: inline-flex; align-items: center; gap: var(--s2); }
+.ui-step + .ui-step::before {
+  content: "";
+  width: var(--s4);
+  border-top: 1px solid var(--border-strong);
+  margin-right: var(--s1);
+}
+.ui-step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--control-border);
+}
+.ui-step[data-state="done"] .ui-step-mark { border-color: transparent; color: var(--success); }
+.ui-step[data-state="blocked"] .ui-step-mark { border-color: transparent; color: var(--attention); }
+.ui-step[data-state="current"] .ui-step-mark { border-color: transparent; }
+.ui-step[data-state="current"] .ui-step-mark::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--working);
+  animation: ui-pulse 1.4s ease-in-out infinite;
+}
+.ui-step[data-state="current"] .ui-step-label,
+.ui-step[data-state="blocked"] .ui-step-label { color: var(--text); font-weight: 600; }
+@keyframes ui-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .ui-step[data-state="current"] .ui-step-mark::after { animation: none; }
+}

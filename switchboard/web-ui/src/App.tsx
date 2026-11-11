@@ -36,6 +36,7 @@ const TaskDetail = page(() => import("./pages/TaskDetail"), "TaskDetail");
 const Worktrees = page(() => import("./pages/Worktrees"), "Worktrees"); // Pair Task 23
 const Workspace = page(() => import("./pages/Workspace"), "Workspace"); // workspace Task 5
 const Jam = page(() => import("./pages/Jam"), "Jam"); // 047 Task 8
+const DevGallery = page(() => import("./pages/DevGallery"), "DevGallery"); // 083 T3
 // end 083
 
 // repolish Task 4
@@ -74,6 +75,7 @@ export function App() {
           <Route path="/tasks/:taskId/report" element={<ReportPage />} /> {/* P1 Task 10 */}
           <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
         </Route>
+        <Route path="/_dev/gallery" element={<DevGallery />} /> {/* 083 T3: dev-only, unlinked; in the build so `vite preview` serves it */}
         {/* 047 Task 8: Jam, two panes (a new jam, or a stored one) */}
         <Route path="/jam" element={<Jam />} />
         <Route path="/jam/:jamId" element={<Jam />} />

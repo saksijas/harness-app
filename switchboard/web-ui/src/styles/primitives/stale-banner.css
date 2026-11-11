@@ -1,0 +1,13 @@
+/* 083 T3: StaleBanner. Text stays --text on the attention tint. */
+.ui-stale {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--attention-edge);
+  border-radius: var(--r-sm);
+  background: var(--attention-surface);
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+.ui-stale > span:first-child { display: inline-flex; color: var(--attention); }
