@@ -1,4 +1,4 @@
-"""The operator's preferences memory (033 rung 1; migration 45, spec §3).
+"""The operator's preferences memory (033 rung 1; migration 47, spec §3).
 
 One row per line: its section (`rules`, `facts`, `patterns`, `inbox`, CC7's
 four), its provenance (`operator`: the operator's own words; `core`: Core's

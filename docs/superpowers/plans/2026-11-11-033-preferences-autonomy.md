@@ -17,8 +17,8 @@ Shared-file edits are fenced `# 033 Task <n>`. **Tests (brief: light):** focused
 
 ## Tasks
 
-### Task 1: migration 45, config, the memory store and the guard
-- `core/migrations.py`: migration 45: `improve_findings` rebuilt with `source` `prefs`; `operator_prefs`.
+### Task 1: migration 47, config, the memory store and the guard
+- `core/migrations.py`: migration 47: `improve_findings` rebuilt with `source` `prefs`; `operator_prefs`.
 - `config.py` `ImproveSettings`: `prefs_enabled`, `prefs_max_chars` (6000), `auto_start` (False), `auto_start_window` (10), `auto_start_needed` (9), `auto_start_per_week` (2). `config.example/switchboard.yaml`.
 - `improve/prefs_guard.py`: `widens(text)`.
 - `improve/prefs_store.py`: `add_tx`, `upsert_core_tx` (by key), `append_inbox_tx`, `edit_tx`, `delete_tx`, `keep_tx`, `rows`, `total_chars`, `render` (trusted text, untrusted text).
@@ -48,7 +48,7 @@ See spec §9: squash-merge-only follow-up fixes (033a), Inbox folding (033b), th
 
 ```switchboard-tasks
 - key: t1
-  title: "033 Task 1: migration 45, config, memory store, guard"
+  title: "033 Task 1: migration 47, config, memory store, guard"
   depends_on: []
 - key: t2
   title: "033 Task 2: signals, re-rank, ladder"

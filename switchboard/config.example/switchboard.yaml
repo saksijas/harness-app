@@ -490,6 +490,11 @@ sandbox:
 #   # the findings, a post-filter (confidence < 0.5 dropped, an unproven
 #   # Critical recorded as Important) and a forced third pass. Off until judged.
 #   pipeline: false
+#   # 069: on a re-review, a non-blocking finding on code unchanged since the
+#   # first reviewed head (git diff -U0 -M F1 H; no changed caller, not a
+#   # repeat) is declined with a reason, listed on the task card with Reopen.
+#   # Never declined: Critical, security, data loss, money, a failing test.
+#   loop_guard: false
 # turn_end:
 #   # CC8: a build or plan turn that ends asking permission ("Shall I…?"),
 #   # with options and no choice, or an undone recommendation gets one Core

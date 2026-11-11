@@ -31,6 +31,7 @@ export function card(over: Partial<Card> = {}): Card {
     settled_at: null,
     waiting_until: null,
     why: null, // 068 Task 5
+    declines: [], // 069 Task 4
     ...over,
   };
 }
@@ -64,6 +65,41 @@ describe("TaskCard", () => {
     expect(screen.getByText(/review agent t_2/)).toBeVisible();
     expect(screen.getByText("<b>x</b>")).toBeInTheDocument();
     expect(container.querySelector(".card-why b")).toBeNull();
+  });
+
+  // 069 Task 4: the loop guard's declines. Ways it can fail: none listed;
+  // the reviewer's text rendered as HTML; Reopen calls nothing; a list on a
+  // card with none.
+  it("lists declined review findings, each with Reopen", async () => {
+    const path = "/api/tasks/t_1/review-declines/t_2.1/reopen";
+    const calls = mockApi({ [`POST ${path}`]: () => json({ detail: "Reopened" }) });
+    const { container } = renderPage(
+      <TaskCard
+        variant="board"
+        card={card({
+          declines: [
+            {
+              decline_id: "t_2.1",
+              agent_id: "t_2",
+              severity: "Important",
+              where: "app/report.py:3",
+              text: "<b>slow</b> loop",
+              reason: "unchanged since your first review at abc1234",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("Important · app/report.py:3 — <b>slow</b> loop")).toBeInTheDocument();
+    expect(container.querySelector(".card-declines b")).toBeNull();
+    await userEvent.click(screen.getByText("1 declined review finding(s)"));
+    await userEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === path)).toBe(true));
+  });
+
+  it("lists no declines on a card with none", () => {
+    show(card());
+    expect(screen.queryByText(/declined review finding/)).toBeNull();
   });
 
   it("shows no Why stuck without a reason", () => {

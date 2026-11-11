@@ -5,6 +5,7 @@ import logging
 import os  # M3c Task 6 fixes
 import re  # M4 Task 1
 import stat  # M4 final security review (I4)
+import string  # 073
 import sys  # fullaccess fixes
 import warnings  # P1 Task 3
 from collections.abc import (  # fullaccess: Callable
@@ -838,6 +839,75 @@ class EvalHarvestConfig(BaseModel):
 # end P3 Task 2
 
 
+# 073 Human QA: a named tester checks the PR before the operator's merge
+# (spec 2026-11-10-073-human-qa-design). Reached on GitHub: Core's PR
+# comment @mentions them; they answer `/qa pass` or `/qa fail <notes>`.
+QA_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+QA_NAME_RE = re.compile(r"^[\w .'-]{1,40}$")
+QA_PREVIEW_KEYS = frozenset({"number", "branch"})
+
+
+class QaTester(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    github: str
+
+    @field_validator("name")
+    @classmethod
+    def _plain_name(cls, v: str) -> str:
+        s = v.strip()
+        if not QA_NAME_RE.fullmatch(s):
+            raise ValueError(
+                f"qa tester name must be 1 to 40 plain characters, got {v!r}"
+            )
+        return s
+
+    @field_validator("github")
+    @classmethod
+    def _login(cls, v: str) -> str:
+        s = v.strip().removeprefix("@")
+        if not QA_LOGIN_RE.fullmatch(s):
+            raise ValueError(f"qa tester github must be a GitHub login, got {v!r}")
+        return s
+
+
+class QaConfig(BaseModel):
+    """`repos.yaml` `qa:`: the repo's Human QA stop (absent: off)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    testers: list[QaTester] = Field(min_length=1, max_length=5)
+    # https template; `{number}` the PR's number, `{branch}` the task branch
+    preview_url: str | None = Field(default=None, max_length=300)
+
+    @field_validator("preview_url")
+    @classmethod
+    def _template(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        try:
+            keys = {k for _, k, _, _ in string.Formatter().parse(s) if k is not None}
+            s.format(number=1, branch="b")
+        except (ValueError, IndexError, KeyError):
+            keys = {"?"}
+        if not s.startswith("https://") or not keys <= QA_PREVIEW_KEYS:
+            raise ValueError(
+                "qa preview_url must be an https link using only {number} and"
+                f" {{branch}}, got {v!r}"
+            )
+        return s
+
+    def preview(self, branch: str, number: int) -> str | None:
+        if self.preview_url is None:
+            return None
+        return self.preview_url.format(number=number, branch=branch)
+
+
+# end 073
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -935,6 +1005,9 @@ class RepoConfig(BaseModel):
     # `add_repo` writes true while code_graph.enabled. None/false: off.
     code_graph: bool | None = None
     # end 042 Task 1
+    # 073 Human QA: the stop between review and merge (None: off)
+    qa: QaConfig | None = None
+    # end 073
 
     @field_validator("plan_docs_dir")
     @classmethod
@@ -959,6 +1032,17 @@ class RepoConfig(BaseModel):
         return self
 
     # end P2b Task 1
+
+    # 073 Human QA
+    @model_validator(mode="after")
+    def _qa_needs_slug(self) -> Self:
+        if self.qa is not None and self.github is None:
+            raise ValueError(
+                "qa needs github (owner/name): testers are asked on its PRs"
+            )
+        return self
+
+    # end 073
 
     @field_validator("github")
     @classmethod
@@ -1415,6 +1499,11 @@ class ReviewSettings(BaseModel):
     # judges it.
     pipeline: bool = False
     # end CC4 Task 3
+    # 069 Task 2 (spec 2026-11-10-069): a re-review's non-blocking findings on
+    # code unchanged since the first reviewed head are declined, each an
+    # event listed on the task card with Reopen (compose/review_guard.py)
+    loop_guard: bool = False
+    # end 069 Task 2
 
 
 # end 055 Task 1

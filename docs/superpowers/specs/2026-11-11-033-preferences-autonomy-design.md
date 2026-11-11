@@ -35,7 +35,7 @@ The files of a merged PR are `git diff --name-only <merge-base> <head>` in the r
 
 ### 3.1 Store
 
-Migration 45, table `operator_prefs` (**Decision:** a table, not CC7's committed file, because each line needs its own provenance and sources and the operator edits single lines on the Improve page; the file-in-a-config-repo half of CC7 stays CC7's):
+Migration 47, table `operator_prefs` (**Decision:** a table, not CC7's committed file, because each line needs its own provenance and sources and the operator edits single lines on the Improve page; the file-in-a-config-repo half of CC7 stays CC7's):
 
 `id, section (rules|facts|patterns|inbox), text, provenance (operator|core|untrusted), sources_json (list of {kind, ref}), key (unique when set: Core's own lines update in place), created_at, updated_at`. A Core line the operator edited, kept or deleted, or that the cap dropped from the Inbox, is retired (kv `improve.prefs.retired.<key>`), so a refresh never brings it back.
 
@@ -76,7 +76,7 @@ So a kind the operator always dismisses loses up to 1.5 stars, one they always s
 
 ## 5. Rung 3: Propose its own changes
 
-A repeated correction pattern becomes one finding, `source='prefs'` (migration 45 adds it to the CHECK list, rebuilding `improve_findings` as migration 26 did), `kind='prompt'`:
+A repeated correction pattern becomes one finding, `source='prefs'` (migration 47 adds it to the CHECK list, rebuilding `improve_findings` as migration 26 did), `kind='prompt'`:
 - **Plan comments:** three or more operator plan comments whose word sets overlap (Jaccard >= 0.5 over words of 4+ letters) within 60 days: "Add a planner rule: <the latest comment>". Evidence: the question ids.
 - **Follow-up fixes:** a file needing follow-up fixes after 3 or more merges: "Add a review checklist line for `<path>`". Evidence: the task ids.
 
@@ -120,6 +120,6 @@ No new state machine: a memory line is created, edited or deleted; the ladder is
 
 - Follow-up fixes rely on squash merges and a local checkout with `origin/<base>` fetched (033a).
 - The word-overlap clustering is crude; a false pattern costs one dismissable `prompt` proposal that never ships without the second confirmation and an Eval delta.
-- Migration 45 rebuilds `improve_findings`; renumber on rebase if another branch takes 45.
+- Migration 47 rebuilds `improve_findings` (renumbered from 45: 073 took 45 and 071 takes 46).
 - Inbox folding (033b) is not built; the cap keeps the Inbox bounded meanwhile.
 - Light tests only (brief): focused unit tests of signals, re-rank, the ladder and the guard; the e2e scenario is named follow-up **033c**.

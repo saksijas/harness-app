@@ -1223,12 +1223,31 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 032 Task 1
+    # 073 Human QA: one row per ask of a composed task's tester (one open
+    # `asked` row per task); compose/qa.py
+    (
+        45,
+        (
+            "CREATE TABLE compose_qa (id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL REFERENCES tasks(id), slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, pr_url TEXT NOT NULL, heads TEXT NOT NULL,"
+            " testers TEXT NOT NULL, comment_id INTEGER NOT NULL,"
+            " state TEXT NOT NULL CHECK"
+            " (state IN ('asked', 'passed', 'failed', 'withdrawn')),"
+            " answered_by TEXT, notes TEXT, answer_comment_id INTEGER,"
+            " asked_at TEXT NOT NULL, answered_at TEXT)",
+            "CREATE UNIQUE INDEX compose_qa_open ON compose_qa(task_id)"
+            " WHERE state = 'asked'",
+            "CREATE INDEX compose_qa_pr ON compose_qa(slug, number)",
+        ),
+    ),
+    # end 073
     # 033 Task 1: `prefs` (sb/improve/prefs.py, rung 3) joins
     # improve_findings.source, rebuilt as migration 26 did; the operator's
     # preferences memory (sb/improve/prefs_store.py), one row per line with
     # its provenance and source events; `key` marks Core's own lines.
     (
-        45,
+        47,
         (
             "CREATE TABLE improve_findings_new(id TEXT PRIMARY KEY,"
             " source TEXT NOT NULL"
