@@ -8,6 +8,13 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **073 Human QA hand-off** (off by default, `repos.yaml` `qa`: testers with GitHub logins,
+  an optional `preview_url` template). `finish(pr)` asks the testers on the PR (one comment
+  @mentioning them, with the PR and preview links) and waits. The task card shows
+  068's "⏳ Waits: QA Ana". The tester answers `/qa pass` or `/qa fail <notes>` on the PR, and the
+  PR watch reads it. A pass lets `finish(pr)` close the task, ready for the operator's merge.
+  A fail sends the notes to the builder, and the next head is asked again. Migration 45
+  (`compose_qa`).
 - **037 cost on the board.** Each board card ends its meta line with what its task and its
   helper children have cost so far (`cost_usd` on `GET /api/board`), only when it is priced:
   a cost with no price is never shown as $0.

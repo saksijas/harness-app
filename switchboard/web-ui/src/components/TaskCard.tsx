@@ -129,6 +129,20 @@ export function TaskCard({
     // end Pair Task 17
   });
 
+  // 069 Task 4: Reopen a review finding Core's loop guard declined
+  const reopen = useMutation({
+    mutationFn: (declineId: string) =>
+      unwrap(
+        api.POST("/api/tasks/{task_id}/review-declines/{decline_id}/reopen", {
+          params: { path: { task_id: card.task_id, decline_id: declineId } },
+        }),
+      ),
+    onSuccess: (out) => void toast(out.detail),
+    onError: (error: unknown) => void toast.error(`Could not reopen: ${plainError(error)}`),
+    onSettled: refresh,
+  });
+  // end 069 Task 4
+
   const run = (a: CardAction) => {
     const own = handlers[a.action];
     if (own) return own();
@@ -218,6 +232,32 @@ export function TaskCard({
         </div>
       )}
       {/* end 068 Task 5 */}
+      {/* 069 Task 4: findings Core's loop guard declined (the reviewer's text,
+          as text nodes), each with Reopen */}
+      {card.declines && card.declines.length > 0 && (
+        <details className="card-declines small">
+          <summary>{`${card.declines.length} declined review finding(s)`}</summary>
+          <ul>
+            {card.declines.map((d) => (
+              <li key={d.decline_id}>
+                <span className="card-decline-text">
+                  {`${d.severity}${d.where ? ` · ${d.where}` : ""} — ${d.text}`}
+                </span>{" "}
+                <span className="muted">{`(${d.reason})`}</span>{" "}
+                <button
+                  type="button"
+                  className="button-quiet"
+                  disabled={reopen.isPending}
+                  onClick={() => reopen.mutate(d.decline_id)}
+                >
+                  Reopen
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {/* end 069 Task 4 */}
       {/* Agent text: a text node, clamped to two lines by CSS. */}
       {card.preview && <p className={`card-preview card-preview-${card.preview_kind}`}>{card.preview}</p>}
       <p className="card-meta small muted">{cardMeta(card)}</p>
