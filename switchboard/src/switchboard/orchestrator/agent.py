@@ -805,9 +805,8 @@ class Orchestrator:
         if choice.alias != old:
             words, why = accounts.why_not(old)
             if choice.alias == accounts.primary():
-                reason, line = (
-                    f"{choice.alias} is ready again",
-                    (f"{choice.alias} is back; using it again"),
+                reason, line = f"{choice.alias} is ready again", (
+                    f"{choice.alias} is back; using it again"
                 )
             else:
                 reason, line = why, f"{old} {words}; using {choice.alias}"
@@ -859,11 +858,8 @@ class Orchestrator:
         when = clock_text(until, self.core.clock()) if until is not None else None
         text = (
             "No Claude account is ready for the orchestrator"
-            + (
-                f"; the first is back at {when}."
-                if when
-                else " and none will come back by itself: check the accounts."
-            )
+            + (f"; the first is back at {when}." if when else " and none will "
+               "come back by itself: check the accounts.")
             + " Your messages are kept and handled then."
         )
         key = when or "never"

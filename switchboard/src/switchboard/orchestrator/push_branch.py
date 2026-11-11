@@ -506,7 +506,8 @@ async def push_task_branch(
     if allowed_target is not None and target_arg == allowed_target:
         if allowed_target.casefold() in {repo.default_branch.casefold(), *NEVER}:
             raise Refused(
-                f"{allowed_target[:80]} is {repo.alias}'s default branch: never pushed"
+                f"{allowed_target[:80]} is {repo.alias}'s default branch: "
+                "never pushed"
             )
         try:
             target = gitops._branch(allowed_target)
@@ -654,11 +655,7 @@ async def _push(
     m = await asyncio.to_thread(measure, remote, repo, src, target, source)
     if allow is None:  # the branch is at m.source: older questions are stale
         await push_ci.supersede_for(
-            core,
-            task.id,
-            target,
-            m.source,
-            agent_id,  # 031 Task 5
+            core, task.id, target, m.source, agent_id  # 031 Task 5
         )
     exists = m.remote_sha is not None
     if why := await protection_problem(auth, slug, target, exists, runner):

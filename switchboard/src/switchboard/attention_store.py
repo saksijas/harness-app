@@ -313,7 +313,8 @@ def close_key_tx(core: Core, key: str, why: str) -> bool:
     it lazily from inside its own transactions."""
     del why  # the caller's own event says why (question.answered, ...)
     cur = core.conn.execute(
-        "UPDATE attention_items SET closed_at = ? WHERE key = ? AND closed_at IS NULL",
+        "UPDATE attention_items SET closed_at = ? WHERE key = ?"
+        " AND closed_at IS NULL",
         (core.now(), key),
     )
     return cur.rowcount > 0
@@ -529,3 +530,4 @@ def unsent_interrupts(core: Core) -> list[Item]:
 
 
 # end Pair Task 3
+

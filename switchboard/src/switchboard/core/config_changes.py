@@ -631,7 +631,9 @@ def _changes(changes: Any) -> tuple[dict[str, list[str]], dict[str, Any]]:
         if len(encoded) > MAX_VALUE:
             raise ChangeError(f"{key}: the value is too long")
         if _invisible(value):
-            raise ChangeError(f"{key}: the value has an invisible or control character")
+            raise ChangeError(
+                f"{key}: the value has an invisible or control character"
+            )
         values[key] = json.loads(encoded)
     keys = sorted(parts)
     for a, b in itertools.pairwise(keys):

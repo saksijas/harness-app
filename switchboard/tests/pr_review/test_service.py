@@ -846,3 +846,40 @@ async def test_the_outbox_refuses_a_github_review_of_a_dry_run_request(world) ->
     assert await w.service.drain_effects() == 0
     assert w.gh.posts == []
     assert store.pending_effects() == []
+
+
+async def test_slack_dry_run_is_stored_at_receipt(world) -> None:
+    w = world(slack={"dry_run": True})
+    (request_id,) = await w.service.submit(mention("1.1", pr_url()))
+    request = w.service.store.request(request_id)
+    assert request is not None and request.dry_run is True
+    await settle(w)
+    assert w.gh.posts == []
+    assert w.service.store.request(request_id).state == "dry_run"  # type: ignore[union-attr]
+
+
+async def test_a_dry_run_request_with_an_unposted_review_posts_nothing(world) -> None:
+    from switchboard.pr_review.worker import record_outcome
+
+    w = world()
+    store = w.service.store
+    store.insert_request(
+        source="cli", requester="cli:x", repo=REPO, pr_number=7, dry_run=True
+    )
+    request = store.claim_next("t", lease=timedelta(minutes=5))
+    assert request is not None and request.dry_run
+    outcome = ReviewOutcome(
+        "repost",
+        False,
+        "a finished review of this head is posted again",
+        pr=pull(7),
+        release=REL,
+        repost_effect="run0:00:github_review",
+    )
+    state = record_outcome(
+        store, w.service.cfg, request, outcome, started="s", finished="f"
+    )
+    assert state == "dry_run"
+    assert store.pending_effects() == []
+    await w.service.drain_effects()
+    assert w.gh.posts == []

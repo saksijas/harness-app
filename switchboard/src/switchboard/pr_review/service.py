@@ -485,6 +485,8 @@ class PrReviewService:
                 force=parsed.rereview,
                 notify=notify,
                 scope="full" if parsed.full else "auto",
+                # Stored at receipt: a config flip later cannot change it.
+                dry_run=self.cfg.slack.dry_run,
             )
             if not inserted:
                 continue

@@ -202,10 +202,7 @@ def _ended_text(row: HelperRow) -> str:
 
 
 async def handle_button(
-    engine: Any,
-    data: str,
-    *,
-    via: str = "telegram",  # P2c Task 7
+    engine: Any, data: str, *, via: str = "telegram"  # P2c Task 7
 ) -> str:
     """The note for an `hp:` tap (`via`: the surface that sent it; P2c Task 7
     adds the dashboard's "api"). Never raises on bad data; a tap on anything

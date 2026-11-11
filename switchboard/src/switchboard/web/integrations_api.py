@@ -401,7 +401,8 @@ def integrations_router(
     @router.get("/integrations")
     async def get_integrations(request: Request) -> IntegrationsOut:
         return await reader.snapshot(
-            telegram_configured=getattr(request.app.state, "telegram", None) is not None
+            telegram_configured=getattr(request.app.state, "telegram", None)
+            is not None
         )
 
     # orchestrator first: who workers' questions ended with

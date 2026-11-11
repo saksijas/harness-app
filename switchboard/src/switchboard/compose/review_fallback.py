@@ -139,7 +139,9 @@ def _cause_text(cause: str, runtime: str, minutes: int) -> str:
     return CAUSE_WORDS[cause].format(rt=runtime, min=minutes)
 
 
-def apply_tx(core: Core, config: Config, agent: records.Agent, route: Route) -> None:
+def apply_tx(
+    core: Core, config: Config, agent: records.Agent, route: Route
+) -> None:
     """Inside core.tx(): the queued agent becomes a Claude review, marked."""
     minutes = config.settings.review.fallback_after_min
     core.conn.execute(
@@ -192,7 +194,9 @@ def note(core: Core, agent_id: str) -> str | None:
     return f"{MARK}: reviewed on Claude{on}; {m.get('words') or m.get('cause')}"
 
 
-def wait_line(core: Core, config: Config, agent: records.Agent, selection: Any) -> str:
+def wait_line(
+    core: Core, config: Config, agent: records.Agent, selection: Any
+) -> str:
     """D7: the one line a review that cannot start writes per distinct wait:
     its runtime's refusals, then Claude's when it could fall back."""
     parts = [_why((*selection.refusals, *selection.over_limit))]

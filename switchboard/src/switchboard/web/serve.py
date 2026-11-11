@@ -118,7 +118,9 @@ def stop_streams_first(server: Any, app: Any) -> None:
     server.shutdown = shutdown
 
 
-def serve(app: Any, settings: Settings, *, sock: socket.socket | None = None) -> None:
+def serve(
+    app: Any, settings: Settings, *, sock: socket.socket | None = None
+) -> None:
     """Run uvicorn. `bind_socket`, when set, wins over bind_host/bind_port.
 
     `sock`: the already bound `bind_socket` (cli serve binds it before

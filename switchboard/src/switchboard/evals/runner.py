@@ -149,10 +149,12 @@ WORKFLOWS = ("deliver", "b")  # 031 Task 12
 WORKFLOWS = ("b",)
 RUN_KINDS = ("delivery",)
 DELIVER_RETIRED = (
-    "Deliver was replaced by composed tasks (031 Task 14): eval runs are --workflow b"
+    "Deliver was replaced by composed tasks (031 Task 14): eval runs are "
+    "--workflow b"
 )
 REVIEW_RETIRED = (
-    "review evals replayed Deliver's review step and were retired with it (031 Task 14)"
+    "review evals replayed Deliver's review step and were retired with it "
+    "(031 Task 14)"
 )
 # end 031 Task 14
 DEFAULT_MAX_USD = 20.0
@@ -539,17 +541,14 @@ def plan_run(config: Config, opts: RunOptions, eval_dir: Path) -> Plan:
         + f"), --max-usd {opts.max_usd:.2f}"
         + (" --workflow b" if opts.workflow == "b" else ""),  # 031 Task 12
         estimate(
-            eval_dir,
-            len(left),
-            opts.set_path,
-            opts.split,
-            opts.kind,
+            eval_dir, len(left), opts.set_path, opts.split, opts.kind,
             opts.workflow,  # 031 Task 12
         ),
     ]
     if reviews:
         lines.append(  # P3 Task 7: the other kind (031 Task 14: retired)
-            f"note: {reviews} {other} tasks are not run by eval run: {REVIEW_RETIRED}"
+            f"note: {reviews} {other} tasks are not run by eval run: "
+            f"{REVIEW_RETIRED}"
         )
     if opts.parallel > 1:
         lines.append(
@@ -625,7 +624,6 @@ class ToolLog:
         with open(self._path, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
         await self._inner.tool_use(run_id, tool, tool_input, tool_id=tool_id)
-
     # end P5a x P3
 
 

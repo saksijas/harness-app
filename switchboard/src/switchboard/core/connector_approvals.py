@@ -129,7 +129,8 @@ class ConnectorApprovals:
             " ORDER BY created_at, rowid"
         ).fetchall()
         return [
-            (a, list(self._lines.get(a.id, ()))) for a in map(Approval.from_row, rows)
+            (a, list(self._lines.get(a.id, ())))
+            for a in map(Approval.from_row, rows)
         ]
 
     # --- writes --------------------------------------------------------------

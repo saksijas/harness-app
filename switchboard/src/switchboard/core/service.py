@@ -1185,7 +1185,8 @@ class Core:
 
     def mockups_for(self, owner_kind: str, owner_id: str) -> list[Mockup]:
         rows = self.conn.execute(
-            "SELECT * FROM mockups WHERE owner_kind = ? AND owner_id = ? ORDER BY seq",
+            "SELECT * FROM mockups WHERE owner_kind = ? AND owner_id = ?"
+            " ORDER BY seq",
             (owner_kind, owner_id),
         )
         return [Mockup.from_row(r) for r in rows]

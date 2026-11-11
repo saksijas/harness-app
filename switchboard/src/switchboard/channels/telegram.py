@@ -801,7 +801,9 @@ class TelegramChannel:
                 message_id=message_id,
                 presence=self.presence,
             )
-        self.post(truncate(row.text, f"{self.base_url}/"), item=item, message_id=row.id)
+        self.post(
+            truncate(row.text, f"{self.base_url}/"), item=item, message_id=row.id
+        )
         # end Pair Task 3
 
     # end M4 Task 9
@@ -1046,11 +1048,8 @@ class TelegramChannel:
                 if not exc.retryable and buttons is not None:
                     # Too many buttons, a label too long...: the question text
                     # carries its web link, so send it once more without them.
-                    log.error(
-                        "Telegram rejected a question's buttons, sending "
-                        "it without them: %s",
-                        exc,
-                    )
+                    log.error("Telegram rejected a question's buttons, sending "
+                              "it without them: %s", exc)
                     buttons = None
                     continue
                 if not exc.retryable:
@@ -1546,7 +1545,9 @@ class TelegramChannel:
     async def _watch_button(self, data: str) -> str:
         from switchboard.prwatch import actions
 
-        return await actions.handle_button(self.core, self.manager.workflow_guard, data)
+        return await actions.handle_button(
+            self.core, self.manager.workflow_guard, data
+        )
 
     # end P2 Task 4
     # P1 Task 10: /report <task>, /digest, and the digest when the operator
@@ -1614,7 +1615,9 @@ class TelegramChannel:
             except KeyError:
                 return f"Unknown repo {repo!r}. Use /backlog add <repo> <prompt>."
             try:
-                item = backlog.add(self.core, repo, backlog.DEFAULT_PERSONA, prompt)
+                item = backlog.add(
+                    self.core, repo, backlog.DEFAULT_PERSONA, prompt
+                )
             except backlog.BacklogError as exc:
                 return f"{exc}. Use /backlog add <repo> <prompt>."
             return f"Added {item.id} at position {item.position}."

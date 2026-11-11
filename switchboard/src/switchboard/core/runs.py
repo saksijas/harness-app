@@ -933,11 +933,8 @@ class RunManager:
         return (
             f"Core pushed your branch (your git push did not run): "
             f"{got.get('target_branch', '')} at {str(got.get('sha', ''))[:12]}"
-            + (
-                "; uncommitted changes were not pushed"
-                if got.get("uncommitted_ignored")
-                else ""
-            )
+            + ("; uncommitted changes were not pushed" if got.get(
+                "uncommitted_ignored") else "")
             + (f"; scan warnings: {warn}" if warn else "")
         )
 
@@ -1444,20 +1441,18 @@ class RunManager:
             # P2c Task 2: Codex behind the same switch as the routine tool (the
             # experimental API); a resumed thread only if its start had it.
             helper_tool=pair_role == "author"  # Pair Task 6
-            or (
-                self._helper_allowed(run)
-                and self._helper_server_ours(run, eff)
-                and (
-                    run.runtime == "claude"
-                    or (
-                        self.config.settings.delivery.codex_routine_tool
-                        and (
-                            not resuming
-                            or self._thread_registered(run.session_id, HELPER_EVENT)
-                        )
+            or (self._helper_allowed(run)
+            and self._helper_server_ours(run, eff)
+            and (
+                run.runtime == "claude"
+                or (
+                    self.config.settings.delivery.codex_routine_tool
+                    and (
+                        not resuming
+                        or self._thread_registered(run.session_id, HELPER_EVENT)
                     )
                 )
-            ),
+            )),
             # end P2c Task 2
             # Pair Task 6: the pair tools; the author gets `request_agent` too.
             pair_role=pair_role,
@@ -1562,7 +1557,9 @@ class RunManager:
                 if got.verdict != "allow" or not got.write:
                     reason = got.reason or "not an allowed GitHub write"
                 elif got.check is not None:
-                    reason = await agent_gh.verify_write(self.config, access, got.check)
+                    reason = await agent_gh.verify_write(
+                        self.config, access, got.check
+                    )
         except Exception as exc:
             log.exception("gh write check of %s failed", run_id)
             reason = f"Core could not confirm the write ({type(exc).__name__})"
@@ -1800,8 +1797,7 @@ class RunManager:
                 )
                 # end M4S Task 13
                 await runtime.resume(
-                    self._open_spec(run, resuming=True),
-                    text,  # agents gh
+                    self._open_spec(run, resuming=True), text  # agents gh
                 )
             finally:
                 if (left := self._opening.pop(run.id) - 1) > 0:
@@ -2248,7 +2244,11 @@ class RunManager:
             if account is not None:
                 excluded = (
                     *excluded,
-                    *(s.alias for s in st.list_states(self.core) if s.alias != account),
+                    *(
+                        s.alias
+                        for s in st.list_states(self.core)
+                        if s.alias != account
+                    ),
                 )
             # end P1 Task 7
             # fullaccess accounts: fallback tiers (capacity.choose_account)
@@ -2281,7 +2281,9 @@ class RunManager:
             account = selection.alias
             full = not self.global_slot_free()  # gate: the shared slot rule
             if account is None or full:
-                wrote = self._record_no_capacity(task_id, runtime, selection, not full)
+                wrote = self._record_no_capacity(
+                    task_id, runtime, selection, not full
+                )
                 # 038 D7: one plain line per distinct wait of a review
                 if wrote and agent is not None and agent.capability == "review":
                     self._review_wait_line(agent, selection)
@@ -2494,9 +2496,7 @@ class RunManager:
             from switchboard.compose.agents import prompt_for
 
             text = core_text = prompt_for(
-                self.core,
-                agent,
-                push=self.agent_pushes(agent),  # agents push
+                self.core, agent, push=self.agent_pushes(agent),  # agents push
                 notes=self._repo_agent_notes(agent),  # 063
                 prefs=self.config.settings.improve.prefs_enabled,  # 033 Task 3
             )
@@ -3340,6 +3340,7 @@ class RunManager:
         """A proposal reaches the operator (Telegram's listener posts it with
         its Grant / Grant for 1 hour / No buttons; the dashboard lists it)."""
         await self._notify("grant_proposed", {"grant_id": grant_id})
+
 
     # end yolo mode
 
@@ -4383,8 +4384,7 @@ class RunManager:
         detail = (detail or "crash")[:500]
         key = (run.task_id, run.step_id)
         if key in self._crash_retrying or self._crashed_before(
-            run,
-            detail,  # Pair Task 11 fix round 1
+            run, detail  # Pair Task 11 fix round 1
         ):
             self.core.record_event(
                 "task",
@@ -4873,8 +4873,9 @@ class RunManager:
         # M4R final fix P: a logged-out account (P7) and a limit whose reset
         # time has passed read as such, not as "limited until ...".
         facts["logged_out"] = self._account_logged_out(run)
-        facts["window_passed"] = not facts["logged_out"] and self._reset_has_passed(
-            facts["resets_at"]
+        facts["window_passed"] = (
+            not facts["logged_out"]
+            and self._reset_has_passed(facts["resets_at"])
         )
         # end M4R final fix P
         return "usage_limit", verdict.cause, facts

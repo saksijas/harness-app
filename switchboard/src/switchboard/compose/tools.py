@@ -777,7 +777,9 @@ class ComposeTools:
         if self._compose_off():
             return _error(admit.OFF)
         agent_id = _str_arg(args, "agent_id", max_length=ID_MAX).strip()
-        await compose_agents.stop(self.manager, self.core, agent_id, by="orchestrator")
+        await compose_agents.stop(
+            self.manager, self.core, agent_id, by="orchestrator"
+        )
         return _ok({"agent_id": agent_id, "state": "stopped"})
 
     # end 031 Task 6

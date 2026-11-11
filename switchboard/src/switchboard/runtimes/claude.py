@@ -596,7 +596,9 @@ class ClaudeRuntime:
         # fullaccess: not on a full-access run (no setting source loads, and
         # nothing it could undo is confined there).
         if not spec.full_access and (
-            problem := await asyncio.to_thread(agent_setup.claude_env_problem, spec.cwd)
+            problem := await asyncio.to_thread(
+                agent_setup.claude_env_problem, spec.cwd
+            )
         ):
             raise worktrees.WorktreeError(
                 f"[switchboard] refused to start a Claude session: {problem}"

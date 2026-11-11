@@ -366,7 +366,7 @@ def record_outcome(
         )
     assert outcome.draft is not None and outcome.pr is not None
     event = review_event(cfg, outcome.final_status)
-    if dry_run or (request.source == "slack" and cfg.slack.dry_run):
+    if dry_run:
         return finish(
             "dry_run",
             outcome.detail,

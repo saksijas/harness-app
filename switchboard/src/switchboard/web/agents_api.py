@@ -334,7 +334,9 @@ def add_routes(
         asked = asked_of(agent)
         settings = manager.config.settings
         try:
-            ask_id = agent_ask.begin(core, settings, client, asked, question, kind=kind)
+            ask_id = agent_ask.begin(
+                core, settings, client, asked, question, kind=kind
+            )
         except agent_ask.AskRefused as exc:
             headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
             raise HTTPException(exc.status, exc.detail, headers=headers) from exc

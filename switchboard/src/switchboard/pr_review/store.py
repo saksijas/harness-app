@@ -290,7 +290,9 @@ class PrReviewStore:
         answers every request queued for it. The older ones are folded
         into it (:meth:`superseded_by` lists them for the worker to answer)
         and the claimed request inherits their ``re-review`` and ``full``
-        asks and their context paths, so folding never narrows a review."""
+        asks and their context paths, so folding never narrows a review. Folding is only
+        among requests of the same ``dry_run`` value: a dry run never
+        swallows a real request, nor the other way round."""
 
         now = self.clock()
         stamp = _stamp(lambda: now)
@@ -298,7 +300,8 @@ class PrReviewStore:
         with self.core.tx() as connection:
             if request_id is None:
                 oldest = connection.execute(
-                    "SELECT repo, pr_number FROM pr_review_requests AS r WHERE "
+                    "SELECT repo, pr_number, dry_run FROM pr_review_requests AS r "
+                    "WHERE "
                     "state = 'received' AND NOT EXISTS (SELECT 1 FROM "
                     "pr_review_requests AS o WHERE o.state = 'reviewing' AND "
                     "o.repo = r.repo AND o.pr_number = r.pr_number) "
@@ -309,8 +312,8 @@ class PrReviewStore:
                 waiting = connection.execute(
                     "SELECT request_id, force, scope, context_json FROM "
                     "pr_review_requests WHERE state = 'received' AND repo = ? AND "
-                    "pr_number = ? ORDER BY created_at, rowid",
-                    (oldest[0], oldest[1]),
+                    "pr_number = ? AND dry_run = ? ORDER BY created_at, rowid",
+                    (oldest[0], oldest[1], oldest[2]),
                 ).fetchall()
                 newest = waiting[-1]
                 older = waiting[:-1]

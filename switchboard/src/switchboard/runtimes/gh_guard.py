@@ -493,10 +493,9 @@ def _check_gh(
     # shell's cwd (its remotes, gh-resolved, set-default), which can move:
     # the line must name the own repo itself (-R <slug>, or the PR's URL)
     named = [repo_opt, *(v for n, v in opts if n in ("-R", "--repo"))]
-    pinned = (
-        any(v is not None and v.casefold() == pr.slug.casefold() for v in named)
-        or _URL_PR.fullmatch(pos[0]) is not None
-    )
+    pinned = any(
+        v is not None and v.casefold() == pr.slug.casefold() for v in named
+    ) or _URL_PR.fullmatch(pos[0]) is not None
     if not pinned:
         return _deny(
             f"{what}: name this task's repo, not just the PR: {pinned_form} (or"

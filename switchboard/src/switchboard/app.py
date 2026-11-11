@@ -602,10 +602,7 @@ def build(
         from switchboard.compose.wakes import ComposeWaker
 
         compose_waker = ComposeWaker(
-            core,
-            orchestrator,
-            core.clock,
-            settings.compose,  # 057
+            core, orchestrator, core.clock, settings.compose  # 057
         )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
@@ -815,9 +812,7 @@ def build(
             from switchboard.core import knobs  # 054 Task 2: the review model
 
             await prwatch_judge.run_next(
-                job_core,
-                judge,
-                knobs.section(job_core, config.settings, "pr_watch"),
+                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
                 now=now,
             )
 

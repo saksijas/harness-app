@@ -103,11 +103,7 @@ def _raise_tx(
     body = {**body, **_task_keys(core, task_id)}  # compose limit questions fix
     try:
         return wq.raise_tx(
-            core,
-            wf_id=wf_id,
-            step_id=None,
-            kind=kind,
-            body=body,  # 031 Task 8
+            core, wf_id=wf_id, step_id=None, kind=kind, body=body  # 031 Task 8
         )
     except Conflict:
         status = wrecords.get_workflow(core, wf_id).status

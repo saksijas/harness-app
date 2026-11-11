@@ -378,7 +378,6 @@ def render_prompt(pr: str, head_sha: str, blocks: list[str]) -> str:
 
 # --- the answer --------------------------------------------------------------
 
-
 def parse_answer(text: str) -> dict[str, Any] | None:
     """The first JSON object in `text` (prose or a code fence around it is
     tolerated) as {head_sha, findings: [{id, verdict, evidence, note}]},
@@ -513,12 +512,9 @@ async def run_next(
     usable account it returns "waiting" and writes nothing."""
     s = settings
     _forget_stopped(core)
-    if (
-        core.conn.execute(
-            "SELECT 1 FROM pr_watch_judgements WHERE state = 'queued' LIMIT 1"
-        ).fetchone()
-        is None
-    ):
+    if core.conn.execute(
+        "SELECT 1 FROM pr_watch_judgements WHERE state = 'queued' LIMIT 1"
+    ).fetchone() is None:
         return "idle"
     alias = client.account()
     if alias is None:

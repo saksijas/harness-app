@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import functools
 import json
 import os
 import socket
@@ -189,6 +190,9 @@ class LoopThread:
             return fn()
 
         return asyncio.run_coroutine_threadsafe(run(), self.loop).result(timeout)
+
+    def run_async(self, coro: Any, timeout: float = 600.0) -> Any:
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
 
     def every(self, seconds: float, fn: Callable[[], object]) -> None:
         """Call ``fn`` on the loop every ``seconds`` until :meth:`stop`."""
@@ -575,39 +579,47 @@ def _run(
                     ),
                 )
             except Exception as error:
-                store.abandon_claim(
-                    request_id,
-                    owner,
-                    f"internal error: {type(error).__name__}: {str(error)[:300]}",
+                detail = f"internal error: {type(error).__name__}: {str(error)[:300]}"
+                loop.call(
+                    lambda detail=detail: store.abandon_claim(request_id, owner, detail)
                 )
                 break
-            state = record_outcome(
-                store,
-                cfg,
-                request,
-                outcome,
-                started=started,
-                finished=store.clock().isoformat(timespec="seconds"),
-                dry_run=args.dry_run,
+            finished = store.clock().isoformat(timespec="seconds")
+            # Every Core write runs on the loop thread, where the lease
+            # ticker also writes: one thread per connection.
+            state = loop.call(
+                functools.partial(
+                    record_outcome,
+                    store,
+                    cfg,
+                    request,
+                    outcome,
+                    started=started,
+                    finished=finished,
+                    dry_run=args.dry_run,
+                )
             )
             if state != "received":
                 break
-            claimed = _claim_now(store, request_id, owner, lease)
+            claimed = loop.call(lambda: _claim_now(store, request_id, owner, lease))
             if claimed is None:
                 break
             request = claimed
+        if not args.dry_run:
+            poster = Poster(github, cfg)
+            for _ in range(3):
+                loop.run_async(drain_effects(store, poster, None))
+                if not loop.call(store.pending_effects):
+                    break
     finally:
-        loop.stop()
         # Whatever ended the review (an error, Ctrl-C), the row is never
         # left for the daemon: finished as failed unless already finished.
-        store.abandon_claim(request_id, owner, "interrupted before it finished")
-
-    if not args.dry_run:
-        poster = Poster(github, cfg)
-        for _ in range(3):
-            asyncio.run(drain_effects(store, poster, None))
-            if not store.pending_effects():
-                break
+        loop.call(
+            lambda: store.abandon_claim(
+                request_id, owner, "interrupted before it finished"
+            )
+        )
+        loop.stop()
     return _report(args, store, request_id, repo, ref.number)
 
 

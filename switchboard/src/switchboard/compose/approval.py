@@ -227,7 +227,8 @@ NO_PLAN = (
     "the operator"
 )
 PLAN_CHANGED = (
-    "the plan changed since the operator approved it ({path}): request approval again"
+    "the plan changed since the operator approved it ({path}): request "
+    "approval again"
 )
 PLAN_NOT_IN_HISTORY = "this commit does not contain the approved plan commit"
 

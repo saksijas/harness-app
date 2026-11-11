@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import time
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -477,16 +477,20 @@ def test_the_lease_is_renewed_while_a_review_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     renewals: list[str] = []
+    enough = threading.Event()
     real = PrReviewStore.renew_lease
 
     def counting(self: PrReviewStore, request_id: str, owner: str, **kw: Any) -> bool:
         renewals.append(request_id)
+        if len(renewals) >= 3:
+            enough.set()
         return real(self, request_id, owner, **kw)
 
     monkeypatch.setattr(PrReviewStore, "renew_lease", counting)
 
     def slow(**kw: Any) -> Any:
-        time.sleep(0.5)
+        # The review ends only once the ticker has renewed three times.
+        assert enough.wait(30)
         return ready(kw)
 
     args = parse(config_dir, "run", f"{REPO}#7", "--dry-run")
@@ -497,7 +501,7 @@ def test_the_lease_is_renewed_while_a_review_runs(
         github=GhGitHub(FakeGh(), sleep=lambda _s: None),
         review=slow,
         sessions=lambda profile: _no_sessions,
-        renew_every=0.05,
+        renew_every=0.01,
     )
     assert code == 0
     assert len(renewals) >= 3

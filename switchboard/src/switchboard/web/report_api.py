@@ -89,3 +89,4 @@ def report_router(core: Core) -> APIRouter:
         )
 
     return router
+
