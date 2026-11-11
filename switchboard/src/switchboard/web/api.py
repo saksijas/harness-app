@@ -97,6 +97,7 @@ from switchboard.web.prwatch_api import pr_stack_out  # stacked PRs Task 5
 from switchboard.web.prwatch_api import watch_line as prwatch_line  # P2 Task 4
 from switchboard.web.stream import EventStreams
 from switchboard.web.task_stage import task_out  # P2e Task 3
+from switchboard.workflow import deadlines  # 075c
 from switchboard.workflow import questions as wq  # M4 Task 9
 from switchboard.workflow import records as wf_records  # M4 Task 17
 
@@ -311,6 +312,9 @@ def api_router(
         # mockups Task 4
         extra["mockups"] = [mockup_out(m) for m in mockups.for_question(core, q)]
         # end mockups Task 4
+        extra["auto_answer_eligible"] = deadlines.eligible(  # 075c
+            q, manager.config.settings
+        )
         return QuestionOut(**asdict(q), **extra)
 
     # end M4 Task 9

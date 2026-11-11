@@ -646,6 +646,32 @@ def build(
 
     # end M4 Task 13a
 
+    # 075c: question deadlines (workflow/deadlines.py). The reminder is a
+    # task-less interrupt (it never replaces the question's own item); the
+    # auto-answer notice is a quiet item on the question's task. Both name
+    # the question, so a Telegram reply to them answers (or corrects) it.
+    from switchboard.workflow import deadlines as question_deadlines
+
+    async def question_notice(
+        text: str,
+        *,
+        event: str,
+        task_id: str | None = None,
+        question_id: str | None = None,
+    ) -> None:
+        quiet = event == question_deadlines.NOTICE_EVENT
+        if telegram is not None:
+            await telegram.send_to_user(
+                text, kind="notice", event=event, question_id=question_id,
+                task_id=task_id if quiet else None,
+            )  # fmt: skip
+        else:
+            core.record_message(
+                "orch_to_user", "web", text, kind="notice", question_id=question_id
+            )
+
+    # end 075c
+
     # P1 Task 7: the job runner (jobs/runner.py); spare_quota is its one job
     # for now. Its tick has its own try, after the other work.
     from switchboard.jobs import spare_quota
@@ -927,6 +953,14 @@ def build(
             except Exception:
                 log.exception("routine question escalation failed; will retry")
             # end M4 Task 13a
+            # 075c: question deadlines (reminders, low-risk auto-answers)
+            try:
+                await question_deadlines.sweep(
+                    manager, settings, notify=question_notice
+                )
+            except Exception:
+                log.exception("the question deadline sweep failed; will retry")
+            # end 075c
             # yolo mode: a grant made outside the daemon (`switchboard grants
             # add`, a repos.yaml yolo turned on) answers the permission
             # questions already waiting that it covers.
@@ -1016,6 +1050,15 @@ def build(
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
+        # 075c: a deadline that passed while the daemon was down gets a
+        # reminder and a fresh grace period, never an answer at startup
+        try:
+            await question_deadlines.on_startup(
+                manager, settings, notify=question_notice
+            )
+        except Exception:
+            log.exception("the question deadline startup grace failed")
+        # end 075c
         # P5a Task 9 (ruling R10): findings a crash left `starting`.
         try:
             from switchboard.improve.schedule import recover_starting

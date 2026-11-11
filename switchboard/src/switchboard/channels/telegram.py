@@ -530,6 +530,10 @@ class TelegramChannel:
         *,
         wake: str | None = None,
         event: str | None = None,  # Pair Task 4: a notice's own kind
+        # 075c: a question's deadline notice names its question (a reply to
+        # it answers the question) and its task (a quiet item needs one)
+        question_id: str | None = None,
+        task_id: str | None = None,
     ) -> None:
         """A message from the orchestrator to me: recorded with its item,
         then posted. A reply to the operator's own message (`wake ==
@@ -541,10 +545,11 @@ class TelegramChannel:
         now = self.core.clock()
         with self.core.tx():
             mid = self.core._record_message_tx(
-                "orch_to_user", "telegram", text, kind=kind
-            )
+                "orch_to_user", "telegram", text, kind=kind,
+                question_id=question_id,  # 075c
+            )  # fmt: skip
             if event is not None:  # Pair Task 4
-                gated = Event(event, f"msg:{mid}", None, now)
+                gated = Event(event, f"msg:{mid}", task_id, now)  # 075c: task_id
             elif kind == "notice":
                 gated = Event("core.notice", f"msg:{mid}", None, now)
             elif wake == "user_message":
@@ -1299,7 +1304,10 @@ class TelegramChannel:
         self, q: Question, text: str, question_message: dict[str, Any], reply_id: int
     ) -> None:
         # Pair Task 3: each line here answers the operator's reply
-        if q.status != "pending":
+        # 075c: a reply to a question Core auto-answered corrects it
+        from switchboard.workflow import deadlines
+
+        if q.status != "pending" and not deadlines.auto_answered(q):
             self._reply(already_answered_text(q), reply_to=reply_id)
             return
         try:

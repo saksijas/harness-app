@@ -10350,6 +10350,11 @@
             ],
             "title": "Answered Via"
           },
+          "auto_answer_eligible": {
+            "default": false,
+            "title": "Auto Answer Eligible",
+            "type": "boolean"
+          },
           "body": {
             "additionalProperties": true,
             "title": "Body",

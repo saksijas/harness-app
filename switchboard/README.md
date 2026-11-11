@@ -1442,6 +1442,49 @@ PRs. A squash merge restacks the dependents that are not pushed yet; Core never
 force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-in-parallel-013).
 <!-- end 013 -->
 
+<!-- 075c -->
+### Question deadlines and low-risk auto-answers (075c)
+
+`ask_operator` may carry `deadline_minutes` (1 to 1440), `default_answer` (one of its
+options) and `risk` (`low` or `normal`; normal by default). The question card shows the
+countdown and the default. At half the deadline Core sends one reminder (always, even with
+auto-answer off). A question that reaches its deadline without a reminder (the daemon was
+down, or the laptop slept through both points) is never answered then: you get a reminder
+and a fresh 15 minutes first. The card's "Core may answer with it" note comes from the
+server (`auto_answer_eligible`: the setting on and outside the exclusion list), never from
+the agent's label.
+
+```yaml
+questions:
+  auto_answer_low_risk: false   # on: Core answers a low-risk question with its default
+```
+
+On, at the deadline Core answers with the default through the same compare-and-set an
+answer of yours takes (your earlier answer wins), records `question.auto_answered` (who,
+what, why) and posts one quiet line: "Auto-answered '<q>' with '<default>' (deadline
+passed). Reply to change it." Your later answer (the card, a Telegram reply to that line or
+to the question) reaches the task as a correction; Core's answer stays on record. Core
+never trusts the agent's label alone: permission questions, plan approvals, CI/config
+Allows, caps, failures, routine questions and anything worded about push, merge or publish,
+money, data, deletes, credentials, permissions, plans or CI/config are never auto-answered
+(`workflow/deadlines.py`, `question.deadline_passed` records why).
+
+**Residual risk.** The exclusion list for a free-text ask is only a list of words. "Proceed
+with step 4?" labelled low can be answered "Yes" when step 4 is a push or a delete, and no
+question kind can catch that. The real safeguards are the gates further down, which Core's
+answer never opens:
+
+- A plan waiver needs the operator's own answer: `waive_plan_on_answer_tx` refuses
+  `answered_by: core`.
+- The push-to-CI Allow is a separate question store.
+- Merges stay yours.
+- Permissions are their own question kind.
+- The secrets scan, no force-push and nothing pushed to the default branch still hold.
+
+Turn `auto_answer_low_risk` on only if you accept that a low-risk ask may move work forward
+in your name, up to those gates.
+<!-- end 075c -->
+
 ### Slow calls run as jobs (075d)
 
 A few dashboard actions call something slow (crew's CLI, `git` and `gh` for a jam's
