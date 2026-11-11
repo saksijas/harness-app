@@ -18,12 +18,15 @@ an unreadable sample keeps the last level. Each change is one
 daemon starts green and turns at its first sample.
 """
 
+import os
 import re
+import shutil
 import subprocess
 import sys
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from switchboard.config import HostPressureSettings
 from switchboard.core.service import Core
@@ -39,6 +42,11 @@ class _State:
     level: str = GREEN
     calm: int = 0
     free: int | None = None
+    cause: str = ""
+    disk: int | None = None
+    load: float | None = None
+    # 016s-a: set on the transition into red, taken by request_checkpoints
+    checkpoint_due: bool = False
 
 
 _STATES: "weakref.WeakKeyDictionary[Core, _State]" = weakref.WeakKeyDictionary()
@@ -67,26 +75,112 @@ def read_free_bytes() -> int | None:
         return None
 
 
-def classify(settings: HostPressureSettings, free: int) -> str:
-    """One sample's level, with no hysteresis."""
-    gib = free / GIB
-    if settings.red_free_gib is not None and gib <= settings.red_free_gib:
+def read_free_disk(*paths: Path) -> int | None:
+    """Free bytes: the lowest across `paths` (the state dir and the worktrees
+    root), or None when none can be read."""
+    sizes = []
+    for path in paths:
+        try:
+            sizes.append(shutil.disk_usage(path).free)
+        except OSError:
+            continue
+    return min(sizes) if sizes else None
+
+
+def read_load_ratio() -> float | None:
+    """The one-minute load average per core, or None when unavailable."""
+    try:
+        return os.getloadavg()[0] / (os.cpu_count() or 1)
+    except (OSError, AttributeError):
+        return None
+
+
+def _floor(value: float, yellow: float | None, red: float | None) -> str:
+    if red is not None and value <= red:
         return RED
-    if settings.yellow_free_gib is not None and gib <= settings.yellow_free_gib:
+    if yellow is not None and value <= yellow:
         return YELLOW
     return GREEN
 
 
-def observe(core: Core, settings: HostPressureSettings, free: int | None) -> str:
+def _ceiling(value: float, yellow: float | None, red: float | None) -> str:
+    if red is not None and value >= red:
+        return RED
+    if yellow is not None and value >= yellow:
+        return YELLOW
+    return GREEN
+
+
+def assess(
+    settings: HostPressureSettings,
+    free: int | None,
+    disk: int | None = None,
+    load: float | None = None,
+) -> tuple[str, str]:
+    """One sample's worst level across memory, disk and load, with the cause
+    (the first signal at that level), and no hysteresis."""
+    found = []
+    if free is not None:
+        found.append(
+            (
+                _floor(free / GIB, settings.yellow_free_gib, settings.red_free_gib),
+                f"memory: {free / GIB:.1f} GiB free",
+            )
+        )
+    if disk is not None:
+        found.append(
+            (
+                _floor(
+                    disk / GIB,
+                    settings.yellow_free_disk_gib,
+                    settings.red_free_disk_gib,
+                ),
+                f"disk: {disk / GIB:.1f} GiB free",
+            )
+        )
+    if load is not None:
+        found.append(
+            (
+                _ceiling(load, settings.yellow_load_ratio, settings.red_load_ratio),
+                f"load: {load:.2f} per core",
+            )
+        )
+    worst, cause = GREEN, ""
+    for lvl, text in found:
+        if LEVELS.index(lvl) > LEVELS.index(worst):
+            worst, cause = lvl, text
+    return worst, cause
+
+
+def classify(settings: HostPressureSettings, free: int) -> str:
+    """One memory sample's level, with no hysteresis."""
+    return assess(settings, free)[0]
+
+
+def observe(
+    core: Core,
+    settings: HostPressureSettings,
+    free: int | None,
+    disk: int | None = None,
+    load: float | None = None,
+) -> str:
     """Take one sample; the held level after it."""
     st = _state(core)
-    if free is None:
+    if free is None and disk is None and load is None:
         return st.level
-    st.free = free
-    raw = classify(settings, free)
+    if free is not None:
+        st.free = free
+    if disk is not None:
+        st.disk = disk
+    if load is not None:
+        st.load = load
+    raw, cause = assess(settings, free, disk, load)
     held, now = LEVELS.index(st.level), LEVELS.index(raw)
+    if cause:
+        st.cause = cause
     if now > held:
         st.level, st.calm = raw, 0
+        st.checkpoint_due = raw == RED
     elif now < held:
         st.calm += 1
         if st.calm < settings.calm_samples:
@@ -95,10 +189,40 @@ def observe(core: Core, settings: HostPressureSettings, free: int | None) -> str
     else:
         st.calm = 0
         return st.level
-    core.record_event(
-        "host", "host", EVENT, level=st.level, free_gib=round(free / GIB, 1)
-    )
+    fields: dict[str, object] = {"level": st.level}
+    if st.free is not None:
+        fields["free_gib"] = round(st.free / GIB, 1)
+    if st.cause:
+        fields["cause"] = st.cause
+    core.record_event("host", "host", EVENT, **fields)
     return st.level
+
+
+CHECKPOINT_TEXT = (
+    "The host is under pressure ({cause}). Commit your work now and stop at "
+    "a clean point; you'll be resumed."
+)
+
+
+async def request_checkpoints(core: Core, manager: Any) -> list[str]:
+    """After a transition into red: every running builder gets ONE message,
+    through the manager's send path. Nothing is killed or interrupted. The
+    request is taken once per red entry, so later samples send nothing."""
+    st = _state(core)
+    if not st.checkpoint_due:
+        return []
+    st.checkpoint_due = False
+    text = CHECKPOINT_TEXT.format(cause=st.cause)
+    sent = []
+    for run in core.list_runs(statuses=("running",)):
+        if run.role != "build":
+            continue
+        try:
+            await manager.send(run.id, text, "queue", source="core")
+        except Exception:  # a run that closed meanwhile; the rest still get it
+            continue
+        sent.append(run.id)
+    return sent
 
 
 def level(core: Core) -> str:
@@ -110,6 +234,6 @@ def holds(core: Core, *, background: bool = False) -> str | None:
     yellow background work only."""
     st = _state(core)
     if st.level == RED or (st.level == YELLOW and background):
-        gib = "?" if st.free is None else f"{st.free / GIB:.1f}"
-        return f"host memory is low ({st.level}: {gib} GiB free, host_pressure)"
+        cause = st.cause or "memory"
+        return f"host is under pressure ({st.level}: {cause}, host_pressure)"
     return None

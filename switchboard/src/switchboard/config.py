@@ -1249,6 +1249,15 @@ class HostPressureSettings(BaseModel):
     # new run start; running workers are never stopped
     yellow_free_gib: float | None = Field(default=None, gt=0)
     red_free_gib: float | None = Field(default=None, gt=0)
+    # 016s-a: free disk (the lower of the state dir and the worktrees root)
+    # and the one-minute load per core; None: that signal is off
+    yellow_free_disk_gib: float | None = Field(default=None, gt=0)
+    red_free_disk_gib: float | None = Field(default=None, gt=0)
+    yellow_load_ratio: float | None = Field(default=None, gt=0)
+    red_load_ratio: float | None = Field(default=None, gt=0)
+    # 016s-a: on entering red, each running builder is asked once to commit
+    # and stop at a clean point (never killed or interrupted)
+    checkpoint_on_red: bool = False
     # calmer samples in a row (one per tick) before the level relaxes a step
     calm_samples: int = Field(default=3, ge=1, le=100)
 
@@ -1258,6 +1267,17 @@ class HostPressureSettings(BaseModel):
         if y is not None and r is not None and r > y:
             raise ValueError(
                 "host_pressure.red_free_gib must not exceed yellow_free_gib"
+            )
+        # 016s-a: disk is a floor (red lower), load a ceiling (red higher)
+        y, r = self.yellow_free_disk_gib, self.red_free_disk_gib
+        if y is not None and r is not None and r > y:
+            raise ValueError(
+                "host_pressure.red_free_disk_gib must not exceed yellow_free_disk_gib"
+            )
+        y, r = self.yellow_load_ratio, self.red_load_ratio
+        if y is not None and r is not None and r < y:
+            raise ValueError(
+                "host_pressure.red_load_ratio must not be below yellow_load_ratio"
             )
         return self
 

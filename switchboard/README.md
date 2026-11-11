@@ -2364,6 +2364,12 @@ prints `full: already passed at COMMIT` and runs nothing (`--rerun` runs it anyw
 and `--record-durations` or a set `PYTEST_ADDOPTS` always runs). A failure, a dirty
 tree, a tree that changed during the run or a narrowed run records nothing.
 <!-- end 016 salvage -->
+<!-- 016s-a -->
+With `SB_TEST_TYPECHECK_PERMIT=1`, the web plan's `tsc --noEmit` also takes a per-repository
+`typecheck` permit (`sb-test/typecheck.lock`, same mechanism), so only one typecheck runs
+per repository at a time; a second prints `typecheck: waiting for the typecheck permit`.
+Off by default.
+<!-- end 016s-a -->
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
 adds the staged, unstaged and untracked files; `--changed F...` names the files instead
@@ -2544,3 +2550,19 @@ compares the transcript with `tests/e2e/artifacts/m2b_flow.e2e.json`
 a message; with `CI` set, a missing Chromium fails the run instead.
 `tests/test_deploy.py` checks the files in `deploy/` (and runs `shellcheck` on the
 wrappers when it is installed).
+
+<!-- 016s-a -->
+## Host pressure: disk, load and checkpoints (016s-a)
+
+On top of the memory floor (`settings.host_pressure`), two more signals can hold new
+workers; all are off until set. `yellow_free_disk_gib` / `red_free_disk_gib` watch free
+disk (the lower of the state dir and the worktrees root); `yellow_load_ratio` /
+`red_load_ratio` watch the one-minute load per core. The worst level across memory, disk
+and load wins, with the same hysteresis (`calm_samples`), and the hold message names the
+cause (`host is under pressure (red: disk: 3.0 GiB free, host_pressure)`).
+
+`checkpoint_on_red: true` sends every running builder one message on each entry into red:
+"The host is under pressure (CAUSE). Commit your work now and stop at a clean point; you'll
+be resumed." Nothing is killed or interrupted. Spec:
+`docs/superpowers/specs/2026-11-11-016s-a-host-pressure-rest-design.md`.
+<!-- end 016s-a -->
