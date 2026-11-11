@@ -29,7 +29,7 @@ app_db:
   create_on_start: true                           # default true
 ```
 
-`admin_url` is a `postgresql://` URL to a role that may `CREATE DATABASE`. It may not carry a password (config load refuses one): use `~/.pgpass`, `PGPASSFILE` or trust auth, as the rest of Switchboard keeps secrets out of `repos.yaml`. Its host must be a local address (`localhost`, `127.0.0.1`, `::1`, or a Unix socket directory); a remote host is refused, so a typo can never point Switchboard at a shared or staging server.
+`admin_url` is a `postgresql://` URL to a role that may `CREATE DATABASE`. It may not carry a password (config load refuses one): use `~/.pgpass`, `PGPASSFILE` or trust auth, as the rest of Switchboard keeps secrets out of `repos.yaml`. Its host must be a local address (`localhost`, `127.0.0.1`, `::1`, or a Unix socket directory); a remote host is refused, so a typo can never point Switchboard at a shared or staging server. Its query may carry only `host`, `port`, `user`, `sslmode`, `connect_timeout` and `application_name`: libpq's `hostaddr`, `dbname`, `service` and `options` (or any other key) would move the connection, so they are refused. The Postgres tools run without `PGHOST`, `PGHOSTADDR`, `PGDATABASE`, `PGSERVICE`, `PGSERVICEFILE` and `PGOPTIONS` from Core's environment.
 
 **D2. Where it runs: in the daemon, outside the sandbox.** Hooks and checks run offline (M4S) and cannot reach a host Postgres (the isolation cookbook). Create, reset, drop and refresh are daemon or CLI operations that run the operator's `psql` and `pg_restore` as the daemon user, with argv lists (never a shell), `-X` (no `.psqlrc`), `ON_ERROR_STOP=1` and `PGCONNECT_TIMEOUT=10`. Identifiers are checked against `[a-z0-9_]` and quoted; no value from an agent reaches SQL.
 
@@ -55,7 +55,7 @@ Every Postgres step is bracketed by rows: the row is written (`creating`, `resto
 
 **D7. Drop** (`drop(core, config, task_id) -> bool`): the row moves to `dropping`, then `DROP DATABASE IF EXISTS ... WITH (FORCE)`, then the row is deleted (`app_db.dropped`). False when the task has no DB. A failure keeps the `dropping` row for the sweep and raises.
 
-**D8. Connection info** (`info(core, config, task_id) -> AppDb | None`): `task_id, db_name, template_label, state, url`. `url` is `admin_url` with its database replaced by the task's; it has no password, by D1.
+**D8. Connection info** (`info(core, config, task_id) -> AppDb | None`): `task_id, db_name, template_label, state, url`. `url` is `admin_url` with its database replaced by the task's, and any query `dbname` dropped; it has no password, by D1.
 
 **D9. Refresh** (`refresh(core, config, alias, dump, *, label=None) -> Template`).
 - Refused, writing nothing: no `app_db`; the dump is not a readable regular file; the label is taken or malformed.
@@ -126,7 +126,7 @@ Hooks, checks and the sandbox: still offline, still no Postgres. `SB_DB_NAME`'s 
 
 - E2E `tests/e2e/test_058_app_databases.py` on `M4RWorld`, with a fake Postgres at the subprocess boundary (a catalog of databases that enforces Postgres's rules: a template with connections cannot be copied, a name exists once, `IF EXISTS`): refresh → current template; a manual task's start creates its DB from it; a second task gets its own; reset; close drops; a failing drop is swept at the next start; a refresh prunes the unused old template and keeps the one a task still uses; refusals write nothing; a baseline. Artifacts `tests/e2e/artifacts/058_app_databases*.e2e.json`.
 - `tests/test_058_app_db_pg.py`: the real `psql`/`pg_restore` path against a throwaway cluster (`initdb` in a temp dir); skipped where Postgres cannot start (the macOS agent sandbox denies shared memory).
-- Config: `admin_url` with a password or a remote host is refused.
+- Config: `admin_url` with a password, a remote host or a query key outside D1's list (`hostaddr`, `dbname`, `service`, `options`) is refused.
 
 ## Risks
 

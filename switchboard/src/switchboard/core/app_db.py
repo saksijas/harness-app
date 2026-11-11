@@ -30,7 +30,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from switchboard.config import AppDbConfig, Config, RepoConfig
 from switchboard.core.service import Core, NotFound
@@ -84,9 +84,16 @@ class Template:
 # --- Postgres -------------------------------------------------------------------
 
 
+_PG_REDIRECT_ENV = frozenset(
+    {"PGHOST", "PGHOSTADDR", "PGDATABASE", "PGSERVICE", "PGSERVICEFILE", "PGOPTIONS"}
+)
+
+
 def _run(argv: list[str], timeout: float) -> tuple[int, str, str]:
     """The one subprocess boundary (tests replace it): (exit, stdout, stderr)."""
-    env = {**os.environ, "PGCONNECT_TIMEOUT": "10"}
+    # admin_url alone names the server and database: no PG* default moves it.
+    env = {k: v for k, v in os.environ.items() if k not in _PG_REDIRECT_ENV}
+    env["PGCONNECT_TIMEOUT"] = "10"
     proc = subprocess.run(
         argv, capture_output=True, text=True, timeout=timeout, env=env, check=False
     )
@@ -144,7 +151,12 @@ class PgClient:
             return self.cfg.admin_url
         ident(db)
         u = urlsplit(self.cfg.admin_url)
-        return urlunsplit((u.scheme, u.netloc, f"/{db}", u.query, u.fragment))
+        # A query dbname would win over the path: never keep one (the other
+        # parts keep their spelling).
+        query = "&".join(
+            p for p in u.query.split("&") if unquote(p.partition("=")[0]) != "dbname"
+        )
+        return urlunsplit((u.scheme, u.netloc, f"/{db}", query, u.fragment))
 
     def _go(self, argv: list[str], timeout: float) -> str:
         try:

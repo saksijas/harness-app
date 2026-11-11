@@ -24,6 +24,7 @@ rules for the statements Core sends.
 
 import re
 import shlex
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -418,6 +419,66 @@ def test_config_refuses_password_and_remote(url, why):
 def test_config_takes_a_socket_dir():
     got = AppDbConfig(admin_url="postgresql://postgres@/postgres?host=/tmp")
     assert got.create_on_start is True
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "hostaddr=10.0.0.5",  # libpq connects there, whatever host says
+        "hostaddr=",
+        "%68ostaddr=10.0.0.5",
+        "dbname=postgres",  # would override the /sb_* path of a task URL
+        "service=staging",
+        "options=-c%20search_path%3Devil",
+        "sslmode=disable&target_session_attrs=any",
+    ],
+)
+def test_config_refuses_a_query_that_can_redirect(query):
+    with pytest.raises(ValidationError) as exc:
+        AppDbConfig(admin_url=f"postgresql://postgres@127.0.0.1/postgres?{query}")
+    assert "may only carry" in str(exc.value)
+    assert "10.0.0.5" not in str(exc.value) and "staging" not in str(exc.value)
+
+
+def test_config_takes_a_safe_query():
+    url = (
+        "postgresql://postgres@/postgres?host=/tmp&port=5433&user=postgres"
+        "&sslmode=disable&connect_timeout=5&application_name=sb"
+    )
+    assert AppDbConfig(admin_url=url).admin_url == url
+
+
+def test_task_url_never_keeps_a_query_dbname():
+    # A config that skipped validation still cannot point a task at /postgres.
+    cfg = AppDbConfig.model_construct(
+        admin_url="postgresql://postgres@/postgres?host=/tmp&%64bname=postgres"
+        "&dbname=x&sslmode=disable",
+        bin_dir=None,
+        create_on_start=True,
+    )
+    got = app_db.PgClient(cfg).url("sb_app_t_1")
+    assert got == "postgresql://postgres@/sb_app_t_1?host=/tmp&sslmode=disable"
+
+
+def test_pg_tools_do_not_inherit_a_redirecting_environment(monkeypatch):
+    seen: dict = {}
+
+    def fake(argv, **kw):
+        seen.update(kw["env"])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    for k in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGDATABASE", "PGHOST"):
+        monkeypatch.setenv(k, "x")
+    monkeypatch.setattr(app_db.subprocess, "run", fake)
+    app_db._run(["psql"], 5)
+    assert not {
+        "PGHOSTADDR",
+        "PGSERVICE",
+        "PGSERVICEFILE",
+        "PGDATABASE",
+        "PGHOST",
+    } & set(seen)
+    assert seen["PGCONNECT_TIMEOUT"] == "10"
 
 
 def test_psql_argv_is_a_list_with_no_shell(tmp_path, monkeypatch):

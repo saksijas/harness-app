@@ -911,6 +911,11 @@ class QaConfig(BaseModel):
 # (~/.pgpass, PGPASSFILE or trust) and no remote host, so a typo never points
 # Core at a shared or staging server; the input is never echoed in an error.
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+# The only query keys admin_url may carry: none of them moves the connection
+# (libpq's hostaddr, dbname, service and options all would).
+_APP_DB_QUERY_KEYS = frozenset(
+    {"host", "port", "user", "sslmode", "connect_timeout", "application_name"}
+)
 
 
 class AppDbConfig(BaseModel):
@@ -929,10 +934,15 @@ class AppDbConfig(BaseModel):
             raise ValueError("admin_url must be a postgresql:// URL")
         try:
             u = urlsplit(v)
-            query = parse_qs(u.query)
+            query = parse_qs(u.query, keep_blank_values=True)
             host = u.hostname
         except ValueError:
             raise ValueError("admin_url is not a valid URL") from None
+        if set(query) - _APP_DB_QUERY_KEYS - {"password"}:
+            raise ValueError(
+                "admin_url's query may only carry "
+                + ", ".join(sorted(_APP_DB_QUERY_KEYS))
+            )
         if u.password is not None or "password" in query:
             raise ValueError(
                 "admin_url may not carry a password; use ~/.pgpass, PGPASSFILE"
