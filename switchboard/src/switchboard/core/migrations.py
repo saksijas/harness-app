@@ -1223,10 +1223,29 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 032 Task 1
+    # 073 Human QA: one row per ask of a composed task's tester (one open
+    # `asked` row per task); compose/qa.py
+    (
+        45,
+        (
+            "CREATE TABLE compose_qa (id TEXT PRIMARY KEY,"
+            " task_id TEXT NOT NULL REFERENCES tasks(id), slug TEXT NOT NULL,"
+            " number INTEGER NOT NULL, pr_url TEXT NOT NULL, heads TEXT NOT NULL,"
+            " testers TEXT NOT NULL, comment_id INTEGER NOT NULL,"
+            " state TEXT NOT NULL CHECK"
+            " (state IN ('asked', 'passed', 'failed', 'withdrawn')),"
+            " answered_by TEXT, notes TEXT, answer_comment_id INTEGER,"
+            " asked_at TEXT NOT NULL, answered_at TEXT)",
+            "CREATE UNIQUE INDEX compose_qa_open ON compose_qa(task_id)"
+            " WHERE state = 'asked'",
+            "CREATE INDEX compose_qa_pr ON compose_qa(slug, number)",
+        ),
+    ),
+    # end 073
     # 071: the merge lane (prwatch/merge_lane.py): one row per operator Merge
     # press; at most one live press per watch.
     (
-        45,
+        46,
         (
             "CREATE TABLE merge_requests(id TEXT PRIMARY KEY,"
             " watch_id TEXT NOT NULL REFERENCES pr_watches(id),"

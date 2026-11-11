@@ -438,6 +438,18 @@ review:
 ```
 <!-- end CC4 -->
 
+<!-- 069 -->**The review loop guard (off by default).** On a re-review, Core declines a
+non-blocking finding on code unchanged since the task's first reviewed head (no changed
+line near it, no changed name it mentions, not a repeat), with a reason. Critical,
+security, data-loss, money and failing-test findings are never declined. The task card
+lists each decline with Reopen, which sends it to the orchestrator. On with:
+
+```yaml
+review:
+  loop_guard: true   # default false
+```
+<!-- end 069 -->
+
 <!-- 002a -->**Reviewer-fix (off by default).** A composed review's `changes` verdict may carry a
 small mechanical `fix` for the findings it names: a diff of at most 3 files and 50 changed lines that only modifies files
 already in the change, never agent config. The reviewer stays read-only. Core builds the fix

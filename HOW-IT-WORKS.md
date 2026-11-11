@@ -32,6 +32,8 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 042 -->[5o. A code graph for builders and planners](#5o-a-code-graph-for-builders-and-planners)<!-- end 042 -->
   - <!-- 015 -->[5q. What a composed agent is held to (the Harness port)](#5q-what-a-composed-agent-is-held-to-the-harness-port)<!-- end 015 -->
   - <!-- CC4 -->[5r. The review pipeline in code](#5r-the-review-pipeline-in-code)<!-- end CC4 -->
+  - <!-- 073 -->[5s. Human QA before the merge](#5s-human-qa-before-the-merge)<!-- end 073 -->
+  - <!-- 069 -->[5t. The review loop guard](#5t-the-review-loop-guard)<!-- end 069 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -518,7 +520,8 @@ and never stored (`compose/why.py`): **⚠ Needs your call** (a question of the 
 open, or it is paused), **⚠ Loop** (3 orchestrator turns since the last progress: a
 push, a new agent, an answered question), or **⏳ Waits: reviewer / CI / a person** (a
 review agent is at work, a timer wait for CI is armed, or its PR waits on GitHub with
-nothing at work). A task whose build agent is at work has none. **Why stuck** on the
+nothing at work)<!-- 073 -->, or **⏳ Waits: QA Ana** (an open Human QA ask, section
+5r; it comes before the build-agent and loop checks)<!-- end 073 -->. A task whose build agent is at work has none. **Why stuck** on the
 card shows the evidence. **No idle rounds:** when an agent's turn ends (`wait_met`)
 with no push since the last counted turn and only others can move the task, the wake
 costs no turn (`compose.turn_free`); if the orchestrator then acts on the task, it
@@ -1588,6 +1591,44 @@ Core runs the mechanics of a composed review agent's review instead of leaving t
 - **Not yet:** stack reviews (follow-up CC4b).
 
 <!-- end CC4 -->
+<!-- 073 -->
+## 5s. Human QA before the merge
+
+Roadmap 073 ([spec](docs/superpowers/specs/2026-11-10-073-human-qa-design.md), [plan](docs/superpowers/plans/2026-11-10-073-human-qa.md)). This is **off by default**: a repo turns it on with a `qa` block in `repos.yaml`. The block names 1 to 5 testers, each with a display `name` and a `github` login, and an optional https `preview_url` template (`{number}`, `{branch}`). `qa` needs the repo's `github`. The code is in `switchboard/src/switchboard/compose/qa.py`.
+
+- **The stop.** `finish(pr)` runs every check first (plan check, `verify_pr`, 055's open findings). The repo has `qa`, and no pass is recorded at exactly the PR heads it checked. So Core posts one comment on the task's (bottom) PR. The comment @mentions the testers and gives the PR link, the preview link, the commit, and the reply format. Core writes one `compose_qa` row (`asked`) and starts the PR's watch. `finish` answers `waiting for Human QA by Ana …`. The task stays open, and its card's 068 reason is **⏳ Waits: QA Ana** (`compose/why.py`).
+- **How the tester is reached.** GitHub notifies the tester of the @mention. Switchboard's Telegram is the operator's own chat, so the tester never gets it.
+- **The answer.** Each PR watch pass reads the PR's issue comments. The first comment that is newer than the ask, comes from a tester who was asked (login, case-insensitive), and starts with `/qa pass` or `/qa fail <notes>` settles the ask. That is one compare-and-set from `asked`.
+  - **Pass**: the orchestrator is woken (`compose.qa`) to call `finish(pr)` again. That finish goes on, its `pr.ready` notice says "Human QA passed by Ana.", and the PR waits for the operator's merge.
+  - **Fail**: the task's live build agent gets the notes, marked as a person's words. The orchestrator is woken.
+- **Refusals** (each writes nothing):
+  - `finish(pr)` while the ask is open at the same heads: "Human QA by Ana is open on PR #n … wait for their answer".
+  - After a fail at the same heads: "push the builder's fix, then finish again". New commits give new heads, and the next `finish(pr)` asks again. That withdraws an open ask, so an old answer never counts for new heads.
+  - With the PR watch off: "set pr_watch.enabled and pr_watch.auto_watch_deliveries in switchboard.yaml, or remove qa from repos.yaml".
+- **Cancel.** `finish(cancelled)` withdraws an open ask.
+- **Eval instances** skip QA.
+- **The 055 conversation** never takes a `/qa` comment as an operator finding.
+- **Migration 45**: `compose_qa`, with one open ask per task.
+- **Events**: `compose.qa_asked`, `compose.qa_answered`, `compose.qa_withdrawn`.
+- **Known gaps**:
+  - 073b: testers on Telegram.
+  - 073c: the tester's comment also raises the PR watch's usual "new comments" notice.
+  - 073d: there is no "skip QA" button. Removing `qa` and finishing again skips it.
+<!-- end 073 -->
+
+<!-- 069 -->
+## 5t. The review loop guard
+
+Spec: `docs/superpowers/specs/2026-11-10-069-review-loop-guard-design.md`. Off by default (`review.loop_guard: true` turns it on).
+
+A re-review often raises late findings on code the reviewer already passed once. When Core records a composed review agent's verdict (after CC4's passes and 029's gate, or CC4's held verdict at idle; a 055 recheck too), `compose/review_guard.py` judges each finding against `git diff -U0 -M F1 H`. F1 is the task's first reviewed head, H this verdict's (055's recheck head, else the agent's checkout).
+
+- **Never declined:** a Critical; security or authorization, data loss or migration, money/pricing/sizing, a failing test/build/typecheck (a word pattern on the text, plain words and path); a finding with no path; a repeat of an earlier kept finding (same path, same line or half its words); one within 10 lines of a changed range; one naming a name a changed line holds (a changed caller).
+- **Declined:** the rest, with the reason "unchanged since your first review at F1". Each decline is a `review_guard.declined` event on the composed task, written in the verdict's transaction with a Core line. The verdict goes on with the kept findings only, and its summary lists them plus "Core declined n finding(s)…". The kind never changes.
+- **Reopen:** the task card lists the open declines. Reopen (`POST /api/tasks/{id}/review-declines/{decline_id}/reopen`) records `review_guard.reopened`, puts the finding in the notebook as the reviewer's summary and wakes the orchestrator to pass it to the builder. An unknown id (404) or a second Reopen (409) writes nothing.
+- **Not yet:** a reopened finding is not a 055 GitHub thread (follow-up 069b).
+
+<!-- end 069 -->
 
 <!-- 002a -->
 **Reviewer-fix (002a, off by default: `review.reviewer_fix`).** A review agent's `changes` verdict may carry `fix {patch, note, findings}`, a small mechanical correction as a diff, naming the verdict's findings it fixes. The reviewer stays read-only, and Core writes in no worktree. Core checks the bounds. The diff only modifies files already in the reviewed change, touches at most 3 files and 50 changed lines, and changes no agent config. Core finds the one idle build agent whose HEAD is the reviewed commit, then builds the fix on the repo side (a temporary index, `commit-tree` on the reviewed head, a keep-ref under `refs/switchboard/reviewer-fix/`). The commit is labelled: author `Switchboard reviewer-fix`, message `reviewer-fix: <finding numbers>` with the note as its body, trailers `Reviewer-Fix` and `Reviewed-Head`. The event `compose.reviewer_fix` and one notebook line tell the orchestrator which build agent fast-forwards to it. Publishing follows as for any new head, and the fresh review checks only the fix (`<head>..<fix>`). A fix out of bounds, on an `approve`, with no single idle target, or that does not apply is refused: no commit, ref or event. One notebook line hands its findings to the builder as ordinary findings, and the reviewer is told why. With the setting off, the verdict is recorded as before. Code: `compose/reviewer_fix.py`. Spec: [071 and 002a](docs/superpowers/specs/2026-11-10-071-merge-lane-design.md) D10, D11.
@@ -1909,7 +1950,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning --><!-- 013 -->composed plans' tasks (their state, builder, branch and PR), <!-- end 013 --><!-- 032 -->the Research Scout's study queue, <!-- end 032 --><!-- 071 -->merge requests (the operator's Merge press and its state), <!-- end 071 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 --><!-- 013 --><!-- 032 --><!-- 071 -->now version 45<!-- end 071 --><!-- end 032 --><!-- end 013 --><!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning --><!-- 013 -->composed plans' tasks (their state, builder, branch and PR), <!-- end 013 --><!-- 032 -->the Research Scout's study queue, <!-- end 032 --><!-- 073 -->Human QA asks (the testers asked, their answer), <!-- end 073 --><!-- 071 -->merge requests (the operator's Merge press and its state), <!-- end 071 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 --><!-- 013 --><!-- 032 --><!-- 073 --><!-- 071 -->now version 46<!-- end 071 --><!-- end 073 --><!-- end 032 --><!-- end 013 --><!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
