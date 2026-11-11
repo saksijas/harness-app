@@ -774,15 +774,16 @@ def test_a_self_restart_waits_for_a_review_and_a_post(
     time.sleep(0.5)  # many watcher ticks: it keeps waiting for the review
     assert stops == [] and fakes.gh.posted == []
 
-    (meet / "go").touch()  # the review finishes; its post is now in flight
-    w.wait(fakes.gh.posting.is_set, "the post to start", WAIT)
-    time.sleep(0.5)
-    assert w.call(restarter.blocking) == [f"pr-review post {fx.PR_REPO}#{fx.PR_NUMBER}"]
-    assert stops == [] and fakes.gh.posted == []
-
-    fakes.gh.hold.set()  # the post lands
+    # The review finishes. 077 F9: with the restart pending no new post
+    # starts (a POST cut between leaving and its journal would be orphaned);
+    # it waits in the outbox and the restart goes ahead.
+    (meet / "go").touch()
     w.wait(lambda: bool(stops), "the restart", WAIT)
-    assert stops == [1]  # it restarted after the one review had posted
+    assert stops == [0] and not fakes.gh.posting.is_set()
+
+    # After the restart (the test's STOP does not exit): the post goes out.
+    fakes.gh.hold.set()
+    w.call(lambda: setattr(restarter, "requested", None))
     serve(w, 1)
     assert len(fakes.gh.posted) == 1 and len(runs(w)) == 1
     assert [r["role"] for r in fakes.models.records()] == ["reviewer", "verifier"]

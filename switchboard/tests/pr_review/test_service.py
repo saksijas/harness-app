@@ -944,3 +944,44 @@ async def test_a_15_minute_review_outlasts_the_self_update_wait(
     request = w.service.store.request(rid)
     assert request.state != "received" and request.attempts == 1
     assert restarter.blocking() == []
+
+
+# -- 077 F9: a restart never orphans a GitHub post ----------------------------------
+
+
+async def test_a_pending_restart_starts_no_new_post(world, core, config) -> None:
+    restarter = restart.Restarter(
+        core, config, SimpleNamespace(_moving=set(), _opening={})
+    )
+    w = world(restarter=restarter)
+    await w.service.submit(mention("1.1", pr_url()))
+    await w.service.dispatch_once()
+    await w.service.settle()
+    restarter.pending = "r1"
+    await w.service.drain_effects()
+    assert w.gh.posts == []
+    pending = [e.operation for e in w.service.store.pending_effects()]
+    assert "github_review" in pending
+    restarter.pending = None  # after the restart: the post goes out
+    await w.service.drain_effects()
+    assert len(w.gh.posts) == 1
+
+
+async def test_stop_waits_for_a_post_in_flight(world) -> None:
+    gh = FakeGh()
+    gh.hold = threading.Event()
+    w = world(gh=gh)
+    [rid] = await w.service.submit(mention("1.1", pr_url()))
+    await w.service.dispatch_once()
+    await w.service.settle()
+    drain = asyncio.create_task(w.service.drain_effects())
+    await wait_for(gh.posting.is_set)
+    stopping = asyncio.create_task(w.service.stop())
+    await asyncio.sleep(0.2)
+    assert not stopping.done()  # waits for the POST, does not cut it
+    gh.hold.set()
+    await asyncio.wait_for(stopping, 5)
+    await drain
+    assert len(gh.posts) == 1
+    (run,) = w.service.store.runs_for(rid)
+    assert run["github_review_url"]  # journaled, not orphaned

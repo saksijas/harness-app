@@ -588,12 +588,17 @@ async def drain_effects(
     *,
     run_post: PostRunner | None = None,
     only_request: str | None = None,
+    may_post: Callable[[], bool] | None = None,
 ) -> int:
     """Send every pending effect once. Returns how many completed.
 
     ``only_request`` (the CLI): only that request's GitHub post. A CLI run
     never touches the daemon's outbox: its Slack sends would burn their
     attempts, and a post the daemon is also sending could go out twice.
+
+    ``may_post`` (the service, 077 F9): False while a restart is pending or
+    the service stops: no new GitHub post starts (it stays pending), so a
+    restart never cuts one off between the POST and its journal.
 
     ``run_post(label, call)`` runs one GitHub post (synchronous ``call``)
     off the loop; the service holds the restart for it under ``label``
@@ -608,6 +613,12 @@ async def drain_effects(
         if only_request is not None and effect.operation != "github_review":
             continue
         if effect.operation == "github_review" and not post_due(effect, now):
+            continue
+        if (
+            effect.operation == "github_review"
+            and may_post is not None
+            and not may_post()
+        ):
             continue
         if effect.operation == "github_review":
             owner_request = store.request(effect.request_id)

@@ -53,7 +53,7 @@ from switchboard.pr_review.config import (
     PrReviewConfigError,
     load_pr_review_config,
 )
-from switchboard.pr_review.github import GhGitHub, configure_gh
+from switchboard.pr_review.github import GH_TIMEOUT_SECONDS, GhGitHub, configure_gh
 from switchboard.pr_review.grammar import (
     QUIET_EMOJI,
     Help,
@@ -103,6 +103,8 @@ KILL_GRACE_S: Final = 3.0
 #: 077 F8: a restart holds for a review this long past drain_minutes, so the
 #: service cuts the review (and requeues it) before the restarter stops waiting.
 DRAIN_MARGIN_S: Final = 60.0
+#: 077 F9: stop() waits this long for a GitHub post in flight (gh's timeout).
+POST_WAIT_S: Final = GH_TIMEOUT_SECONDS
 LOCK_FILE: Final = "serve.lock"
 
 
@@ -196,6 +198,9 @@ class PrReviewService:
         self._cut_off: set[str] = set()
         self._models_cut = False
         self.kill_grace_s = KILL_GRACE_S
+        #: 077 F9: GitHub posts under way, and stop() has begun.
+        self._posting = 0
+        self._stopping = False
 
     @property
     def root(self) -> Path:
@@ -242,6 +247,7 @@ class PrReviewService:
 
         self._bind()
         self._take_lock()
+        self._stopping = False
         if self.slack is not None:
             try:
                 await self._bot_user_id()  # auth.test: a rejected token stops here
@@ -267,6 +273,13 @@ class PrReviewService:
         if self.slack is not None:
             with contextlib.suppress(Exception):
                 await self.slack.stop()
+        # 077 F9: a POST that left is journaled before the outbox is
+        # cancelled (up to gh's own timeout); no new one starts meanwhile.
+        self._stopping = True
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + POST_WAIT_S
+        while self._posting and loop.time() < deadline:
+            await asyncio.sleep(0.05)
         tasks, self._tasks = self._tasks, []
         for task in tasks:
             task.cancel()
@@ -773,11 +786,23 @@ class PrReviewService:
         async def run_post(
             label: str, call: Callable[[], dict[str, Any]]
         ) -> dict[str, Any]:
-            return await self._held(label, call)
+            self._posting += 1
+            try:
+                return await self._held(label, call)
+            finally:
+                self._posting -= 1
+
+        def may_post() -> bool:
+            # 077 F9: no new post once a restart is pending or stop() began
+            return not self._stopping and not self._draining()
 
         async with self._outbox_lock:
             return await drain_effects(
-                self.store, self.poster, self.slack, run_post=run_post
+                self.store,
+                self.poster,
+                self.slack,
+                run_post=run_post,
+                may_post=may_post,
             )
 
 
