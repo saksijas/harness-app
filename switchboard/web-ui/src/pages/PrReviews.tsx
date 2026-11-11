@@ -8,22 +8,33 @@
 // "Reviewer: running / off" (077 F2/F14). The state filter is kept in the URL.
 import { useSearchParams } from "react-router";
 import { type PrReview, type PrReviews as PrReviewsData, usePrReviews } from "../api/prReviews";
-import { EmptyState } from "../components/EmptyState";
+import { Badge, Board, EmptyState, StatCard, type Tone } from "../components/ui"; // 083 T5
 import { ErrorNotice } from "../components/Notice";
 import { ListSkeleton } from "../components/Skeleton";
 import { ago } from "../lib/format";
 
 const STATES = ["received", "reviewing", "posted", "dry_run", "blocked", "failed", "refused", "duplicate"] as const;
 
-function Row({ r }: { r: PrReview }) {
+const STATE_TONE: Record<string, Tone> = {
+  posted: "success",
+  reviewing: "working",
+  received: "working",
+  blocked: "attention",
+  dry_run: "attention",
+  failed: "danger",
+  refused: "danger",
+  duplicate: "neutral",
+};
+
+function ReviewRow({ r }: { r: PrReview }) {
   return (
-    <li className="pr-review-row">
+    <li className="pr-rev-row">
       <span className="pr-review-pr">
         {r.repo}#{r.pr_number}
       </span>
-      <span className="pr-review-state" data-state={r.state}>
-        {r.state.replace("_", " ")}
-      </span>
+      <Badge tone={STATE_TONE[r.state] ?? "neutral"}>
+        <span data-state={r.state}>{r.state.replace("_", " ")}</span>
+      </Badge>
       {r.status && <span className="pr-review-status small">{r.status}</span>}
       <span className="pr-review-findings small">
         {r.findings} {r.findings === 1 ? "finding" : "findings"}
@@ -31,9 +42,9 @@ function Row({ r }: { r: PrReview }) {
       </span>
       <span className="pr-review-accounts" aria-label="Accounts">
         {r.accounts.map((a) => (
-          <span key={a} className="pr-review-account small">
+          <Badge key={a} tone="neutral">
             {a}
-          </span>
+          </Badge>
         ))}
       </span>
       <span className="pr-review-meta muted small">
@@ -69,6 +80,9 @@ export function PrReviews() {
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "";
   const view = usePrReviews(state);
+  const items = view.data?.items ?? [];
+  const blocking = items.reduce((n, r) => n + r.blocking, 0);
+  const failed = items.filter((r) => r.state === "failed" || r.state === "refused").length;
   const pick = (s: string) => setParams(s ? { state: s } : {}, { replace: true });
   return (
     <div className="agents-page pr-reviews-page">
@@ -91,6 +105,12 @@ export function PrReviews() {
       {view.data?.configured && (
         <>
           <ServiceState service={view.data.service} />
+          <Board min={2}>
+            <StatCard label="Reviews" value={view.data.items.length} hint={state ? state.replace("_", " ") : "all states"} />
+            <StatCard label="Posted" tone="success" value={view.data.items.filter((r) => r.state === "posted").length} />
+            <StatCard label="Blocking findings" tone={blocking > 0 ? "attention" : "neutral"} value={blocking} />
+            <StatCard label="Failed" tone={failed > 0 ? "danger" : "neutral"} value={failed} />
+          </Board>
           <div className="tasks-filters" role="group" aria-label="State">
             <button type="button" className="inbox-filter" aria-pressed={state === ""} onClick={() => pick("")}>
               All
@@ -106,7 +126,7 @@ export function PrReviews() {
           ) : (
             <ul className="pr-review-list" aria-label="PR reviews">
               {view.data.items.map((r) => (
-                <Row key={r.id} r={r} />
+                <ReviewRow key={r.id} r={r} />
               ))}
             </ul>
           )}
