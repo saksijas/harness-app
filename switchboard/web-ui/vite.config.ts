@@ -73,7 +73,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Precache the app shell only. No runtime caching: requests to /api
+        // Precache the whole build (shell and every route chunk; check-sw.mjs
+        // fails when one is missing). No runtime caching: requests to /api
         // (data and the SSE stream) and /auth are never answered by the
         // service worker (network only).
         globPatterns: ["**/*.{js,css,html,png,webmanifest}"],

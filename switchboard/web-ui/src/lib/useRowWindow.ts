@@ -5,7 +5,7 @@
 // Rows keep their own markup: after each render the hook tells the
 // virtualizer each child's index and lets it measure the child.
 import { measureElement, useWindowVirtualizer } from "@tanstack/react-virtual";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 export const VIRTUAL_FROM = 100;
 
@@ -24,13 +24,30 @@ export interface RowWindow {
 export function useRowWindow(count: number, estimate: number, lead = 0): RowWindow {
   const ref = useRef<HTMLElement | null>(null);
   const virtual = count > VIRTUAL_FROM;
+  // Where the list starts on the page. It moves when what is above it changes
+  // size (a folded section, a banner, a skeleton), so it is measured after
+  // layout and again whenever the page above resizes, never read in render.
+  const [margin, setMargin] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!virtual || !el) return;
+    const measure = () => {
+      const top = Math.round(el.getBoundingClientRect().top + window.scrollY);
+      setMargin((m) => (m === top ? m : top));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(document.body);
+    return () => watch.disconnect();
+  }, [virtual]);
   const v = useWindowVirtualizer({
     count: virtual ? count : 0,
     estimateSize: () => estimate,
     overscan: 10,
     // a row that measures 0 (hidden, or no layout engine) keeps the estimate
     measureElement: (el, entry, inst) => measureElement(el, entry, inst) || estimate,
-    scrollMargin: ref.current?.offsetTop ?? 0,
+    scrollMargin: margin,
   });
   const items = v.getVirtualItems();
   useLayoutEffect(() => {

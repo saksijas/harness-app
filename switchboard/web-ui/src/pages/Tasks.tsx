@@ -286,7 +286,7 @@ export function Tasks() {
             ) : (
               <h2>{heading}</h2>
             )}
-            {open && others.length > 0 && <VirtualList className="task-list" items={others} estimate={72} render={rowOf} />} {/* 083 F1/T3 */}
+            {open && others.length > 0 && <VirtualList className="task-list" items={others} estimate={desktop ? 112 : 168} render={rowOf} />} {/* 083 F1/T3 */}
             {open && queued.length > 0 && (
               <>
                 <h3>Up next</h3>

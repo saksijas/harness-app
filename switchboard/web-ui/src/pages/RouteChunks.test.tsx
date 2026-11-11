@@ -11,9 +11,10 @@
  * 5. the Worktrees table, the Agents list or the Activity feed keep
  *    rendering every row.
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../App";
+import { ChunkErrorBoundary } from "../components/ChunkErrorBoundary";
 import { RouteFallback } from "../components/RouteFallback";
 import { taskRow, tasks } from "../test/fixtures";
 import { json, mockMatchMedia, renderApp } from "../test/utils";
@@ -71,5 +72,68 @@ describe("long lists", () => {
     });
     await screen.findByText("Work 0");
     expect(container.querySelectorAll("tbody tr[data-kind]").length).toBeLessThanOrEqual(60);
+  });
+
+  it("Agents: 300 rows render at most 60 links", async () => {
+    mockMatchMedia(true);
+    const agents = Array.from({ length: 300 }, (_, i) => ({
+      id: `r_${i}`, source: "run", role: "agent · build", label: `Agent ${i}`, repo: "app", task_id: `t_${i}`,
+      account: "claude-a", state: "running", started_at: "2026-11-03T10:00:00Z", ended_at: null,
+      last_line: null, run_id: `r_${i}`, can_steer: true, cost_usd: null,
+    }));
+    renderApp(<App />, { route: "/agents", routes: { "GET /api/agents": () => json({ agents, short: [] }) } });
+    const list = await screen.findByRole("list", { name: "Agents" });
+    const n = list.querySelectorAll("a.agent-row").length;
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThanOrEqual(60);
+  });
+
+  it("Feed: 300 threads render at most 60 rows", async () => {
+    mockMatchMedia(true);
+    const at = new Date(Date.now() - 120_000).toISOString();
+    const threads = Array.from({ length: 300 }, (_, i) => ({
+      task_id: `t_${i}`, title: `Thread ${i}`, repo: "app", branch: `sb/t_${i}`, dot: "neutral", running: false,
+      unread: false, last_at: at, more: 0,
+      entries: [{ id: `at_${i}`, kind: "turn_finished", at, text: "Builder finished its turn", preview: "" }],
+    }));
+    const { container } = renderApp(<App />, {
+      route: "/feed",
+      routes: { "GET /api/feed": () => json({ pinned: [], threads, unread: 0, next_before: null }) },
+    });
+    await screen.findByText("Thread 0");
+    const n = container.querySelectorAll("ul.feed-threads > li").length;
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThanOrEqual(60);
+  });
+});
+
+describe("a chunk that fails to load", () => {
+  const Boom = ({ message }: { message: string }): never => {
+    throw new Error(message);
+  };
+
+  it("says the page was updated and offers Reload", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    render(
+      <ChunkErrorBoundary>
+        <Boom message="Failed to fetch dynamically imported module: /app/assets/Tasks-abc.js" />
+      </ChunkErrorBoundary>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("This page was updated. Reload to get the new version.");
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("does not hide other errors", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() =>
+      render(
+        <ChunkErrorBoundary>
+          <Boom message="x is not a function" />
+        </ChunkErrorBoundary>,
+      ),
+    ).toThrow("x is not a function");
   });
 });

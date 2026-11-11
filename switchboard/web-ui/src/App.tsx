@@ -1,5 +1,6 @@
 import { Suspense, lazy, type ComponentType } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
+import { ChunkErrorBoundary } from "./components/ChunkErrorBoundary"; // 083 F1 fix
 import { RouteFallback } from "./components/RouteFallback"; // 083 F1/T1
 import { AppShell } from "./components/AppShell"; // repolish Task 4
 import { HomeTabs } from "./pages/HomeTabs"; // nav reorganize
@@ -44,8 +45,10 @@ function Redirect({ to }: { to: string }) {
 }
 
 export function App() {
+  const { pathname } = useLocation(); // 083 F1 fix
   return (
     <AppShell>
+      <ChunkErrorBoundary resetKey={pathname}> {/* 083 F1 fix */}
       <Suspense fallback={<RouteFallback />}> {/* 083 F1/T1 */}
       <Routes>
         {/* P2e Task 5: Home · Tasks · Chat · Settings; the old places redirect */}
@@ -102,6 +105,7 @@ export function App() {
         <Route path="*" element={<p className="muted">Not found.</p>} />
       </Routes>
       </Suspense>
+      </ChunkErrorBoundary>
     </AppShell>
   );
 }
