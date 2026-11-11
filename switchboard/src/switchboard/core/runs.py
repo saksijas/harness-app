@@ -4580,7 +4580,7 @@ class RunManager:
         if via == deadlines.VIA:
             if by != deadlines.BY:
                 raise ValueError("only Core answers at a deadline")
-            deadlines.require_eligible(found)
+            deadlines.require_eligible(found, self.config.settings)
         elif deadlines.auto_answered(found):
             return await deadlines.correct(self, found, answer, by=by, via=via)
         # end 075c

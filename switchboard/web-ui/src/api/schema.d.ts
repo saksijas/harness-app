@@ -6429,6 +6429,11 @@ export interface components {
             answered_by: string | null;
             /** Answered Via */
             answered_via: string | null;
+            /**
+             * Auto Answer Eligible
+             * @default false
+             */
+            auto_answer_eligible: boolean;
             /** Body */
             body: {
                 [key: string]: unknown;

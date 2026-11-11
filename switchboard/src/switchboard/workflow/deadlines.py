@@ -16,7 +16,9 @@ by default). Core stores them in the question's body with `deadline_at`.
   Otherwise it records `question.deadline_passed` with the reason, once.
 
 `on_startup` gives a question whose deadline passed while the daemon was
-down a reminder and a fresh GRACE_MINUTES instead of an answer.
+down a reminder and a fresh GRACE_MINUTES instead of an answer; `sweep`
+does the same for a question that reaches its deadline never reminded (a
+laptop asleep through both points keeps running the same process).
 
 The operator's later answer to a question Core auto-answered is a
 correction (`correct`): Core's answer stays the record; the correction is
@@ -169,9 +171,19 @@ def refusal(q: Question) -> str | None:
     return None
 
 
-def require_eligible(q: Question) -> None:
+def eligible(q: Question, settings: Any) -> bool:
+    """Core would answer `q` at its deadline: auto-answer is on and the
+    exclusion list allows it (the card's `auto_answer_eligible`)."""
+    on = settings is not None and settings.questions.auto_answer_low_risk
+    return bool(on) and refusal(q) is None
+
+
+def require_eligible(q: Question, settings: Any = None) -> None:
     """ValueError unless Core may auto-answer `q` (RunManager.answer's check
-    for an answer via VIA)."""
+    for an answer via VIA): auto-answer on (when `settings` is given) and
+    the exclusion list."""
+    if settings is not None and not settings.questions.auto_answer_low_risk:
+        raise ValueError(f"{q.id}: {OFF}")
     why = refusal(q)
     if why is not None:
         raise ValueError(f"{q.id}: {why}")
@@ -387,6 +399,12 @@ async def sweep(
             if now >= deadline:
                 if q.body.get("deadline_done"):
                     continue
+                # 075c fix: never reminded (the laptop slept through half the
+                # deadline and the deadline, or a startup grace failed): the
+                # reminder and a fresh grace first, an answer only later
+                if not q.body.get("deadline_reminded"):
+                    await _grace(core, q, settings, notify, now)
+                    continue
                 if _will_answer(q, settings):
                     if await _auto_answer(manager, q, settings, notify):
                         answered.append(q.id)
@@ -427,20 +445,30 @@ async def on_startup(
         deadline = _at(q.body.get("deadline_at"))
         if deadline is None or now < deadline or q.body.get("deadline_done"):
             continue
-        fresh = now + timedelta(minutes=GRACE_MINUTES)
         try:
-            if _update_body(
-                core, q,
-                {"deadline_at": iso(fresh), "deadline_reminded": True,
-                 "deadline_grace": True},
-                "question.deadline_grace",
-                minutes=GRACE_MINUTES, was=q.body.get("deadline_at"),
-            ):  # fmt: skip
+            if await _grace(core, q, settings, notify, now):
                 graced.append(q.id)
-                await _remind(core, q, settings, notify, fresh - now)
         except Exception:
             log.exception("the startup grace of question %s failed", q.id)
     return graced
+
+
+async def _grace(
+    core: Core, q: Question, settings: "Settings", notify: Notify, now: datetime
+) -> bool:
+    """A reminder and a fresh GRACE_MINUTES deadline (compare-and-set on the
+    body): True when this call gave it."""
+    fresh = now + timedelta(minutes=GRACE_MINUTES)
+    if not _update_body(
+        core, q,
+        {"deadline_at": iso(fresh), "deadline_reminded": True,
+         "deadline_grace": True},
+        "question.deadline_grace",
+        minutes=GRACE_MINUTES, was=q.body.get("deadline_at"),
+    ):  # fmt: skip
+        return False
+    await _remind(core, q, settings, notify, fresh - now)
+    return True
 
 
 # --- the operator's correction ----------------------------------------------------

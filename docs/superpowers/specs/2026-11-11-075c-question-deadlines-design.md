@@ -26,10 +26,14 @@ with `deadline_at`.
   validated as an answer to the question. Core records `question.corrected`, adds a
   notebook line and sends a `compose.answered` wake telling the orchestrator to pass the
   correction to the agent that asked. Core's answer stays on the question's record.
-- **Daemon down.** At startup, a question whose deadline has passed is not answered. It
-  gets a reminder and a fresh 15-minute deadline (`question.deadline_grace`).
+- **Daemon down or asleep.** A question that reaches its deadline without having been
+  reminded is never answered then. This happens when the daemon was down (`on_startup`),
+  when a laptop slept through both the 50% point and the deadline with the process still
+  running, or when a startup grace failed (`sweep`). The question gets a reminder and a
+  fresh 15-minute deadline (`question.deadline_grace`). Core answers only on a later tick.
 - **UI.** `QuestionCard` shows "Deadline in N min · Default: X", plus "(low risk: Core may
-  answer with it)" when the risk is low. Once Core has answered, the card shows the
+  answer with it)" only when the server sends `auto_answer_eligible`. That flag is computed
+  from `questions.auto_answer_low_risk` and `refusal()`, never from the agent's label. Once Core has answered, the card shows the
   auto-answer line and the answer controls, so the operator can correct it.
 
 ## Why
@@ -52,7 +56,21 @@ label alone.
     CI/config words. The word lists are broad on purpose: a false match only means the
     operator answers.
 - **A second check in the answer path.** `RunManager.answer` checks the list again for any
-  answer `via=deadline`, and only `by=core` may use that path.
+  answer `via=deadline`, and checks the `auto_answer_low_risk` flag too. Only `by=core` may
+  use that path.
+- **Residual risk, stated plainly.** For a free-text ask, the topic words are the only
+  guard. "Proceed with step 4?" labelled low may be auto-answered "Yes" when step 4 is a
+  push or a delete, and no question kind can capture free text. The real safeguards are the
+  downstream gates, which Core's answer never opens:
+  - A plan waiver needs the operator's answer: `waive_plan_on_answer_tx` refuses
+    `answered_by="core"`, and a test pins this.
+  - The push-to-CI Allow is a separate store (`orchestrator/push_ci`).
+  - Merges stay the operator's.
+  - Permissions are a separate question kind.
+  - The secrets scan, no force-push and no push to the default branch still hold.
+
+  The operator turns auto-answer on knowing a low-risk ask can move work forward up to
+  those gates.
 - **The default must be one of the options.** This is stricter than free text, and it
   means Core's answer is always a choice the agent offered.
 - **No migration.** The deadline state is kept in the question body, written with a

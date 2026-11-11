@@ -123,6 +123,7 @@ export function question(overrides: Partial<Question> = {}): Question {
     answered_at: null,
     created_at: AT,
     mockups: [], // mockups Task 6
+    auto_answer_eligible: false, // 075c
     ...overrides,
   };
 }

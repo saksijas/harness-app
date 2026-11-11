@@ -1414,8 +1414,11 @@ force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-i
 `ask_operator` may carry `deadline_minutes` (1 to 1440), `default_answer` (one of its
 options) and `risk` (`low` or `normal`; normal by default). The question card shows the
 countdown and the default. At half the deadline Core sends one reminder (always, even with
-auto-answer off). A deadline that passed while the daemon was down is never answered at
-startup: you get a reminder and a fresh 15 minutes first.
+auto-answer off). A question that reaches its deadline without a reminder (the daemon was
+down, or the laptop slept through both points) is never answered then: you get a reminder
+and a fresh 15 minutes first. The card's "Core may answer with it" note comes from the
+server (`auto_answer_eligible`: the setting on and outside the exclusion list), never from
+the agent's label.
 
 ```yaml
 questions:
@@ -1431,6 +1434,21 @@ never trusts the agent's label alone: permission questions, plan approvals, CI/c
 Allows, caps, failures, routine questions and anything worded about push, merge or publish,
 money, data, deletes, credentials, permissions, plans or CI/config are never auto-answered
 (`workflow/deadlines.py`, `question.deadline_passed` records why).
+
+**Residual risk.** The exclusion list for a free-text ask is only a list of words. "Proceed
+with step 4?" labelled low can be answered "Yes" when step 4 is a push or a delete, and no
+question kind can catch that. The real safeguards are the gates further down, which Core's
+answer never opens:
+
+- A plan waiver needs the operator's own answer: `waive_plan_on_answer_tx` refuses
+  `answered_by: core`.
+- The push-to-CI Allow is a separate question store.
+- Merges stay yours.
+- Permissions are their own question kind.
+- The secrets scan, no force-push and nothing pushed to the default branch still hold.
+
+Turn `auto_answer_low_risk` on only if you accept that a low-risk ask may move work forward
+in your name, up to those gates.
 <!-- end 075c -->
 
 ## Telegram

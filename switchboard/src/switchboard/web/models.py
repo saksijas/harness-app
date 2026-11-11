@@ -138,6 +138,9 @@ class QuestionOut(BaseModel):
     # mockups Task 4: the design mockups the question (or a plan gate's plan)
     # names; [] for every other question.
     mockups: list["MockupOut"] = []
+    # 075c: Core would answer it with its default at the deadline (auto-answer
+    # on and outside the exclusion list; workflow/deadlines.eligible)
+    auto_answer_eligible: bool = False
 
 
 # mockups Task 4

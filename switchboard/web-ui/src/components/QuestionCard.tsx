@@ -250,7 +250,9 @@ export function QuestionCard({
       {/* compose questions fix */}
       {compose === "ask" && <ComposeAsk body={body} />}
       {/* 075c: the deadline countdown and the default */}
-      {pending && compose === "ask" && str(body.deadline_at) && <ComposeDeadline body={body} />}
+      {pending && compose === "ask" && str(body.deadline_at) && (
+        <ComposeDeadline body={body} eligible={question.auto_answer_eligible === true} />
+      )}
       {compose === "plan" && <ComposePlan body={body} taskId={planLink ? question.task_id : null} />} {/* plan view: taskId */}
       {limit && <ComposeLimit question={question} />}
       {/* end compose questions fix */}
@@ -1121,7 +1123,9 @@ export function deadlineLeft(deadlineAt: string, now: number): string {
   return `Deadline in ${hours} h${rest ? ` ${rest} min` : ""}`;
 }
 
-function ComposeDeadline({ body }: { body: Body }) {
+// 075c fix: "Core may answer" only when the server says it would (the flag
+// on and outside the exclusion list), never from the agent's label.
+function ComposeDeadline({ body, eligible }: { body: Body; eligible: boolean }) {
   const now = useNow(30_000);
   const left = deadlineLeft(str(body.deadline_at), now);
   const fallback = str(body.default_answer);
@@ -1133,7 +1137,7 @@ function ComposeDeadline({ body }: { body: Body }) {
         <>
           {" · Default: "}
           <strong>{fallback}</strong>
-          {body.risk === "low" ? " (low risk: Core may answer with it)" : ""}
+          {eligible ? " (low risk: Core may answer with it)" : ""}
         </>
       )}
     </p>

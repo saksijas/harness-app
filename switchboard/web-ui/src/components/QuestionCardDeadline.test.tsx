@@ -60,10 +60,17 @@ test("deadlineLeft: minutes, hours and passed", () => {
 });
 
 test("a pending ask shows its countdown and default", () => {
-  renderPage(<QuestionCard question={ask()} />);
+  renderPage(<QuestionCard question={ask({}, { auto_answer_eligible: true })} />);
   expect(screen.getByText(/Deadline in 12 min/)).toBeInTheDocument();
   expect(screen.getByText(USE, { selector: "strong" })).toBeInTheDocument();
   expect(screen.getByText(/low risk: Core may answer with it/)).toBeInTheDocument();
+});
+
+test("a low label the server finds ineligible gets no auto-answer note", () => {
+  renderPage(<QuestionCard question={ask({ risk: "low" }, { auto_answer_eligible: false })} />);
+  expect(screen.getByText(/Deadline in 12 min/)).toBeInTheDocument();
+  expect(screen.getByText(USE, { selector: "strong" })).toBeInTheDocument();
+  expect(screen.queryByText(/Core may answer/)).toBeNull();
 });
 
 test("a normal-risk default is shown without the auto-answer note", () => {

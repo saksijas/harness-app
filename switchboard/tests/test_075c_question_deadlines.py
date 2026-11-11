@@ -116,6 +116,14 @@ async def sweep(world, notes: Notes) -> None:
     await deadlines.sweep(world.manager, world.config.settings, notify=notes)
 
 
+async def reach_deadline(world, notes: Notes, minutes: int = 10) -> None:
+    """The reminder at half the deadline, then the deadline."""
+    world.clock.tick(minutes * 30)
+    await sweep(world, notes)
+    world.clock.tick(minutes * 30)
+    await sweep(world, notes)
+
+
 def events(world, qid: str, kind: str) -> list[dict]:
     return [
         json.loads(r["data_json"])
@@ -273,7 +281,9 @@ async def test_a_lost_race_is_the_operators(world, monkeypatch):
     on(world)
     _, qid = ask(world)
     notes = Notes()
-    world.clock.tick(10 * 60)
+    world.clock.tick(5 * 60)
+    await sweep(world, notes)  # the reminder
+    world.clock.tick(5 * 60)
     real = world.manager.answer
 
     async def racing(question_id, answer, **kw):
@@ -292,8 +302,7 @@ async def test_a_lost_race_is_the_operators(world, monkeypatch):
 async def test_a_late_operator_answer_is_a_correction(world):
     waker = on(world)
     task_id, qid = ask(world)
-    world.clock.tick(10 * 60)
-    await sweep(world, Notes())
+    await reach_deadline(world, Notes())
     await world.settle()
     waker.wakes.clear()
     q = await world.answer(qid, {"action": "answer", "text": "Keep the old one"})
@@ -312,8 +321,7 @@ async def test_a_late_operator_answer_is_a_correction(world):
 async def test_a_correction_is_validated_and_never_the_orchestrators(world):
     on(world)
     _, qid = ask(world)
-    world.clock.tick(10 * 60)
-    await sweep(world, Notes())
+    await reach_deadline(world, Notes())
     await world.settle()
     with pytest.raises(ValueError):
         await world.answer(qid, {"action": "answer", "choice": "not an option"})
@@ -371,6 +379,113 @@ async def test_startup_leaves_a_question_before_its_deadline_alone(world):
     assert (
         world.core.get_question(qid).body["deadline_at"] == "2026-10-05T09:10:00+00:00"
     )
+
+
+async def test_a_deadline_reached_never_reminded_gets_a_reminder_and_grace(world):
+    """A laptop asleep through half the deadline and the deadline wakes the
+    same process: the sweep reminds and gives grace, never answers at once."""
+    on(world)
+    _, qid = ask(world)
+    notes = Notes()
+    world.clock.tick(25 * 60)
+    await sweep(world, notes)
+    await world.settle()
+    q = world.core.get_question(qid)
+    assert q.status == "pending"
+    assert notes.events() == [deadlines.REMINDER_EVENT]
+    assert "15 min" in notes.sent[0]["text"]
+    assert q.body["deadline_at"] == "2026-10-05T09:40:00+00:00"
+    assert events(world, qid, deadlines.AUTO_EVENT) == []
+    await sweep(world, notes)  # the next tick: still within grace
+    assert world.core.get_question(qid).status == "pending"
+    world.clock.tick(15 * 60)
+    await sweep(world, notes)
+    await world.settle()
+    assert world.core.get_question(qid).answered_by == "core"
+
+
+async def test_a_failed_startup_grace_is_given_by_the_sweep(world, monkeypatch):
+    on(world)
+    _, qid = ask(world)
+    notes = Notes()
+    world.clock.tick(40 * 60)
+    real = deadlines._grace
+    calls = {"n": 0}
+
+    async def failing(*a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("disk full")
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(deadlines, "_grace", failing)
+    await deadlines.on_startup(world.manager, world.config.settings, notify=notes)
+    await sweep(world, notes)
+    await world.settle()
+    assert world.core.get_question(qid).status == "pending"
+    assert notes.events() == [deadlines.REMINDER_EVENT]
+
+
+async def test_core_cannot_answer_with_auto_answer_off(world):
+    on(world, auto=False)
+    _, qid = ask(world)
+    with pytest.raises(ValueError, match="auto-answer is off"):
+        await world.manager.answer(
+            qid, {"action": "answer", "choice": OPTIONS[1]},
+            by=deadlines.BY, via=deadlines.VIA,
+        )  # fmt: skip
+    assert world.core.get_question(qid).status == "pending"
+
+
+async def test_a_core_answer_saying_waive_never_waives_the_plan(world):
+    """Residual risk guard: a free-text ask can be answered by Core, but a
+    plan waiver needs the operator's own answer."""
+    from switchboard.compose import approval
+    from switchboard.compose import records as crecords
+
+    on(world)
+    task_id, qid = ask(
+        world, question="How should I go on?",
+        options=["Waive it and go on", "Wait"], default_answer="Waive it and go on",
+    )  # fmt: skip
+    # "plan" is an excluded word; "waive" is too, so force Core's answer row
+    # as the sweep would write it for a question that slipped past the words
+    with world.core.tx():
+        world.core.conn.execute(
+            "UPDATE workflow_questions SET status = 'answered', answer_json = ?,"
+            " answered_by = ?, answered_via = ?, answered_at = ? WHERE id = ?",
+            (json.dumps({"action": "answer", "choice": "Waive it and go on"}),
+             deadlines.BY, deadlines.VIA, world.core.now(), qid),
+        )  # fmt: skip
+    with (
+        world.core.tx(),
+        pytest.raises(ValueError, match="not answered by the operator"),
+    ):
+        approval.waive_plan_on_answer_tx(world.core, task_id, question_id=qid)
+    assert not approval.is_waived(crecords.get(world.core, task_id))
+
+
+async def test_the_api_says_whether_core_would_answer(world):
+    from switchboard.web import workflow_api
+
+    on(world)
+    _, low = ask(world)
+    q = world.core.get_question(low)
+    assert workflow_api.question_out(
+        world.core, q, settings=world.config.settings
+    ).auto_answer_eligible
+    assert not workflow_api.question_out(world.core, q).auto_answer_eligible
+    world.config.settings.questions.auto_answer_low_risk = False
+    assert not workflow_api.question_out(
+        world.core, q, settings=world.config.settings
+    ).auto_answer_eligible
+    world.config.settings.questions.auto_answer_low_risk = True
+    _, merge = ask(
+        world, question="Merge it?", options=["Yes", "No"], default_answer="Yes"
+    )
+    assert not workflow_api.question_out(
+        world.core, world.core.get_question(merge), settings=world.config.settings
+    ).auto_answer_eligible
 
 
 # --- the exclusions -------------------------------------------------------------------
