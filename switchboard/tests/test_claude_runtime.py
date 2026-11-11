@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
+import anyio
 from claude_agent_sdk import (
     AssistantMessage,
     PermissionResultAllow,
@@ -31,6 +32,9 @@ class FakeClient:
         self.queries: list[str] = []
         self.interrupted = False
         self.disconnects = 0
+        # usage-limit recovery Task 1: as the SDK does, a read after
+        # disconnect raises instead of ending the stream.
+        self.closed_raises = False
         self.inbox: asyncio.Queue = asyncio.Queue()
         FakeClient.instances.append(self)
 
@@ -39,7 +43,9 @@ class FakeClient:
 
     async def disconnect(self):
         self.disconnects += 1
-        await self.inbox.put(None)
+        await self.inbox.put(
+            anyio.ClosedResourceError() if self.closed_raises else None
+        )
 
     async def query(self, prompt):
         self.queries.append(prompt)
@@ -173,6 +179,27 @@ async def test_rate_limit_result_reports_failure(tmp_path):
     await asyncio.sleep(0.01)
     assert rec.events[-2:] == [("failed", "rate_limit"), ("closed",)]
     assert not rt.has_session("r_1")
+
+
+# usage-limit recovery Task 1
+async def test_limit_close_inside_pump_reports_no_crash(tmp_path):
+    rt, rec, client = await start(tmp_path)
+    client.closed_raises = True
+    pump = rt._sessions["r_1"].pump
+
+    async def failed_and_close(run_id, error_kind, detail):
+        rec.events.append(("failed", error_kind))
+        await rt.close(run_id)  # the usage-limit wait closes the session
+
+    rec.failed = failed_and_close
+    await client.inbox.put(result(is_error=True, api_error_status=429, result="limit"))
+    await asyncio.sleep(0.01)
+    assert rec.events == [("session", "s-1"), ("failed", "rate_limit")]
+    assert pump.done() and pump.exception() is None
+    assert not rt.has_session("r_1")
+
+
+# end usage-limit recovery Task 1
 
 
 async def test_error_kinds_auth_and_crash(tmp_path):
