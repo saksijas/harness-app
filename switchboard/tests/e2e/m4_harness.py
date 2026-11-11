@@ -20,7 +20,8 @@ push code paths, the HTTP API. What is fake, only at external boundaries:
   `https://github.com/` onto a decoy that does not exist, so a remote call
   that read it would fail); the daemon's clone has no `origin` (renamed
   `unused`), so nothing can reach the remote through it;
-- `gh`: `tests/fakes/fake_gh.py` copied first on PATH, its state in
+- `gh`: `tests/fakes/fake_gh.py` first on PATH (run by the test's own
+  interpreter), its state in
   `<tmp>/ghdir/fake_state.json` with `FAKE_GH_REMOTES` (PR heads read live
   from the bare remote); the state survives `World.restart()`;
 - the validation sandbox: `DirectCheckRunner` (and `validation.sandbox_problem`
@@ -56,7 +57,6 @@ import dataclasses
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -473,8 +473,13 @@ class World:
         monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
         for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"):
             monkeypatch.delenv(k, raising=False)
-        shutil.copy(FAKE_GH, bin_dir / "gh")
-        (bin_dir / "gh").chmod(0o755)
+        # the test's own interpreter, never `env python3`: a python3 first on
+        # PATH that is older than 3.10 cannot run the fake, so every protection
+        # read would fail and push_branch refuse (fail closed)
+        _script(
+            bin_dir / "gh",
+            f"#!{sys.executable}\n" + FAKE_GH.read_text().split("\n", 1)[1],
+        )
         if codex_runtime == "app_server":
             _script(
                 bin_dir / "codex",
