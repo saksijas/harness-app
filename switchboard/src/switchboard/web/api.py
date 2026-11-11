@@ -45,6 +45,7 @@ from switchboard.web import (
     admin_api,  # 060 self-restart
     agents_api,  # 048 Task 3
     helpers_api,  # P2c Task 7
+    jobs_api,  # 075d
     linear_api,  # M4L Task 11
     situation_api,  # 050 Task 2
     transcript_api,  # workspace Task 2
@@ -298,6 +299,7 @@ def api_router(
     agents_api.add_routes(router, manager, run_live, found, ask_client)  # 048
     situation_api.add_routes(router, manager, found)  # 050 Task 2
     admin_api.add_routes(router, manager)  # 060 self-restart
+    jobs_api.add_routes(router, core)  # 075d
 
     # M4 Task 9: a workflow question has no run; it names its task instead.
     def question_out(q: Any) -> QuestionOut:

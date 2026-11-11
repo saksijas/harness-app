@@ -604,14 +604,19 @@ function PrefRow({ p }: { p: Pref }) {
       {!editing && (
         <div className="actions">
           {p.section === "inbox" && (
-            <button type="button" onClick={() => change.mutate({ op: "keep", id: p.id })}>
+            <button type="button" disabled={change.isPending} onClick={() => change.mutate({ op: "keep", id: p.id })}>
               Keep
             </button>
           )}
           <button type="button" className="secondary" onClick={() => setEditing(true)}>
             Edit
           </button>
-          <button type="button" className="secondary" onClick={() => change.mutate({ op: "delete", id: p.id })}>
+          <button
+            type="button"
+            className="secondary"
+            disabled={change.isPending}
+            onClick={() => change.mutate({ op: "delete", id: p.id })}
+          >
             Delete
           </button>
         </div>

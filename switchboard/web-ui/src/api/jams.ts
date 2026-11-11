@@ -1,6 +1,7 @@
 // 047 Task 8: the jam API's queries and mutations (spec 2026-11-03-jam-design §7).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
+import { settleJob } from "./jobs"; // 075d
 import type { components } from "./schema";
 
 type S = components["schemas"];
@@ -106,11 +107,11 @@ export const useJamDistil = (id: string) => {
 export const useJamAction = (id: string, action: "archive" | "unarchive" | "refresh") => {
   const refresh = useRefresh(id);
   return useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const path = { params: { path: { jam_id: id } } };
       if (action === "archive") return unwrap(api.POST("/api/jams/{jam_id}/archive", path));
       if (action === "unarchive") return unwrap(api.POST("/api/jams/{jam_id}/unarchive", path));
-      return unwrap(api.POST("/api/jams/{jam_id}/refresh", path));
+      return settleJob<S["JamOut"]>(await unwrap(api.POST("/api/jams/{jam_id}/refresh", path))); // 075d
     },
     onSettled: refresh,
   });
@@ -119,12 +120,14 @@ export const useJamAction = (id: string, action: "archive" | "unarchive" | "refr
 export const useJamPublish = (id: string) => {
   const refresh = useRefresh(id);
   return useMutation({
-    mutationFn: ({ outputId, version, allow }: { outputId: string; version: number; allow?: string | null }) =>
-      unwrap(
-        api.POST("/api/jams/{jam_id}/outputs/{output_id}/publish", {
-          params: { path: { jam_id: id, output_id: outputId } },
-          body: { version, allow_findings: allow ?? null },
-        }),
+    mutationFn: async ({ outputId, version, allow }: { outputId: string; version: number; allow?: string | null }) =>
+      settleJob<JamOutput>( // 075d: a job when the daemon runs slow calls as jobs
+        await unwrap(
+          api.POST("/api/jams/{jam_id}/outputs/{output_id}/publish", {
+            params: { path: { jam_id: id, output_id: outputId } },
+            body: { version, allow_findings: allow ?? null },
+          }),
+        ),
       ),
     onSettled: refresh,
   });
