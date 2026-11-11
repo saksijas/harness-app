@@ -455,7 +455,7 @@ refused until a review agent's latest verdict at the PR head's SHA passed: an ap
 does not admit a failure, or `changes` with only process demands. An approve of an older
 SHA is stale, and a `changes` at the head refuses until a review of a new head passes. Each
 PR of a stack needs a review of its own head. The refusal names the SHA and the
-`checkout_ref` to review. Core's plan tasks (013) are exempt. On in `repos.yaml`:
+`checkout_ref` to review. Core's plan tasks (013) are exempt; 076b reviews them. On in `repos.yaml`:
 
 ```yaml
 repos:
@@ -464,6 +464,24 @@ repos:
       required_before_pr: true   # default false
 ```
 <!-- end 076 -->
+
+<!-- 076b -->**A review per plan task before its PR (per repo, off by default).** When Core runs a
+plan's tasks (013), it pushes each task's branch and then spawns a composed review agent at
+that pushed head. The task shows `reviewing`, and its PR opens only once a review of its own
+passes that head. Another task's review never counts, even at the same commit. On a `changes`,
+Core sends the findings to that task's own builder, and the builder's next push is reviewed again.
+Once the `review.github_rounds` cap is used up, or on an escalate or an approve that admits a
+failure, the task is parked (`failed`, no PR) and the operator is asked one question. The tick
+re-checks every `reviewing` task, so a verdict that lands across a restart is still acted on.
+On in `repos.yaml`:
+
+```yaml
+repos:
+  - alias: app
+    review:
+      per_plan_task: true   # default false
+```
+<!-- end 076b -->
 
 <!-- 002a -->**Reviewer-fix (off by default).** A composed review's `changes` verdict may carry a
 small mechanical `fix` for the findings it names: a diff of at most 3 files and 50 changed lines that only modifies files

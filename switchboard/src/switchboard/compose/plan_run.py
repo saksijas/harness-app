@@ -24,6 +24,16 @@ no plan tasks:
 - `on_agent_ended(agent, why)`: a plan builder stopped or failed before it
   was built: the task fails (the agent's own failure wakes as before).
 
+076b (spec 2026-11-11-076b): with the repo's `review.per_plan_task` on, a
+pushed task is `reviewing` until a composed review agent Core spawned at its
+pushed head passes it (`review_gate.refusal`, counting only that task's own
+reviewers); only then is its PR opened. The reviewer's idle
+(`on_review_idle`) re-runs `_built`'s second half at the head it pushed
+(`_at_head`): an approve opens the PR; a `changes` sends the findings to
+the task's own builder, whose next push is reviewed again; past
+`review.github_rounds` the task is parked (`failed`) and the operator asked
+once. The tick re-checks `reviewing` tasks (recovery).
+
 The orchestrator is woken only by a failure (`compose.plan_task_failed`)
 and the end; never per start or finish (057).
 """
@@ -49,6 +59,9 @@ RESTACKED = "compose.plan_task_restacked"
 APPROVED = "compose.plan_task_approved"
 MERGED = "compose.plan_task_merged"
 FAILED = "compose.plan_task_failed"  # also its wake kind
+REVIEWING = "compose.plan_task_reviewing"  # 076b: a reviewer spawned at a head
+REVIEW_CHANGES = "compose.plan_task_review_changes"  # 076b: findings sent
+REVIEW_SPAWNS = 2  # 076b: reviewers at one head that ended with no verdict
 DONE = "compose.plan_done"  # also its wake kind
 RUNTIME = "claude"
 HEADER = (
@@ -63,6 +76,26 @@ HEADER = (
     # end 059 agents unblock
     "The task's brief follows."
 )
+# 076b: the first line is plan_graph.REVIEW_MARK (who this review is for)
+REVIEW_HEADER = (
+    "{mark} Core started this review agent at the pushed head {sha} of plan "
+    "task {key} ({title}) on branch {target}, before Core opens the task's "
+    "PR. Review only this task's own change: `git diff {base}..{sha}`. End "
+    "with your verdict: an approve lets Core open the PR; changes go to the "
+    "task's builder, and its next push is reviewed again. The task's brief "
+    "follows."
+)
+BUILDER_NOTE = (
+    "[Core] Review round {n} of plan task {key} at {sha7}: {reviewer} asked "
+    "for changes before Core opens the task's PR (076b). Fix each finding and "
+    "commit, then end your turn: Core pushes your branch and reviews the new "
+    "head. The review:\n\n{review}"
+)
+PARK_OPTIONS = [
+    "Fix it myself, then open the PR",
+    "Open the PR with the findings open",
+    "Stop the task",
+]
 APPROVAL_LINE = (
     " Core runs the plan's {n} tasks itself (013): it starts each when its "
     "dependencies are approved (or, with plan_stack_on_built, once their PRs "
@@ -297,8 +330,223 @@ def on_idle(core: Core, agent: records.Agent) -> None:
     b = _bound(core)
     if b is None or (r := plan_graph.of_agent(core, agent.agent_id)) is None:
         return
-    if r.state in ("building", "built", "approved"):
+    if r.state in ("building", "reviewing", "built", "approved"):  # 076b
         _spawn_bg(b, _built(core, b, r.task_id, r.key))
+
+
+# 076b: a review per plan task before its PR
+def on_review_idle(core: Core, agent: records.Agent) -> None:
+    """A plan task's reviewer ended a turn: Core acts on its verdict at the
+    pushed head (an approve opens the PR, a `changes` goes to the builder)."""
+    b = _bound(core)
+    if b is None or agent.capability != "review":
+        return
+    r = plan_graph.of_reviewer(core, agent.agent_id)
+    if r is not None and r.state == "reviewing":
+        _spawn_bg(b, _review_landed(core, b, r.task_id, r.key))
+
+
+async def _review_landed(core: Core, b: _Binding, task_id: str, key: str) -> None:
+    try:
+        async with _lock(b, task_id):
+            await _at_head(core, b, task_id, key)
+        await pump(core, task_id)
+    except Exception:
+        log.exception("the review of plan task %s of %s was not acted on", key, task_id)
+
+
+async def _at_head(core: Core, b: _Binding, task_id: str, key: str) -> None:
+    """The second half of `_built` at the head already pushed (a re-push of
+    an unmoved head is refused, "nothing to push"): a passed review opens
+    the PR, else `_reviewed` acts. Under the lock."""
+    r = plan_graph.row(core, task_id, key)
+    if r.state != "reviewing" or not r.head_sha or not _open(core, task_id):
+        return
+    target, sha = f"sb/{task_id}-{key}", str(r.head_sha)
+    if not _per_plan_task(core, b, task_id) or await _reviewed(core, b, r, target, sha):
+        await _open_pr(core, b, r, target, sha)
+
+
+def _per_plan_task(core: Core, b: _Binding, task_id: str) -> bool:
+    from switchboard.compose import review_gate
+
+    try:
+        return review_gate.per_plan_task(_repo(b, core, task_id))
+    except Exception:
+        return False
+
+
+async def _reviewed(
+    core: Core, b: _Binding, r: plan_graph.Row, target: str, sha: str
+) -> bool:
+    """True when a review of the task's own passed `sha` (its PR may
+    open); else the task is `reviewing` at `sha` and Core acts: findings to
+    the builder, a reviewer spawned, or it waits for one. Under the lock."""
+    from switchboard.compose import review_gate
+
+    mine = set(plan_graph.reviewers(core, r.task_id, r.key))
+    if review_gate.refusal(core, r.task_id, target, sha, agents=mine) is None:
+        return True
+    if r.state != "reviewing" or r.head_sha != sha:
+        with core.tx():
+            r = plan_graph.set_tx(
+                core, r.task_id, r.key, state="reviewing", head_sha=sha
+            )
+    bad = [
+        (a, ev) for a, ev in review_gate.at_head(core, r.task_id, sha, mine)
+        if not ev.get("passes")
+    ]  # fmt: skip
+    if bad:
+        await _not_passed(core, b, r, sha, *bad[-1])
+        return False
+    at = [
+        a for a in records.agents(core, r.task_id)
+        if a.agent_id in mine and a.checkout_ref == sha
+    ]  # fmt: skip
+    if any(a.state not in records.ENDED_STATES for a in at):
+        return False  # its verdict is coming
+    if len(at) >= REVIEW_SPAWNS:
+        await _fail(
+            core, b, r.task_id, r.key,
+            f"its review at {sha[:12]} ended {len(at)} times with no verdict",
+        )  # fmt: skip
+        return False
+    await _spawn_reviewer(core, b, r, target, sha)
+    return False
+
+
+async def _spawn_reviewer(
+    core: Core, b: _Binding, r: plan_graph.Row, target: str, sha: str
+) -> None:
+    """A composed review agent at `sha`, as review_quorum and review_fallback
+    spawn one (`capability="review"`)."""
+    from switchboard.compose import agents as compose_agents
+
+    head = REVIEW_HEADER.format(
+        mark=plan_graph.review_mark(r.task_id, r.key), sha=sha, key=r.key,
+        title=r.title, target=target, base=(r.base_sha or r.plan_commit)[:12],
+    )  # fmt: skip
+    try:
+        agent = await compose_agents.spawn(
+            b.manager, core, b.config, r.task_id, brief=f"{head}\n\n{r.brief}",
+            runtime=RUNTIME, capability="review", account=None, checkout_ref=sha,
+        )  # fmt: skip
+    except Exception as exc:
+        await _fail(core, b, r.task_id, r.key, f"its reviewer could not start: {exc}")
+        return
+    with core.tx():
+        core._event(
+            "task", r.task_id, REVIEWING, key=r.key, agent_id=agent.agent_id,
+            head=sha,
+        )  # fmt: skip
+        notebook.core_line_tx(
+            core, r.task_id,
+            f"Plan task {r.key} is pushed at {sha[:12]}: {agent.agent_id} reviews"
+            f" it before Core opens its PR (repos.yaml review.per_plan_task)",
+        )  # fmt: skip
+
+
+REVIEW_TEXT_MAX = 6000
+
+
+def _review_text(core: Core, task_id: str, agent_id: str) -> str:
+    """The reviewer's notebook summaries, oldest first: its verdict's (the
+    text and its findings) and its turn's (a reviewer reviews one head)."""
+    got = core.conn.execute(
+        "SELECT text FROM notebook_entries WHERE task_id = ? AND agent_id = ?"
+        " AND kind = 'summary' ORDER BY seq",
+        (task_id, agent_id),
+    )
+    texts = list(dict.fromkeys(str(r["text"]) for r in got))
+    out = "\n\n".join(texts) or "(no summary recorded)"
+    return out[-REVIEW_TEXT_MAX:]
+
+
+async def _not_passed(
+    core: Core, b: _Binding, r: plan_graph.Row, sha: str, reviewer: str,
+    ev: dict[str, Any],
+) -> None:  # fmt: skip
+    """A verdict at `sha` that does not pass: once per head, a `changes`
+    goes to the task's builder; past the round cap, or any other kind (an
+    escalate, a flagged approve), the task is parked and the operator
+    asked once."""
+    from switchboard.review_gh import flow as review_flow
+
+    sent = [
+        e for e in core.events_for("task", r.task_id)
+        if e["kind"] == REVIEW_CHANGES and e.get("key") == r.key
+    ]  # fmt: skip
+    if any(e.get("head") == sha for e in sent):
+        return  # already sent for this head: the builder's next push moves on
+    n = len(sent) + 1
+    cap = review_flow.cap(core, b.config)
+    kind = str(ev.get("kind") or "verdict")
+    park = kind != "changes" or n > cap
+    with core.tx():
+        core._event(
+            "task", r.task_id, REVIEW_CHANGES, key=r.key, head=sha, round=n,
+            reviewer=reviewer, verdict=kind, parked=park,
+        )  # fmt: skip
+    if park:
+        await _park(core, b, r, sha, reviewer, kind, n, cap)
+        return
+    note = BUILDER_NOTE.format(
+        n=n, key=r.key, sha7=sha[:7], reviewer=reviewer,
+        review=_review_text(core, r.task_id, reviewer),
+    )  # fmt: skip
+    from switchboard.compose import agents as compose_agents
+
+    try:
+        await compose_agents.message(b.manager, core, str(r.agent_id), note)
+    except Exception as exc:
+        await _fail(
+            core, b, r.task_id, r.key,
+            f"its builder could not be sent the review's findings: {exc}",
+        )  # fmt: skip
+        return
+    with core.tx():
+        notebook.core_line_tx(
+            core, r.task_id,
+            f"Plan task {r.key}: {reviewer} asked for changes at {sha[:12]}"
+            f" (round {n} of {cap}); its builder {r.agent_id} has the findings",
+        )  # fmt: skip
+
+
+async def _park(
+    core: Core, b: _Binding, r: plan_graph.Row, sha: str, reviewer: str,
+    kind: str, n: int, cap: int,
+) -> None:  # fmt: skip
+    """The task stops (`failed`, no wake) and the operator is asked once,
+    as 055's round cap asks (review_gh.flow._ask_operator)."""
+    from switchboard.compose import questions
+
+    if kind == "changes":
+        why = f"parked: review rounds used up ({n - 1} of {cap}), changes at {sha[:12]}"
+    else:
+        why = f"parked: {reviewer}'s {kind} at {sha[:12]} does not pass its review"
+    with core.tx():
+        plan_graph.set_tx(core, r.task_id, r.key, state="failed", why=why)
+        core._event("task", r.task_id, FAILED, key=r.key, why=why)
+    title = core.get_task(r.task_id).title
+    question = (
+        f"Plan task {r.key} of {title} is parked before its PR: {why}. Its"
+        " review is in the task's notebook. What now?"
+    )
+    try:
+        with core.tx():
+            questions.raise_ask_tx(
+                core, r.task_id, question=question, options=list(PARK_OPTIONS),
+                why=f"the builder had its {cap} review round(s)",
+                recommendation="Read the review in the notebook and decide",
+            )  # fmt: skip
+    except ValueError as exc:
+        with core.tx():
+            notebook.core_line_tx(
+                core, r.task_id, f"Plan task {r.key} is {why}; not asked ({exc})"
+            )
+
+
+# end 076b
 
 
 def on_agent_ended(core: Core, agent: records.Agent, why: str) -> None:
@@ -383,9 +631,8 @@ async def _built(core: Core, b: _Binding, task_id: str, key: str) -> None:
     try:
         async with _lock(b, task_id):
             r = plan_graph.row(core, task_id, key)
-            if r.state not in ("building", "built", "approved") or not _open(
-                core, task_id
-            ):
+            moving = ("building", "reviewing", "built", "approved")  # 076b
+            if r.state not in moving or not _open(core, task_id):
                 return
             target = f"sb/{task_id}-{key}"
             try:
@@ -395,7 +642,11 @@ async def _built(core: Core, b: _Binding, task_id: str, key: str) -> None:
                     agent_id=str(r.agent_id), target_branch=target,
                 )  # fmt: skip
             except (Refused, restack_onto.Conflict, ValueError) as exc:
-                if r.state == "building":
+                # 076b: the builder's turn left the reviewed head unmoved
+                if r.state == "reviewing" and str(exc).startswith("nothing to push"):
+                    await _at_head(core, b, task_id, key)
+                    return
+                if r.state in ("building", "reviewing"):  # 076b
                     await _fail(core, b, task_id, key, f"not pushed: {exc}")
                 return
             if got.get("status") == "asked":
@@ -405,10 +656,16 @@ async def _built(core: Core, b: _Binding, task_id: str, key: str) -> None:
                 )  # fmt: skip
                 return
             sha = str(got.get("sha") or "")
-            if r.state != "building":  # a later turn: the PR moves on
+            if r.state not in ("building", "reviewing"):  # a later turn: PR moves on
                 with core.tx():
                     plan_graph.set_tx(core, task_id, key, head_sha=sha)
                 return
+            # 076b: a review of the task's own passed this head first
+            if _per_plan_task(core, b, task_id) and not await _reviewed(
+                core, b, r, target, sha
+            ):
+                return
+            # end 076b
             await _open_pr(core, b, r, target, sha)
         await pump(core, task_id)
     except Exception:
@@ -607,12 +864,31 @@ async def tick(core: Core) -> None:
             row["task_id"]
             for row in core.conn.execute(
                 "SELECT DISTINCT task_id FROM plan_tasks WHERE state IN"
-                " ('pending', 'building', 'built', 'approved')"
+                " ('pending', 'building', 'reviewing', 'built', 'approved')"
             )
         ]
     except Exception:
         log.exception("the plan tick failed")
         return
     for task_id in ids:
+        await _recheck_reviewing(core, task_id)  # 076b
         if plan_graph.active(core, task_id):
             await pump(core, task_id)
+
+
+async def _recheck_reviewing(core: Core, task_id: str) -> None:
+    """076b recovery: each `reviewing` task is checked again at its pushed
+    head, as `built` is (no push): a passed review opens its PR, a verdict
+    Core never acted on is acted on, a reviewer that ended with none is
+    spawned again. Never raises."""
+    b = _bound(core)
+    if b is None:
+        return
+    for r in plan_graph.rows(core, task_id):
+        if r.state != "reviewing":
+            continue
+        try:
+            async with _lock(b, task_id):
+                await _at_head(core, b, task_id, r.key)
+        except Exception:
+            log.exception("plan task %s of %s was not re-checked", r.key, task_id)

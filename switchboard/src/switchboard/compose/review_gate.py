@@ -9,6 +9,10 @@ only). With the repo's `review.required_before_pr` on, `publish.open_pr`
 asks `refusal` at the head's GitHub tip: it passes when the task's review
 agents not in a turn have a latest verdict at that SHA and every such one
 passes (D4). Each PR of a stack is asked at its own head (D6).
+
+076b: with the repo's `review.per_plan_task` on, 013's `plan_run` asks it
+too, before each plan task's PR, with `agents` (that task's own review
+agents), so one plan task's verdict never passes another's head.
 """
 
 import json
@@ -25,6 +29,11 @@ _IN_TURN = ("queued", "running")
 
 def on(repo: Any) -> bool:
     return bool(repo.review.required_before_pr)
+
+
+def per_plan_task(repo: Any) -> bool:
+    """076b: Core reviews each plan task's head before its PR."""
+    return bool(repo.review.per_plan_task)
 
 
 def passes(kind: Any, *, flagged: bool, process: bool) -> bool:
@@ -46,17 +55,25 @@ def record_tx(core: Any, agent: Any, kind: Any, head: Any, ok: bool) -> None:
 
 def head_of(core: Any, config: Any, agent: Any) -> str | None:
     """The head the verdict reviews (069's shared helper)."""
+    from switchboard.compose import plan_graph
     from switchboard.review_gh import flow as review_flow
 
+    # 076b: a plan task's reviewer reviews its own checkout, never the
+    # task's (bottom) PR's recheck head
+    if plan_graph.of_reviewer(core, agent.agent_id) is not None:
+        return agent.checkout_ref
     return review_flow.reviewed_head(core, config, agent)
 
 
-def _latest(core: Any, task_id: str) -> list[tuple[str, dict[str, Any]]]:
-    """(agent, its latest EVENT) for the task's review agents not in a turn,
-    oldest verdict first."""
+def _latest(
+    core: Any, task_id: str, agents: set[str] | None = None
+) -> list[tuple[str, dict[str, Any]]]:
+    """(agent, its latest EVENT) for the task's review agents not in a turn
+    (076b: only `agents`, when given), oldest verdict first."""
     idle = {
         a.agent_id for a in records.agents(core, task_id)
         if a.capability == "review" and a.state not in _IN_TURN
+        and (agents is None or a.agent_id in agents)
     }  # fmt: skip
     rows = core.conn.execute(
         "SELECT subject_id, data_json FROM events WHERE subject_type = 'task'"
@@ -71,10 +88,22 @@ def _latest(core: Any, task_id: str) -> list[tuple[str, dict[str, Any]]]:
     return list(last.items())
 
 
-def refusal(core: Any, task_id: str, branch: str, sha: str) -> str | None:
+def at_head(
+    core: Any, task_id: str, sha: str, agents: set[str] | None = None
+) -> list[tuple[str, dict[str, Any]]]:
+    """076b: the latest verdicts at `sha` (of `agents`, when given)."""
+    return [
+        (a, ev) for a, ev in _latest(core, task_id, agents) if ev.get("head") == sha
+    ]
+
+
+def refusal(
+    core: Any, task_id: str, branch: str, sha: str, *, agents: set[str] | None = None
+) -> str | None:
     """None when a review passed `sha` (D4); else the refusal, naming the
-    SHA and what clears it. SQLite only; writes nothing."""
-    latest = _latest(core, task_id)
+    SHA and what clears it. SQLite only; writes nothing. 076b: `agents`
+    counts only those review agents (a plan task's own)."""
+    latest = _latest(core, task_id, agents)
     at = [(a, ev) for a, ev in latest if ev.get("head") == sha]
     where = f"no PR opened: {branch} at {sha[:12]}"
     for agent_id, ev in at:

@@ -282,6 +282,10 @@ class ReviewConfig(BaseModel):
     # 076 Task 2: open_pr only on a head a composed review passed
     required_before_pr: bool = False
     # end 076 Task 2
+    # 076b: Core reviews each 013 plan task's pushed head with a composed
+    # review agent before it opens that task's PR (compose/plan_run.py)
+    per_plan_task: bool = False
+    # end 076b
 
 
 class PublishConfig(BaseModel):
