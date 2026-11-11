@@ -7,13 +7,14 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { useConversation, useIssues, useStartWork, type IssueTab } from "../api/queries";
+import { useConversation, useIssues, useRefreshIssues, useStartWork, type IssueTab } from "../api/queries";
 import type { components } from "../api/schema";
 import { useIsDesktop } from "../components/AppShell";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorNotice, Notice } from "../components/Notice";
 import { isHttpsUrl } from "../components/PrLink";
 import { ListSkeleton } from "../components/Skeleton";
+import { SnapshotStatus } from "../components/SnapshotStatus"; // 083 S2
 import { ago } from "../lib/format";
 import { plainError } from "../lib/plainError";
 
@@ -137,6 +138,7 @@ export function Issues() {
   const list = useIssues(tab);
   const conversation = useConversation();
   const start = useStartWork();
+  const refresh = useRefreshIssues(); // 083 S2
   const desktop = useIsDesktop();
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -183,6 +185,17 @@ export function Issues() {
     <div className="issues-page">
       <header className="page-head">
         <h1>Issues</h1>
+        {/* 083 S2 */}
+        {list.data && (
+          <SnapshotStatus
+            asOf={list.data.as_of}
+            refreshing={list.data.refreshing}
+            refreshError={list.data.refresh_error}
+            busy={refresh.isPending}
+            onRefresh={() => refresh.mutate(undefined, { onError: (e) => void toast.error(plainError(e)) })}
+          />
+        )}
+        {/* end 083 */}
       </header>
       <div role="tablist" aria-label="Show" className="issues-tabs">
         {TABS.map((t, i) => (
@@ -212,7 +225,7 @@ export function Issues() {
       {list.isError && <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />}
       <div role="tabpanel" id="issues-panel" aria-labelledby={`issues-tab-${tab}`}>
         {list.isPending && <ListSkeleton rows={4} />}
-        {list.isSuccess && rows.length === 0 && <EmptyState title="Nothing here." body="Nothing open matches this tab." />}
+        {list.isSuccess && rows.length === 0 && !(!list.data.as_of && (list.data.refreshing || list.data.refresh_error)) && <EmptyState title="Nothing here." body="Nothing open matches this tab." />}
         {rows.length > 0 && desktop && (
           <table className="issues-table">
             <thead>

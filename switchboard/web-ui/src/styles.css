@@ -3123,6 +3123,10 @@ label.preset-choice { display: block; padding-block: 11px; }
 /* end Pair Task 22 */
 /* Pair Task 22 */
 .issues-page .muted { font-size: var(--fs-sm); }
+/* 083 S2: a snapshot's age and its Refresh */
+.snapshot-status { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s1); min-width: 0; }
+.snapshot-refresh { min-height: var(--tap); padding: 0 var(--s1); border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+/* end 083 */
 /* end Pair Task 22 */
 /* Pair Task 23: the Worktrees page. It borrows the accounts table's phone
    layout (a card per row); only its own bits are here. */

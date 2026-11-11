@@ -3,12 +3,13 @@
 // connect flow), MCP servers and a link to Accounts. Every name, slug and
 // detail comes from the server and is shown as React text.
 import { Link } from "react-router";
-import { useIntegrations, useMcpInstalls, useQuestionRouting } from "../../api/queries";
+import { useIntegrations, useMcpInstalls, useQuestionRouting, useRefreshIntegrations } from "../../api/queries";
 import type { Integrations as IntegrationsData } from "../../api/types";
 import { GitHubIssuesCard } from "../../components/GitHubIssuesCard"; // P2b Task 10
 import { GithubLogin } from "../../components/GithubLogin"; // M3c github login
 import { LinearCard } from "../../components/LinearCard"; // M4L Task 12
 import { ErrorNotice } from "../../components/Notice";
+import { SnapshotStatus } from "../../components/SnapshotStatus"; // 083 S2
 
 const PUSH = { yes: "Can push", no: "Cannot push", unknown: "Unknown" } as const;
 const PROTECTION = { protected: "Protected", unprotected: "Not protected", unreadable: "Could not read" } as const;
@@ -189,11 +190,22 @@ function QuestionRouting() {
 
 export function Integrations() {
   const q = useIntegrations();
+  const refresh = useRefreshIntegrations(); // 083 S2
   const data = q.data;
   return (
     <section className="integrations">
       <GithubLogin />
       {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Integrations could not be read: " />}
+      {/* 083 S2: the repository checks are a snapshot */}
+      {data && (
+        <SnapshotStatus
+          asOf={data.as_of}
+          refreshing={data.refreshing}
+          refreshError={data.refresh_error}
+          busy={refresh.isPending} onRefresh={() => refresh.mutate()} />
+      )}
+      {refresh.isError && <ErrorNotice tone="info" error={refresh.error} prefix="Couldn't refresh: " />}
+      {/* end 083 */}
       {data && <GithubRepos repos={data.github.repos} />}
       <LinearCard />
       <GitHubIssuesCard />
