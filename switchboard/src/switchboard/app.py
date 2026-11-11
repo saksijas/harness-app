@@ -753,6 +753,11 @@ def build(
 
     review_flow.bind(core, manager, config, gh_runner or run_cmd)
     # end 055 Task 5
+    # 072: the E2E proof stage (its fix-up goes through the delivery engine)
+    from switchboard.core import e2e_proof
+
+    e2e_proof.bind(core, manager, engine, config, gh_runner or run_cmd)
+    # end 072
     manager.gh_runner = gh_runner or run_cmd  # agents push
     # 013: Core runs an approved plan's tasks (compose/plan_run.py)
     from switchboard.compose import plan_run
