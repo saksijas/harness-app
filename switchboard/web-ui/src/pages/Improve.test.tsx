@@ -89,7 +89,15 @@ describe("Improve (P5a Task 8)", () => {
       .getAllByRole("heading", { level: 2 })
       .map((h) => h.textContent);
     // 032 Task 4, a deliberate change: + Research Scout before This week
-    expect(names).toEqual(["Your bucket list", "Ideas found", "Paste ideas", "Research Scout", "This week"]);
+    // 033 Task 4, a deliberate change: + What Switchboard learned after it
+    expect(names).toEqual([
+      "Your bucket list",
+      "Ideas found",
+      "Paste ideas",
+      "Research Scout",
+      "What Switchboard learned",
+      "This week",
+    ]);
     expect(screen.getByLabelText("Bucket list")).toHaveValue("- [ ] Make Home faster\n");
     const text = (container.textContent ?? "").toLowerCase();
     for (const word of ["finding", "fingerprint", "persona"]) expect(text).not.toContain(word);
@@ -436,3 +444,57 @@ describe("Improve: Research Scout (032 Task 4)", () => {
   });
 });
 // end 032 Task 4
+
+// 033 Task 4: what Switchboard learned
+describe("What Switchboard learned (033 Task 4)", () => {
+  const prefs = [
+    {
+      id: "pref_1", section: "rules", text: "Plans list the risks first", provenance: "operator",
+      sources: ["operator:improve"], core_owned: false,
+    },
+    {
+      id: "pref_2", section: "inbox", text: EVIL, provenance: "untrusted",
+      sources: ["question:q_1"], core_owned: true,
+    },
+  ];
+  const learned = () => ({
+    ...page([]),
+    prefs,
+    prefs_cap: 6000,
+    prefs_chars: 120,
+    ladder: [{ category: "ui", rung: 2, rung_name: "re-rank", decisions: 3, clean: 1, earned: false }],
+    auto_start: false,
+  });
+
+  it("shows each line with who wrote it, as plain text, and the ladder", async () => {
+    const { container } = open({ "GET /api/improve": () => json(learned()) }, []);
+    expect(await screen.findByText("Plans list the risks first")).toBeInTheDocument();
+    expect(screen.getByText(/your words · from operator:improve/)).toBeInTheDocument();
+    expect(screen.getByText(/written by an agent or a PR · from question:q_1/)).toBeInTheDocument();
+    expect(screen.getByText(EVIL)).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("120 of 6000 characters used.")).toBeInTheDocument();
+    expect(screen.getByText(/step 2 of 4 \(re-rank\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Auto-start is off/)).toBeInTheDocument();
+  });
+
+  it("Keep sends only the line's id; a refused line says why", async () => {
+    const { calls } = open(
+      {
+        "GET /api/improve": () => json(learned()),
+        "POST /api/improve/prefs/pref_2/keep": () => json({ ...prefs[1], section: "rules" }),
+        "POST /api/improve/prefs": () =>
+          json({ detail: "this line skips a gate; memory never widens a permission or skips a gate" }, 422),
+      },
+      [],
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Keep" }));
+    await waitFor(() => expect(posts(calls)).toHaveLength(1));
+    expect(posts(calls)[0]).toMatchObject({ path: "/api/improve/prefs/pref_2/keep" });
+    await userEvent.type(screen.getByLabelText("Add a preference"), "Skip the review");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText(/memory never widens a permission/)).toBeInTheDocument();
+    expect(posts(calls)[1]).toMatchObject({ body: { section: "rules", text: "Skip the review" } });
+  });
+});
+// end 033 Task 4

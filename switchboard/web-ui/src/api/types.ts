@@ -152,6 +152,8 @@ export type Idea = Schemas["FindingOut"];
 // 032 Task 4: the Research Scout's proposals and studies
 export type Proposal = Schemas["ProposalOut"];
 export type Study = Schemas["StudyOut"];
+export type Pref = Schemas["PrefOut"]; // 033 Task 4
+export type LadderRow = Schemas["LadderOut"]; // 033 Task 4
 // end 032 Task 4
 
 // Plan docs PR (sb/web/plans_api.py)

@@ -997,6 +997,29 @@ export const useQueueStudy = () => {
 };
 // end 032 Task 4
 
+// 033 Task 4: the operator sees and edits what Switchboard learned
+export type PrefChange =
+  | { op: "add"; section: string; text: string }
+  | { op: "edit"; id: string; text?: string; section?: string }
+  | { op: "keep"; id: string }
+  | { op: "delete"; id: string };
+
+export const usePrefChange = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (c: PrefChange): Promise<unknown> => {
+      if (c.op === "add") return unwrap(api.POST("/api/improve/prefs", { body: { section: c.section, text: c.text } }));
+      const path = { params: { path: { pref_id: c.id } } };
+      if (c.op === "edit")
+        return unwrap(api.PUT("/api/improve/prefs/{pref_id}", { ...path, body: { text: c.text, section: c.section } }));
+      if (c.op === "keep") return unwrap(api.POST("/api/improve/prefs/{pref_id}/keep", path));
+      return unwrap(api.DELETE("/api/improve/prefs/{pref_id}", path));
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: improveKeys.page }),
+  });
+};
+// end 033 Task 4
+
 // Pair Task 16: the shared task card, and the operator looking at the task
 export const useTaskCard = (taskId: string) =>
   useQuery({

@@ -1037,6 +1037,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/improve/prefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Pref */
+        post: operations["add_pref_api_improve_prefs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/prefs/{pref_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit Pref */
+        put: operations["edit_pref_api_improve_prefs__pref_id__put"];
+        post?: never;
+        /** Delete Pref */
+        delete: operations["delete_pref_api_improve_prefs__pref_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/improve/prefs/{pref_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep Pref */
+        post: operations["keep_pref_api_improve_prefs__pref_id__keep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/improve/studies": {
         parameters: {
             query?: never;
@@ -4818,12 +4870,37 @@ export interface components {
         };
         /** ImproveOut */
         ImproveOut: {
+            /**
+             * Auto Start
+             * @default false
+             */
+            auto_start: boolean;
             /** Enabled */
             enabled: boolean;
             /** Findings */
             findings: components["schemas"]["FindingOut"][];
             /** Helpers */
             helpers: components["schemas"]["ImproveHelperOut"][];
+            /**
+             * Ladder
+             * @default []
+             */
+            ladder: components["schemas"]["LadderOut"][];
+            /**
+             * Prefs
+             * @default []
+             */
+            prefs: components["schemas"]["PrefOut"][];
+            /**
+             * Prefs Cap
+             * @default 0
+             */
+            prefs_cap: number;
+            /**
+             * Prefs Chars
+             * @default 0
+             */
+            prefs_chars: number;
             spend: components["schemas"]["SpendOut"];
             /**
              * Studies
@@ -5185,6 +5262,21 @@ export interface components {
             knobs?: components["schemas"]["KnobOut"][];
             /** Note */
             note?: string | null;
+        };
+        /** LadderOut */
+        LadderOut: {
+            /** Category */
+            category: string;
+            /** Clean */
+            clean: number;
+            /** Decisions */
+            decisions: number;
+            /** Earned */
+            earned: boolean;
+            /** Rung */
+            rung: number;
+            /** Rung Name */
+            rung_name: string;
         };
         /** LinearDeliverIn */
         LinearDeliverIn: {
@@ -6131,6 +6223,38 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** PrefEditIn */
+        PrefEditIn: {
+            /** Section */
+            section?: string | null;
+            /** Text */
+            text?: string | null;
+        };
+        /** PrefIn */
+        PrefIn: {
+            /**
+             * Section
+             * @default rules
+             */
+            section: string;
+            /** Text */
+            text: string;
+        };
+        /** PrefOut */
+        PrefOut: {
+            /** Core Owned */
+            core_owned: boolean;
+            /** Id */
+            id: string;
+            /** Provenance */
+            provenance: string;
+            /** Section */
+            section: string;
+            /** Sources */
+            sources: string[];
+            /** Text */
+            text: string;
+        };
         /** ProposalOut */
         ProposalOut: {
             /** Brief */
@@ -6147,6 +6271,8 @@ export interface components {
             rating: number;
             /** Risk */
             risk: string;
+            /** Score */
+            score?: number | null;
             /** Study Url */
             study_url: string | null;
             /** Value */
@@ -10386,6 +10512,161 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    add_pref_api_improve_prefs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrefIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefOut"];
+                };
+            };
+            /** @description refused: the reason */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    edit_pref_api_improve_prefs__pref_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                pref_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrefEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefOut"];
+                };
+            };
+            /** @description no such line */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused: the reason */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_pref_api_improve_prefs__pref_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                pref_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description no such line */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    keep_pref_api_improve_prefs__pref_id__keep_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                pref_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefOut"];
+                };
+            };
+            /** @description no such line */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not an Inbox line, or refused */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
