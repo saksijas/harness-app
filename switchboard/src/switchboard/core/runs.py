@@ -4572,6 +4572,18 @@ class RunManager:
                 refuse_first_answer(self.core, found, answer)
             # end orchestrator first
         # end M4 Task 13a
+        # 075c: Core answers in the operator's name only what the exclusion
+        # list allows, checked here whatever called it; the operator's later
+        # answer to a question Core auto-answered is a correction.
+        from switchboard.workflow import deadlines
+
+        if via == deadlines.VIA:
+            if by != deadlines.BY:
+                raise ValueError("only Core answers at a deadline")
+            deadlines.require_eligible(found, self.config.settings)
+        elif deadlines.auto_answered(found):
+            return await deadlines.correct(self, found, answer, by=by, via=via)
+        # end 075c
         if found.run_id is None:
             if self.workflow_guard is None:
                 raise ValueError("delivery workflows are not running in this daemon")

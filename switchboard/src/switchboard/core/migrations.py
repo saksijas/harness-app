@@ -1308,11 +1308,26 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 033 Task 1
+    # 075d: `jobs`, the slow calls the web API runs in the background
+    # (core/job_store.py): one row per call, kind + subject name what it is.
+    (
+        48,
+        (
+            "CREATE TABLE jobs(id TEXT PRIMARY KEY, kind TEXT NOT NULL,"
+            " subject TEXT NOT NULL,"
+            " status TEXT NOT NULL"
+            " CHECK(status IN ('queued','running','done','failed')),"
+            " result_json TEXT, error TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX jobs_open ON jobs(kind, subject, status)",
+        ),
+    ),
+    # end 075d
     # 077 Task 1: the PR reviewer's requests, runs and outbox
     # (switchboard/pr_review/store.py), ported from Harness migrations 0149, 0187
     # (notify) and 0188 (scope); additive.
     (
-        48,
+        49,
         (
             "CREATE TABLE pr_review_requests ("
             " request_id TEXT PRIMARY KEY,"

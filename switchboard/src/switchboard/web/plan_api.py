@@ -23,7 +23,8 @@ from switchboard.core.service import NotFound
 class PlanTaskOut(BaseModel):
     key: str
     title: str
-    state: str  # pending | building | built | approved | merged | failed
+    # pending | building | reviewing (076b) | built | approved | merged | failed
+    state: str
     depends_on: list[str]
     base_key: str | None
     depth: int  # 0: no dependency

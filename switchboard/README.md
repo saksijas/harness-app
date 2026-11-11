@@ -355,6 +355,22 @@ Claude does not) are passed over while another is under it, and the least used s
 runs when all are over. Why each other account was not picked goes into the run's events
 and into the "waiting for a usable account" note.
 
+<!-- 078 -->**Orchestrator replay after a limit reset.** While every Claude account the
+orchestrator can use is at its limit, its wakes are kept instead of dropped: user
+messages (as before) and every wake Core can re-derive (`run_idle`, `task_start_failed`,
+`question`, merged `events`, `routine_question`, `plan_run`, composed `task_event`). The
+non-user ones are stored in the kv key `orch.kept_wakes`, so a restart replays them too.
+A limit hit mid-turn arms a timer at that account's reset (+5 s; it checks again at
+least hourly); when it fires and any account is usable the kept wakes are replayed,
+after dropping each whose subject moved on (task closed, question answered, run no longer
+idle or idle since a later turn, failed task no longer a draft), each kept over 12
+hours ago, and duplicates (folded already when kept; at most 200 kept, the oldest
+dropped). The all-down timer replays nothing while no account is usable. One
+quiet Feed notice (never Telegram) says "Recovered after the <account> limit reset:
+replayed N wakes (M dropped as stale)." `orchestrator_replay_after_limit` (default
+`true`) turns it off: then only user messages and composed task wakes are kept, in
+memory.<!-- end 078 -->
+
 <!-- fullaccess accounts -->**Fallback.** `account_fallback` (default `true`): no delivery
 step waits while any account is free. With none of the persona's runtime's accounts
 ready, the step runs on a ready account of the other runtime, with that runtime's default
@@ -455,7 +471,7 @@ refused until a review agent's latest verdict at the PR head's SHA passed: an ap
 does not admit a failure, or `changes` with only process demands. An approve of an older
 SHA is stale, and a `changes` at the head refuses until a review of a new head passes. Each
 PR of a stack needs a review of its own head. The refusal names the SHA and the
-`checkout_ref` to review. Core's plan tasks (013) are exempt. On in `repos.yaml`:
+`checkout_ref` to review. Core's plan tasks (013) are exempt; 076b reviews them. On in `repos.yaml`:
 
 ```yaml
 repos:
@@ -464,6 +480,24 @@ repos:
       required_before_pr: true   # default false
 ```
 <!-- end 076 -->
+
+<!-- 076b -->**A review per plan task before its PR (per repo, off by default).** When Core runs a
+plan's tasks (013), it pushes each task's branch and then spawns a composed review agent at
+that pushed head. The task shows `reviewing`, and its PR opens only once a review of its own
+passes that head. Another task's review never counts, even at the same commit. On a `changes`,
+Core sends the findings to that task's own builder, and the builder's next push is reviewed again.
+Once the `review.github_rounds` cap is used up, or on an escalate or an approve that admits a
+failure, the task is parked (`failed`, no PR) and the operator is asked one question. The tick
+re-checks every `reviewing` task, so a verdict that lands across a restart is still acted on.
+On in `repos.yaml`:
+
+```yaml
+repos:
+  - alias: app
+    review:
+      per_plan_task: true   # default false
+```
+<!-- end 076b -->
 
 <!-- 002a -->**Reviewer-fix (off by default).** A composed review's `changes` verdict may carry a
 small mechanical `fix` for the findings it names: a diff of at most 3 files and 50 changed lines that only modifies files
@@ -1408,6 +1442,72 @@ PRs. A squash merge restacks the dependents that are not pushed yet; Core never
 force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-in-parallel-013).
 <!-- end 013 -->
 
+<!-- 075c -->
+### Question deadlines and low-risk auto-answers (075c)
+
+`ask_operator` may carry `deadline_minutes` (1 to 1440), `default_answer` (one of its
+options) and `risk` (`low` or `normal`; normal by default). The question card shows the
+countdown and the default. At half the deadline Core sends one reminder (always, even with
+auto-answer off). A question that reaches its deadline without a reminder (the daemon was
+down, or the laptop slept through both points) is never answered then: you get a reminder
+and a fresh 15 minutes first. The card's "Core may answer with it" note comes from the
+server (`auto_answer_eligible`: the setting on and outside the exclusion list), never from
+the agent's label.
+
+```yaml
+questions:
+  auto_answer_low_risk: false   # on: Core answers a low-risk question with its default
+```
+
+On, at the deadline Core answers with the default through the same compare-and-set an
+answer of yours takes (your earlier answer wins), records `question.auto_answered` (who,
+what, why) and posts one quiet line: "Auto-answered '<q>' with '<default>' (deadline
+passed). Reply to change it." Your later answer (the card, a Telegram reply to that line or
+to the question) reaches the task as a correction; Core's answer stays on record. Core
+never trusts the agent's label alone: permission questions, plan approvals, CI/config
+Allows, caps, failures, routine questions and anything worded about push, merge or publish,
+money, data, deletes, credentials, permissions, plans or CI/config are never auto-answered
+(`workflow/deadlines.py`, `question.deadline_passed` records why).
+
+**Residual risk.** The exclusion list for a free-text ask is only a list of words. "Proceed
+with step 4?" labelled low can be answered "Yes" when step 4 is a push or a delete, and no
+question kind can catch that. The real safeguards are the gates further down, which Core's
+answer never opens:
+
+- A plan waiver needs the operator's own answer: `waive_plan_on_answer_tx` refuses
+  `answered_by: core`.
+- The push-to-CI Allow is a separate question store.
+- Merges stay yours.
+- Permissions are their own question kind.
+- The secrets scan, no force-push and nothing pushed to the default branch still hold.
+
+Turn `auto_answer_low_risk` on only if you accept that a low-risk ask may move work forward
+in your name, up to those gates.
+<!-- end 075c -->
+
+### Slow calls run as jobs (075d)
+
+A few dashboard actions call something slow (crew's CLI, `git` and `gh` for a jam's
+publish, a fetch for its refresh). With `slow_calls_as_jobs: true` in `config.yaml`
+(default off) they answer `202 {job_id}` at once and run in the background as a
+**job**: a row in `jobs` (`queued`, `running`, then `done` or `failed`, with `result`
+or `error`). Converted: `POST /api/crew/{action}`, `POST /api/jams/{id}/outputs/{o}/publish`,
+`POST /api/jams/{id}/refresh`. Their usual 404 and 409 checks still answer inline.
+
+- `GET /api/jobs/{id}` reads a job. `result` is what the inline call would have
+  answered; a call that failed with an HTTP error keeps it as `result: {status, detail}`.
+- `job.started` and `job.finished` (subject `job`) go out on `/api/events/stream`; the
+  page waits for `job.finished` and polls `GET /api/jobs/{id}` every 2 s as a fallback
+  (a reconnect, a missed event).
+- A second identical request while one runs joins the running job.
+- A job still `running` when the daemon starts is `failed` ("interrupted by restart").
+- Every mutation button in the dashboard shows it is working (disabled, dimmed,
+  `aria-busy`) and shows its error under the button (`useAction`, `ActionButton`).
+
+`PYTHONPATH=. uv run pytest scripts/time_mutations.py -s -q` times the mutation
+endpoints (p50 and p95) on the E2E world; the numbers are in
+`docs/superpowers/specs/2026-11-11-075d-slow-calls-as-jobs-design.md`.
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a
@@ -1773,7 +1873,8 @@ an invisible or control character, a change that would add, drop or repeat a com
 key of `accounts.yaml` or `repos.yaml`, and the keys it never changes from chat (Core's
 deny set, `config_changes.DENIED`; you edit them by hand): executables and CLI paths
 (`claude_cli`, `worker_cli`, `codex_cli`, `codex_worker_cli`, `gh_cli`,
-`delivery.check_worker_cli`, `mockups.browser`), credential and config dirs
+`delivery.check_worker_cli`, `mockups.browser`, `code_graph.server`,
+`code_graph.builder`), credential and config dirs
 (`gh_config_dir`, `linear_config_dir`, `telegram_token_file`, `home_read_allow`), worker
 isolation (`worker_user`, `codex_worker_user`, `worker_group`, `home_confinement`),
 `hooks`, `plugin_dir`, the state, worktree and repo roots (`db_path`, `worktree_root`,
@@ -2431,6 +2532,12 @@ prints `full: already passed at COMMIT` and runs nothing (`--rerun` runs it anyw
 and `--record-durations` or a set `PYTEST_ADDOPTS` always runs). A failure, a dirty
 tree, a tree that changed during the run or a narrowed run records nothing.
 <!-- end 016 salvage -->
+<!-- 016s-a -->
+With `SB_TEST_TYPECHECK_PERMIT=1`, the web plan's `tsc --noEmit` also takes a per-repository
+`typecheck` permit (`sb-test/typecheck.lock`, same mechanism), so only one typecheck runs
+per repository at a time; a second prints `typecheck: waiting for the typecheck permit`.
+Off by default.
+<!-- end 016s-a -->
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
 adds the staged, unstaged and untracked files; `--changed F...` names the files instead
@@ -2611,3 +2718,19 @@ compares the transcript with `tests/e2e/artifacts/m2b_flow.e2e.json`
 a message; with `CI` set, a missing Chromium fails the run instead.
 `tests/test_deploy.py` checks the files in `deploy/` (and runs `shellcheck` on the
 wrappers when it is installed).
+
+<!-- 016s-a -->
+## Host pressure: disk, load and checkpoints (016s-a)
+
+On top of the memory floor (`settings.host_pressure`), two more signals can hold new
+workers; all are off until set. `yellow_free_disk_gib` / `red_free_disk_gib` watch free
+disk (the lower of the state dir and the worktrees root); `yellow_load_ratio` /
+`red_load_ratio` watch the one-minute load per core. The worst level across memory, disk
+and load wins, with the same hysteresis (`calm_samples`), and the hold message names the
+cause (`host is under pressure (red: disk: 3.0 GiB free, host_pressure)`).
+
+`checkpoint_on_red: true` sends every running builder one message on each entry into red:
+"The host is under pressure (CAUSE). Commit your work now and stop at a clean point; you'll
+be resumed." Nothing is killed or interrupted. Spec:
+`docs/superpowers/specs/2026-11-11-016s-a-host-pressure-rest-design.md`.
+<!-- end 016s-a -->

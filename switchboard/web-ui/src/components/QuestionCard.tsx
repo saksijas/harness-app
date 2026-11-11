@@ -30,6 +30,7 @@ import { useConfirm } from "./ConfirmDialog";
 import { plainError } from "./Notice";
 // end M4R Task 13
 import { Mockups, mockupsAt, shownCount } from "./Mockups"; // mockups Task 6
+import { useNow } from "./PresetPicker"; // 075c: the deadline countdown
 import type { Mockup } from "../api/types"; // mockups Task 6
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
@@ -188,8 +189,11 @@ export function QuestionCard({
   const stack = isStackQuestion(question);
   // After a success, nothing more is sent until the refetch shows the answer.
   const busy = answer.isPending || answer.isSuccess;
+  // 075c: Core answered it at its deadline; a later answer is a correction
+  const autoAnswered =
+    question.status === "answered" && question.answered_by === "core" && question.answered_via === "deadline";
   const send = (value: Answer) => {
-    if (!pending || busy) return;
+    if ((!pending && !autoAnswered) || busy) return;
     answer.mutate(value);
   };
   const decide = (allow: boolean) =>
@@ -245,6 +249,10 @@ export function QuestionCard({
       {/* end M4 Task 19 */}
       {/* compose questions fix */}
       {compose === "ask" && <ComposeAsk body={body} />}
+      {/* 075c: the deadline countdown and the default */}
+      {pending && compose === "ask" && str(body.deadline_at) && (
+        <ComposeDeadline body={body} eligible={question.auto_answer_eligible === true} />
+      )}
       {compose === "plan" && <ComposePlan body={body} taskId={planLink ? question.task_id : null} />} {/* plan view: taskId */}
       {limit && <ComposeLimit question={question} />}
       {/* end compose questions fix */}
@@ -252,7 +260,17 @@ export function QuestionCard({
         <DecisionSummary body={body} mockups={question.mockups} />
       )}
 
-      {!pending && (
+      {/* 075c: Core answered at the deadline; the operator may correct it */}
+      {autoAnswered && (
+        <p className="muted auto-answered">
+          Core auto-answered with “{str(body.default_answer)}” (deadline passed). Reply to change it.
+        </p>
+      )}
+      {autoAnswered && !answer.isSuccess && compose === "ask" && (
+        <ComposeAskAnswer body={body} busy={busy} onSend={send} />
+      )}
+      {autoAnswered && answer.isSuccess && <p className="muted">Correction sent to the task.</p>}
+      {!pending && !autoAnswered && (
         <p className="muted">
           {question.status === "cancelled"
             ? "Cancelled."
@@ -1090,6 +1108,39 @@ function ComposePlan({ body, taskId }: { body: Body; taskId?: string | null }) {
       )}
       {/* end plan view */}
     </>
+  );
+}
+
+// 075c: "Deadline in 12 min · Default: X" (minutes, then hours).
+export function deadlineLeft(deadlineAt: string, now: number): string {
+  const ms = Date.parse(deadlineAt) - now;
+  if (Number.isNaN(ms)) return "";
+  if (ms <= 0) return "Deadline passed";
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) return `Deadline in ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `Deadline in ${hours} h${rest ? ` ${rest} min` : ""}`;
+}
+
+// 075c fix: "Core may answer" only when the server says it would (the flag
+// on and outside the exclusion list), never from the agent's label.
+function ComposeDeadline({ body, eligible }: { body: Body; eligible: boolean }) {
+  const now = useNow(30_000);
+  const left = deadlineLeft(str(body.deadline_at), now);
+  const fallback = str(body.default_answer);
+  if (!left) return null;
+  return (
+    <p className="small muted question-deadline">
+      {left}
+      {fallback && (
+        <>
+          {" · Default: "}
+          <strong>{fallback}</strong>
+          {eligible ? " (low risk: Core may answer with it)" : ""}
+        </>
+      )}
+    </p>
   );
 }
 

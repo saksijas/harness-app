@@ -29,6 +29,7 @@ from switchboard.config import (
 )
 from switchboard.core import (  # M4S T13; P1 Task 2: workspace_sweep
     capacity,
+    job_store,  # 075d
     mockup_render,  # mockups Task 5
     persona_seed,
     workspace_sweep,
@@ -565,6 +566,7 @@ def build(
             wake=wake,
             accounts=OrchestratorAccounts(core, config, use_account),
             attachments_dir=settings.attachments_dir,  # attachments Task 3
+            replay_after_limit=settings.orchestrator_replay_after_limit,  # 078
         )
         # end M4 Task 16
         manager.listeners.append(orch.listener)
@@ -646,6 +648,32 @@ def build(
         )
 
     # end M4 Task 13a
+
+    # 075c: question deadlines (workflow/deadlines.py). The reminder is a
+    # task-less interrupt (it never replaces the question's own item); the
+    # auto-answer notice is a quiet item on the question's task. Both name
+    # the question, so a Telegram reply to them answers (or corrects) it.
+    from switchboard.workflow import deadlines as question_deadlines
+
+    async def question_notice(
+        text: str,
+        *,
+        event: str,
+        task_id: str | None = None,
+        question_id: str | None = None,
+    ) -> None:
+        quiet = event == question_deadlines.NOTICE_EVENT
+        if telegram is not None:
+            await telegram.send_to_user(
+                text, kind="notice", event=event, question_id=question_id,
+                task_id=task_id if quiet else None,
+            )  # fmt: skip
+        else:
+            core.record_message(
+                "orch_to_user", "web", text, kind="notice", question_id=question_id
+            )
+
+    # end 075c
 
     # P1 Task 7: the job runner (jobs/runner.py); spare_quota is its one job
     # for now. Its tick has its own try, after the other work.
@@ -869,11 +897,30 @@ def build(
                 # end M3c Task 9
                 # 016 salvage: host memory, before anything starts a worker
                 hp = settings.host_pressure
-                if hp.red_free_gib or hp.yellow_free_gib:
+                if (
+                    hp.red_free_gib
+                    or hp.yellow_free_gib
+                    or hp.red_free_disk_gib
+                    or hp.yellow_free_disk_gib
+                    or hp.red_load_ratio
+                    or hp.yellow_load_ratio
+                ):
                     from switchboard.core import host_pressure
 
-                    free = await asyncio.to_thread(host_pressure.read_free_bytes)
-                    host_pressure.observe(core, hp, free)
+                    free = disk = load = None
+                    if hp.red_free_gib or hp.yellow_free_gib:
+                        free = await asyncio.to_thread(host_pressure.read_free_bytes)
+                    if hp.red_free_disk_gib or hp.yellow_free_disk_gib:
+                        disk = await asyncio.to_thread(
+                            host_pressure.read_free_disk,
+                            config.db_path.parent,
+                            config.worktree_root,
+                        )
+                    if hp.red_load_ratio or hp.yellow_load_ratio:
+                        load = host_pressure.read_load_ratio()
+                    host_pressure.observe(core, hp, free, disk, load)
+                    if hp.checkpoint_on_red:
+                        await host_pressure.request_checkpoints(core, manager)
                 # end 016 salvage
                 await manager.pump_queue()
                 await manager.check_stalls()
@@ -921,6 +968,14 @@ def build(
             except Exception:
                 log.exception("routine question escalation failed; will retry")
             # end M4 Task 13a
+            # 075c: question deadlines (reminders, low-risk auto-answers)
+            try:
+                await question_deadlines.sweep(
+                    manager, settings, notify=question_notice
+                )
+            except Exception:
+                log.exception("the question deadline sweep failed; will retry")
+            # end 075c
             # yolo mode: a grant made outside the daemon (`switchboard grants
             # add`, a repos.yaml yolo turned on) answers the permission
             # questions already waiting that it covers.
@@ -1010,6 +1065,15 @@ def build(
         # M4 Task 11b: only kicks (plan review I11); never awaits advance.
         engine.recover()
         # end M4 Task 11b
+        # 075c: a deadline that passed while the daemon was down gets a
+        # reminder and a fresh grace period, never an answer at startup
+        try:
+            await question_deadlines.on_startup(
+                manager, settings, notify=question_notice
+            )
+        except Exception:
+            log.exception("the question deadline startup grace failed")
+        # end 075c
         # P5a Task 9 (ruling R10): findings a crash left `starting`.
         try:
             from switchboard.improve.schedule import recover_starting
@@ -1018,6 +1082,11 @@ def build(
         except Exception:
             log.exception("resetting starting improvement findings failed")
         # end P5a Task 9
+        # 075d: jobs the old daemon was running end `failed`
+        try:
+            job_store.fail_interrupted(core)
+        except Exception:
+            log.exception("failing the interrupted jobs failed")
         # 048 Task 2: agent sessions a crash left running end `failed`
         try:
             from switchboard.core import agent_sessions
@@ -1149,6 +1218,7 @@ def build(
             # recorded as failed), not left running past shutdown; M3c Task 10
             # fixes: "Check now" probes and the picker's listing too.
             await repo_adds.stop()
+            await job_store.stop(core)  # 075d
             if orchestrator is not None:
                 await orchestrator.close()
             # M4 Task 11b: kicked workflow work stops before sessions close.

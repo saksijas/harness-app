@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from switchboard.core.crew_link import CrewControlError
+from switchboard.web.jobs_api import JobAcceptedOut, accepted
 
 ACTIONS = {
     "drain": "drain",
@@ -63,22 +64,34 @@ def crew_router(manager: Any) -> APIRouter:
             return CrewOut(enabled=False)
         return CrewOut.model_validate(await manager.crew.view())
 
-    @router.post("/crew/{action}")
+    @router.post(
+        "/crew/{action}",
+        # 075d: with slow_calls_as_jobs on, 202 {job_id}; its result is the CrewOut
+        responses={202: {"model": JobAcceptedOut}},
+    )
     async def control(action: str, body: CrewControlIn | None = None) -> CrewOut:
         if action not in ACTIONS:
             raise HTTPException(404, "No such crew control.")
         if manager.crew is None:
             raise HTTPException(409, "crew is off (crew.enabled: false).")
         reason = (body.reason or "").strip() if body else ""
-        try:
-            note = await manager.crew.control(
-                ACTIONS[action], by="operator", via="web",
-                reason=reason or None, manager=manager,
-            )  # fmt: skip
-        except CrewControlError as exc:
-            raise HTTPException(503, str(exc)) from exc
-        out = CrewOut.model_validate(await manager.crew.view())
-        out.note = note
-        return out
+
+        async def run() -> CrewOut:
+            try:
+                note = await manager.crew.control(
+                    ACTIONS[action], by="operator", via="web",
+                    reason=reason or None, manager=manager,
+                )  # fmt: skip
+            except CrewControlError as exc:
+                raise HTTPException(503, str(exc)) from exc
+            out = CrewOut.model_validate(await manager.crew.view())
+            out.note = note
+            return out
+
+        if manager.config.settings.slow_calls_as_jobs:  # 075d
+            return accepted(  # type: ignore[return-value]
+                manager.core.start_job("crew.control", action, run)
+            )
+        return await run()
 
     return router

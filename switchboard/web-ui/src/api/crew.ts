@@ -3,6 +3,7 @@
 // the controls (POST /api/crew/{action}), which refetch it.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
+import { settleJob } from "./jobs"; // 075d
 import type { components } from "./schema";
 
 export type Crew = components["schemas"]["CrewOut"];
@@ -21,8 +22,10 @@ export const useCrew = () =>
 export function useCrewControl() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ action, reason }: { action: CrewAction; reason?: string }) =>
-      unwrap(api.POST("/api/crew/{action}", { params: { path: { action } }, body: { reason: reason || null } })),
+    mutationFn: async ({ action, reason }: { action: CrewAction; reason?: string }) =>
+      settleJob<Crew>(
+        await unwrap(api.POST("/api/crew/{action}", { params: { path: { action } }, body: { reason: reason || null } })),
+      ), // 075d: a job when the daemon runs slow calls as jobs
     onSuccess: (data) => client.setQueryData(crewKeys.all, data),
     onSettled: () => void client.invalidateQueries({ queryKey: crewKeys.all }),
   });

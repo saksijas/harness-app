@@ -282,6 +282,10 @@ class ReviewConfig(BaseModel):
     # 076 Task 2: open_pr only on a head a composed review passed
     required_before_pr: bool = False
     # end 076 Task 2
+    # 076b: Core reviews each 013 plan task's pushed head with a composed
+    # review agent before it opens that task's PR (compose/plan_run.py)
+    per_plan_task: bool = False
+    # end 076b
 
 
 class PublishConfig(BaseModel):
@@ -1249,6 +1253,15 @@ class HostPressureSettings(BaseModel):
     # new run start; running workers are never stopped
     yellow_free_gib: float | None = Field(default=None, gt=0)
     red_free_gib: float | None = Field(default=None, gt=0)
+    # 016s-a: free disk (the lower of the state dir and the worktrees root)
+    # and the one-minute load per core; None: that signal is off
+    yellow_free_disk_gib: float | None = Field(default=None, gt=0)
+    red_free_disk_gib: float | None = Field(default=None, gt=0)
+    yellow_load_ratio: float | None = Field(default=None, gt=0)
+    red_load_ratio: float | None = Field(default=None, gt=0)
+    # 016s-a: on entering red, each running builder is asked once to commit
+    # and stop at a clean point (never killed or interrupted)
+    checkpoint_on_red: bool = False
     # calmer samples in a row (one per tick) before the level relaxes a step
     calm_samples: int = Field(default=3, ge=1, le=100)
 
@@ -1259,10 +1272,35 @@ class HostPressureSettings(BaseModel):
             raise ValueError(
                 "host_pressure.red_free_gib must not exceed yellow_free_gib"
             )
+        # 016s-a: disk is a floor (red lower), load a ceiling (red higher)
+        y, r = self.yellow_free_disk_gib, self.red_free_disk_gib
+        if y is not None and r is not None and r > y:
+            raise ValueError(
+                "host_pressure.red_free_disk_gib must not exceed yellow_free_disk_gib"
+            )
+        y, r = self.yellow_load_ratio, self.red_load_ratio
+        if y is not None and r is not None and r < y:
+            raise ValueError(
+                "host_pressure.red_load_ratio must not be below yellow_load_ratio"
+            )
         return self
 
 
 # end 016 salvage
+
+
+# 075c: question deadlines (workflow/deadlines.py). A composed task's
+# ask_operator question may carry a deadline and a default; the reminder at
+# half the deadline always goes. Off: Core never answers in the operator's
+# name. On: a low-risk question outside the exclusion list is answered with
+# its default at the deadline.
+class QuestionsSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    auto_answer_low_risk: bool = False
+
+
+# end 075c
 
 
 # P2b Task 1: GitHub issues intake (sb/github_issues).
@@ -1659,6 +1697,10 @@ class Settings(BaseModel):
     host_pressure: HostPressureSettings = Field(  # 016 salvage
         default_factory=HostPressureSettings
     )
+    questions: QuestionsSettings = Field(default_factory=QuestionsSettings)  # 075c
+    # 075d: slow calls (crew controls, jam publish and refresh) answer 202
+    # {job_id} and run as jobs (GET /api/jobs/{id}); off: they answer inline.
+    slow_calls_as_jobs: bool = False
     # 056 Task 3 (043): frugal | normal | wild; Home can override it
     budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its
@@ -1742,6 +1784,10 @@ class Settings(BaseModel):
     # the chat, answers, plan approval and resume keep orchestrator_model
     orchestrator_wake_model: str | None = "claude-sonnet-5-5"
     orchestrator_account: str | None = None
+    # 078: wakes that arrive while the orchestrator's accounts are at their
+    # usage limit are kept (kv `orch.kept_wakes`) and replayed at the reset.
+    # On by default: it only replays work the system already owed.
+    orchestrator_replay_after_limit: bool = True
     worker_user: str | None = None
     worker_cli: Path | None = None
     # Codex workers. Laptop mode: the codex binary (None = `codex` on PATH).

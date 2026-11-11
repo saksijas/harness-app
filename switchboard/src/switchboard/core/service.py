@@ -3,7 +3,7 @@ import binascii
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace  # repolish Task 24
 from datetime import UTC, datetime
@@ -11,6 +11,7 @@ from typing import Any, Literal  # P2 Task 2
 from urllib.parse import urlsplit
 
 from switchboard.config import PrWatchSettings  # P2 Task 2
+from switchboard.core import job_store  # 075d
 from switchboard.core.attachments import (  # attachments Task 1
     MAX_PER_MESSAGE,
     TOO_MANY,
@@ -101,6 +102,17 @@ class Core:
     ) -> None:
         self.conn = conn
         self.clock = clock
+        self._job_tasks: dict[str, Any] = {}  # 075d: running jobs by id
+
+    def start_job(
+        self,
+        kind: str,
+        subject: str,
+        coro_factory: Callable[[], Awaitable[Any]],
+        track: Callable[[Any], None] | None = None,
+    ) -> "job_store.Job":
+        """075d: run a slow call as a job (core/job_store.py)."""
+        return job_store.start(self, kind, subject, coro_factory, track)
 
     def now(self) -> str:
         return iso(self.clock())

@@ -68,3 +68,13 @@ it("shows nothing for a plan without tasks or a missing one", async () => {
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.queryByRole("region", { name: "Plan tasks" })).toBeNull();
 });
+
+// 076b: a plan task Core reviews before its PR shows its state label
+it("shows a reviewing task's state", async () => {
+  const plan = { ...PLAN, tasks: [t("A", "reviewing", [], 0, { agent_id: "t_a" })] };
+  mockApi({ "GET /api/tasks/t_1/plan-tasks": () => json(plan) });
+  renderPage(<PlanGraph taskId="t_1" />);
+  const panel = await screen.findByRole("region", { name: "Plan tasks" });
+  const chip = within(panel).getByText("reviewing");
+  expect(chip.className).toContain("waiting");
+});

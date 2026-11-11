@@ -45,8 +45,11 @@ from switchboard.web.models import (
     ValidationOut,
     VerdictRowOut,
 )
+from switchboard.workflow import (
+    deadlines,  # 075c
+    records,
+)
 from switchboard.workflow import questions as wq
-from switchboard.workflow import records
 from switchboard.workflow.graph import observe  # M5 Task 9
 from switchboard.workflow.records import (
     Candidate,
@@ -214,7 +217,12 @@ def _persona_ref(core: Core, persona_id: str) -> PersonaRefOut:
     return PersonaRefOut(id=p.id, name=p.name, runtime=str(p.runtime))
 
 
-def question_out(core: Core, q: Question, task: Task | None = None) -> QuestionOut:
+def question_out(
+    core: Core,
+    q: Question,
+    task: Task | None = None,
+    settings: Any = None,  # 075c: auto_answer_eligible
+) -> QuestionOut:
     """`task`: the question's task when the caller knows it (M4 Wave 3
     review B, M7: `_questions` reads it once, not once per question)."""
     extra: dict[str, Any] = {}
@@ -226,6 +234,7 @@ def question_out(core: Core, q: Question, task: Task | None = None) -> QuestionO
     # mockups Task 4
     extra["mockups"] = [mockup_out(m) for m in mockups.for_question(core, q)]
     # end mockups Task 4
+    extra["auto_answer_eligible"] = deadlines.eligible(q, settings)  # 075c
     return QuestionOut(**asdict(q), **extra)
 
 
@@ -259,7 +268,7 @@ def _plan_versions(core: Core, wf_id: str) -> list[PlanVersionOut]:
     ]
 
 
-def _questions(core: Core, wf: Workflow) -> list[QuestionOut]:
+def _questions(core: Core, wf: Workflow, settings: Any = None) -> list[QuestionOut]:
     """The workflow's questions (any status), then its step runs' own
     questions (routine, permission, failure), oldest first."""
     found: list[Question] = [
@@ -281,7 +290,7 @@ def _questions(core: Core, wf: Workflow) -> list[QuestionOut]:
     ]
     found.sort(key=lambda q: q.created_at)
     task = core.get_task(wf.task_id) if found else None
-    return [question_out(core, q, task) for q in found]
+    return [question_out(core, q, task, settings) for q in found]
 
 
 def _source(core: Core, task_id: str) -> str | None:
@@ -328,7 +337,9 @@ def delivery_out(
         steps=shaped,
         pr=pr_of(records.ops_of(core, wf.id)),
         plans=_plan_versions(core, wf.id),
-        questions=_questions(core, wf),
+        questions=_questions(  # 075c: settings
+            core, wf, engine.config.settings if engine is not None else None
+        ),
         admitted_by=wf.admitted_by,
         admitted_via=wf.admitted_via,
         source=_source(core, wf.task_id),
