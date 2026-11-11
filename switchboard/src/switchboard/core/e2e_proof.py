@@ -720,7 +720,8 @@ async def _settle(core: Core, b: _Binding, run: E2eRun) -> None:
         [image_url(run.slug, commit, f"{folder}/{n}") for n, _ in v.shots]
         if commit and folder else []
     )  # fmt: skip
-    if v.verdict == "blocked" or (publish_error and v.verdict != "not_reproduced"):
+    # a baseline's screenshots only add to the proof's: its failed upload blocks nothing
+    if v.verdict == "blocked" or (publish_error and run.role == "proof"):
         why = (
             v.problem
             or publish_error
