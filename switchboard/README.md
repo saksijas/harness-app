@@ -438,6 +438,55 @@ review:
 ```
 <!-- end CC4 -->
 
+<!-- 069 -->**The review loop guard (off by default).** On a re-review, Core declines a
+non-blocking finding on code unchanged since the task's first reviewed head (no changed
+line near it, no changed name it mentions, not a repeat), with a reason. Critical,
+security, data-loss, money and failing-test findings are never declined. The task card
+lists each decline with Reopen, which sends it to the orchestrator. On with:
+
+```yaml
+review:
+  loop_guard: true   # default false
+```
+<!-- end 069 -->
+
+<!-- 076 -->**Review before PR (per repo, off by default).** A composed task's `open_pr` is
+refused until a review agent's latest verdict at the PR head's SHA passed: an approve that
+does not admit a failure, or `changes` with only process demands. An approve of an older
+SHA is stale, and a `changes` at the head refuses until a review of a new head passes. Each
+PR of a stack needs a review of its own head. The refusal names the SHA and the
+`checkout_ref` to review. Core's plan tasks (013) are exempt. On in `repos.yaml`:
+
+```yaml
+repos:
+  - alias: app
+    review:
+      required_before_pr: true   # default false
+```
+<!-- end 076 -->
+
+<!-- 002a -->**Reviewer-fix (off by default).** A composed review's `changes` verdict may carry a
+small mechanical `fix` for the findings it names: a diff of at most 3 files and 50 changed lines that only modifies files
+already in the change, never agent config. The reviewer stays read-only. Core builds the fix
+as a separate commit on the reviewed head (author `Switchboard reviewer-fix`). It writes
+nothing in any worktree. The notebook tells the orchestrator which idle build agent
+fast-forwards to it, and a fresh review checks only the fix. A fix out of bounds is refused:
+no commit is built, and its findings go to the builder as ordinary findings. On with:
+
+```yaml
+review:
+  reviewer_fix: true   # default false
+```
+<!-- end 002a -->
+
+<!-- 071 -->**The merge lane.** A task's reviewed PR has a Merge button on its PR row. Press it
+once and Core carries the PR in: it checks the head, merges main in when the PR is behind,
+waits for the required checks, and then merges with the first allowed method (or enqueues
+the PR in a merge queue). A press still waiting after 10 minutes shows "⚠ Merge blocked" and
+its reason. Agents never merge. The settings are `pr_watch.merge_lane` (default true),
+`merge_blocked_minutes` (10) and `merge_lease_minutes` (6).
+<!-- end 071 -->
+
 <!-- 042 -->**A code graph for builders and planners.** A repo with `code_graph: true` in
 `repos.yaml` (`add_repo` writes it) gives its Claude builders, planners and composed build
 and read agents graphify's MCP server (`code_graph`: `query_graph`, `get_node`,
@@ -1651,7 +1700,7 @@ Configuration (`config.example/`):
 | --- | --- |
 | `switchboard.yaml` | database, worktree root, Tailscale login, caps, stall minutes, models, `account_fallback`, bind socket or address, web base URL, Telegram chat id, orchestrator switch, model and account, worker user and wrapper, Codex settings, optional `plugin_dir`, sandbox, optional `dashboard_dir`; Pair: `auto_retry_crash`; M3c: `claude_cli`, `probe_timeout_seconds`, `health_interval_minutes`, `usage_skip_percent`, `session_copy_timeout_seconds`, `gh_cli`, `gh_config_dir`, `repos_root`, `worker_group`, `repos_file`, `home_confinement`, `home_read_allow`; M4: the `delivery:` block (`max_correction_cycles`, `output_retries`, `fixup_cap`, `rebuild_cap`, `routine_answer_minutes`, `codex_routine_tool`, `check_worker_cli`, `validation_log_dir`); M4L: `linear_config_dir` and the `linear:` block (`label`, `poll_seconds`, `auto_start`, `require_own_label`, `max_open`, `max_comments`, `write_back`, `write_state`, `started_state`, `review_state`); M4b: the `stack_review:` block (`max_prs`, `freshness_cache_seconds`, `check_min_seconds`, `snapshot_timeout_seconds`, `max_commits_per_pr`, `max_files_per_pr`, `max_body_excerpt`); M4R: `heartbeat:` (ten thresholds and switches; Pair Task 18 adds `session_start_seconds`), `budget:` (the per-task caps, `extend_percent`, `codex_usd_per_mtok`; 056: `daily_usd`, `weekly_usd`, `frugal_model`; and top-level `budget_mode`) and `hooks.events` (operator event hooks); 057: `compose.wake_coalesce_s` (90), `compose.wake_skip_routine`, `compose.limit_quiet`, `compose.wake_rewake_s` (60), `compose.max_wakes_per_hour` (6), `compose.wake_slim` and `orchestrator_wake_model` (`claude-sonnet-5-5`), each defaulting to the cheaper wake; 055: `review:` (`github_conversation`, off by default, and `github_rounds`, 3; 038: `fallback`, `claude` or `wait`, and `fallback_after_min`, 10); M4S: the `egress:` block (`mode`, `staging_dir`, `model_hosts`) and `sandbox.network_allowed_domains: []`; `sandbox.allow_local_binding` (sandboxed commands may listen on localhost ports, macOS only, off by default; doctor WARNs) |
 | `accounts.yaml` | Claude and Codex accounts: alias, provider, config directory (a logged-in `CLAUDE_CONFIG_DIR` / `CODEX_HOME`), max concurrent runs; M4S: optional `model_key_env` (the account's own provider key from the daemon's environment; doctor WARNs); 038: optional `shared` and `shared_reason` (another tool drains it: reviews prefer Claude) |
-| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
+| `repos.yaml` | repos cloned on this machine: alias, path, default branch, commands the agent may run without asking, `roles:` (repo skills per persona role), `allow_mcp`; M4: `github:` (owner/name), `validation:` (`commands:` with `name`, `run` argv, `cwd`, `timeout_seconds`, `required`; `network` and the laptop opt-ins `macos_network` / `linux_network` are refused or UNUSED since M4S: validation is offline), `review.checklist`, `review.required_before_pr` (076), `publish.draft`; M4L: `linear_team` (the Linear team key), `linear_project`; M4R: `hooks:` (workspace hooks per phase); M4S: `egress.hosts` (the exact hosts the repo's builder may reach), `exfil_scan.ignore_paths` (fixture paths the pre-PR scan skips). `switchboard repo add` appends to it (at `repos_file` when set) |
 
 **Changing settings from chat.** Ask the orchestrator to change a setting in your own
 message and it calls `change_config` with dotted keys (`connectors.claude`) and a
@@ -1664,7 +1713,8 @@ an invisible or control character, a change that would add, drop or repeat a com
 key of `accounts.yaml` or `repos.yaml`, and the keys it never changes from chat (Core's
 deny set, `config_changes.DENIED`; you edit them by hand): executables and CLI paths
 (`claude_cli`, `worker_cli`, `codex_cli`, `codex_worker_cli`, `gh_cli`,
-`delivery.check_worker_cli`, `mockups.browser`), credential and config dirs
+`delivery.check_worker_cli`, `mockups.browser`, `code_graph.server`,
+`code_graph.builder`), credential and config dirs
 (`gh_config_dir`, `linear_config_dir`, `telegram_token_file`, `home_read_allow`), worker
 isolation (`worker_user`, `codex_worker_user`, `worker_group`, `home_confinement`),
 `hooks`, `plugin_dir`, the state, worktree and repo roots (`db_path`, `worktree_root`,
@@ -2291,6 +2341,7 @@ uv run sb-test touched            # touched tests, ruff, web checks
 uv run sb-test touched --dry-run  # what it would run, and why
 uv run sb-test full               # the whole pytest suite in parallel, then ruff (035)
 uv run sb-test full --record-durations  # the same, and refresh tests/durations.json
+uv run sb-test full --rerun       # run even when this clean tree passed before (016 salvage)
 ```
 
 `sb-test` is `python -m switchboard.devtools.testsel`. Both tiers run pytest under
@@ -2302,6 +2353,19 @@ config and the real uv cache. The longest files start first
 (`switchboard.devtools.testorder`, from `tests/durations.json`), and `pytest-timeout`
 (900 s per test) is a hang net, not a budget. `full` writes its junit report to
 `.sb-test/` (git-ignored). Nothing is retried: a flake is fixed at its cause.
+
+<!-- 016 salvage -->
+`full` holds the repository's full-suite permit (an OS file lock in the git common dir,
+`sb-test/full.lock`, shared by every worktree), so two full suites never run at once on
+one checkout's repository: a second one prints `full: waiting for the full-suite permit
+(held by pid N in PATH since T)` and starts when the first ends. A pass on a clean tree
+(nothing uncommitted, no pytest arguments, no `PYTEST_ADDOPTS`, the same tree when the
+run ends as when it started) is recorded by tree SHA in
+`sb-test/full-evidence.json`; a later `full` on the same tree, from any worktree,
+prints `full: already passed at COMMIT` and runs nothing (`--rerun` runs it anyway,
+and `--record-durations` or a set `PYTEST_ADDOPTS` always runs). A failure, a dirty
+tree, a tree that changed during the run or a narrowed run records nothing.
+<!-- end 016 salvage -->
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
 adds the staged, unstaged and untracked files; `--changed F...` names the files instead

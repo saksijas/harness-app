@@ -1489,6 +1489,44 @@
         "title": "CardChildOut",
         "type": "object"
       },
+      "CardDeclineOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "decline_id": {
+            "title": "Decline Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "where": {
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decline_id",
+          "agent_id",
+          "severity",
+          "where",
+          "text",
+          "reason"
+        ],
+        "title": "CardDeclineOut",
+        "type": "object"
+      },
       "CardOut": {
         "properties": {
           "answered_at": {
@@ -5666,6 +5704,11 @@
       },
       "ImproveOut": {
         "properties": {
+          "auto_start": {
+            "default": false,
+            "title": "Auto Start",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -5683,6 +5726,32 @@
             },
             "title": "Helpers",
             "type": "array"
+          },
+          "ladder": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LadderOut"
+            },
+            "title": "Ladder",
+            "type": "array"
+          },
+          "prefs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PrefOut"
+            },
+            "title": "Prefs",
+            "type": "array"
+          },
+          "prefs_cap": {
+            "default": 0,
+            "title": "Prefs Cap",
+            "type": "integer"
+          },
+          "prefs_chars": {
+            "default": 0,
+            "title": "Prefs Chars",
+            "type": "integer"
           },
           "spend": {
             "$ref": "#/components/schemas/SpendOut"
@@ -6872,6 +6941,44 @@
         "title": "KnobsOut",
         "type": "object"
       },
+      "LadderOut": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "clean": {
+            "title": "Clean",
+            "type": "integer"
+          },
+          "decisions": {
+            "title": "Decisions",
+            "type": "integer"
+          },
+          "earned": {
+            "title": "Earned",
+            "type": "boolean"
+          },
+          "rung": {
+            "title": "Rung",
+            "type": "integer"
+          },
+          "rung_name": {
+            "title": "Rung Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "rung",
+          "rung_name",
+          "decisions",
+          "clean",
+          "earned"
+        ],
+        "title": "LadderOut",
+        "type": "object"
+      },
       "LinearDeliverIn": {
         "additionalProperties": false,
         "properties": {
@@ -7680,6 +7787,73 @@
           "auth_enabled"
         ],
         "title": "MeOut",
+        "type": "object"
+      },
+      "MergeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "head_sha": {
+            "pattern": "^[0-9a-f]{40}$",
+            "title": "Head Sha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "head_sha"
+        ],
+        "title": "MergeIn",
+        "type": "object"
+      },
+      "MergeOut": {
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "cancellable": {
+            "title": "Cancellable",
+            "type": "boolean"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "blocked",
+          "reason",
+          "detail",
+          "cancellable"
+        ],
+        "title": "MergeOut",
         "type": "object"
       },
       "MessageOut": {
@@ -9661,6 +9835,17 @@
             "title": "Checks Total",
             "type": "integer"
           },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9675,6 +9860,21 @@
               }
             ],
             "title": "Judge Error"
+          },
+          "merge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "merge_allowed": {
+            "default": false,
+            "title": "Merge Allowed",
+            "type": "boolean"
           },
           "number": {
             "title": "Number",
@@ -9762,6 +9962,17 @@
               }
             ]
           },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9787,6 +9998,21 @@
               }
             ],
             "title": "Last Error"
+          },
+          "merge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "merge_allowed": {
+            "default": false,
+            "title": "Merge Allowed",
+            "type": "boolean"
           },
           "next_poll_at": {
             "title": "Next Poll At",
@@ -9864,6 +10090,93 @@
         "title": "PrWatchOut",
         "type": "object"
       },
+      "PrefEditIn": {
+        "properties": {
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "PrefEditIn",
+        "type": "object"
+      },
+      "PrefIn": {
+        "properties": {
+          "section": {
+            "default": "rules",
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "PrefIn",
+        "type": "object"
+      },
+      "PrefOut": {
+        "properties": {
+          "core_owned": {
+            "title": "Core Owned",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "provenance": {
+            "title": "Provenance",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "section",
+          "text",
+          "provenance",
+          "sources",
+          "core_owned"
+        ],
+        "title": "PrefOut",
+        "type": "object"
+      },
       "ProposalOut": {
         "properties": {
           "brief": {
@@ -9896,6 +10209,17 @@
           "risk": {
             "title": "Risk",
             "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
           },
           "study_url": {
             "anyOf": [
@@ -10467,6 +10791,19 @@
           "note"
         ],
         "title": "RefusedStartOut",
+        "type": "object"
+      },
+      "ReopenOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ReopenOut",
         "type": "object"
       },
       "ReorderBody": {
@@ -14179,6 +14516,14 @@
               }
             ],
             "title": "Cost Usd"
+          },
+          "declines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CardDeclineOut"
+            },
+            "title": "Declines",
+            "type": "array"
           },
           "dot": {
             "enum": [
@@ -19911,6 +20256,227 @@
         "summary": "Paste"
       }
     },
+    "/api/improve/prefs": {
+      "post": {
+        "operationId": "add_pref_api_improve_prefs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrefIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "refused: the reason"
+          }
+        },
+        "summary": "Add Pref"
+      }
+    },
+    "/api/improve/prefs/{pref_id}": {
+      "delete": {
+        "operationId": "delete_pref_api_improve_prefs__pref_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pref_id",
+            "required": true,
+            "schema": {
+              "title": "Pref Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Pref Api Improve Prefs  Pref Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such line"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Pref"
+      },
+      "put": {
+        "operationId": "edit_pref_api_improve_prefs__pref_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pref_id",
+            "required": true,
+            "schema": {
+              "title": "Pref Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrefEditIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such line"
+          },
+          "422": {
+            "description": "refused: the reason"
+          }
+        },
+        "summary": "Edit Pref"
+      }
+    },
+    "/api/improve/prefs/{pref_id}/keep": {
+      "post": {
+        "operationId": "keep_pref_api_improve_prefs__pref_id__keep_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pref_id",
+            "required": true,
+            "schema": {
+              "title": "Pref Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrefOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such line"
+          },
+          "422": {
+            "description": "not an Inbox line, or refused"
+          }
+        },
+        "summary": "Keep Pref"
+      }
+    },
     "/api/improve/studies": {
       "post": {
         "operationId": "queue_study_api_improve_studies_post",
@@ -22705,6 +23271,129 @@
           }
         },
         "summary": "Fix"
+      }
+    },
+    "/api/pr-watches/{watch_id}/merge": {
+      "post": {
+        "operationId": "merge_api_pr_watches__watch_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the same press, already under way"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge"
+      }
+    },
+    "/api/pr-watches/{watch_id}/merge/cancel": {
+      "post": {
+        "operationId": "merge_cancel_api_pr_watches__watch_id__merge_cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Cancel"
       }
     },
     "/api/pr-watches/{watch_id}/rewatch": {
@@ -26401,6 +27090,76 @@
           }
         },
         "summary": "Task Retry"
+      }
+    },
+    "/api/tasks/{task_id}/review-declines/{decline_id}/reopen": {
+      "post": {
+        "operationId": "reopen_api_tasks__task_id__review_declines__decline_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "decline_id",
+            "required": true,
+            "schema": {
+              "title": "Decline Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "not a composed task, or no such decline"
+          },
+          "409": {
+            "description": "already reopened"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen"
       }
     },
     "/api/tasks/{task_id}/situation": {

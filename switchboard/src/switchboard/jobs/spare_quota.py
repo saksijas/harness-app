@@ -137,7 +137,8 @@ async def run(core: Core, now: datetime, *, manager: Any, config: Any) -> None:
     # end P5a Task 2
     if running or _delivery_waiting(core):
         return
-    if not manager.global_slot_free():  # gate (carry 10): lent slots count
+    # gate (carry 10): lent slots count; 016 salvage: background work
+    if not manager.global_slot_free(background=True):
         return
     item = next((i for i in backlog.items(core) if i.state == "waiting"), None)
     if item is None:

@@ -212,6 +212,11 @@ def test_version_8_database_with_m4s_rows_migrates_to_9_intact(tmp_path):
     assert all(r[-1] is None for r in got["tasks"])
     got["tasks"] = [r[:-1] for r in got["tasks"]]
     # end 031 Task 1
+    # 042 Task 2 (deliberate): migration 41 appends runs.code_graph (NULL: not
+    # offered), so Spend can compare tokens per build (spec 042 G10).
+    assert all(r[-1] is None for r in got["runs"])
+    got["runs"] = [r[:-1] for r in got["runs"]]
+    # end 042 Task 2
     assert got == rows
     # end M5 Task 2
 

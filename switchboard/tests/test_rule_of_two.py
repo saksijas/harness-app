@@ -271,8 +271,17 @@ def _compose_labels(capability: str) -> set[str]:
                 "task", child.id, "compose.review_docs", sha="a" * 40,
                 checklist="c", targets=[{"path": "d.md", "text": "t"}],
             )  # fmt: skip
+            # 033 Task 3: a memory line an agent wrote reaches it fenced
+            from switchboard.improve import prefs_store
+
+            with core.tx():
+                prefs_store.upsert_core_tx(
+                    core.conn, key="k", section="rules", text="option B",
+                    provenance="untrusted", sources=[], cap=6000, now=core.clock(),
+                )  # fmt: skip
+            # end 033 Task 3
             agent = compose_records.agent(core, child.id)
-            text = compose_agents.prompt_for(core, agent)
+            text = compose_agents.prompt_for(core, agent, prefs=True)  # 033
         finally:
             core.conn.close()
     sent = p.fence(compose_agents.NOTE_LABEL, "n")  # agents.message's fence
@@ -324,6 +333,7 @@ def test_compose_roles_are_pinned() -> None:
         assert label not in r2.TRUSTED_LABELS and label not in r2.UNFENCED_INPUTS
     base = ("orchestrator_brief", "orchestrator_note", "repo")
     docs = ("review_checklist", "target_document")  # 015
+    docs = (*docs, "operator_preferences_untrusted")  # 033 Task 3
     for role in ("compose_build", "compose_review"):
         assert ROLE_INPUTS[role] == (*base, *docs), role
     assert ROLE_INPUTS["compose_read"] == base

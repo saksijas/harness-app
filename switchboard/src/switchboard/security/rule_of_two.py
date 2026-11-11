@@ -229,6 +229,11 @@ REVIEW_DOC_INPUTS = ("review_checklist", "target_document")
 for _role in ("compose_build", "compose_review"):
     ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], *REVIEW_DOC_INPUTS)
 # end 015
+# 033 Task 3: the preferences memory's lines an agent or a PR wrote, fenced
+# (improve/prefs_store.prompt_parts); the operator's and Core's are Core text
+for _role in ("compose_build", "compose_review"):
+    ROLE_INPUTS[_role] = (*ROLE_INPUTS[_role], "operator_preferences_untrusted")
+# end 033 Task 3
 ROLE_INPUTS["compose_research"] = (*COMPOSE_INPUTS, "web")
 # end 031 Task 10
 

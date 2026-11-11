@@ -98,6 +98,9 @@ DENIED: dict[str, str] = {
     "delivery.check_worker_cli": "an executable or CLI path",
     "mockups.browser": "an executable or CLI path",  # the daemon runs it
     "crew.bin": "an executable or CLI path",  # 052: the crew CLI Core runs
+    # 042: the code graph's MCP server and builder Core runs (spec 042 G2)
+    "code_graph.server": "an executable or CLI path",
+    "code_graph.builder": "an executable or CLI path",
     # credentials, tokens and config dirs (account homes live in accounts.yaml)
     "gh_config_dir": "a credential, token or config dir",
     "linear_config_dir": "a credential, token or config dir",

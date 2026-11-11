@@ -7,6 +7,8 @@ parallel (035): pytest-xdist with one worker per core (`-n auto`), each worker
 in its own world (tests/conftest.py: HOME, TMPDIR and the XDG dirs), the
 longest files first (`switchboard.devtools.testorder`, tests/durations.json),
 then ruff. CI (.github/workflows/ci.yml) is off; the full tier is the gate.
+`full` runs under the repository's full-suite permit and reuses a pass of
+the same clean tree (016 salvage: `full_permit`, `record_evidence`).
 
 The changed set is the union of the branch's commits since its merge-base with
 `--base` (default `main`, else `origin/main`; renames give both paths), the
@@ -62,6 +64,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
 import fnmatch
 import json
 import os
@@ -69,7 +72,7 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -793,7 +796,152 @@ def record_durations(junit: Path, out: Path) -> int:
     return len(data)
 
 
-def full(root: Path, workers: str, record: bool, extra: list[str]) -> int:
+# 016 salvage (Harness 315, 477): one full suite at a time per repository,
+# and one pass per tree. Both live in the git common dir, which every
+# worktree of the repository shares (and an agent's sandbox may write).
+PERMIT_DIR = "sb-test"
+PERMIT_FILE = "full.lock"
+EVIDENCE_FILE = "full-evidence.json"
+MAX_EVIDENCE = 200  # trees kept, newest last
+
+
+@dataclass(frozen=True)
+class TreeState:
+    commit: str
+    tree: str
+
+
+def _permit_dir(root: Path) -> Path:
+    out = _git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if out.returncode != 0:
+        raise UsageError(f"not a git checkout: {root}")
+    path = Path(out.stdout.strip()) / PERMIT_DIR
+    path.mkdir(exist_ok=True)
+    return path
+
+
+@contextlib.contextmanager
+def full_permit(root: Path) -> Iterator[None]:
+    """Hold the repository's full-suite permit: an OS lock (`flock`) on
+    PERMIT_FILE, released with the process, so a dead holder leaves nothing
+    stale. A second holder waits, with one line naming the first."""
+    import fcntl
+
+    path = _permit_dir(root) / PERMIT_FILE
+    with open(path, "a+") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            f.seek(0)
+            holder = f.read().strip() or "an unknown holder"
+            _say(f"full: waiting for the full-suite permit (held by {holder[:300]})")
+            fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        f.truncate()
+        f.write(f"pid {os.getpid()} in {root} since {_now()}\n")
+        f.flush()
+        try:
+            yield
+        finally:
+            f.truncate(0)
+            f.flush()
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def clean_state(root: Path) -> TreeState | None:
+    """HEAD's commit and tree when nothing is uncommitted (tracked changes,
+    staged or untracked files not ignored), else None."""
+    status = _git(root, "status", "--porcelain", "--untracked-files=all")
+    head = _git(root, "rev-parse", "HEAD", "HEAD^{tree}")
+    if status.returncode or head.returncode or status.stdout.strip():
+        return None
+    commit, tree = head.stdout.split()
+    return TreeState(commit, tree)
+
+
+def _load_evidence(root: Path) -> dict[str, dict[str, object]]:
+    """Passes by tree SHA; an unreadable file is no evidence."""
+    try:
+        data = json.loads((_permit_dir(root) / EVIDENCE_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def passed_at(root: Path, state: TreeState) -> dict[str, object] | None:
+    got = _load_evidence(root).get(state.tree)
+    return got if isinstance(got, dict) else None
+
+
+def record_evidence(root: Path, state: TreeState, secs: float) -> None:
+    """A full pass of `state`'s tree (held under the permit): written whole
+    through a rename, the oldest trees dropped past MAX_EVIDENCE."""
+    data = _load_evidence(root)
+    data.pop(state.tree, None)
+    data[state.tree] = {"commit": state.commit, "at": _now(), "secs": round(secs)}
+    keep = dict(list(data.items())[-MAX_EVIDENCE:])
+    path = _permit_dir(root) / EVIDENCE_FILE
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(keep, indent=1) + "\n")
+    tmp.replace(path)
+
+
+def _reused(root: Path, state: TreeState | None) -> bool:
+    found = passed_at(root, state) if state else None
+    if found is None:
+        return False
+    assert state is not None
+    _say(
+        f"full: already passed at {str(found.get('commit', state.commit))[:12]} "
+        f"(tree {state.tree[:12]}, {found.get('at')}); pass --rerun to run it again"
+    )
+    return True
+
+
+def full(
+    root: Path, workers: str, record: bool, extra: list[str], rerun: bool = False
+) -> int:
+    """The whole suite under the repository's permit. A clean tree that
+    passed before is not run again (unless `rerun`, or durations are wanted);
+    a pass of a clean tree with no narrowing pytest arguments is recorded,
+    if the tree is still the same once the run ends."""
+    # PYTEST_ADDOPTS reaches pytest through the step env and can narrow the
+    # run (`-k`, paths, `-x`) as `extra` does.
+    narrowed = bool(extra) or bool(os.environ.get("PYTEST_ADDOPTS", "").strip())
+    reuse = not (rerun or record or narrowed)
+    if reuse and _reused(root, clean_state(root)):
+        return 0
+    with full_permit(root):
+        # The holder we waited for may have just passed this very tree.
+        state = clean_state(root)
+        if reuse and _reused(root, state):
+            return 0
+        rc, secs = _full_run(root, workers, record, extra)
+        if rc == 0:
+            if extra:
+                _say("full: no evidence recorded: pytest arguments narrow the run")
+            elif narrowed:
+                _say("full: no evidence recorded: PYTEST_ADDOPTS may narrow the run")
+            elif state is None:
+                _say("full: no evidence recorded: the tree has uncommitted changes")
+            elif clean_state(root) != state:
+                _say("full: no evidence recorded: the tree changed during the run")
+            else:
+                record_evidence(root, state, secs)
+                _say(f"full: evidence recorded for {state.commit[:12]}")
+        return rc
+
+
+# end 016 salvage
+
+
+def _full_run(
+    root: Path, workers: str, record: bool, extra: list[str]
+) -> tuple[int, float]:
     started = time.monotonic()
     project = root / SB
     report = project / ".sb-test"
@@ -814,7 +962,7 @@ def full(root: Path, workers: str, record: bool, extra: list[str]) -> int:
     ruff_rc = _run([sys.executable, "-m", "ruff", "check", "."], project)
     secs = time.monotonic() - started
     _say(f"full: pytest {pytest_rc}, ruff {ruff_rc}, workers {workers}, {secs:.0f}s")
-    return pytest_rc or ruff_rc
+    return pytest_rc or ruff_rc, secs
 
 
 # --- CI shards ---------------------------------------------------------------
@@ -916,6 +1064,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="write tests/durations.json from this run (the longest-first order)",
     )
+    f.add_argument(
+        "--rerun",
+        action="store_true",
+        help="run even when this clean tree passed before (016 salvage)",
+    )
     f.add_argument("pytest_args", nargs="*", help="passed to pytest (after --)")
     s = sub.add_parser("shard", help="print one CI shard's test files")
     s.add_argument("--root", type=Path, help="the git root (default: this checkout's)")
@@ -934,7 +1087,10 @@ def main(argv: list[str] | None = None) -> int:
         if not (root / SB).is_dir():
             raise UsageError(f"no {SB}/ project under {root}")
         if args.command == "full":
-            return full(root, args.workers, args.record_durations, args.pytest_args)
+            return full(
+                root, args.workers, args.record_durations, args.pytest_args,
+                rerun=args.rerun,
+            )  # fmt: skip
         if args.command == "shard":
             if not 1 <= args.index <= args.total:
                 raise UsageError(f"--index must be 1..{args.total}")

@@ -73,7 +73,20 @@ COMMIT_JQ = (
     "{sha: .sha, message: .commit.message, parents: (.parents | length),"
     " files: [(.files // [])[] | {path: .filename, patch: .patch}]} | tojson"
 )
-_JQS = frozenset({ISSUE_JQ, REVIEW_COMMENT_JQ, REVIEW_JQ, COMPARE_JQ, COMMIT_JQ})
+# 071: the merge lane's reads (prwatch/merge_lane.py)
+MERGE_VIEW_FIELDS = (
+    "number,state,headRefOid,baseRefName,isDraft,mergeStateStatus,reviewDecision"
+)
+PARENTS_JQ = "[.parents[].sha] | tojson"
+MERGE_SETTINGS_JQ = (
+    "{squash: .allow_squash_merge, merge: .allow_merge_commit,"
+    " rebase: .allow_rebase_merge} | tojson"
+)
+# end 071
+_JQS = frozenset(
+    {ISSUE_JQ, REVIEW_COMMENT_JQ, REVIEW_JQ, COMPARE_JQ, COMMIT_JQ, PARENTS_JQ,
+     MERGE_SETTINGS_JQ}  # 071
+)  # fmt: skip
 
 _S = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
 _REF = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
@@ -94,6 +107,10 @@ _ALLOWED = (
     ),
     re.compile(rf"^api repos/{_S}/compare/{_REF}\.\.\.{_REF} --jq JQ$"),
     re.compile(rf"^api repos/{_S}/commits/[0-9a-f]{{40,64}} --jq JQ$"),
+    # 071: the merge lane's PR read and the repo's merge methods
+    re.compile(rf"^pr view [0-9]+ --repo {_S} --json {MERGE_VIEW_FIELDS}$"),
+    re.compile(rf"^api repos/{_S} --jq JQ$"),
+    # end 071
 )
 
 
@@ -141,6 +158,22 @@ class PrState:
     is_draft: bool
     merged_at: str | None
     is_cross_repository: bool | None = None  # Pair Task 10: None = not reported
+
+
+# 071
+@dataclass(frozen=True)
+class MergeView:
+    """What the merge lane reads of a PR (`merge_view`)."""
+
+    state: Literal["OPEN", "CLOSED", "MERGED"]
+    head_sha: str
+    base_ref: str
+    is_draft: bool
+    merge_state: str  # GitHub's mergeStateStatus (BEHIND, CLEAN, ...)
+    review_decision: str | None
+
+
+# end 071
 
 
 @dataclass(frozen=True)
@@ -607,3 +640,72 @@ async def compare(
             )
         )
     return out
+
+
+# 071: the merge lane's reads
+_MERGE_STATES = frozenset(
+    {"BEHIND", "BLOCKED", "CLEAN", "DIRTY", "DRAFT", "HAS_HOOKS", "UNKNOWN", "UNSTABLE"}
+)
+
+
+async def merge_view(
+    auth: GitHubAuth, slug: str, number: int, *, runner: Runner = run_cmd
+) -> MergeView:
+    """The PR's state, head and GitHub's merge state (an unknown merge state
+    reads as UNKNOWN: a wait, never a merge)."""
+    args = ["pr", "view", str(_num(number)), "--repo", _slug(slug)]
+    res = await _gh(auth, [*args, "--json", MERGE_VIEW_FIELDS], runner)
+    obj = _json(res.out)
+    if not isinstance(obj, dict):
+        raise ReadError("junk", "reply is not an object")
+    state, head, draft = _str(obj, "state"), _str(obj, "headRefOid"), obj.get("isDraft")
+    if (
+        state not in _STATES
+        or not SHA_RE.match(head)
+        or not isinstance(draft, bool)
+        or _int(obj, "number") != number
+    ):
+        raise ReadError("junk", "pull request fields are not as expected")
+    merge_state = obj.get("mergeStateStatus")
+    decision = obj.get("reviewDecision")
+    return MergeView(
+        state=state,  # type: ignore[arg-type]
+        head_sha=head,
+        base_ref=_str(obj, "baseRefName"),
+        is_draft=draft,
+        merge_state=merge_state if merge_state in _MERGE_STATES else "UNKNOWN",
+        review_decision=decision if isinstance(decision, str) and decision else None,
+    )
+
+
+async def commit_parents(
+    auth: GitHubAuth, slug: str, sha: str, *, runner: Runner = run_cmd
+) -> list[str]:
+    """The commit's parents, first parent first."""
+    if not SHA_RE.match(sha):
+        raise ValueError("bad commit id")
+    res = await _gh(
+        auth, ["api", f"repos/{_slug(slug)}/commits/{sha}", "--jq", PARENTS_JQ], runner
+    )
+    parents = _json(res.out)
+    if not isinstance(parents, list) or not all(
+        isinstance(p, str) and SHA_RE.match(p) for p in parents
+    ):
+        raise ReadError("junk", "parents reply is not a list of commits")
+    return parents
+
+
+async def merge_methods(
+    auth: GitHubAuth, slug: str, *, runner: Runner = run_cmd
+) -> dict[str, bool]:
+    """Which merge methods the repository allows (squash, merge, rebase)."""
+    res = await _gh(
+        auth, ["api", f"repos/{_slug(slug)}", "--jq", MERGE_SETTINGS_JQ], runner
+    )
+    obj = _json(res.out)
+    if not isinstance(obj, dict):
+        raise ReadError("junk", "repository reply is not an object")
+    return {m: obj.get(m) is True for m in ("squash", "merge", "rebase")}
+
+
+# end 071

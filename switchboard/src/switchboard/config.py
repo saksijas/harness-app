@@ -5,6 +5,7 @@ import logging
 import os  # M3c Task 6 fixes
 import re  # M4 Task 1
 import stat  # M4 final security review (I4)
+import string  # 073
 import sys  # fullaccess fixes
 import warnings  # P1 Task 3
 from collections.abc import (  # fullaccess: Callable
@@ -278,6 +279,9 @@ class ReviewConfig(BaseModel):
         return out
 
     # end 015
+    # 076 Task 2: open_pr only on a head a composed review passed
+    required_before_pr: bool = False
+    # end 076 Task 2
 
 
 class PublishConfig(BaseModel):
@@ -916,6 +920,73 @@ class E2eConfig(BaseModel):
 
 
 # end 072
+# 073 Human QA: a named tester checks the PR before the operator's merge
+# (spec 2026-11-10-073-human-qa-design). Reached on GitHub: Core's PR
+# comment @mentions them; they answer `/qa pass` or `/qa fail <notes>`.
+QA_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+QA_NAME_RE = re.compile(r"^[\w .'-]{1,40}$")
+QA_PREVIEW_KEYS = frozenset({"number", "branch"})
+
+
+class QaTester(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    github: str
+
+    @field_validator("name")
+    @classmethod
+    def _plain_name(cls, v: str) -> str:
+        s = v.strip()
+        if not QA_NAME_RE.fullmatch(s):
+            raise ValueError(
+                f"qa tester name must be 1 to 40 plain characters, got {v!r}"
+            )
+        return s
+
+    @field_validator("github")
+    @classmethod
+    def _login(cls, v: str) -> str:
+        s = v.strip().removeprefix("@")
+        if not QA_LOGIN_RE.fullmatch(s):
+            raise ValueError(f"qa tester github must be a GitHub login, got {v!r}")
+        return s
+
+
+class QaConfig(BaseModel):
+    """`repos.yaml` `qa:`: the repo's Human QA stop (absent: off)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    testers: list[QaTester] = Field(min_length=1, max_length=5)
+    # https template; `{number}` the PR's number, `{branch}` the task branch
+    preview_url: str | None = Field(default=None, max_length=300)
+
+    @field_validator("preview_url")
+    @classmethod
+    def _template(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        try:
+            keys = {k for _, k, _, _ in string.Formatter().parse(s) if k is not None}
+            s.format(number=1, branch="b")
+        except (ValueError, IndexError, KeyError):
+            keys = {"?"}
+        if not s.startswith("https://") or not keys <= QA_PREVIEW_KEYS:
+            raise ValueError(
+                "qa preview_url must be an https link using only {number} and"
+                f" {{branch}}, got {v!r}"
+            )
+        return s
+
+    def preview(self, branch: str, number: int) -> str | None:
+        if self.preview_url is None:
+            return None
+        return self.preview_url.format(number=number, branch=branch)
+
+
+# end 073
 
 
 class RepoConfig(BaseModel):
@@ -1039,6 +1110,9 @@ class RepoConfig(BaseModel):
         return self
 
     # end 072
+    # 073 Human QA: the stop between review and merge (None: off)
+    qa: QaConfig | None = None
+    # end 073
 
     @field_validator("plan_docs_dir")
     @classmethod
@@ -1063,6 +1137,17 @@ class RepoConfig(BaseModel):
         return self
 
     # end P2b Task 1
+
+    # 073 Human QA
+    @model_validator(mode="after")
+    def _qa_needs_slug(self) -> Self:
+        if self.qa is not None and self.github is None:
+            raise ValueError(
+                "qa needs github (owner/name): testers are asked on its PRs"
+            )
+        return self
+
+    # end 073
 
     @field_validator("github")
     @classmethod
@@ -1231,6 +1316,12 @@ class PrWatchSettings(BaseModel):
     delta_quiet_minutes: int = 30
     delta_fix_margin_lines: int = 12
     merge_next_enabled: bool = True
+    # 071: the merge lane (the operator's Merge press; nothing merges without
+    # it), "Merge blocked" after this long, one merge call's lease
+    merge_lane: bool = True
+    merge_blocked_minutes: int = Field(default=10, ge=1, le=1440)
+    merge_lease_minutes: int = Field(default=6, ge=2, le=60)
+    # end 071
 
 
 # end P2 Task 2
@@ -1249,6 +1340,31 @@ class SelfUpdateSettings(BaseModel):
 
 
 # end 060 self-restart
+
+
+# 016 salvage (Harness 477): new workers wait while host memory is low
+# (core/host_pressure.py). No floor set: the gate is off.
+class HostPressureSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # available memory at or below: yellow holds background work, red every
+    # new run start; running workers are never stopped
+    yellow_free_gib: float | None = Field(default=None, gt=0)
+    red_free_gib: float | None = Field(default=None, gt=0)
+    # calmer samples in a row (one per tick) before the level relaxes a step
+    calm_samples: int = Field(default=3, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def _red_below_yellow(self) -> "HostPressureSettings":
+        y, r = self.yellow_free_gib, self.red_free_gib
+        if y is not None and r is not None and r > y:
+            raise ValueError(
+                "host_pressure.red_free_gib must not exceed yellow_free_gib"
+            )
+        return self
+
+
+# end 016 salvage
 
 
 # P2b Task 1: GitHub issues intake (sb/github_issues).
@@ -1358,6 +1474,23 @@ class ImproveSettings(BaseModel):
         max_length=10,
     )
     # end 032 Task 1
+    # 033 Task 1: the operator's preferences memory (sb/improve/prefs.py),
+    # capped across its sections; auto-start of an earned category (the
+    # ladder, sb/improve/ladder.py), off by default.
+    prefs_enabled: bool = True
+    prefs_max_chars: int = Field(default=6000, ge=500, le=20000)
+    auto_start: bool = False
+    auto_start_window: int = Field(default=10, ge=3, le=50)
+    auto_start_needed: int = Field(default=9, ge=1, le=50)
+    auto_start_per_week: int = Field(default=2, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def _auto_start_window(self) -> Self:
+        if self.auto_start_needed > self.auto_start_window:
+            raise ValueError("improve.auto_start_needed is over auto_start_window")
+        return self
+
+    # end 033 Task 1
 
 
 # end P5a Task 1
@@ -1502,6 +1635,16 @@ class ReviewSettings(BaseModel):
     # judges it.
     pipeline: bool = False
     # end CC4 Task 3
+    # 069 Task 2 (spec 2026-11-10-069): a re-review's non-blocking findings on
+    # code unchanged since the first reviewed head are declined, each an
+    # event listed on the task card with Reopen (compose/review_guard.py)
+    loop_guard: bool = False
+    # end 069 Task 2
+    # 002a reviewer-fix (spec 2026-11-10-071 D11): a review's small `fix`
+    # diff becomes a labelled commit for the idle builder
+    # (compose/reviewer_fix.py). Off until 008 judges it.
+    reviewer_fix: bool = False
+    # end 002a
 
 
 # end 055 Task 1
@@ -1615,6 +1758,9 @@ class Settings(BaseModel):
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
     tasks: TasksSettings = Field(default_factory=TasksSettings)  # 050 Task 4
+    host_pressure: HostPressureSettings = Field(  # 016 salvage
+        default_factory=HostPressureSettings
+    )
     # 056 Task 3 (043): frugal | normal | wild; Home can override it
     budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its

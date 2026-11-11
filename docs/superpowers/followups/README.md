@@ -20,7 +20,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030 shipped; CC4 built (off by default); 068–075 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030, CC4, 032, 035, 037, 068, 069, 070, 073, 074, 075 shipped; 016 salvage built; 071, 072 idea |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -79,13 +79,13 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (built fresh from main; `cc4/s1` never existed) | built, off by default (`review.pipeline`) | M | 015 (shipped) |
-| [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
-| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | idea | S–M | none |
-| [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
+| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (built fresh from main; `cc4/s1` never existed) | shipped (#209) | M | 015 (shipped) |
+| [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | shipped (#202) | M | none |
+| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | shipped (#213) | S–M | none |
+| [070](#070--process-demands-never-block) | Process demands never block | shipped (#204) | S | none |
 | [058](#058--app-databases-per-worktree) | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | built (on per repo with `app_db`) | M | infra#1 |
-| [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | ready | S–M | none |
-| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | idea | L | CC4, 035 |
+| [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | shipped (#203) | S–M | none |
+| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | built (071 merge lane; reviewer-fix off by default) | L | CC4, 035 |
 
 Shipped from the 2026-11-03 queue: 056 (#171), 055 (#173), 052 (#167), 054, then 057 (#175), 038 with CC8, 029, 042, review-outcome learning and 013 (#176 stack), 015 (#182). Their sections below stay until the next roadmap cleanup.
 
@@ -340,35 +340,35 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
 | [015](#015--port-the-useful-harness-prompts-and-agent-roles) | Port the useful Harness prompts and agent roles (W1 to W8) | shipped (#182) | S to L | 008 (shipped) for W5 |
-| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | idea | M | 015 (checklist), 008 (shipped) to judge it |
+| [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code | shipped (#209) | M | 015 (checklist), 008 (shipped) to judge it |
 | [CC8](#cc8--stop-hook-no-shall-i) | Stop hook: no "shall I...?" | shipped (#176 stack) | S | none |
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | shipped (#176 stack) | S | none |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
-| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | built, PR pending (spec 2026-11-10-032) | L | 031, Pair |
-| [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
+| [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | shipped (#210) | L | 031, Pair |
+| [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | built, PR pending | L | 032, CC7, 003 |
 | [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | code shipped (#165); live checks pending the operator | M | Pair build |
-| [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | ready | S–M | none |
+| [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | shipped (#203) | S–M | none |
 | [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
-| [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | idea | S | Pair |
+| [037](#037--cost-visibility-for-pair-per-task-and-per-week-spend-and-a-soft-unusually-expensive-note) | Cost visibility for Pair | shipped (#207) | S | Pair |
 | [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | shipped (#176) | S | Pair |
 | [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | shipped (#176 stack) | S | 041 (shipped) |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | shipped (#176 stack) | L | 007 (018 shipped) |
-| [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
-| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
-| [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
-| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | idea | S–M | none |
-| [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
+| [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | shipped (#217); 016s-a open | S to M | 013 |
+| [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | reviewer-fix and the merge built with 071; the bot open | L | CC4, 015 |
+| [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | shipped (#202) | M | none |
+| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | shipped (#213) | S–M | none |
+| [070](#070--process-demands-never-block) | Process demands never block | shipped (#204) | S | none |
 | [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | idea | M–L | 002a (replaces its merge half) |
 | [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | built (on per repo with `e2e`) | L | 058 |
-| [073](#073--human-qa-hand-off) | Human QA hand-off | idea | M | none |
-| [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | idea | S | 038 |
-| [075](#075--small-factory-ui-items) | Small Factory UI items | building (a, b, d); 075c, 075d idea | S each | none |
+| [073](#073--human-qa-hand-off) | Human QA hand-off | shipped (#211) | M | none |
+| [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | shipped (#206) | S | 038 |
+| [075](#075--small-factory-ui-items) | Small Factory UI items | shipped (#208); 075c, 075d idea | S each | none |
 
 ---
 
 ### 068 — Why is it waiting: stuck classification, one nudge, per-task cost cap
 
-**Status:** idea. **Size:** M. **Added:** 2026-11-10, by the operator ("there were amazing features here… we can implement on our own"). **Source:** control-center Factory, `docs/factory/DESIGN.md` §4.4 (`factory/idle-round.ts`, stuck-label, chat-info-intent).
+**Status:** shipped (#202). **Size:** M. **Added:** 2026-11-10, by the operator ("there were amazing features here… we can implement on our own"). **Source:** control-center Factory, `docs/factory/DESIGN.md` §4.4 (`factory/idle-round.ts`, stuck-label, chat-info-intent).
 
 **Problem.** jo-loans tasks sat idle for hours on 2026-11-06 and 2026-11-07 with nothing saying who held them; the operator asked "check whats the status with tasks as they are always stuck".
 
@@ -381,19 +381,21 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 ### 069 — Review loop guard: decline late findings on code the reviewer already saw
 
-**Status:** idea. **Size:** S–M. **Added:** 2026-11-10. **Source:** control-center `server/factory/review-loop.ts` (§4.3a). Their research on 35 PRs: 26 of 167 re-review rounds held only findings on code unchanged since the reviewer's first review.
+**Status:** shipped (#213), off by default (`review.loop_guard`) ([spec](../specs/2026-11-10-069-review-loop-guard-design.md), [plan](../specs/2026-11-10-069-review-loop-guard-plan.md)). **Follow-up 069b:** a reopened finding as a 055 GitHub finding. **Size:** S–M. **Added:** 2026-11-10. **Source:** control-center `server/factory/review-loop.ts` (§4.3a). Their research on 35 PRs: 26 of 167 re-review rounds held only findings on code unchanged since the reviewer's first review.
 
 **Take:** before a re-review brief reaches the builder, judge each non-blocking finding against `git diff -U0 -M F1 H` (F1 = the reviewer's first reviewed head). Unchanged code, no changed caller, not a repeat → Core declines it with a reason ("unchanged since your first review at F1"). Never declined: blocking findings, security or authorization, data loss or migration, money/pricing/sizing, a failing test/build/typecheck. Each decline is an event, and the task card lists them with a Reopen button. Fits CC4 and CC9 delta re-review.
 
 ### 070 — Process demands never block
 
-**Status:** idea. **Size:** S. **Added:** 2026-11-10. **Source:** control-center exit rule §4.3 point 5 (`exit.ts processDemandOf`).
+**Status:** shipped (#204). **Size:** S. **Added:** 2026-11-10. **Source:** control-center exit rule §4.3 point 5 (`exit.ts processDemandOf`).
 
 **Take:** a reviewer request to split the PR or to add spec or documentation gating counts as passed in the review gate; the builder declines it with one short reason. Matches the operator's 2026-11-07 rule "we dont need approvals on specs we can build on top of it".
 
 ### 071 — Merge lane: one Merge press, then Core carries it in
 
 **Status:** idea. **Size:** M–L. **Added:** 2026-11-10. **Source:** control-center §6 and §6.1 (`factory/direct-merge.ts`).
+
+**Built (2026-11-10)**, spec [2026-11-10-071-merge-lane-design](../specs/2026-11-10-071-merge-lane-design.md): `prwatch/merge_lane.py`, migration 45, the Merge button and the "Merge blocked" line on the PR row. **Follow-up 071b:** a Telegram Merge button and a `switchboard pr merge` CLI.
 
 **Take:** the operator presses Merge once on a reviewed PR. Core then: re-checks the head equals the decided head; merges main in when `BEHIND` (the operator's Merge carries over when the new head's first parent is the decided head); waits for required checks; merges with the first allowed method, never bypassing a rule; enqueues instead when the repo has a merge queue. A decided PR the lane can't act on for 10 min shows "⚠ Merge blocked · checks / review / behind / GitHub", never silence. Stays within the operator-merges rule: the press is the operator's merge. Replaces the merge half of 002a.
 
@@ -407,19 +409,19 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 ### 073 — Human QA hand-off
 
-**Status:** idea. **Size:** M. **Added:** 2026-11-10. **Source:** control-center §4.6 (`server/factory/qa.ts`).
+**Status:** shipped (#211) ([spec](../specs/2026-11-10-073-human-qa-design.md)); follow-ups 073b tester Telegram, 073c QA comment notice, 073d skip QA. **Size:** M. **Added:** 2026-11-10. **Source:** control-center §4.6 (`server/factory/qa.ts`).
 
 **Take:** a "Human QA" stop between review and merge: Switchboard messages a named tester with the PR preview, waits for the answer, and moves the task on it, so the operator doesn't chase the tester by hand.
 
 ### 074 — Reviewer quorum and "unavailable" retry
 
-**Status:** idea. **Size:** S. **Added:** 2026-11-10. **Source:** control-center §4.4 (`harness_unavailable`, `harness_retry`).
+**Status:** shipped (#206). **Size:** S. **Added:** 2026-11-10. **Source:** control-center §4.4 (`harness_unavailable`, `harness_retry`).
 
 **Take:** a reviewer that answers "unavailable / overloaded / timed out" (not a quota text) is asked again 3 times, 5 min apart. If all fail and the other reviewers are clean, the round moves on with `reviewer_skipped` and the reason. Complements 038.
 
 ### 075 — Small Factory UI items
 
-**Status:** idea. **Size:** S each. **Added:** 2026-11-10. **Source:** control-center feature commits 2026-10-16 to 2026-10-29.
+**Status:** shipped (#208). **Size:** S each. **Added:** 2026-11-10. **Source:** control-center feature commits 2026-10-16 to 2026-10-29.
 
 - A reload bar when a newer web build is deployed (`feat(app)`).
 - Telegram only when the operator must act (`feat(push)`).
@@ -432,6 +434,15 @@ Not taken (jo-specific): the Slack freeze detector, Morning/WatchDawg error tria
 
 - **075c — Question deadlines and auto-answers.** idea, M. Left out of 075: Switchboard keeps one open question per task, so there is no topic to group by. A deadline with a default answer needs new durable state, a tick sweep with recovery, and Core answering in the operator's name (a risk call).
 - **075d — Slow calls run as tasks.** idea, M. Left out of 075 (d): a server-side job model for long calls, and a sweep of the mutation buttons outside the decision and task cards.
+
+### 076 — Review before PR: a PR opens only on a reviewed head
+
+**Status:** built. **Size:** S. **Added:** 2026-11-11. **Source:** PRs #216, #217 and #218 opened without a review of their final heads. **Spec:** [076](../specs/2026-11-11-076-review-before-pr-design.md).
+
+**Take:** with `repos.yaml` `review.required_before_pr` on, `open_pr` is refused until a composed review agent's latest verdict at the PR head's SHA passed (an approve 029 did not flag, or `changes` with only process demands). Each PR of a stack needs its own.
+
+- **076b — A review per plan task before its PR.** idea, S. 013's plan tasks (`tree=True`) are exempt: Core opens their PRs at the builder's idle and they are reviewed on GitHub after.
+- **076c — The gate at `finish(pr)`.** idea, S. A head pushed after the PR opened is not checked again before `finish`.
 
 ---
 
@@ -525,7 +536,7 @@ If only one slice is picked up, take **W1 and W3 together**: they change only th
 
 ### CC4 — Review pipeline in code
 
-**Status:** built for composed review agents, off by default (`review.pipeline`) until 008 judges it ([spec](../specs/2026-11-10-cc4-review-pipeline-design.md), [plan](../plans/2026-11-10-cc4-review-pipeline.md)). **Follow-up CC4b:** the same pipeline for stack review steps (their verdict is an output file, so the second pass needs the output follow-up path). **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/jobs/triage.ts`, `checked-defects.ts`, `second-pass.ts`, `postfilter.ts`, `config/findings.schema.json`, `config/review-checklists/` ([review](../research/reports/2026-10-13-control-center-review.md)).
+**Status:** shipped (#209): built for composed review agents, off by default (`review.pipeline`) until 008 judges it ([spec](../specs/2026-11-10-cc4-review-pipeline-design.md), [plan](../plans/2026-11-10-cc4-review-pipeline.md)). **Follow-up CC4b:** the same pipeline for stack review steps (their verdict is an output file, so the second pass needs the output follow-up path). **Value:** high. **Effort:** M. **Source:** control-center `app/src/server/jobs/triage.ts`, `checked-defects.ts`, `second-pass.ts`, `postfilter.ts`, `config/findings.schema.json`, `config/review-checklists/` ([review](../research/reports/2026-10-13-control-center-review.md)).
 
 Move the mechanics of a review out of the prompt and into Core:
 - **Triage in code only:** sort the diff into risk buckets and choose which checklists apply, with no model.
@@ -589,7 +600,7 @@ Brainstorm after Pair lands.
 
 ### 032 — Research Scout: weekly study of similar projects, rated proposals, Friday upgrade digest
 
-**Status:** built, PR pending (shaped with the operator, 2026-10-19; spec `docs/superpowers/specs/2026-11-10-032-research-scout-design.md`, plan `docs/superpowers/plans/2026-11-10-032-research-scout.md`). Named follow-up **032a**: add the study roles to the Rule-of-Two probe (`security/probe.py`). **Effort:** L. **Order:** after 031 (design B).
+**Status:** shipped (#210) (shaped with the operator, 2026-10-19; spec `docs/superpowers/specs/2026-11-10-032-research-scout-design.md`, plan `docs/superpowers/plans/2026-11-10-032-research-scout.md`). Named follow-up **032a**: add the study roles to the Rule-of-Two probe (`security/probe.py`). **Effort:** L. **Order:** after 031 (design B).
 
 **Problem.** The operator finds similar projects (agentico, Orca, CAO, T3 Code) and asks for a study, a comparison and roadmap items by hand. A dedicated LLM should do that every week and queue rated proposals, so the end of the working week can be spent upgrading Switchboard.
 
@@ -627,7 +638,7 @@ Brainstorm after Pair lands.
 
 ### 033 — Learn the operator's preferences, then earn autonomy
 
-**Status:** idea (operator, 2026-10-19). **Effort:** L. **Order:** after 032. **Builds on:** CC7 (capped operator memory), 003 (self-improvement), 032 (Research Scout), and the Phase 3 evals.
+**Status:** built, PR pending (operator, 2026-10-19; spec `docs/superpowers/specs/2026-11-11-033-preferences-autonomy-design.md`, plan `docs/superpowers/plans/2026-11-11-033-preferences-autonomy.md`). Named follow-ups: **033a** follow-up fixes after a merge commit or fast-forward (only squash merges are read), **033b** folding the Inbox by a model (eval-judged), **033c** the e2e scenario. **Effort:** L. **Order:** after 032. **Builds on:** CC7 (capped operator memory), 003 (self-improvement), 032 (Research Scout), and the Phase 3 evals.
 
 **Problem.** Proposals are reviewed by hand for now. Over time Switchboard should learn from what the operator actually did, so that it proposes, ranks and finally acts the way the operator would.
 
@@ -678,7 +689,7 @@ Brainstorm after Pair lands.
 
 ### 035 — A fast test suite: parallel runs, tiers, no known flakes
 
-**Status:** ready. **Effort:** S–M. **Order:** before 031.
+**Status:** shipped (#203). **Effort:** S–M. **Order:** before 031.
 
 **Problem.** The full suite takes about 2 h (7.5k tests, serial). Every build wave and every final gate pays that.
 
@@ -728,7 +739,7 @@ tested; flip the switch after live check L-GH-5 passes.
 
 ### 037 — Cost visibility for Pair: per-task and per-week spend, and a soft "unusually expensive" note
 
-**Status:** shipped. The note, the week on Home and the task page's cost came with 056 (#171); the board card's cost is [037's spec](../specs/2026-11-10-037-cost-visibility-design.md). **Effort:** S.
+**Status:** shipped (#207). The note, the week on Home and the task page's cost came with 056 (#171); the board card's cost is [037's spec](../specs/2026-11-10-037-cost-visibility-design.md). **Effort:** S.
 
 **Problem.** Pair runs two agents across up to 5 rounds per phase, and the budget caps are off.
 
@@ -791,13 +802,15 @@ tested; flip the switch after live check L-GH-5 passes.
 
 Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salvage-the-rest)) that belong with this phase. Same table format: size S = a task or less, M = a few tasks, L = a milestone. Paths with `f93f54b^:` are read with `git show f93f54b^:<path>`.
 
+**Built (2026-11-11):** [spec](../specs/2026-11-11-016-salvage-reviews-builders-design.md), [plan](../plans/2026-11-11-016-salvage-reviews-builders.md). The Verdict column says what each row became. **Follow-up 016s-a** (idea, S): the rest of 477, which is the free-disk floor, the load ratio, red's checkpoint requests and permits for other command classes (typecheck).
+
 | Harness path(s) | What it was | Worth reusing in Switchboard | Target | Size | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| [315 impact testing](../reference/harness/docs/testing-and-docs/infra-315-impact-testing.md); `f93f54b^:src/hermes_orchestrator/impact_testing.py`, `tests/test_impact_testing.py` | Pytest-testmon test selection, expanded by a hand-kept "mandatory safety map", bound to a SHA-chained baseline, with exactly one authoritative full-suite run per final SHA whose evidence is reused. Every gap falls back to the full suite | 013's "light checks per task, full gate per wave" needs a rule for what light means. This is a tested one, and the SHA-bound evidence reuse stops a full suite running twice on one commit | 013 | M | restored doc, port idea |
-| [477 host pressure](../reference/harness/docs/operations-and-recovery/infra-477-diagnosis.md); `f93f54b^:src/hermes_orchestrator/{resources,admission,command_permits}.py` | Green, yellow and red admission with hysteresis (worsens at once, relaxes after N calm samples); hold new children and never kill running ones; the available-memory floor read yellow six minutes before the kernel pressure level did; host-wide exclusive permits per command class (typecheck, full pytest) with an evidence ledger | Switchboard limits runs by a count (`max_concurrent_runs`). 013 found concurrent full suites the biggest slowdown. A host permit for the full suite and a pressure gate for new workers are the two fixes | 013 / 007 | M | restored doc, port idea |
-| [280 derived readiness](../reference/harness/docs/design-lessons/infra-280-derived-readiness.md), [280 inventory](../reference/harness/docs/design-lessons/infra-280-inventory.md) | A stored `dependency_ready` flag competed with the graph's own answer, and five readers disagreed. The fix derives readiness from the graph everywhere; the inventory lists every duplicated fact | Direct input to 013 and M5: task readiness and wave membership must be derived from the dependency edges, never stored | 013 | S | restored doc |
+| [315 impact testing](../reference/harness/docs/testing-and-docs/infra-315-impact-testing.md); `f93f54b^:src/hermes_orchestrator/impact_testing.py`, `tests/test_impact_testing.py` | Pytest-testmon test selection, expanded by a hand-kept "mandatory safety map", bound to a SHA-chained baseline, with exactly one authoritative full-suite run per final SHA whose evidence is reused. Every gap falls back to the full suite | 013's "light checks per task, full gate per wave" needs a rule for what light means. This is a tested one, and the SHA-bound evidence reuse stops a full suite running twice on one commit | 013 | M | **built**: 035's touched tier was already the light rule (import graph, `KEY_SUITES` and `ESCALATE` as the safety map, a gap escalates to `sb-test full`); this adds the SHA-bound evidence: `sb-test full` records a pass of a clean tree and runs nothing on that tree again (`--rerun`) |
+| [477 host pressure](../reference/harness/docs/operations-and-recovery/infra-477-diagnosis.md); `f93f54b^:src/hermes_orchestrator/{resources,admission,command_permits}.py` | Green, yellow and red admission with hysteresis (worsens at once, relaxes after N calm samples); hold new children and never kill running ones; the available-memory floor read yellow six minutes before the kernel pressure level did; host-wide exclusive permits per command class (typecheck, full pytest) with an evidence ledger | Switchboard limits runs by a count (`max_concurrent_runs`). 013 found concurrent full suites the biggest slowdown. A host permit for the full suite and a pressure gate for new workers are the two fixes | 013 / 007 | M | **built**: `sb-test full` holds one `flock` permit per repository (git common dir); `settings.host_pressure` (off by default) holds background starts on yellow and every new start on red, with hysteresis, never stopping a running worker (`core/host_pressure.py`). The rest is 016s-a |
+| [280 derived readiness](../reference/harness/docs/design-lessons/infra-280-derived-readiness.md), [280 inventory](../reference/harness/docs/design-lessons/infra-280-inventory.md) | A stored `dependency_ready` flag competed with the graph's own answer, and five readers disagreed. The fix derives readiness from the graph everywhere; the inventory lists every duplicated fact | Direct input to 013 and M5: task readiness and wave membership must be derived from the dependency edges, never stored | 013 | S | skip: delivered by 013 (`plan_graph.ready` derives readiness from `depends_on`; `plan_tasks` stores no ready flag) |
 | `f93f54b^:src/hermes_orchestrator/{completion_barrier,residual_completion,acceptance}.py` | Do not project Done while review corrections, open claims or running children remain; operator acceptance gates | A delivery in Switchboard ends at the operator's PR review, so this is covered. Revisit for 013's plan completion | 013 | S | skip |
-| `f93f54b^:src/hermes_orchestrator/{plain_text,publication_narrative}.py`, `docs/infra-455-candidate-notes.md` | A pure, idempotent `hygiene()` that rewrites internal phrasing in PR bodies and comments into plain language and glosses bare ticket IDs, leaving code, URLs and `path:line` untouched | Switchboard's `workflow/body.py` is pure and the PR is read by the operator and sometimes others. One function applied to the body is a cheap upgrade | 001 | S | port idea |
+| `f93f54b^:src/hermes_orchestrator/{plain_text,publication_narrative}.py`, `docs/infra-455-candidate-notes.md` | A pure, idempotent `hygiene()` that rewrites internal phrasing in PR bodies and comments into plain language and glosses bare ticket IDs, leaving code, URLs and `path:line` untouched | Switchboard's `workflow/body.py` is pure and the PR is read by the operator and sometimes others. One function applied to the body is a cheap upgrade | 001 | S | **built**: `workflow/plain_text.hygiene` runs on every composed PR body in `publish.open_pr` (no ruling or Coordinator rules; it glosses ticket and task ids) |
 | `f93f54b^:src/hermes_orchestrator/{review_holds,aggregate_*,merger_*,codex_merger,reviews,merge,ci_window,circleci}.py`, `docs/review-ordering-holds.md`, `docs/infra-{288,445}-*.md` | The Merger: holds, stacked and aggregate PRs, CircleCI merge windows | Harness-only. M4b covers stack review read-only | none | none | skip |
 | `f93f54b^:schemas/{review-verdict,correction-packet}.json` | JSON schemas for the verdict and correction packets | Already carried into `workflow/schemas.py` | none | none | skip |
 
@@ -810,6 +823,8 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **PR reviewer bot.** A separate milestone: review PRs that Switchboard did not open. It needs 017's watcher and the M4b read-only rules, and CC4's review pipeline ([phase 4](#cc4--review-pipeline-in-code)).
 - **Reviewer-fix.** The M4 spec section 6.7 deferral: the reviewer applies a small mechanical correction itself. Harness limited this to roughly 3 files, 50 changed lines and 30 minutes. Stays deferred while the reviewer is read-only forever (015 rule).
 - **Auto-merge.** Out of scope so far; revisit once there is enough live history of delivered PRs. **Required reading first:** the Harness merge incident model (a [merge with unknown outcome](../reference/harness/docs/merge-and-ci/merge-unknown-outcome.md) and [249 CI custody](../reference/harness/docs/merge-and-ci/infra-249-ci-custody.md); code at `git show f93f54b^:src/hermes_orchestrator/{github,gh_merge_transport,ci_settlement}.py`). httpx's default 5 s timeout killed three of three merge calls on the client while GitHub completed them, so the merge looked failed. Fix: record `attempted` before the call, treat an unclassifiable result as a bounded wait and reconcile from GitHub; a merged head's owner until CI is green; a cancelled workflow is not a failed merge; group CI failures by root-cause signature. Switchboard never merges today, so this is dormant. Size M.
+
+**Built (2026-11-10)** with 071, spec [2026-11-10-071-merge-lane-design](../specs/2026-11-10-071-merge-lane-design.md). The merge with an unknown outcome follows the Harness model in the merge lane (D5, D9). Reviewer-fix (D10, D11) is behind `review.reviewer_fix`, off until 008 judges it, and the reviewer stays read-only. Auto-merge is not built: 071's one press replaces it. The PR reviewer bot is still open.
 
 **Plans:** [summary](../plans/followups/2026-10-07-followup-002-deferred-from-m4-summary.md).
 

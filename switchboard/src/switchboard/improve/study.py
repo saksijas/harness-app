@@ -487,7 +487,7 @@ async def run_study(
     config = engine.config
     if spare_quota.delivery_waiting(core) or not config.repos:
         return None
-    if not engine.manager.global_slot_free():
+    if not engine.manager.global_slot_free(background=True):  # 016 salvage
         return None
     persona = scout._scout_persona(core)
     if persona is None or account is None:

@@ -103,3 +103,37 @@ test("E2E: no button when the repo has no e2e", async () => {
   expect(screen.queryByTestId("pr-e2e")).toBeNull();
 });
 // end 072
+
+// 071: Merge sends the head the row shows; the press's line says where it is.
+test("Merge posts the shown head, then the row shows the press", async () => {
+  const head = "a".repeat(40);
+  let row: Record<string, unknown> = { ...watch, task_id: "t_1", head_sha: head, merge_allowed: true, merge: null };
+  const calls = mockApi({
+    "GET /api/pr-watches": () => json([row]),
+    "POST /api/pr-watches/pw_1/merge": () => {
+      row = { ...row, merge_allowed: false, merge: { id: "mr_1", state: "waiting", blocked: false, reason: "checks", detail: "Waiting for the required checks.", cancellable: true } };
+      return json(row, 201);
+    },
+  });
+  renderPage(<PrWatchList />);
+  fireEvent.click(await screen.findByRole("button", { name: "Merge octo/app#7" }));
+  await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ head_sha: head }));
+  expect(await screen.findByTestId("pr-merge")).toHaveTextContent("Merging… Waiting for the required checks.");
+  expect(screen.queryByRole("button", { name: "Merge octo/app#7" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Cancel the merge of octo/app#7" })).toBeInTheDocument();
+});
+
+test("a press waiting past ten minutes reads Merge blocked; a stopped one says why", async () => {
+  const merge = { id: "mr_1", state: "waiting", blocked: true, reason: "behind", detail: "x", cancellable: true };
+  mockApi({
+    "GET /api/pr-watches": () =>
+      json([
+        { ...watch, merge },
+        { ...watch, id: "pw_2", number: 9, merge: { ...merge, state: "stopped", blocked: false, reason: "refused", detail: "GitHub refused the merge (HTTP 405).", cancellable: false } },
+      ]),
+  });
+  renderPage(<PrWatchList />);
+  const [seven, nine] = await screen.findAllByTestId("pr-merge");
+  expect(seven).toHaveTextContent("⚠ Merge blocked · behind");
+  expect(nine).toHaveTextContent("Merge stopped: GitHub refused the merge (HTTP 405).");
+});

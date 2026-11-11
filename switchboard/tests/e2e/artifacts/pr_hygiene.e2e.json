@@ -1,0 +1,18 @@
+{
+  "body": [
+    "Per the project tracker, ENG-42 (an internal work item) asked for a login.",
+    "As recorded in the project tracker, the builder",
+    "t_0123456789ab (a Switchboard task) did it; see this discussion. ENG-42 stays open.",
+    "Strings are UTF-8 and hashed with SHA-256 (RFC-9110 headers).",
+    "",
+    "Run `per Linear ENG-1` or see https://example.com/per-Linear/ENG-2 and",
+    "app/login.py:12.",
+    "",
+    "```",
+    "per Linear ENG-5 t_0123456789ab",
+    "```",
+    "",
+    "~~~",
+    "this thread"
+  ]
+}

@@ -3,9 +3,12 @@
 // Re-watch, Stop (with Undo) and Open on GitHub. It replaces the CLI-style
 // watch line. The URL is the PR receipt's or the watch's raw URL, so it is a
 // link only when it is an absolute https URL (PrLink's rule).
+// 071: Merge (the operator's one press; Core carries it in), then the press's
+// line: "Merging…", "⚠ Merge blocked · <reason>" or "Merge stopped: <detail>",
+// and Cancel while nothing was sent to GitHub yet.
 import { useRef, useState } from "react"; // P2e Task 10 fix round 2
 import { useQueryClient } from "@tanstack/react-query";
-import { prWatchKeys, keys, usePrWatchAction } from "../api/queries";
+import { prWatchKeys, keys, usePrMerge, usePrWatchAction } from "../api/queries"; // 071: usePrMerge
 import { stopWatchWithUndo } from "../lib/stopWatch";
 import { useUndoScope } from "../lib/undo";
 import type { Tone } from "../lib/status";
@@ -30,6 +33,34 @@ export interface PrRowWatch {
   last_error?: string | null;
   judge_error?: string | null;
   e2e?: PrRowE2e | null; // 072: the E2E proof stage (the watch list's rows)
+  // 071: the merge lane
+  head_sha?: string | null;
+  merge_allowed?: boolean;
+  merge?: PrRowMerge | null;
+}
+
+/** 071: the watch's latest Merge press (`MergeOut`). */
+export interface PrRowMerge {
+  id: string;
+  state: string;
+  blocked: boolean;
+  reason?: string | null;
+  detail?: string | null;
+  cancellable: boolean;
+}
+
+const MERGE_REASONS: Record<string, string> = { checks: "checks", review: "review", behind: "behind", github: "GitHub" };
+
+/** 071: the press's one line (null when there is nothing to say). */
+export function mergeLine(m: PrRowMerge | null | undefined): { text: string; tone: Tone } | null {
+  if (!m) return null;
+  if (m.state === "merged") return null; // the PR's own state says Merged
+  if (m.state === "stopped") {
+    if (m.reason === "cancelled") return null;
+    return { text: `Merge stopped: ${m.detail ?? "see GitHub"}`, tone: "danger" };
+  }
+  if (m.blocked) return { text: `⚠ Merge blocked · ${MERGE_REASONS[m.reason ?? "github"] ?? "GitHub"}`, tone: "attention" };
+  return { text: m.detail ? `Merging… ${m.detail}` : "Merging…", tone: "neutral" };
 }
 
 // 072: the watch's E2E proof run (`E2eOut`): its state in Core's words, the
@@ -125,6 +156,7 @@ export function PrRow({
   watch?: PrRowWatch | null;
 }) {
   const act = usePrWatchAction();
+  const merge = usePrMerge(); // 071
   // P2e Task 10 fix round 2: Stop waits out its Undo window; leaving the screen sends it
   const client = useQueryClient();
   const [stopping, setStopping] = useState(false);
@@ -168,7 +200,34 @@ export function PrRow({
         </p>
       )}
       {/* end 072 */}
+      {(() => {
+        // 071: the press's line
+        const line = watch ? mergeLine(watch.merge) : null;
+        return line && <p className={`small pr-merge tone-${line.tone}`} data-testid="pr-merge">{line.text}</p>;
+      })()}
       <div className="pr-row-actions">
+        {/* 071: the operator's one Merge press, and its cancel */}
+        {watch && watch.merge_allowed && watch.head_sha && (
+          <button
+            type="button"
+            className="primary"
+            disabled={merge.isPending}
+            aria-label={`Merge ${name}`}
+            onClick={() => merge.mutate({ id: watch.id, head: watch.head_sha ?? undefined })}
+          >
+            Merge
+          </button>
+        )}
+        {watch && watch.merge?.cancellable && (
+          <button
+            type="button"
+            disabled={merge.isPending}
+            aria-label={`Cancel the merge of ${name}`}
+            onClick={() => merge.mutate({ id: watch.id, cancel: true })}
+          >
+            Cancel merge
+          </button>
+        )}
         {watch && watch.state === "parked" && (
           <button
             type="button"
@@ -226,6 +285,7 @@ export function PrRow({
         )}
       </div>
       {act.error && <ErrorNotice error={act.error} />}
+      {merge.error && <ErrorNotice error={merge.error} />}
     </div>
   );
 }

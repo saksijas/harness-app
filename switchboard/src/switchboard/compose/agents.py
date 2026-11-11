@@ -426,12 +426,28 @@ NOTES_HEAD = "Repo notes from the operator (standing instructions for this repo)
 # end 063
 
 
+# 033 Task 3
+PREFS_CAPABILITIES = ("build", "review")
+
+
+def _prefs_parts(core: Any, agent: Agent) -> list[str]:
+    from switchboard.improve import prefs_store
+
+    if agent.capability not in PREFS_CAPABILITIES:
+        return []
+    return prefs_store.prompt_parts(core.conn, fence)
+
+
+# end 033 Task 3
+
+
 def prompt_for(
     core: Core,
     agent: Agent,
     gh: str | None = None,
     push: bool = False,
     notes: str | None = None,  # 063: the repo's agent_notes
+    prefs: bool = False,  # 033 Task 3: improve.prefs_enabled
 ) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
@@ -448,6 +464,10 @@ def prompt_for(
         # 063 agent notes: the operator's, so outside the brief's fence
         *([f"{NOTES_HEAD}\n{notes.strip()}"] if notes and notes.strip() else []),
         # end 063
+        # 033 Task 3: the operator's preferences, for the agents that plan
+        # (build) and review; an agent's or a PR's words only inside a fence
+        *(_prefs_parts(core, agent) if prefs else []),
+        # end 033 Task 3
         fence(BRIEF_LABEL, child.body or ""),
         *_docs_parts(core, agent),  # 015: the review documents, fenced
     ]
@@ -617,6 +637,17 @@ class ComposeAgentHandler:
             if gate.bounce is not None:
                 return gate.bounce
         # end 029
+        # 069 Task 3: the loop guard on the verdict Core records now
+        guard = None
+        if name == worker_tools.VERDICT_TOOL:
+            from switchboard.compose import review_guard
+
+            findings = list(body.get("findings") or [])
+            guard = await review_guard.judge(self.manager, core, agent, findings)
+            if guard is not None and guard.declined:
+                body = {**body, "findings": list(guard.kept)}
+                summary = review_guard.summary(body.get("text"), guard)
+        # end 069 Task 3
         # 070 D2: process demands only count as passed (one check, both gates)
         from switchboard.review_gh import flow as review_flow
 
@@ -624,7 +655,16 @@ class ComposeAgentHandler:
         if name == worker_tools.VERDICT_TOOL:
             passed = review_flow.process_pass(core, agent.task_id, body)
         # end 070
+        # 076 Task 2: the reviewed head, read before the verdict's transaction
+        from switchboard.compose import review_gate
+
+        reviewed = None
+        if name == worker_tools.VERDICT_TOOL:
+            reviewed = review_gate.head_of(core, self.manager.config, agent)
+        # end 076 Task 2
         with core.tx():
+            if guard is not None:  # 069 Task 3
+                review_guard.record_tx(core, agent, guard)
             if name == worker_tools.VERDICT_TOOL:
                 line = admission_check.review_line(
                     agent.agent_id, body["kind"], gate.admits
@@ -632,6 +672,10 @@ class ComposeAgentHandler:
                 if passed:  # 070 D2
                     line = process_demands.review_line(agent.agent_id, passed)
                 notebook.core_line_tx(core, agent.task_id, line)
+                ok = review_gate.passes(  # 076 Task 2
+                    body["kind"], flagged=bool(gate.admits), process=bool(passed)
+                )
+                review_gate.record_tx(core, agent, body["kind"], reviewed, ok)
                 if summary.strip():  # CC4 Task 5: with the kept findings
                     notebook.summary_tx(core, agent.task_id, agent.agent_id, summary)
             else:
@@ -643,6 +687,11 @@ class ComposeAgentHandler:
                 said += admission_check.FLAGGED_NOTE
             if passed and not said:  # 070 D2: the conversation is off
                 said = PASSED_NOTE.format(n=len(passed))
+            # 002a reviewer-fix: the verdict's `fix`, built as a commit
+            from switchboard.compose import reviewer_fix
+
+            said += await reviewer_fix.on_verdict(self.manager, core, agent, body)
+            # end 002a
             return REPORTED + said
         # end 055 Task 5
         return REPORTED
