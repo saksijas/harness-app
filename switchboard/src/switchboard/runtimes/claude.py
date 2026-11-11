@@ -527,6 +527,10 @@ class ClaudeRuntime:
                 session.window.cancel()
             await self._end_group(session)  # M4R final fix S-B
 
+    def _owns(self, run_id: str, client: Any) -> bool:  # usage-limit Task 1
+        session = self._sessions.get(run_id)
+        return session is not None and session.client is client
+
     def _drop(self, run_id: str, client: Any) -> "_Session | None":
         """Forget the session only if it is still this client's (not a newer
         one). M4R final fix S-B: returns the session it forgot."""
@@ -564,9 +568,7 @@ class ClaudeRuntime:
         # fullaccess: not on a full-access run (no setting source loads, and
         # nothing it could undo is confined there).
         if not spec.full_access and (
-            problem := await asyncio.to_thread(
-                agent_setup.claude_env_problem, spec.cwd
-            )
+            problem := await asyncio.to_thread(agent_setup.claude_env_problem, spec.cwd)
         ):
             raise worktrees.WorktreeError(
                 f"[switchboard] refused to start a Claude session: {problem}"
@@ -892,6 +894,11 @@ class ClaudeRuntime:
                         await cb.failed(run_id, _error_kind(msg), msg.result or "")
                     else:
                         await cb.turn_finished(run_id, msg.result or "")
+                    # usage-limit recovery Task 1: closed or replaced inside
+                    # the callback; the stream is no longer this pump's.
+                    if not self._owns(run_id, client):
+                        return
+                    # end usage-limit recovery Task 1
             # The stream ended (CLI exited): the session is gone; the next
             # send reopens it by session id.
             # M4R final fix S-B: and what the CLI left behind ends with it.
@@ -902,8 +909,13 @@ class ClaudeRuntime:
             dropped = self._drop(run_id, client)
             with contextlib.suppress(Exception):
                 await client.disconnect()
-            if dropped is not None:  # M4R final fix S-B: reaped just above
-                await self._end_group(dropped)
+            # usage-limit recovery Task 1: close() already took the session,
+            # so this error comes from the close; the closer owns the run.
+            if dropped is None:
+                log.info("run %s: stream error after close: %r", run_id, exc)
+                return
+            # end usage-limit recovery Task 1
+            await self._end_group(dropped)  # M4R final fix S-B: reaped above
             await cb.failed(run_id, "crash", repr(exc))
 
     @staticmethod
