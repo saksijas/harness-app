@@ -895,6 +895,19 @@ class ComposeWaker:
 
                 more = plan_run.approval_line(self.core, task_id)
             # end 013
+            # 075c: Core's answer at the question's deadline says so
+            from switchboard.workflow import deadlines
+
+            if deadlines.auto_answered(q):
+                self.wake(
+                    (task_id,), "compose.answered",
+                    f"task {task_id}: Core auto-answered {what} ({question_id})"
+                    f" with its default {q.body.get('default_answer')!r}: the"
+                    " deadline passed and it was low risk. The operator may"
+                    " still correct it.",
+                )  # fmt: skip
+                return
+            # end 075c
             self.wake(
                 (task_id,), "compose.answered",
                 f"task {task_id}: the operator answered {what} ({question_id}):"

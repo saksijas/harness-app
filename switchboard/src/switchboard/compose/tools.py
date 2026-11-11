@@ -270,6 +270,10 @@ class ComposeTools:
                     why=why, recommendation=rec,  # orchestrator first
                     require_why=self.wake.kind != "user_message",
                     agent=agent,  # builders decide
+                    # 075c: Core checks them (workflow/deadlines.py)
+                    deadline_minutes=args.get("deadline_minutes"),
+                    default_answer=args.get("default_answer"),
+                    risk=args.get("risk"),
                 )  # fmt: skip
         except ValueError as exc:
             raise ToolInputError(str(exc)) from None

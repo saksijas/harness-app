@@ -1408,6 +1408,31 @@ PRs. A squash merge restacks the dependents that are not pushed yet; Core never
 force-pushes one that is. See [HOW-IT-WORKS](../HOW-IT-WORKS.md#plan-tasks-run-in-parallel-013).
 <!-- end 013 -->
 
+<!-- 075c -->
+### Question deadlines and low-risk auto-answers (075c)
+
+`ask_operator` may carry `deadline_minutes` (1 to 1440), `default_answer` (one of its
+options) and `risk` (`low` or `normal`; normal by default). The question card shows the
+countdown and the default. At half the deadline Core sends one reminder (always, even with
+auto-answer off). A deadline that passed while the daemon was down is never answered at
+startup: you get a reminder and a fresh 15 minutes first.
+
+```yaml
+questions:
+  auto_answer_low_risk: false   # on: Core answers a low-risk question with its default
+```
+
+On, at the deadline Core answers with the default through the same compare-and-set an
+answer of yours takes (your earlier answer wins), records `question.auto_answered` (who,
+what, why) and posts one quiet line: "Auto-answered '<q>' with '<default>' (deadline
+passed). Reply to change it." Your later answer (the card, a Telegram reply to that line or
+to the question) reaches the task as a correction; Core's answer stays on record. Core
+never trusts the agent's label alone: permission questions, plan approvals, CI/config
+Allows, caps, failures, routine questions and anything worded about push, merge or publish,
+money, data, deletes, credentials, permissions, plans or CI/config are never auto-answered
+(`workflow/deadlines.py`, `question.deadline_passed` records why).
+<!-- end 075c -->
+
 ## Telegram
 
 Create a bot with @BotFather, open **the private chat with the bot** and send it a

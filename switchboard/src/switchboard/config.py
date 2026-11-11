@@ -1265,6 +1265,20 @@ class HostPressureSettings(BaseModel):
 # end 016 salvage
 
 
+# 075c: question deadlines (workflow/deadlines.py). A composed task's
+# ask_operator question may carry a deadline and a default; the reminder at
+# half the deadline always goes. Off: Core never answers in the operator's
+# name. On: a low-risk question outside the exclusion list is answered with
+# its default at the deadline.
+class QuestionsSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    auto_answer_low_risk: bool = False
+
+
+# end 075c
+
+
 # P2b Task 1: GitHub issues intake (sb/github_issues).
 class GitHubIssuesSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1659,6 +1673,7 @@ class Settings(BaseModel):
     host_pressure: HostPressureSettings = Field(  # 016 salvage
         default_factory=HostPressureSettings
     )
+    questions: QuestionsSettings = Field(default_factory=QuestionsSettings)  # 075c
     # 056 Task 3 (043): frugal | normal | wild; Home can override it
     budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its
