@@ -703,6 +703,9 @@ def test_codex_limited_mid_review_verifies_on_claude_and_refuses_codex(
     refusals = w.call(lambda: capacity.select_account(w.core, "codex").refusals)
     assert [r.alias for r in refusals] == ["codex-a"]
     assert "cooldown" in refusals[0].reason
+    hold = w.call(lambda: capacity.review_hold(w.core, "codex-a"))
+    assert hold is not None and "cooldown" in hold.reason
+    assert w.call(lambda: capacity.review_hold(w.core, "claude-a")) is None
 
 
 def test_every_login_held_says_when_the_review_is_available(
@@ -865,3 +868,69 @@ def test_a_harness_review_of_the_same_head_counts_as_already_reviewed(
     assert request["state"] == "duplicate"
     assert fakes.models.records() == [] and fakes.gh.posted == []
     assert fakes.slack.replies()[-1].startswith("Already reviewed this head: <")
+
+
+# -- Slack dry-run -----------------------------------------------------------
+
+DRY_RUN = "  dry_run: true\n"
+
+
+def no_review_posts(fakes: fx.PrReviewFakes) -> bool:
+    return not [c for c in fakes.gh.calls if "POST" in c]
+
+
+def test_slack_dry_run_reviews_fully_answers_in_the_thread_and_posts_nothing(
+    pr_factory: Callable[..., tuple[World, fx.PrReviewFakes]],
+) -> None:
+    w, fakes = pr_factory(slack_extra=DRY_RUN)
+    ask(w, fakes, fx.PR_URL, ts=THREAD)
+    [request] = requests(w)
+    assert request["state"] == "dry_run", request["detail"]
+    # A full review ran (reviewer and verifier) but nothing reached GitHub.
+    assert [r["role"] for r in fakes.models.records()] == ["reviewer", "verifier"]
+    assert fakes.gh.posted == [] and no_review_posts(fakes)
+    [record] = runs(w)
+    assert record["outcome"] == "dry_run"
+    assert record["final_status"] == "needs-changes"
+    summary = fakes.slack.replies()[-1]
+    assert summary.startswith("🧪 Dry run: nothing was posted to GitHub. 1 finding(s)")
+    assert "needs-changes" in summary
+    assert fx.finding()["title"] in summary
+    assert fakes.slack.reactions()[-2:] == [
+        ("add", "speech_balloon"),
+        ("remove", "eyes"),
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="needs T10 fix 2: dry-run stored at receipt")
+def test_dry_run_is_decided_at_receipt_not_when_the_outcome_is_recorded(
+    pr_factory: Callable[..., tuple[World, fx.PrReviewFakes]],
+    tmp_path: Path,
+) -> None:
+    """The mention arrives while dry-run is on. The operator turns it off and
+    restarts before the review's outcome is recorded: the request is still a
+    dry run, so nothing is posted."""
+
+    w, fakes = pr_factory(slack_extra=DRY_RUN)
+    meet = tmp_path / "meet"
+    fakes.models.respond(
+        # The first call is cut off by the restart; the rerun answers.
+        reviewer=[
+            {
+                "structured": fx.candidates(fx.finding()),
+                "rendezvous": {"dir": str(meet), "count": 2, "timeout": 40},
+            },
+            {"structured": fx.candidates(fx.finding())},
+        ],
+        verifier=[{"structured": fx.CONFIRMED}],
+    )
+    mention(fakes, fx.PR_URL, ts=THREAD)
+    w.wait(lambda: meet.is_dir() and any(meet.iterdir()), "the model call", WAIT)
+    path = w.cfg / "pr-review.yaml"
+    assert DRY_RUN in path.read_text()
+    path.write_text(path.read_text().replace(DRY_RUN, ""))
+    w.restart()
+    serve(w, 1)
+    [request] = requests(w)
+    assert request["state"] == "dry_run", request["detail"]
+    assert fakes.gh.posted == [] and no_review_posts(fakes)
