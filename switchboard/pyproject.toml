@@ -67,6 +67,10 @@ switchboard = [
     # P5a Task 6: the UX reviewer's rubric.
     "improve/prompts/*.md",
     # end P5a Task 6
+    # 077 Task 1: the PR reviewer's knowledge files.
+    "prompts/pr-review/*.md",
+    "prompts/pr-review/*/*.md",
+    # end 077 Task 1
 ]
 
 [tool.pytest.ini_options]

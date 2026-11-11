@@ -1308,6 +1308,77 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 033 Task 1
+    # 077 Task 1: the PR reviewer's requests, runs and outbox
+    # (sb/pr_review/store.py), ported from Harness migrations 0149, 0187
+    # (notify) and 0188 (scope); additive.
+    (
+        48,
+        (
+            "CREATE TABLE pr_review_requests ("
+            " request_id TEXT PRIMARY KEY,"
+            " source TEXT NOT NULL CHECK (source IN ('slack', 'cli')),"
+            " slack_channel TEXT, slack_ts TEXT, thread_ts TEXT,"
+            " requester TEXT NOT NULL, requester_name TEXT,"
+            " repo TEXT NOT NULL,"
+            " pr_number INTEGER NOT NULL CHECK (pr_number > 0),"
+            " profile_id TEXT,"
+            " context_json TEXT NOT NULL DEFAULT '[]',"
+            " state TEXT NOT NULL CHECK (state IN ('received', 'reviewing',"
+            " 'posted', 'dry_run', 'duplicate', 'blocked', 'failed',"
+            " 'refused')),"
+            " attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),"
+            " force INTEGER NOT NULL DEFAULT 0 CHECK (force IN (0, 1)),"
+            " lease_owner TEXT, lease_expires_at TEXT, detail TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+            " notify TEXT NOT NULL DEFAULT 'thread'"
+            " CHECK (notify IN ('thread', 'emoji', 'silent')),"
+            " scope TEXT NOT NULL DEFAULT 'auto'"
+            " CHECK (scope IN ('auto', 'full')),"
+            " CHECK (source = 'cli' OR"
+            " (slack_channel IS NOT NULL AND slack_ts IS NOT NULL)))",
+            "CREATE UNIQUE INDEX pr_review_requests_slack_message"
+            " ON pr_review_requests(slack_channel, slack_ts, repo, pr_number)"
+            " WHERE source = 'slack'",
+            "CREATE INDEX pr_review_requests_state"
+            " ON pr_review_requests(state, created_at)",
+            "CREATE TABLE pr_review_runs ("
+            " run_id TEXT PRIMARY KEY,"
+            " request_id TEXT NOT NULL REFERENCES pr_review_requests(request_id),"
+            " repo TEXT NOT NULL, pr_number INTEGER NOT NULL,"
+            " head_sha TEXT NOT NULL, merge_base TEXT,"
+            " release_id TEXT NOT NULL, profile_id TEXT NOT NULL,"
+            " profile_hash TEXT NOT NULL, prompts_hash TEXT NOT NULL,"
+            " code_hash TEXT NOT NULL,"
+            " outcome TEXT NOT NULL CHECK (outcome IN ('posted', 'dry_run',"
+            " 'duplicate', 'blocked', 'failed')),"
+            " final_status TEXT,"
+            " status_reasons_json TEXT NOT NULL DEFAULT '[]',"
+            " findings_json TEXT NOT NULL DEFAULT '[]',"
+            " coverage_json TEXT NOT NULL DEFAULT '{}',"
+            " calls_json TEXT NOT NULL DEFAULT '[]',"
+            " body_markdown TEXT, github_review_id INTEGER,"
+            " github_review_url TEXT, error TEXT,"
+            " started_at TEXT NOT NULL, finished_at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX pr_review_runs_posted_once"
+            " ON pr_review_runs(repo, pr_number, head_sha, release_id)"
+            " WHERE outcome = 'posted'",
+            "CREATE INDEX pr_review_runs_request ON pr_review_runs(request_id)",
+            "CREATE TABLE pr_review_effects ("
+            " effect_id TEXT PRIMARY KEY,"
+            " request_id TEXT NOT NULL REFERENCES pr_review_requests(request_id),"
+            " run_id TEXT REFERENCES pr_review_runs(run_id),"
+            " operation TEXT NOT NULL CHECK (operation IN ('github_review',"
+            " 'slack_reply', 'slack_reaction_add', 'slack_reaction_remove')),"
+            " state TEXT NOT NULL CHECK (state IN ('pending', 'completed',"
+            " 'failed')),"
+            " attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),"
+            " request_json TEXT NOT NULL, response_json TEXT, error TEXT,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX pr_review_effects_pending"
+            " ON pr_review_effects(state, created_at)",
+        ),
+    ),
+    # end 077 Task 1
 ]
 
 
