@@ -350,6 +350,10 @@ def run_review(
         )
     try:
         for existing in github.reviews(ref):
+            # 077 F15: only a review the posting login wrote counts; a marker
+            # anyone else pasted (the PR's author) must not suppress a review.
+            if existing.author != poster:
+                continue
             marker = parse_head_marker(existing.body)
             if (
                 marker is not None

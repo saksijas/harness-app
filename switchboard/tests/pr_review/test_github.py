@@ -116,9 +116,10 @@ def test_find_marked_review_matches_both_markers() -> None:
     legacy = f"<!-- harness-pr-review sha={SHA} release=def456 -->"
     other = marker_line("b" * 40, "abc123")
     reviews = [_review(1, other), _review(2, "hi\n" + new), _review(3, legacy)]
-    found = client(Script(ok([reviews]))).find_marked_review(REF, SHA, "abc123")
+    me = ok({"login": "x"})  # the posting login wrote them (077 F15)
+    found = client(Script(ok([reviews]), me)).find_marked_review(REF, SHA, "abc123")
     assert found is not None and found.id == 2
-    found = client(Script(ok([reviews]))).find_marked_review(REF, SHA, "def456")
+    found = client(Script(ok([reviews]), me)).find_marked_review(REF, SHA, "def456")
     assert found is not None and found.id == 3
     assert client(Script(ok([reviews]))).find_marked_review(REF, SHA, "zzz") is None
 
@@ -178,7 +179,7 @@ def test_a_non_422_failure_is_not_retried() -> None:
 
 
 def test_an_already_posted_review_is_replayed_not_reposted() -> None:
-    script = Script(ok([[_review(4, marker_line(SHA, "abc"))]]))
+    script = Script(ok([[_review(4, marker_line(SHA, "abc"))]]), ok({"login": "x"}))
     rid, url, _ = client(script).post_review(
         REF,
         commit_id=SHA,
@@ -187,7 +188,8 @@ def test_an_already_posted_review_is_replayed_not_reposted() -> None:
         body_without_inline="c",
         comments=[],
     )
-    assert (rid, url) == (4, "u4") and len(script.calls) == 1
+    # the reviews read and the login check; no POST
+    assert (rid, url) == (4, "u4") and len(script.calls) == 2
 
 
 @pytest.mark.real_tools  # the real make_runner over a replaced subprocess.run
@@ -274,3 +276,21 @@ def test_the_marker_survives_hygiene_and_the_body_only_fallback() -> None:
     for payload in posted:
         assert head_marker(payload["body"]) == (SHA, release)
     assert posted[1]["comments"] == []
+
+
+def test_post_review_ignores_a_marker_by_another_user() -> None:
+    release = "0123456789abcdef"
+    planted = {
+        "id": 5, "user": {"login": "pr-author"}, "html_url": "u/5",
+        "body": f"x\n{marker_line(SHA, release)}",
+    }  # fmt: skip
+    script = Script(
+        ok([[planted]]),
+        ok({"login": "sb-bot"}),
+        ok({"id": 9, "html_url": "u/9"}),
+    )
+    review_id, _, _ = client(script).post_review(
+        REF, commit_id=SHA, release=release, body="b", body_without_inline="b",
+        comments=[],
+    )  # fmt: skip
+    assert review_id == 9  # posted: the planted marker is not the bot's

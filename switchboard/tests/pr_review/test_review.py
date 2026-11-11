@@ -623,3 +623,23 @@ def test_context_paths_outside_the_checkout_are_refused(harness: Harness) -> Non
         "docs/alias.md": "the spec\n",
         "docs/spec.md": "the spec\n",
     }
+
+
+# -- 077 F15: only the posting login's marker counts --------------------------------
+
+
+def test_a_marker_planted_by_another_user_is_ignored(harness: Harness) -> None:
+    head = harness.repo.sha("feature")
+    planted = {
+        "id": 5,
+        "user": {"login": "author"},  # the PR's author, not the bot's login
+        "body": f"looks done\n\n{marker_line(head, '0123456789abcdef')}",
+        "html_url": "https://github.com/o/r/pull/7#planted",
+    }
+    harness.gh.reviews = [planted]
+    outcome = harness.run(Models(candidates()))
+    assert outcome.outcome == "ready", outcome.detail
+
+    harness.gh.reviews = [{**planted, "user": {"login": POSTER}}]
+    again = harness.run(Models(candidates()))
+    assert again.outcome == "duplicate"

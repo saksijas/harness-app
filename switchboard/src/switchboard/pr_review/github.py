@@ -409,10 +409,17 @@ class GhGitHub:
         self, ref: PrRef, sha: str, release: str
     ) -> ExistingReview | None:
         """The review already posted for ``(sha, release)``, under either the
-        current or the legacy marker, or None."""
+        current or the legacy marker, or None. Only a review by the posting
+        login counts (077 F15): a marker another user pasted is ignored. The
+        login is read only when a marker matches."""
 
+        viewer: str | None = None
         for existing in self.reviews(ref):
-            if head_marker(existing.body) == (sha, release):
+            if head_marker(existing.body) != (sha, release):
+                continue
+            if viewer is None:
+                viewer = self.viewer()
+            if existing.author == viewer:
                 return existing
         return None
 
