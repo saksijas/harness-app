@@ -617,6 +617,17 @@ class ComposeAgentHandler:
             if gate.bounce is not None:
                 return gate.bounce
         # end 029
+        # 069 Task 3: the loop guard on the verdict Core records now
+        guard = None
+        if name == worker_tools.VERDICT_TOOL:
+            from switchboard.compose import review_guard
+
+            findings = list(body.get("findings") or [])
+            guard = await review_guard.judge(self.manager, core, agent, findings)
+            if guard is not None and guard.declined:
+                body = {**body, "findings": list(guard.kept)}
+                summary = review_guard.summary(body.get("text"), guard)
+        # end 069 Task 3
         # 070 D2: process demands only count as passed (one check, both gates)
         from switchboard.review_gh import flow as review_flow
 
@@ -625,6 +636,8 @@ class ComposeAgentHandler:
             passed = review_flow.process_pass(core, agent.task_id, body)
         # end 070
         with core.tx():
+            if guard is not None:  # 069 Task 3
+                review_guard.record_tx(core, agent, guard)
             if name == worker_tools.VERDICT_TOOL:
                 line = admission_check.review_line(
                     agent.agent_id, body["kind"], gate.admits
@@ -643,6 +656,11 @@ class ComposeAgentHandler:
                 said += admission_check.FLAGGED_NOTE
             if passed and not said:  # 070 D2: the conversation is off
                 said = PASSED_NOTE.format(n=len(passed))
+            # 002a reviewer-fix: the verdict's `fix`, built as a commit
+            from switchboard.compose import reviewer_fix
+
+            said += await reviewer_fix.on_verdict(self.manager, core, agent, body)
+            # end 002a
             return REPORTED + said
         # end 055 Task 5
         return REPORTED

@@ -21,7 +21,7 @@
    - Artifact `switchboard/tests/e2e/artifacts/058_app_databases.e2e.json`.
 2. `switchboard/tests/test_058_app_db_pg.py`: the real tools on a throwaway `initdb` cluster; skip when it cannot start.
 3. `config.py`: `AppDbConfig` (`admin_url`, `bin_dir`, `create_on_start`), `RepoConfig.app_db`; refuse a password and a non-local host. Fenced `# 058 Task 1`.
-4. `core/migrations.py`: migration 45, `app_db_templates` and `app_dbs`.
+4. `core/migrations.py`: migration 48, `app_db_templates` and `app_dbs`.
 5. `core/app_db.py`: the interface of the spec, `PgClient` (argv-only subprocesses), the row brackets.
 6. Lifecycle, fenced `# 058 Task 1`: `core/runs.py` (create after a manual task's or a build agent's new worktree; drop in `close_task`), `core/workspace_sweep.py` (closed tasks with a row).
 7. `app_db_cli.py` + `cli.py` (`switchboard appdb ...`).

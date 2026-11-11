@@ -921,6 +921,19 @@ class PrStackRowOut(BaseModel):
 # end stacked PRs Task 5
 
 
+# 071: a watch's latest Merge press (prwatch/merge_lane.view)
+class MergeOut(BaseModel):
+    id: str
+    state: str
+    blocked: bool
+    reason: str | None
+    detail: str | None
+    cancellable: bool
+
+
+# end 071
+
+
 class PrWatchLineOut(BaseModel):
     id: str
     state: str
@@ -937,6 +950,11 @@ class PrWatchLineOut(BaseModel):
     checks_failing: int = 0
     checks_total: int = 0
     # end P2e Task 4
+    # 071: the merge lane
+    head_sha: str | None = None
+    merge_allowed: bool = False
+    merge: MergeOut | None = None
+    # end 071
 
 
 # end P2 Task 4

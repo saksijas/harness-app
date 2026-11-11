@@ -135,6 +135,14 @@ async def poll_due(
                 log.exception("recording the failure of watch %s failed", watch.id)
         # end P2 final
         polled.append(watch.id)
+    # 071: the operator's Merge presses, after the watches' pass
+    from switchboard.prwatch import merge_lane
+
+    try:
+        await merge_lane.drive_due(core, settings, auth, now=now, runner=runner)
+    except Exception:
+        log.exception("driving the merge lane failed")
+    # end 071
     return polled
 
 
@@ -224,6 +232,11 @@ async def _poll(
 
         await review_flow.on_watch_pass(core, w, items)
         # end 055 Task 5
+        # 073 Human QA: a tester's `/qa pass` or `/qa fail`
+        from switchboard.compose import qa
+
+        await qa.on_watch_pass(core, w, items)
+        # end 073
         # 013 D5: an approved plan task's PR starts its dependents
         from switchboard.compose import plan_run
 

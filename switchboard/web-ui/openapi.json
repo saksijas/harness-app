@@ -1489,6 +1489,44 @@
         "title": "CardChildOut",
         "type": "object"
       },
+      "CardDeclineOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "decline_id": {
+            "title": "Decline Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "where": {
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decline_id",
+          "agent_id",
+          "severity",
+          "where",
+          "text",
+          "reason"
+        ],
+        "title": "CardDeclineOut",
+        "type": "object"
+      },
       "CardOut": {
         "properties": {
           "answered_at": {
@@ -7572,6 +7610,73 @@
         "title": "MeOut",
         "type": "object"
       },
+      "MergeIn": {
+        "additionalProperties": false,
+        "properties": {
+          "head_sha": {
+            "pattern": "^[0-9a-f]{40}$",
+            "title": "Head Sha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "head_sha"
+        ],
+        "title": "MergeIn",
+        "type": "object"
+      },
+      "MergeOut": {
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "cancellable": {
+            "title": "Cancellable",
+            "type": "boolean"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "blocked",
+          "reason",
+          "detail",
+          "cancellable"
+        ],
+        "title": "MergeOut",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "attachments": {
@@ -9551,6 +9656,17 @@
             "title": "Checks Total",
             "type": "integer"
           },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9565,6 +9681,21 @@
               }
             ],
             "title": "Judge Error"
+          },
+          "merge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "merge_allowed": {
+            "default": false,
+            "title": "Merge Allowed",
+            "type": "boolean"
           },
           "number": {
             "title": "Number",
@@ -9642,6 +9773,17 @@
             "title": "Checks Total",
             "type": "integer"
           },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -9667,6 +9809,21 @@
               }
             ],
             "title": "Last Error"
+          },
+          "merge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "merge_allowed": {
+            "default": false,
+            "title": "Merge Allowed",
+            "type": "boolean"
           },
           "next_poll_at": {
             "title": "Next Poll At",
@@ -10347,6 +10504,19 @@
           "note"
         ],
         "title": "RefusedStartOut",
+        "type": "object"
+      },
+      "ReopenOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ReopenOut",
         "type": "object"
       },
       "ReorderBody": {
@@ -14059,6 +14229,14 @@
               }
             ],
             "title": "Cost Usd"
+          },
+          "declines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CardDeclineOut"
+            },
+            "title": "Declines",
+            "type": "array"
           },
           "dot": {
             "enum": [
@@ -22531,6 +22709,129 @@
         "summary": "Fix"
       }
     },
+    "/api/pr-watches/{watch_id}/merge": {
+      "post": {
+        "operationId": "merge_api_pr_watches__watch_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "the same press, already under way"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge"
+      }
+    },
+    "/api/pr-watches/{watch_id}/merge/cancel": {
+      "post": {
+        "operationId": "merge_cancel_api_pr_watches__watch_id__merge_cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrWatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Cancel"
+      }
+    },
     "/api/pr-watches/{watch_id}/rewatch": {
       "post": {
         "operationId": "rewatch_api_pr_watches__watch_id__rewatch_post",
@@ -26225,6 +26526,76 @@
           }
         },
         "summary": "Task Retry"
+      }
+    },
+    "/api/tasks/{task_id}/review-declines/{decline_id}/reopen": {
+      "post": {
+        "operationId": "reopen_api_tasks__task_id__review_declines__decline_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "decline_id",
+            "required": true,
+            "schema": {
+              "title": "Decline Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReopenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "not a composed task, or no such decline"
+          },
+          "409": {
+            "description": "already reopened"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen"
       }
     },
     "/api/tasks/{task_id}/situation": {

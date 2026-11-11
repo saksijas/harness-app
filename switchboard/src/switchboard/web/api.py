@@ -488,7 +488,9 @@ def api_router(
                 events=wapi.task_events(core, t, wf),
                 delivery=wapi.delivery_out(core, engine, wf),
                 linear=linear_api.link_out(core, task_id),  # M4L Task 11
-                pr_watch=prwatch_line(core, task_id),  # P2 Task 4
+                pr_watch=prwatch_line(
+                    core, task_id, settings=manager.config.settings.pr_watch
+                ),  # P2 Task 4; 071: the merge fields
                 pr_stack=pr_stack_out(core, task_id),  # stacked PRs Task 5
                 github_issue=github_link(core, task_id),  # P2b Task 9
                 **helpers_api.detail_extras(core, task_id),  # P2c Task 7
@@ -981,6 +983,11 @@ def api_router(
 
     router.include_router(compose_router(core))
     # end 031 Task 2
+    # 069 Task 4: Reopen a review finding the loop guard declined
+    from switchboard.web.review_guard_api import review_guard_router
+
+    router.include_router(review_guard_router(manager))
+    # end 069 Task 4
     # Pair Task 17: Home as a board (GET /api/board).
     from switchboard.web.board_api import board_router
 

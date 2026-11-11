@@ -1087,6 +1087,16 @@ def changed_paths(repo: RepoConfig, base: str, head: str) -> list[str]:
 # end CC4 Task 4
 
 
+# 069 Task 2: the diff the review loop guard judges (compose/review_guard)
+def diff_u0(repo: RepoConfig, base: str, head: str) -> str:
+    """`git diff -U0 -M base head`: the changed lines only."""
+    flags = ("-U0", "-M", "--no-color", "--no-ext-diff", "--no-textconv")
+    return _read(repo, "diff", *flags, _sha(base), _sha(head), "--")
+
+
+# end 069 Task 2
+
+
 # --- publishing --------------------------------------------------------------
 
 

@@ -1,6 +1,6 @@
 # 058 App databases per worktree
 
-**Date:** 2026-11-11. **Roadmap:** 058 (072 builds on it). **Operator:** build it, no approval round; the 2026-11-04 decisions and infra#1 were not available, so this spec makes them (see [Assumptions](#assumptions)). **Migration:** 45.
+**Date:** 2026-11-11. **Roadmap:** 058 (072 builds on it). **Operator:** build it, no approval round; the 2026-11-04 decisions and infra#1 were not available, so this spec makes them (see [Assumptions](#assumptions)). **Migration:** 48 (47 is reserved for 033).
 
 ## Problem
 
@@ -38,7 +38,7 @@ app_db:
 - A template is `sbt_<alias>_<label>`, with the alias cut so the name fits 63. `label` is `[a-z0-9_]{1,24}`: given (a pinned baseline such as `v1_4_0`), or `s<YYYYMMDDHHMMSS>` (UTC) for a staging snapshot.
 - A composed task's build agents each have their own task id, so each build worktree gets its own DB.
 
-**D4. Durable state** (migration 45). Postgres alone cannot say which DB belongs to which task (the alias may be cut in a slug, and other DBs live on the server), so the linkage is stored:
+**D4. Durable state** (migration 48). Postgres alone cannot say which DB belongs to which task (the alias may be cut in a slug, and other DBs live on the server), so the linkage is stored:
 - `app_db_templates(id, repo, label, db_name UNIQUE, pinned, current, state ∈ restoring|ready|dropping, dump_name, dump_sha256, created_at, updated_at)`, `UNIQUE(repo, label)`, at most one `current = 1` per repo (partial unique index).
 - `app_dbs(task_id PK, repo, db_name UNIQUE, template_id → app_db_templates, state ∈ creating|ready|dropping, created_at, updated_at)`.
 

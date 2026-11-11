@@ -1798,6 +1798,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pr-watches/{watch_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge */
+        post: operations["merge_api_pr_watches__watch_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-watches/{watch_id}/merge/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge Cancel */
+        post: operations["merge_cancel_api_pr_watches__watch_id__merge_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pr-watches/{watch_id}/rewatch": {
         parameters: {
             query?: never;
@@ -2824,6 +2858,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/review-declines/{decline_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen */
+        post: operations["reopen_api_tasks__task_id__review_declines__decline_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/situation": {
         parameters: {
             query?: never;
@@ -3545,6 +3596,21 @@ export interface components {
             role: string;
             /** Task Id */
             task_id: string;
+        };
+        /** CardDeclineOut */
+        CardDeclineOut: {
+            /** Agent Id */
+            agent_id: string;
+            /** Decline Id */
+            decline_id: string;
+            /** Reason */
+            reason: string;
+            /** Severity */
+            severity: string;
+            /** Text */
+            text: string;
+            /** Where */
+            where: string;
         };
         /** CardOut */
         CardOut: {
@@ -5421,6 +5487,26 @@ export interface components {
             /** Email */
             email: string;
         };
+        /** MergeIn */
+        MergeIn: {
+            /** Head Sha */
+            head_sha: string;
+        };
+        /** MergeOut */
+        MergeOut: {
+            /** Blocked */
+            blocked: boolean;
+            /** Cancellable */
+            cancellable: boolean;
+            /** Detail */
+            detail: string | null;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string | null;
+            /** State */
+            state: string;
+        };
         /** MessageOut */
         MessageOut: {
             /**
@@ -6068,10 +6154,18 @@ export interface components {
              * @default 0
              */
             checks_total: number;
+            /** Head Sha */
+            head_sha?: string | null;
             /** Id */
             id: string;
             /** Judge Error */
             judge_error?: string | null;
+            merge?: components["schemas"]["MergeOut"] | null;
+            /**
+             * Merge Allowed
+             * @default false
+             */
+            merge_allowed: boolean;
             /** Number */
             number: number;
             /** Open Comments */
@@ -6106,12 +6200,20 @@ export interface components {
              * @default 0
              */
             checks_total: number;
+            /** Head Sha */
+            head_sha?: string | null;
             /** Id */
             id: string;
             /** Judge Error */
             judge_error: string | null;
             /** Last Error */
             last_error: string | null;
+            merge?: components["schemas"]["MergeOut"] | null;
+            /**
+             * Merge Allowed
+             * @default false
+             */
+            merge_allowed: boolean;
             /** Next Poll At */
             next_poll_at: string;
             /** Number */
@@ -6313,6 +6415,11 @@ export interface components {
             status: string;
             /** Task Id */
             task_id: string;
+        };
+        /** ReopenOut */
+        ReopenOut: {
+            /** Detail */
+            detail: string;
         };
         /** ReorderBody */
         ReorderBody: {
@@ -7471,6 +7578,11 @@ export interface components {
             children: components["schemas"]["CardChildOut"][];
             /** Cost Usd */
             cost_usd?: number | null;
+            /**
+             * Declines
+             * @default []
+             */
+            declines: components["schemas"]["CardDeclineOut"][];
             /**
              * Dot
              * @enum {string}
@@ -12127,6 +12239,83 @@ export interface operations {
             };
         };
     };
+    merge_api_pr_watches__watch_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeIn"];
+            };
+        };
+        responses: {
+            /** @description the same press, already under way */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrWatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_cancel_api_pr_watches__watch_id__merge_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrWatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rewatch_api_pr_watches__watch_id__rewatch_post: {
         parameters: {
             query?: never;
@@ -14298,6 +14487,54 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RecoveryOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_api_tasks__task_id__review_declines__decline_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                task_id: string;
+                decline_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReopenOut"];
+                };
+            };
+            /** @description not a composed task, or no such decline */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description already reopened */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

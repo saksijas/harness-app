@@ -23,7 +23,7 @@ import asyncio
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from switchboard.compose import notebook
@@ -184,6 +184,19 @@ def finding_line(f: dict[str, Any]) -> str:
     if where and f.get("line"):
         where = f"{where}:{f['line']}"
     return f"{f.get('severity')}{f' · {where}' if where else ''} — {f.get('text')}"
+
+
+# 069 Task 3: one summary format for the pipeline and the loop guard
+def summary_of(text: Any, kept: list[dict[str, Any]]) -> str:
+    """The verdict's text, then its kept findings as a `Findings:` list."""
+    summary = str(text or "").strip()
+    if kept:
+        listed = "\n".join(f"- {finding_line(f)}" for f in kept)
+        summary = f"{summary}\n\nFindings:\n{listed}".strip()
+    return summary
+
+
+# end 069 Task 3
 
 
 def _bare(f: dict[str, Any]) -> dict[str, Any]:
@@ -370,6 +383,7 @@ def _result_line(
 def _accept(
     core: Any, agent: Any, body: dict[str, Any], filt: Filtered, passes: int,
     unreached: list[str], *, unanswered: bool = False, admits: list | None = None,
+    guard: Any = None,
 ) -> Gate:  # fmt: skip
     """The RESULT and its Core line in one transaction; `unanswered` (D8):
     with the verdict line and summary too, as handle_tool writes them, and
@@ -377,11 +391,14 @@ def _accept(
     kept = [_bare(f) for f in filt.kept]
     out = {k: v for k, v in body.items() if k != "checked"}
     out["findings"] = kept
-    summary = str(body.get("text") or "").strip()
-    if kept:
-        listed = "\n".join(f"- {finding_line(f)}" for f in kept)
-        summary = f"{summary}\n\nFindings:\n{listed}".strip()
+    summary = summary_of(body.get("text"), kept)  # 069 Task 3
+    if guard is not None and guard.declined:  # 069 Task 3
+        summary = f"{summary}\n\n{guard.note()}"
     with core.tx():
+        if guard is not None:  # 069 Task 3: the loop guard's records
+            from switchboard.compose import review_guard
+
+            review_guard.record_tx(core, agent, guard)
         core._event(
             "task", agent.agent_id, RESULT, task_id=agent.task_id, version=VERSION,
             passes=passes, kept=len(kept), capped=filt.capped,
@@ -419,6 +436,13 @@ async def on_review_idle(manager: Any, core: Any, agent: Any) -> None:
         last = rnd[-1]
         held = dict(last["held"])
         filt = postfilter(list(last.get("drafts") or []))
+        # 069 Task 3: the loop guard on the held verdict Core records now
+        from switchboard.compose import review_guard
+
+        guard = await review_guard.judge(manager, core, agent, filt.kept)
+        if guard is not None:
+            filt = replace(filt, kept=list(guard.kept))
+        # end 069 Task 3
         # 029 on the held verdict as the reviewer leaves it (no live turn to
         # bounce): an approve that admits a failure is flagged, never clean
         from switchboard.compose import admission_check
@@ -427,7 +451,7 @@ async def on_review_idle(manager: Any, core: Any, agent: Any) -> None:
             manager, core, agent, {**held, "findings": filt.kept}
         )
         gate = _accept(core, agent, held, filt, len(rnd), list(last["unreached"]),
-                       unanswered=True, admits=admits)  # fmt: skip
+                       unanswered=True, admits=admits, guard=guard)  # fmt: skip
         from switchboard.review_gh import flow as review_flow
 
         lines = [a.line for a in admits]

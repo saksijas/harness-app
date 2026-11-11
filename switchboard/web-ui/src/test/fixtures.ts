@@ -474,6 +474,7 @@ export function prLine(overrides: Partial<NonNullable<TaskRowData["pr"]>> = {}):
     id: "w_1", state: "watching", checks: "passed", checks_passed: 3, checks_failing: 0, checks_total: 3,
     open_comments: 0, judge_error: null,
     slug: "octo/app", number: 412, url: "https://github.com/octo/app/pull/412",
+    merge_allowed: false, // 071
     ...overrides,
   };
 }
@@ -639,6 +640,7 @@ export function boardCard(over: Partial<Card> = {}): Card {
     primary: { label: "Open", action: "open", href: `/tasks/${id}`, question_id: null, item_key: null },
     menu: [{ label: "Open task", action: "open_task", href: `/tasks/${id}`, question_id: null, item_key: null }],
     step: null, children: [], unread: false, settled_at: null,
+    declines: [], // 069 Task 4
     ...over,
   };
 }

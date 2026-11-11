@@ -10,7 +10,9 @@
 # the tool descriptions waive_plan and open_task's plan: version 3.
 # 070 (spec 2026-11-10): build and review rules gain "a process demand
 # never blocks": version 4.
-version: 4
+# 071/002a (spec 2026-11-10-071): the review verdict's reviewer-fix and its
+# Core default: version 5.
+version: 5
 rules:
   - path: switchboard/src/switchboard/personas_seed.yaml
     kind: persona prompt seeds
