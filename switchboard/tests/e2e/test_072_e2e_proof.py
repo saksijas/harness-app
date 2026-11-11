@@ -27,6 +27,7 @@ repo's own (fake) migrate and seed steps; GitHub is the gh fake and
 the bare remote behind Switchboard's insteadOf.
 """
 
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +53,22 @@ from tests.e2e.test_058_app_databases import (
 
 ARTIFACT = "072_e2e_proof"
 PROD_ENV = "DATABASE_URL=postgresql://sb_agent@localhost:5436/jo_prod_copy_20261104\n"
-PNG = e2e_proof.PNG_MAGIC + b"fake image"
+
+
+def chunk(kind: bytes, body: bytes = b"") -> bytes:
+    crc = zlib.crc32(kind + body) & 0xFFFFFFFF
+    return len(body).to_bytes(4, "big") + kind + body + crc.to_bytes(4, "big")
+
+
+def png(*middle: bytes, tail: bytes = b"") -> bytes:
+    """A 1x1 PNG: IHDR, `middle` chunks (default one IDAT), IEND, `tail`."""
+    ihdr = chunk(b"IHDR", (1).to_bytes(4, "big") * 2 + bytes([8, 2, 0, 0, 0]))
+    body = middle or (chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00")),)
+    return e2e_proof.PNG_MAGIC + ihdr + b"".join(body) + chunk(b"IEND") + tail
+
+
+PNG = png()
+IDAT = chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
 EVIDENCE = "e2e-evidence"
 
 
@@ -472,6 +488,11 @@ BAD = {
         {**CONFIRMED, "shots": [{"file": "01-a.png"}]}, {"01-a.png": b"GIF89a"},
         "not a PNG",
     ),
+    "a text chunk": (
+        {**CONFIRMED, "shots": [{"file": "01-a.png"}]},
+        {"01-a.png": png(chunk(b"tEXt", b"Comment\x00jane@example.com"), IDAT)},
+        "not a PNG",
+    ),
     "unmasked": ({**CONFIRMED, "pii_masked": False}, two_shots(), "PII-masked"),
     "blocked": (
         {"verdict": "blocked", "reason": "the app needs <script>Redis</script>"},
@@ -504,6 +525,32 @@ def test_a_bad_or_blocked_verdict_is_blocked_and_publishes_nothing(
         write_world_artifact(w, ARTIFACT, f"blocked_{case.replace(' ', '_')}")
     finally:
         w.stop()
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        (png(), None),
+        (png(chunk(b"PLTE", b"\x00" * 3), chunk(b"tRNS", b"\x00"),
+             chunk(b"gAMA", (45455).to_bytes(4, "big")), chunk(b"sRGB", b"\x00"),
+             chunk(b"cHRM", b"\x00" * 32), chunk(b"pHYs", b"\x00" * 9), IDAT),
+         None),
+        (png(chunk(b"tEXt", b"k\x00v"), IDAT), "chunk"),
+        (png(chunk(b"zTXt", b"k\x00\x00x"), IDAT), "chunk"),
+        (png(chunk(b"iTXt", b"k\x00\x00\x00\x00\x00v"), IDAT), "chunk"),
+        (png(chunk(b"eXIf", b"MM\x00*"), IDAT), "chunk"),
+        (png(IDAT, chunk(b"teXt", b"x")), "chunk"),  # any other chunk
+        (png(tail=b"after the end"), "after IEND"),
+        (png(tail=chunk(b"tEXt", b"k\x00v")), "after IEND"),
+        (png(chunk(b"PLTE", b"\x00" * 3)), "no IDAT"),
+        (png()[:-6], "truncated"),
+        (png()[:-1] + b"\x00", "crc"),
+        (e2e_proof.PNG_MAGIC + IDAT + chunk(b"IEND"), "IHDR"),
+        (b"GIF89a", "signature"),
+    ],
+)  # fmt: skip
+def test_png_check_walks_every_chunk(data, why):
+    assert e2e_proof.png_problem(data) == why
 
 
 def test_a_symlinked_verdict_file_is_never_read(tmp_path, monkeypatch, pg):

@@ -46,7 +46,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -59,6 +58,7 @@ from switchboard.workflow import gitops
 from switchboard.workflow.github_pr import GhFailed, GhUncertain
 from switchboard.workflow.stack import github_read as gr
 from switchboard.workflow.stack.types import PrMeta
+from tests.fakes import install_fake_gh
 from tests.test_worktrees import git, make_repo
 
 FAKE = Path(__file__).parent / "fakes" / "fake_gh.py"
@@ -508,10 +508,7 @@ def fake(tmp_path, stack_remote):
     gh_dir = tmp_path / "fakeghdir"
     gh_dir.mkdir()
     exe = tmp_path / "fakegh"
-    # the test's own interpreter, never `env python3` (a python3 first on PATH
-    # older than 3.10 cannot run the fake), as m4_harness does
-    exe.write_text(f"#!{sys.executable}\n" + FAKE.read_text().split("\n", 1)[1])
-    exe.chmod(0o755)
+    install_fake_gh(exe)
     row = {
         "repo": SLUG, "state": "OPEN", "isDraft": False,
         "author": {"login": "alice"}, "body": "hi",

@@ -19,8 +19,6 @@ Failure modes, written before the code:
 
 import asyncio
 import json
-import shutil
-import stat
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -31,6 +29,7 @@ from switchboard.core.github import CmdResult, GitHubAuth
 from switchboard.github_issues import api as a
 from switchboard.github_issues.models import GhIssue
 from switchboard.prwatch.gh_reads import RateLimited, ReadError
+from tests.fakes import install_fake_gh
 
 AUTH = GitHubAuth("gh", Path("/nonexistent-gh-config"))
 SLUG = "octo/app"
@@ -572,10 +571,7 @@ def test_bad_slug_and_number_raise_before_running():
 
 @pytest.fixture
 def fake(tmp_path, monkeypatch):
-    src = Path(__file__).parent / "fakes" / "fake_gh.py"
-    gh = tmp_path / "gh"
-    shutil.copy(src, gh)
-    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    gh = install_fake_gh(tmp_path / "gh")
     cfg = tmp_path / "cfg"
     cfg.mkdir()
     state = cfg / "fake_state.json"

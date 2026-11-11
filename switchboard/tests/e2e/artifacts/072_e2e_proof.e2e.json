@@ -30,6 +30,12 @@
         "text": "bad verdict: shots must be 01-<name>.png, 02-... with no gap"
       }
     ],
+    "blocked_a_text_chunk": [
+      {
+        "step": "a text chunk: blocked",
+        "text": "bad verdict: shot 1 is not a PNG of at most 5 MB"
+      }
+    ],
     "blocked_blocked": [
       {
         "step": "blocked: blocked",

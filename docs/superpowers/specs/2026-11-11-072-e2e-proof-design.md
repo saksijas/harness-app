@@ -64,7 +64,7 @@ The verdict file:
 **D7. The verdict** is read when the E2E run's turn ends (`RunManager.turn_finished`, a fenced branch like the jam's: no run_idle wake, no plan notice). `e2e_proof.on_turn` checks the file. It is untrusted:
 - at most 64 KB, a regular file under `.switchboard/e2e/` (no symlink, opened `O_NOFOLLOW`);
 - the verdict is one of the role's words;
-- shots are named `NN-<slug>.png`, numbered 1..k with no gap, at most 20, each a regular file with the PNG signature, at most 5 MB each and 40 MB in all;
+- shots are named `NN-<slug>.png`, numbered 1..k with no gap, at most 20, each a regular file that is a plain PNG (`png_problem`, review I1: the signature, IHDR first, every chunk's length and CRC, only IHDR, PLTE, IDAT, IEND, tRNS, gAMA, sRGB, cHRM and pHYs, at least one IDAT, nothing after IEND; so no tEXt, zTXt, iTXt or eXIf can carry text or data out), at most 5 MB each and 40 MB in all;
 - captions and texts are cut (200 and 2000 characters).
 
 A missing or bad file is `blocked` with Core's reason (`no verdict file`, `bad verdict: shots`, ...), never the file's text. `confirmed` and `not_confirmed` need at least one shot and `pii_masked: true`; otherwise they are `blocked` ("screenshots not marked PII-masked"). `not_confirmed` needs `defect`.
@@ -96,6 +96,7 @@ Then the E2E task closes `done`, by Core. Closing drops its DB (058) and its wor
 - **072a**: a Telegram `pw:e2e` button.
 - **072b**: Core-side pixel checks of the PII masking (today the agent declares `pii_masked`, D7).
 - **072c**: retrying a failed evidence push or PR comment without a new walk.
+- **072d** (review I3): a per-run database login that can reach only the run's own DB (`CREATE ROLE ... LOGIN` with `CONNECT` on `<SB_DB_NAME>` alone, dropped with the DB), so the walk cannot open any other database on the server even if it ignores the brief.
 
 ## Risks
 

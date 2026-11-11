@@ -24,6 +24,7 @@ import re
 import stat
 import tempfile
 import weakref
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -450,6 +451,47 @@ async def workspace(
 
 # --- the verdict (D7) ---------------------------------------------------------------
 
+# Review I1: the chunks a screenshot may carry. Text and metadata chunks
+# (tEXt, zTXt, iTXt, eXIf, ...) could smuggle agent text or data into the
+# published image; nothing may follow IEND.
+PNG_CHUNKS = frozenset(
+    {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"sRGB", b"cHRM", b"pHYs"}
+)
+
+
+def png_problem(data: bytes) -> str | None:
+    """Why `data` is not a plain PNG, or None: the signature, then IHDR
+    first, every chunk's length and CRC, only PNG_CHUNKS, at least one IDAT,
+    and IEND as the last bytes."""
+    if not data.startswith(PNG_MAGIC):
+        return "signature"
+    at, first, idat = len(PNG_MAGIC), True, False
+    while True:
+        if at + 12 > len(data):
+            return "truncated"
+        size = int.from_bytes(data[at : at + 4], "big")
+        kind = data[at + 4 : at + 8]
+        end = at + 12 + size
+        if size > 0x7FFFFFFF or end > len(data):
+            return "truncated"
+        body = data[at + 8 : at + 8 + size]
+        crc = int.from_bytes(data[at + 8 + size : end], "big")
+        if zlib.crc32(kind + body) & 0xFFFFFFFF != crc:
+            return "crc"
+        if kind not in PNG_CHUNKS:
+            return "chunk"
+        if first != (kind == b"IHDR"):
+            return "IHDR"
+        first = False
+        idat = idat or kind == b"IDAT"
+        at = end
+        if kind == b"IEND":
+            if size != 0:
+                return "IEND"
+            if at != len(data):
+                return "after IEND"
+            return None if idat else "no IDAT"
+
 
 def _cut(value: Any, n: int) -> str:
     return " ".join(str(value).split())[:n] if isinstance(value, str) else ""
@@ -524,7 +566,7 @@ def read_verdict(worktree: Path, role: str) -> tuple[Verdict, dict[str, bytes]]:
                 "bad verdict: shots must be 01-<name>.png, 02-... with no gap"
             ), {}
         png = _open_regular(d / name, SHOT_MAX)
-        if png is None or not png.startswith(PNG_MAGIC):
+        if png is None or png_problem(png) is not None:
             return _blocked(f"bad verdict: shot {n} is not a PNG of at most 5 MB"), {}
         total += len(png)
         if total > SHOTS_TOTAL_MAX:

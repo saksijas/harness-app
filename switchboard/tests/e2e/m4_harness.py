@@ -81,6 +81,7 @@ from switchboard.runtimes.fake import FakeRuntime
 from switchboard.workflow import intake, outputs, records
 from switchboard.workflow import validation as validation_mod
 from tests.e2e.test_m1_flow import H, Transcript
+from tests.fakes import install_fake_gh
 from tests.fakes.check_runner import DirectCheckRunner
 from tests.fakes.fake_codex import SERVER
 from tests.telegram_fakes import CHAT, FakeApi
@@ -473,13 +474,7 @@ class World:
         monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
         for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"):
             monkeypatch.delenv(k, raising=False)
-        # the test's own interpreter, never `env python3`: a python3 first on
-        # PATH that is older than 3.10 cannot run the fake, so every protection
-        # read would fail and push_branch refuse (fail closed)
-        _script(
-            bin_dir / "gh",
-            f"#!{sys.executable}\n" + FAKE_GH.read_text().split("\n", 1)[1],
-        )
+        install_fake_gh(bin_dir / "gh")  # the test's interpreter (fakes)
         if codex_runtime == "app_server":
             _script(
                 bin_dir / "codex",
