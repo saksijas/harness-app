@@ -162,9 +162,11 @@ def _active_runs(core: Core) -> int:
 
 async def room(core: Core, b: _Binding, task_id: str) -> tuple[int, str | None]:
     """How many tasks may start now, and why none when 0."""
-    from switchboard.core import capacity, crew_link, knobs
+    from switchboard.core import capacity, crew_link, host_pressure, knobs
 
     settings = b.config.settings
+    if (low := host_pressure.holds(core)) is not None:  # 016 salvage
+        return 0, low
     cap = int(knobs.value(core, settings, "compose.max_parallel_builders"))
     building = sum(1 for r in plan_graph.rows(core, task_id) if r.state == "building")
     if building >= cap:

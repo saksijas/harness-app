@@ -1237,6 +1237,31 @@ class SelfUpdateSettings(BaseModel):
 # end 060 self-restart
 
 
+# 016 salvage (Harness 477): new workers wait while host memory is low
+# (core/host_pressure.py). No floor set: the gate is off.
+class HostPressureSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # available memory at or below: yellow holds background work, red every
+    # new run start; running workers are never stopped
+    yellow_free_gib: float | None = Field(default=None, gt=0)
+    red_free_gib: float | None = Field(default=None, gt=0)
+    # calmer samples in a row (one per tick) before the level relaxes a step
+    calm_samples: int = Field(default=3, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def _red_below_yellow(self) -> "HostPressureSettings":
+        y, r = self.yellow_free_gib, self.red_free_gib
+        if y is not None and r is not None and r > y:
+            raise ValueError(
+                "host_pressure.red_free_gib must not exceed yellow_free_gib"
+            )
+        return self
+
+
+# end 016 salvage
+
+
 # P2b Task 1: GitHub issues intake (sb/github_issues).
 class GitHubIssuesSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1628,6 +1653,9 @@ class Settings(BaseModel):
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
     tasks: TasksSettings = Field(default_factory=TasksSettings)  # 050 Task 4
+    host_pressure: HostPressureSettings = Field(  # 016 salvage
+        default_factory=HostPressureSettings
+    )
     # 056 Task 3 (043): frugal | normal | wild; Home can override it
     budget_mode: Literal["frugal", "normal", "wild"] = "normal"
     # Pair Task 20: the global yolo default every repo inherits unless its

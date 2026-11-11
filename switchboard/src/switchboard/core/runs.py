@@ -3908,17 +3908,19 @@ class RunManager:
         return (row[0],) if row and row[0] else ()
 
     # gate (carry 10): the one global-slot rule for every starter
-    def global_slot_free(self) -> bool:
+    def global_slot_free(self, *, background: bool = False) -> bool:
         """A `max_concurrent_runs` slot is free. Runs that lend their slot
         still count as active, so the cap grows by what they lend: waiting
         parents of a running helper (P2c Task 3, H6) and runs waiting for a
         usage limit's reset (Pair Task 11). Scout and the spare-quota backlog
-        ask the same question as a task start."""
+        ask the same question as a task start, as `background` work (016
+        salvage: host memory's yellow level holds it)."""
         return capacity.has_global_slot(
             self.core,
             knobs.value(self.core, self.config.settings, "max_concurrent_runs")
             + self._lent_slots()
             + self._lent_waits(),
+            background=background,
         )
 
     # end gate (carry 10)

@@ -262,7 +262,7 @@ async def run_scout(
         log.debug("scout: skipped, a delivery waits or no repo")
         return None
     # gate (carry 10): the slot rule a task start uses (lent slots count)
-    if not engine.manager.global_slot_free():
+    if not engine.manager.global_slot_free(background=True):  # 016 salvage
         log.debug("scout: skipped, no run slot")
         return None
     persona = _scout_persona(core)
