@@ -1,5 +1,7 @@
 # Switchboard copy guide
 
+<!-- 083 T2 -->Visual and component rules are in [`../DESIGN.md`](../DESIGN.md); this file is wording only.<!-- end 083 T2 -->
+
 Every visible string follows these rules. Statuses come from one vocabulary
 (`lib/status.ts` and `sb/status.py`), identical on every surface.
 

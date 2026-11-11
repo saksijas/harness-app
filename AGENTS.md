@@ -92,3 +92,10 @@ your recommended option and what you will do if nobody answers.
 - Budget: a warm read answers in under 500 ms. `uv run python scripts/speed_check.py` (from `switchboard/`) times every parameterless GET and exits 1 when any warm read is 500 ms or more.
 - The rule binds a future Rust port as well.
 <!-- end 083 S3 -->
+
+<!-- 083 T2 -->
+## Web UI
+
+- Work under `switchboard/web-ui/` follows `switchboard/web-ui/DESIGN.md` (rules), `switchboard/web-ui/docs/components.md` (which component) and `switchboard/web-ui/AGENTS.md` (the short version). Wording is in `switchboard/web-ui/src/COPY.md`.
+- The skill with the workflow, golden files and banned list is `.agents/skills/switchboard-ui/SKILL.md`.
+<!-- end 083 T2 -->
