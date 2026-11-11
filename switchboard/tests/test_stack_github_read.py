@@ -46,6 +46,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -507,7 +508,9 @@ def fake(tmp_path, stack_remote):
     gh_dir = tmp_path / "fakeghdir"
     gh_dir.mkdir()
     exe = tmp_path / "fakegh"
-    shutil.copy(FAKE, exe)
+    # the test's own interpreter, never `env python3` (a python3 first on PATH
+    # older than 3.10 cannot run the fake), as m4_harness does
+    exe.write_text(f"#!{sys.executable}\n" + FAKE.read_text().split("\n", 1)[1])
     exe.chmod(0o755)
     row = {
         "repo": SLUG, "state": "OPEN", "isDraft": False,

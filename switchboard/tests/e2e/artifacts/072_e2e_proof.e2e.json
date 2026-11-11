@@ -63,7 +63,7 @@
         "step": "1 refusals write nothing; the card can start"
       },
       {
-        "db_data": "stage-1",
+        "db_data": "schema-1+demo-loans-1",
         "step": "2 one run at the watched head on a fresh DB"
       },
       {

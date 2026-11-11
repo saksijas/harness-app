@@ -15,9 +15,15 @@ Ways it can fail, written before the code:
 6. a defect goes to the builder without the baseline check, or a defect the
    release has too is sent to the builder;
 7. the E2E task stays open (its DB, worktree and ports kept) after its
-   verdict, or a second turn end settles it twice.
+   verdict, or a second turn end settles it twice;
+8. the walk runs on data that is not the repo's seed fixtures: a template
+   restored from a dump (it could hold customer data) is used for a proof
+   or a baseline run (058's operator decision of 2026-11-11), or the E2E
+   worktree gets the repo's copy-list env files, whose DATABASE_URL names
+   another database (the operator's prod copy).
 
-Postgres is 058's FakePostgres at `app_db._run`; GitHub is the gh fake and
+Postgres is 058's FakePostgres at `app_db._run`, templates seeded by the
+repo's own (fake) migrate and seed steps; GitHub is the gh fake and
 the bare remote behind Switchboard's insteadOf.
 """
 
@@ -36,9 +42,16 @@ from tests.e2e.compose_harness import (
     settle_orchestrator,
 )
 from tests.e2e.m4_harness import SLUG, git, write_world_artifact
-from tests.e2e.test_058_app_databases import ADMIN, FakePostgres
+from tests.e2e.test_058_app_databases import (
+    ADMIN,
+    SEED,
+    SEEDED,
+    FakePostgres,
+    commit_seeds,
+)
 
 ARTIFACT = "072_e2e_proof"
+PROD_ENV = "DATABASE_URL=postgresql://sb_agent@localhost:5436/jo_prod_copy_20261104\n"
 PNG = e2e_proof.PNG_MAGIC + b"fake image"
 EVIDENCE = "e2e-evidence"
 
@@ -55,20 +68,28 @@ def world(tmp_path: Path, monkeypatch: Any, *, baseline: bool = False) -> Compos
     e2e: dict[str, str] = {}
     if baseline:
         e2e = {"baseline_branch": "production", "baseline_label": "v1_4_0"}
-    w.edit_repo(app_db={"admin_url": ADMIN}, e2e=e2e)
+    w.edit_repo(
+        app_db={"admin_url": ADMIN, "seed": SEED},
+        e2e=e2e,
+        workspace={"copy": [".env.local"]},
+    )
+    # the operator's local env file, naming a prod copy: builders get it by
+    # the copy-list, an E2E walk never does
+    (w.repo_path / ".env.local").write_text(PROD_ENV)
     w.edit_settings(max_concurrent_runs=6)
+    # the repo's migrations and seed fixtures, on main here and on "GitHub"
+    commit_seeds(w, "schema-1", "demo-loans-1")  # type: ignore[arg-type]
+    git("push", "-q", str(w.bare), "main", cwd=w.repo_path)
     w.start()
     return w
 
 
 def templates(w: ComposeWorld, tmp_path: Path, *, baseline: bool = False) -> None:
-    dump = tmp_path / "stage.dump"
-    dump.write_text("stage-1")
-    w.call(app_db.refresh, w.core, w.config, "app", dump)
+    """Seeded from the repo's own migrations and fixtures (058): the current
+    template, and the release's pinned one."""
+    w.call(app_db.refresh, w.core, w.config, "app")
     if baseline:
-        rel = tmp_path / "release.dump"
-        rel.write_text("release-1.4")
-        w.call(app_db.refresh, w.core, w.config, "app", rel, label="v1_4_0")
+        w.call(app_db.refresh, w.core, w.config, "app", label="v1_4_0")
 
 
 def reviewed_pr(w: ComposeWorld) -> tuple[str, dict, str]:
@@ -197,6 +218,16 @@ def test_confirmed_walk_publishes_evidence_and_comments_once(tmp_path, monkeypat
         assert r.status_code == 409 and "appdb refresh" in r.json()["detail"], r.text
         assert counts(w) == before
         assert card(w, wid)["can_start"] is False
+        # a template restored from a dump is never walked (it may hold
+        # customer data): refused, nothing written
+        dump = tmp_path / "copy.dump"
+        dump.write_text("rows from somewhere")
+        w.call(app_db.refresh, w.core, w.config, "app", dump, label="copy",
+               current=True)  # fmt: skip
+        before = counts(w)
+        r = press(w, wid)
+        assert r.status_code == 409 and "not seeded" in r.json()["detail"], r.text
+        assert counts(w) == before and card(w, wid)["can_start"] is False
         templates(w, tmp_path)
         assert card(w, wid) | {"why_not": None} == {
             "state": "none", "text": "", "task_id": None, "head_sha": None,
@@ -217,9 +248,13 @@ def test_confirmed_walk_publishes_evidence_and_comments_once(tmp_path, monkeypat
         assert git("rev-parse", "HEAD", cwd=wt) == head
         assert "git diff " in row["body"] and head in row["body"]
         assert "PII" in row["body"] and "verdict.json" in row["body"]
+        # no copy-list file, and the brief names this run's own seeded DB
+        assert not (wt / ".env.local").exists()
+        url = f"postgresql://postgres@127.0.0.1:5432/sb_app_{e2e}"
+        assert url in row["body"] and "jo_prod_copy" not in row["body"]
         db = w.call(app_db.info, w.core, w.config, e2e)
         assert db is not None and db.state == "ready"
-        assert pg.dbs[db.db_name]["data"] == "stage-1"
+        assert pg.dbs[db.db_name]["data"] == SEEDED
         assert card(w, wid)["state"] == "running"
         # a second press while it runs: refused, nothing written
         before = counts(w)
@@ -310,7 +345,7 @@ def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, fou
         assert "Submit does nothing" in row["body"]
         db = w.call(app_db.info, w.core, w.config, base)
         assert db is not None and db.template_label == "v1_4_0"
-        assert pg.dbs[db.db_name]["data"] == "release-1.4"
+        assert pg.dbs[db.db_name]["data"] == SEEDED
         if found == "blocked":  # review finding 1: the proof's evidence still goes
             write_walk(w, base, {"verdict": "blocked", "reason": "no Redis here"}, {})
         else:

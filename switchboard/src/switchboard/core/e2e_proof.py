@@ -33,6 +33,7 @@ from switchboard.core import app_db, worktrees
 from switchboard.core.github import GitHubAuth, Runner, github_auth
 from switchboard.core.service import Core, NotFound
 from switchboard.core.store import new_id
+from switchboard.core.workspace_env import slug_for
 from switchboard.prwatch import store as watch_store
 from switchboard.workflow import gitops
 from switchboard.workflow.prompting import fence
@@ -195,19 +196,16 @@ def _repo_cfg(config: Config, alias: str) -> RepoConfig | None:
         return None
 
 
-def _template_ready(core: Core, alias: str, label: str | None = None) -> bool:
+def _template(core: Core, alias: str, label: str | None = None) -> Any:
+    """The ready template a proof (current) or baseline (label) run copies."""
     if label is None:
         sql, args = "current = 1", (alias,)
     else:
         sql, args = "label = ?", (alias, label)  # type: ignore[assignment]
-    return (
-        core.conn.execute(
-            f"SELECT 1 FROM app_db_templates WHERE repo = ? AND {sql}"
-            " AND state = 'ready'",
-            args,
-        ).fetchone()
-        is not None
-    )
+    return core.conn.execute(
+        f"SELECT * FROM app_db_templates WHERE repo = ? AND {sql} AND state = 'ready'",
+        args,
+    ).fetchone()
 
 
 def refusal(core: Core, config: Config, watch: Any) -> tuple[str, int] | None:
@@ -242,10 +240,19 @@ def refusal(core: Core, config: Config, watch: Any) -> tuple[str, int] | None:
         return "the PR's head is not known yet; press Check now", 409
     if not watch.head_ref or not watch.base_ref:
         return "the PR's branches are not known yet; press Check now", 409
-    if not _template_ready(core, repo.alias):
+    tpl = _template(core, repo.alias)
+    if tpl is None:
         return (
             f"repo {repo.alias} has no ready app DB template; run `switchboard"
-            f" appdb refresh {repo.alias} --dump FILE`",
+            f" appdb refresh {repo.alias}`",
+            409,
+        )
+    # 058's operator decision (2026-11-11): the walk and its screenshots only
+    # ever see the repo's seed fixtures, never a restored dump.
+    if tpl["source"] != "seed":
+        return (
+            f"the current app DB template of {repo.alias} was restored from a"
+            f" dump, not seeded; run `switchboard appdb refresh {repo.alias}`",
             409,
         )
     if (fix := fixup._running(core, watch.id)) is not None:
@@ -270,10 +277,18 @@ def _brief(run: E2eRun, repo: RepoConfig, *, defect: str = "") -> str:
         f" ({run.head_sha}), not the PR. Another agent walked the PR and reported"
         " the defect below: try to reproduce exactly it here, on the release."
     )
+    db_url = (
+        app_db.PgClient(repo.app_db).url(slug_for(repo.alias, run.task_id))
+        if repo.app_db is not None
+        else "postgresql:///$SB_DB_NAME"
+    )
     parts = [
         walk,
         "Your app database is `$SB_DB_NAME` on the operator's local Postgres, a"
-        " fresh copy made for this run (never a shared one); your ports are"
+        " fresh copy of the repo's seed fixtures made for this run (never a"
+        f" shared one), at `{db_url}`. Point the app's DATABASE_URL, and every"
+        " other database URL it reads, at exactly that URL; never use a database"
+        " named in a .env file, in notes or anywhere else. Your ports are"
         " `$SB_PORT_BASE` and the nine after it. Run the app on this checkout"
         " with the repo's own tooling, then walk "
         + (
@@ -406,28 +421,28 @@ async def _launch(
 async def workspace(
     manager: Any, task: Any, repo: RepoConfig, git_config: Any
 ) -> tuple[Path, str]:
-    """The E2E task's worktree at its commit, its copy-list and port block,
-    then its fresh app DB (D5). A failed DB is 058's `app_db.failed` event;
-    the verdict then says blocked (`on_turn`)."""
+    """The E2E task's worktree at its commit and its port block, then its
+    fresh seeded app DB (D5). Never the repo's copy-list: those are the
+    operator's local env files, and the database they name (a prod copy, say)
+    must not reach a walk whose screenshots leave the machine. A failed DB is
+    058's `app_db.failed` event; the verdict then says blocked (`on_turn`)."""
     from switchboard.core.runs import lease_or_wait
 
     run = run_of(manager.core, task.id)
     assert run is not None
     root = manager.config.settings.worktree_root
-    fresh = not (root / repo.alias / task.id).exists()
     lease_or_wait(manager.core, task.id, manager.config.settings)
     path, branch = await asyncio.to_thread(
         worktrees.ensure_worktree_at, repo, root, task.id, run.head_sha,
         git_config=git_config,
     )  # fmt: skip
-    if repo.workspace.copy:
-        await manager._copy_for_manual_run(task.id, repo, path, fresh)
     manager.core.set_task_worktree(task.id, str(path), branch)
     if not app_db.has_db(manager.core, task.id):
         try:
             await app_db.create(
-                manager.core, manager.config, task.id, baseline=run.label
-            )
+                manager.core, manager.config, task.id, baseline=run.label,
+                seeded_only=True,
+            )  # fmt: skip
         except (app_db.AppDbRefused, app_db.AppDbError) as exc:
             log.info("E2E task %s: no app DB (%s)", task.id, exc)
     return path, branch
@@ -814,7 +829,8 @@ async def _baseline(
 ) -> bool:  # fmt: skip
     """Start the baseline run of `proof`: True when it started."""
     assert repo.e2e is not None and repo.e2e.baseline_branch
-    if not _template_ready(core, repo.alias, repo.e2e.baseline_label):
+    tpl = _template(core, repo.alias, repo.e2e.baseline_label)
+    if tpl is None or tpl["source"] != "seed":  # seeded only (058 D12)
         return False
     auth = github_auth(b.config)
     if auth is None:

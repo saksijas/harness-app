@@ -30,7 +30,7 @@ e2e:
 **D4. Start** (`e2e_proof.start(watch_id, by)`). Each refusal is `E2eRefused`, writes nothing, and names what clears it:
 - the watch is unknown (404); it has no task; its task is not a composed task finished with `pr` (not reviewed);
 - the PR is not open, or its head is not known yet ("Check now");
-- the repo has no `e2e` (add `e2e:` to `repos.yaml`), or no ready current template (`switchboard appdb refresh <alias> --dump FILE`);
+- the repo has no `e2e` (add `e2e:` to `repos.yaml`), or no ready current template (`switchboard appdb refresh <alias>`), or the current template was restored from a dump instead of seeded (058 D12: the walk only ever sees the repo's seed fixtures);
 - the PR's fix-up is running (its head is about to move);
 - an E2E run of the watch is open (wait for it, or stop task X);
 - no GitHub login;
@@ -38,11 +38,11 @@ e2e:
 
 The base is fetched the same way, so the agent can diff exactly `base_sha..head_sha`. Then one transaction re-checks that no E2E run of the watch is open, inserts the task and writes `e2e.run`, so two presses never start two runs. Then `RunManager.start_task`. If the start fails, the task is closed `cancelled` and the outcome is `blocked` ("could not start").
 
-**D5. Its workspace and DB** (`RunManager._start`, a fenced branch beside the jam's): a worktree at `head_sha` on `sb/<task>` (`worktrees.ensure_worktree_at`), the repo's copy-list and the task's port block, as a manual run gets. Then `app_db.create(task, baseline=label)`: a proof run copies the current template, a baseline run copies `baseline_label`. A new task always gets a new DB, so the walk never sees data a builder changed. A failed create is 058's `app_db.failed` event. Core turns the verdict into `blocked: no app DB` when the task has no ready DB row. The run is not refused, so its card shows what happened.
+**D5. Its workspace and DB** (`RunManager._start`, a fenced branch beside the jam's): a worktree at `head_sha` on `sb/<task>` (`worktrees.ensure_worktree_at`) and the task's port block. Not the repo's copy-list: those are the operator's local env files, and the database they name (jo-loans': a prod copy) must never reach a walk. Then `app_db.create(task, baseline=label, seeded_only=True)`: a proof run copies the current template, a baseline run copies `baseline_label`; both must be seeded templates (058 D12), so a dump-restored one is refused and the run is `blocked: no app DB`. A baseline slot whose template is not seeded starts no baseline run (the defect goes to the builder). A new task always gets a new DB, so the walk never sees data a builder changed. A failed create is 058's `app_db.failed` event. Core turns the verdict into `blocked: no app DB` when the task has no ready DB row. The run is not refused, so its card shows what happened.
 
 **D6. The brief** is the task's body, written by Core. Its parts:
 - The PR, the head and the diff command.
-- `$SB_DB_NAME` and the ports.
+- `$SB_DB_NAME`, its URL (`app_db.PgClient.url`, no password), the rule to point every database URL of the app at exactly it and never at a database named in a `.env` file or notes, and the ports.
 - "Run the app; walk only what the diff changes, in a headless browser."
 - Screenshots `.switchboard/e2e/NN-<slug>.png`: numbered from 01, at most 20, PNG, at most 5 MB each. Each image shows its step number and marks the element it is about.
 - PII masked before every shot: names, emails, phone numbers, addresses, ID, account and card numbers, dates of birth (Playwright `mask` or a CSS blur).
@@ -99,7 +99,7 @@ Then the E2E task closes `done`, by Core. Closing drops its DB (058) and its wor
 
 ## Risks
 
-- **PII.** Masking is the agent's work; Core can only require the declaration. The evidence branch is readable by everyone who can read the repo. The operator turns E2E on per repo (D2).
+- **PII.** The data is the repo's seed fixtures only (the operator's decision of 2026-11-11 on #218; D4, D5): no prod or staging copy, and no dump-restored template, can reach a walk. Masking stays as a second line; it is the agent's work, and Core can only require the declaration. The evidence branch is readable by everyone who can read the repo. The operator turns E2E on per repo (D2).
 - **The browser.** The agent needs a browser and the app's own tooling (Playwright) in its sandbox, on loopback ports. If the app cannot start there, the run says `blocked` (D9).
 - **Size.** The evidence branch grows by at most 40 MB per run. Pruning it is the operator's job.
 - **Shared files.** `runs.py`, `config.py`, `prwatch/fixup.py`, `prwatch_api.py`, `app.py` and `PrWatchList.tsx` get fenced edits (`# 072`).
