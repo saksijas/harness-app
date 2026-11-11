@@ -8,5 +8,7 @@
 | 083 | S1 | Claude subagent | no | 2 | 0/1/2 | slip | 2026-11-11 |
 | 083 | S3 | Claude subagent | no | 2 | 0/1/3 | slip, gap | 2026-11-11 |
 | 083 | S4 | Claude subagent | yes | 1 | 0/0/2 | — | 2026-11-11 |
+| 083 | S2 | Claude subagent | no | 2 | 0/2/3 | slip | 2026-11-11 |
+| 083 | F1 | Claude subagent | no | 2 | 0/2/3 | slip | 2026-11-11 |
 
-Running total: 2 of 4 tasks passed first time (50 %), with 1.5 reviews per task. From F1 on, the reviewer is `switchboard pr-review`.
+Running total: 2 of 6 tasks passed first time (33 %), with 1.67 reviews per task. The reviewer bot's own learning is weekly, across PRs (jo-reviewer-agent Loop B rev 2).

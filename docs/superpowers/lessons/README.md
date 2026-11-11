@@ -21,6 +21,9 @@ passes its first review (one shot) and needs only that one review.
 | I1 | Write one test for every case the brief names explicitly, before anything else. | 1 | 083 S1 |
 | I2 | A gate or check fails closed: errors, no data and a dead service are failures, never a pass. | 1 | 083 S3 |
 | I3 | Every branch of a script or hook (each file type, each exit path) gets one test. | 1 | 083 E1 |
+| I4 | Anything that retries or polls has a failure path: a dependency that keeps failing must back off and say why, never loop or show "loading" forever. | 1 | 083 S2 |
+| I5 | A claim in the report ("offline still works", "no pixel change") needs a check or test that proves it. A passing build is not that proof. | 1 | 083 F1 |
+| I6 | Code that measures layout (scroll offsets, sizes) gets one real-browser test; jsdom can't catch it. | 1 | 083 F1 |
 
 ## Plan lessons (checked before a plan runs)
 
