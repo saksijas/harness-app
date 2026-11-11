@@ -284,6 +284,59 @@ def test_second_crash_within_30_min_interrupts(tmp_path, monkeypatch):
         w.stop()
 
 
+# usage-limit recovery Task 2
+def test_crash_over_the_limit_waits_for_the_reset(tmp_path, monkeypatch):
+    """A crash on an account still over its usage limit (the SDK's read
+    after the limit closed the session) waits for the reset instead of
+    retrying into the limit: one `run.limit_wait`, no `crash.first`."""
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
+    w.start()
+    try:
+        cool_down(w, "claude-b", 3 * H)
+        r = manual_run(w, "Crashes over the limit")
+        assert r["account"] == "claude-a"
+        cool_down(w, "claude-a", H)
+        base, prompts = sent(w), len(w.prompts_for(r))
+        fail(w, r["id"], "crash", "ClosedResourceError()")
+        waiting = row(w, r["id"])
+        assert waiting == {"status": "running", "account": "claude-a", "live": False}
+        assert pending(w, r["id"]) is None
+        [wait] = w.run_events(r, "run.limit_wait")
+        assert wait["cause"] == "crash_over_limit" and wait["until"]
+        assert crash_kinds(w, r["task_id"]) == []
+        assert len(w.prompts_for(r)) == prompts, "resumed into the limit"
+        w.tick(minutes=59)
+        assert row(w, r["id"])["live"] is False and pending(w, r["id"]) is None
+        w.tick(minutes=2)
+        resumed = row(w, r["id"])
+        assert resumed == {"status": "running", "account": "claude-a", "live": True}
+        new = w.prompts_for(r)[prompts:]
+        assert [p["how"] for p in new] == ["resume"]
+        assert new[0]["prompt"].startswith(CONTINUE)
+        assert crash_kinds(w, r["task_id"]) == []
+        assert w.telegram.sent[base:] == []
+        w.record(
+            "1 a crash while the account is over its limit waits for the reset",
+            waiting=waiting,
+            cause=wait["cause"],
+            crashes=crash_kinds(w, r["task_id"]),
+            items=items(w, "capacity.waiting"),
+        )
+        w.record(
+            "2 at the reset the run resumes its session once",
+            run=resumed,
+            how=[p["how"] for p in new],
+            ended=[e["how"] for e in w.run_events(r, "run.limit_wait_ended")],
+        )
+        write_world_artifact(w, ARTIFACT, "crash_over_limit")
+    finally:
+        w.stop()
+
+
+# end usage-limit recovery Task 2
+
+
 def test_crash_window_edges_for_manual_runs(tmp_path, monkeypatch):
     w = M4RWorld(tmp_path, monkeypatch)
     w.start()

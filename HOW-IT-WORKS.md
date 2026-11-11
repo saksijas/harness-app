@@ -1574,6 +1574,14 @@ manual runs; `core/run_recovery.py`, called first by `runs.failed`).
   second crash (one question), never restarted for ever. A `never_started`
   crash after a `never_started` first one is the second whatever the time,
   so a restart that waited in the queue is not restarted again.
+  <!-- usage-limit recovery Task 2 -->
+  A crash while the run's account is still over its usage limit (its
+  cooldown has not ended) is not retried into the limit: it waits for the
+  reset like a limit does (`run.limit_wait` with `cause: crash_over_limit`,
+  `capacity.waiting`), and records no `crash.first`. A `never_started` crash
+  keeps its restart, which already queues for a free account. Every
+  `run.limit_wait` records its `cause` (`limit` for a usage limit).
+  <!-- end usage-limit recovery Task 2 -->
 - **Stalls:** the first restarts quietly (`stall.first`), the second is one
   interrupt (`stall.second`), for step runs (their workflow) and manual runs
   (Task 10's policy) alike.

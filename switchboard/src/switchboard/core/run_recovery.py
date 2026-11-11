@@ -10,7 +10,10 @@ S4 and S5): Deliver step runs and manual runs alike.
   `tick` resumes its session at the reset, or moves it as soon as another
   account frees. An unknown reset asks the failure question, as before.
 - A crash is retried once per (task, step) by Task 14's path; a first crash
-  counts only for `CRASH_WINDOW`, so a manual task retries again later.
+  counts only for `CRASH_WINDOW`, so a manual task retries again later. A
+  crash while the run's account is over its usage limit waits for the reset
+  instead (`run.limit_wait` with `cause: crash_over_limit`): a retry then
+  could only hit the limit again.
 - A stall goes to the existing policies (a step run's workflow, Task 10's
   manual-run policy): the first restarts quietly (`stall.first`), the second
   is one interrupt (`stall.second`).
@@ -108,8 +111,35 @@ async def on_failed(
             return await _wait(manager, run, until)
         return False
     if error_kind == "crash" and manager.config.settings.auto_retry_crash:
+        # usage-limit recovery Task 2: a crash on a cooling account (the
+        # read after a limit closed the session, say) waits for the reset;
+        # resuming now would only hit the limit again. A never_started run
+        # has no session to resume: its restart already queues for a free
+        # account (Pair Task 18, fix round 1's count), so it keeps that path.
+        reset = None
+        if run.account and detail != NEVER_STARTED:
+            reset = over_limit(manager.core, run.account)
+        if reset is not None:
+            return await _wait(manager, run, reset, cause="crash_over_limit")
+        # end usage-limit recovery Task 2
         return await manager._crash_retry(run, detail)
     return False
+
+
+# usage-limit recovery Task 2
+def over_limit(core: "Core", alias: str) -> datetime | None:
+    """The account's `cooldown_until` while it is still in the future (it is
+    over its usage limit until then), else None (an unknown account too)."""
+    try:
+        until = st.get_state(core, alias).cooldown_until
+    except KeyError:
+        return None
+    if not until or until <= st.utc_iso(core.clock()):
+        return None
+    return datetime.fromisoformat(until)
+
+
+# end usage-limit recovery Task 2
 
 
 async def move(manager: "RunManager", run: "Run", target: str) -> None:
@@ -127,8 +157,13 @@ async def move(manager: "RunManager", run: "Run", target: str) -> None:
     manager._gate("run.account_moved", f"account_moved:{run.id}:{n}", run.task_id)
 
 
-async def _wait(manager: "RunManager", run: "Run", until: datetime) -> bool:
-    """Close the session and wait for `until` quietly (Unread)."""
+async def _wait(
+    manager: "RunManager", run: "Run", until: datetime, *, cause: str = "limit"
+) -> bool:
+    """Close the session and wait for `until` quietly (Unread). `cause` is
+    why the run waits, recorded on its `run.limit_wait` event: `limit` (a
+    usage limit with a known reset) or `crash_over_limit` (a crash while the
+    account was over its limit). False (a helper child): nothing written."""
     from switchboard.helpers import start as helper_start
 
     core = manager.core
@@ -143,7 +178,12 @@ async def _wait(manager: "RunManager", run: "Run", until: datetime) -> bool:
     if core.get_run(run.id).status != "running":
         core.set_run_status(run.id, "running", reason="limit_wait")
     core.record_event(
-        "run", run.id, WAIT_EVENT, until=st.utc_iso(until), account=run.account
+        "run",
+        run.id,
+        WAIT_EVENT,
+        until=st.utc_iso(until),
+        account=run.account,
+        cause=cause,  # usage-limit recovery Task 2
     )
     manager._limit_waits[run.id] = until
     manager.heartbeat.forget(run.id)

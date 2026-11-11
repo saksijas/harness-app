@@ -44,6 +44,38 @@
         "step": "I1 a pinned backlog task's crash restart stays on its account"
       }
     ],
+    "crash_over_limit": [
+      {
+        "cause": "crash_over_limit",
+        "crashes": [],
+        "items": [
+          [
+            "capacity.waiting",
+            "unread"
+          ]
+        ],
+        "step": "1 a crash while the account is over its limit waits for the reset",
+        "waiting": {
+          "account": "claude-a",
+          "live": false,
+          "status": "running"
+        }
+      },
+      {
+        "ended": [
+          "reset"
+        ],
+        "how": [
+          "resume"
+        ],
+        "run": {
+          "account": "claude-a",
+          "live": true,
+          "status": "running"
+        },
+        "step": "2 at the reset the run resumes its session once"
+      }
+    ],
     "crash_window": [
       {
         "At thirty": {
