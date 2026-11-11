@@ -102,13 +102,15 @@ def slack_effects(
 ) -> list[tuple[str, dict[str, Any]]]:
     """The thread reply and the final mark. ``outcome`` is a
     :data:`QUIET_EMOJI` key. ``review-emoji`` shows it as the mark instead
-    of replying, and ``review-silent`` sends nothing; a failure is never the
-    normal path, so both still mark it ❌ and reply with the reason."""
+    of replying, and ``review-silent`` sends nothing; a failure or a
+    refusal is never the normal path, so both still mark it (❌, 🚫) and
+    reply with the reason (077 F11)."""
 
     if request.source != "slack" or not request.slack_channel:
         return []
     failed = outcome == "failed"
-    if request.notify == "silent" and not failed:
+    loud = failed or outcome == "refused"
+    if request.notify == "silent" and not loud:
         return []
     effects: list[tuple[str, dict[str, Any]]] = []
     if request.notify == "thread":
@@ -121,7 +123,7 @@ def slack_effects(
         )
     else:
         final_mark = QUIET_EMOJI[outcome]
-    if request.notify == "thread" or failed:
+    if request.notify == "thread" or loud:
         effects.append(
             (
                 "slack_reply",

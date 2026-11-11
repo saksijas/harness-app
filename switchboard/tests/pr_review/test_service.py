@@ -985,3 +985,18 @@ async def test_stop_waits_for_a_post_in_flight(world) -> None:
     assert len(gh.posts) == 1
     (run,) = w.service.store.runs_for(rid)
     assert run["github_review_url"]  # journaled, not orphaned
+
+
+# -- 077 F11: a refusal is never quiet --------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["review-emoji", "review-silent"])
+async def test_a_refusal_in_a_quiet_mode_still_replies(world, mode) -> None:
+    w = world(review=run_review, gh=FakeGh(state="merged"))
+    await w.service.submit(mention("1.1", f"{pr_url()} {mode}"))
+    await settle(w)
+    assert states(w) == {"1.1": "refused"}
+    assert w.slack.texts("1.1") == [
+        f"⏭️ Skipped {REPO}#7: it is already merged, so nothing was reviewed."
+    ]
+    assert ("+", "1.1", "no_entry_sign") in w.slack.marks
