@@ -1497,13 +1497,13 @@ The grammar is `@bot <PR link> [profile:x] [context: paths] [review-thread|revie
 
 | Want | Command |
 |---|---|
-| Recent requests | the dashboard's Agents, **PR reviews** page, or `switchboard pr-review list [--state failed]` |
-| One request: runs, calls, findings, posted body | `switchboard pr-review show <request id>` |
-| Review one PR from the terminal | `switchboard pr-review run <PR> [--dry-run] [--full] [--force]` |
-| Tokens per day, repo, scope and role; the shell commands Codex ran | `switchboard pr-review usage --days 7` |
-| What the reviews teach (findings' fates, refuted candidates, late findings) | `switchboard pr-review learn --days 7 [--out DIR]` |
-| Prove the sandbox and the logins | `switchboard pr-review doctor`; `doctor --live` makes one small real call per login (run after every `claude` or `codex` upgrade) |
-| Compare with the Harness bot before cutover | `switchboard pr-review shadow --days 14` |
+| Recent requests | the dashboard's Agents, **PR reviews** page, or `switchboard pr-review list [--state failed] --config DIR` |
+| One request: runs, calls, findings, posted body | `switchboard pr-review show <request id> --config DIR` |
+| Review one PR from the terminal | `switchboard pr-review run <PR> [--dry-run] [--full] [--force] --config DIR` |
+| Tokens per day, repo, scope and role; the shell commands Codex ran | `switchboard pr-review usage --days 7 --config DIR` |
+| What the reviews teach (findings' fates, refuted candidates, late findings) | `switchboard pr-review learn --days 7 [--out DIR] --config DIR` |
+| Prove the sandbox and the logins | `switchboard pr-review doctor --config DIR`; `doctor --live` makes one small real call per login (run after every `claude` or `codex` upgrade) |
+| Compare with the Harness bot before cutover | `switchboard pr-review shadow --days 14 --config DIR` |
 
 **What keeps a review contained.**
 - **Sandbox.** Claude runs `--restricted --tools Read,Grep,Glob` with an empty per-run config directory under a `sandbox-exec` profile; Codex runs under a generated read-only, no-network permission profile. Your home directory is denied (`isolation.sandbox: required`), and each call's login copy lives in a private directory deleted when the call ends. No GitHub or Slack token is in a session's environment.
