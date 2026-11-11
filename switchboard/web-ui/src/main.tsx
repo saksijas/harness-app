@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router";
 import { App } from "./App";
 import { watchLook } from "./lib/look"; // 048 Task 7
 import { LiveEventsProvider } from "./live/LiveEvents";
+import "@fontsource-variable/inter"; // 083 T1
 import "./styles/index.css";
 
 const client = new QueryClient({

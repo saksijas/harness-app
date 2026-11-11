@@ -40,3 +40,7 @@ main {
   /* P2e Task 4: .panes.two (the old task page) is gone: .task-page */
 }
 
+
+/* 083 T1: every number lines up; .num marks a figure, table cells always do */
+.num, td, th { font-variant-numeric: tabular-nums; }
+/* end 083 T1 */

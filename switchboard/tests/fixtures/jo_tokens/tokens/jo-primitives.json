@@ -1,0 +1,1781 @@
+{
+  "$description": "Jo — Primitives. One mode. Raw values: do not consume these directly in UI unless the value must not change between light and dark (see TOKENS-FOR-GLEB.md §6). Color.Accent and Color.Overlay.Accent are the brand-accent layer: they alias Green in the stock theme and are the ONLY thing a white-label org replaces.",
+  "Color": {
+    "Accent": {
+      "50": {
+        "$type": "color",
+        "$value": "{Color.Green.50}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#effff3",
+            "brandDerived": true
+          }
+        }
+      },
+      "100": {
+        "$type": "color",
+        "$value": "{Color.Green.100}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#d6ffe0",
+            "brandDerived": true
+          }
+        }
+      },
+      "200": {
+        "$type": "color",
+        "$value": "{Color.Green.200}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#b8fac9",
+            "brandDerived": true
+          }
+        }
+      },
+      "300": {
+        "$type": "color",
+        "$value": "{Color.Green.300}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#9aefaf",
+            "brandDerived": true
+          }
+        }
+      },
+      "400": {
+        "$type": "color",
+        "$value": "{Color.Green.400}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#76e190",
+            "brandDerived": true
+          }
+        }
+      },
+      "500": {
+        "$type": "color",
+        "$value": "{Color.Green.500}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#48cf6a",
+            "brandDerived": true
+          }
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": "{Color.Green.600}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#14b83d",
+            "brandDerived": true
+          }
+        }
+      },
+      "700": {
+        "$type": "color",
+        "$value": "{Color.Green.700}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#079b2d",
+            "brandDerived": true
+          }
+        }
+      },
+      "800": {
+        "$type": "color",
+        "$value": "{Color.Green.800}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#037c22",
+            "brandDerived": true
+          }
+        }
+      },
+      "900": {
+        "$type": "color",
+        "$value": "{Color.Green.900}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#005c17",
+            "brandDerived": true
+          }
+        }
+      },
+      "950": {
+        "$type": "color",
+        "$value": "{Color.Green.950}",
+        "$description": "Brand accent ramp. In the stock Jo theme this aliases Color.Green. A white-label org replaces THIS ramp; Color.Green stays literal green. Every brand role in the Theme resolves through here.",
+        "$extensions": {
+          "jo": {
+            "resolved": "#003f10",
+            "brandDerived": true
+          }
+        }
+      }
+    },
+    "Neutral": {
+      "50": {
+        "$type": "color",
+        "$value": "#f9faf9"
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#f2f4f2"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#e6e9e6"
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#d8dad8"
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#c6c8c6"
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#acafac"
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#909390"
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#737573"
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#545654"
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#323332"
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#151615"
+      }
+    },
+    "Base": {
+      "White": {
+        "$type": "color",
+        "$value": "#ffffff"
+      },
+      "Black": {
+        "$type": "color",
+        "$value": "#000000"
+      },
+      "Transparent": {
+        "$type": "color",
+        "$value": "#ffffff00"
+      }
+    },
+    "Green": {
+      "50": {
+        "$type": "color",
+        "$value": "#effff3",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.50 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#d6ffe0",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.100 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#b8fac9",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.200 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#9aefaf",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.300 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#76e190",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.400 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#48cf6a",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.500 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#14b83d",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.600 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#079b2d",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.700 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#037c22",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.800 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#005c17",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.900 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#003f10",
+        "$description": "Literal green. Positive sentiment and the Green category only. Brand roles bind to Color.Accent.950 — binding a brand role here looks perfect until an org re-brands, and then breaks silently."
+      }
+    },
+    "Blue": {
+      "50": {
+        "$type": "color",
+        "$value": "#f3f8ff"
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#ebf3fe"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#d4e6ff"
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#b7d5ff"
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#94c0ff"
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#65a6fe"
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#2f86fd"
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#0060e5"
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#004fc0"
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#003e97"
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#002e70"
+      }
+    },
+    "Yellow": {
+      "50": {
+        "$type": "color",
+        "$value": "#fefaee"
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#fcf3d8"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#fae7af"
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#f3d784"
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#e8c454"
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#e0a906"
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#c39300"
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#a47a00"
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#816201"
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#5f4800"
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#403000"
+      }
+    },
+    "Red": {
+      "50": {
+        "$type": "color",
+        "$value": "#fbf4f3"
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#ffe0db"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#ffc6bd"
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#ffaa9c"
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#ff8a77"
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#ff614a"
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#f92706"
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#d61b00"
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#b01600"
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#871100"
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#610e01"
+      }
+    },
+    "Purple": {
+      "50": {
+        "$type": "color",
+        "$value": "#f8f3ff"
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#f5f0fc"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#ece0fd"
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#e0cbfd"
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#d1b2fd"
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#c093fd"
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#aa6cff"
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#9051e8"
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#753ec1"
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#572996"
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#3d196f"
+      }
+    },
+    "Pink": {
+      "50": {
+        "$type": "color",
+        "$value": "#fff3fa"
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#feedf7"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#fddbef"
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#fcc3e4"
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#fba3d7"
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#fc77c4"
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#f53da8"
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#d4278b"
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#b0126d"
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#88004f"
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#600038"
+      }
+    },
+    "Orange": {
+      "50": {
+        "$type": "color",
+        "$value": "#fef9f3"
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#fdf1e2"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#fbe2c4"
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#f8ce9b"
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#f8b461"
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#ed9629"
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#d77800"
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#b66400"
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#935000"
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#6e3c00"
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#4b2900"
+      }
+    },
+    "Teal": {
+      "50": {
+        "$type": "color",
+        "$value": "#edfffc"
+      },
+      "100": {
+        "$type": "color",
+        "$value": "#d0fef6"
+      },
+      "200": {
+        "$type": "color",
+        "$value": "#b7f5eb"
+      },
+      "300": {
+        "$type": "color",
+        "$value": "#97e9db"
+      },
+      "400": {
+        "$type": "color",
+        "$value": "#6ed9c7"
+      },
+      "500": {
+        "$type": "color",
+        "$value": "#36c6ae"
+      },
+      "600": {
+        "$type": "color",
+        "$value": "#00ac8f"
+      },
+      "700": {
+        "$type": "color",
+        "$value": "#009178"
+      },
+      "800": {
+        "$type": "color",
+        "$value": "#007561"
+      },
+      "900": {
+        "$type": "color",
+        "$value": "#005748"
+      },
+      "950": {
+        "$type": "color",
+        "$value": "#003d33"
+      }
+    },
+    "Overlay": {
+      "Accent": {
+        "None": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.None}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d00",
+              "brandDerived": true
+            }
+          }
+        },
+        "50": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.50}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d05",
+              "brandDerived": true
+            }
+          }
+        },
+        "100": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.100}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d0a",
+              "brandDerived": true
+            }
+          }
+        },
+        "200": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.200}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d0f",
+              "brandDerived": true
+            }
+          }
+        },
+        "300": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.300}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d14",
+              "brandDerived": true
+            }
+          }
+        },
+        "400": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.400}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d1f",
+              "brandDerived": true
+            }
+          }
+        },
+        "500": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.500}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d29",
+              "brandDerived": true
+            }
+          }
+        },
+        "600": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.600}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d3d",
+              "brandDerived": true
+            }
+          }
+        },
+        "700": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.700}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d52",
+              "brandDerived": true
+            }
+          }
+        },
+        "800": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.800}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d66",
+              "brandDerived": true
+            }
+          }
+        },
+        "900": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.900}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d7a",
+              "brandDerived": true
+            }
+          }
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.1000}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83d99",
+              "brandDerived": true
+            }
+          }
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.1100}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83db8",
+              "brandDerived": true
+            }
+          }
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.1200}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83dcc",
+              "brandDerived": true
+            }
+          }
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.1300}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83de0",
+              "brandDerived": true
+            }
+          }
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "{Color.Overlay.Green.1400}",
+          "$description": "Brand accent alpha ladder: the accent at each rung of the 16-step overlay scale (0,2,4,6,8,12,16,24,32,40,48,60,72,80,88,96%). Aliases Color.Overlay.Green in the stock theme.",
+          "$extensions": {
+            "jo": {
+              "resolved": "#14b83df5",
+              "brandDerived": true
+            }
+          }
+        }
+      },
+      "Darken": {
+        "None": {
+          "$type": "color",
+          "$value": "#00000000"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#00000005"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#0000000a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#0000000f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#00000014"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#0000001f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#00000029"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#0000003d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#00000052"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#00000066"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#0000007a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#00000099"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#000000b8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#000000cc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#000000e0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#000000f5"
+        }
+      },
+      "Lighten": {
+        "None": {
+          "$type": "color",
+          "$value": "#ffffff00"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#ffffff05"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#ffffff0a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#ffffff0f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#ffffff14"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#ffffff1f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#ffffff29"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#ffffff3d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#ffffff52"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#ffffff66"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#ffffff7a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#ffffff99"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#ffffffb8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#ffffffcc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#ffffffe0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#fffffff5"
+        }
+      },
+      "Green": {
+        "None": {
+          "$type": "color",
+          "$value": "#14b83d00",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.None."
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#14b83d05",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.50."
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#14b83d0a",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.100."
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#14b83d0f",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.200."
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#14b83d14",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.300."
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#14b83d1f",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.400."
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#14b83d29",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.500."
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#14b83d3d",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.600."
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#14b83d52",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.700."
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#14b83d66",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.800."
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#14b83d7a",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.900."
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#14b83d99",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.1000."
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#14b83db8",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.1100."
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#14b83dcc",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.1200."
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#14b83de0",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.1300."
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#14b83df5",
+          "$description": "Literal green alpha. Positive sentiment and the Green category only. Brand roles bind to Color.Overlay.Accent.1400."
+        }
+      },
+      "Blue": {
+        "None": {
+          "$type": "color",
+          "$value": "#0060e500"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#0060e505"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#0060e50a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#0060e50f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#0060e514"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#0060e51f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#0060e529"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#0060e53d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#0060e552"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#0060e566"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#0060e57a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#0060e599"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#0060e5b8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#0060e5cc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#0060e5e0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#0060e5f5"
+        }
+      },
+      "Yellow": {
+        "None": {
+          "$type": "color",
+          "$value": "#e0a90600"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#e0a90605"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#e0a9060a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#e0a9060f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#e0a90614"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#e0a9061f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#e0a90629"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#e0a9063d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#e0a90652"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#e0a90666"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#e0a9067a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#e0a90699"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#e0a906b8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#e0a906cc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#e0a906e0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#e0a906f5"
+        }
+      },
+      "Red": {
+        "None": {
+          "$type": "color",
+          "$value": "#f9270600"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#f9270605"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#f927060a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#f927060f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#f9270614"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#f927061f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#f9270629"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#f927063d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#f9270652"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#f9270666"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#f927067a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#f9270699"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#f92706b8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#f92706cc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#f92706e0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#f92706f5"
+        }
+      },
+      "Purple": {
+        "None": {
+          "$type": "color",
+          "$value": "#aa6cff00"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#aa6cff05"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#aa6cff0a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#aa6cff0f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#aa6cff14"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#aa6cff1f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#aa6cff29"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#aa6cff3d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#aa6cff52"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#aa6cff66"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#aa6cff7a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#aa6cff99"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#aa6cffb8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#aa6cffcc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#aa6cffe0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#aa6cfff5"
+        }
+      },
+      "Pink": {
+        "None": {
+          "$type": "color",
+          "$value": "#f53da800"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#f53da805"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#f53da80a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#f53da80f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#f53da814"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#f53da81f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#f53da829"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#f53da83d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#f53da852"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#f53da866"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#f53da87a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#f53da899"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#f53da8b8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#f53da8cc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#f53da8e0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#f53da8f5"
+        }
+      },
+      "Orange": {
+        "None": {
+          "$type": "color",
+          "$value": "#d7780000"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#d7780005"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#d778000a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#d778000f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#d7780014"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#d778001f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#d7780029"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#d778003d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#d7780052"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#d7780066"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#d778007a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#d7780099"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#d77800b8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#d77800cc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#d77800e0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#d77800f5"
+        }
+      },
+      "Teal": {
+        "None": {
+          "$type": "color",
+          "$value": "#00ac8f00"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "#00ac8f05"
+        },
+        "100": {
+          "$type": "color",
+          "$value": "#00ac8f0a"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "#00ac8f0f"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "#00ac8f14"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "#00ac8f1f"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "#00ac8f29"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "#00ac8f3d"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "#00ac8f52"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "#00ac8f66"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "#00ac8f7a"
+        },
+        "1000": {
+          "$type": "color",
+          "$value": "#00ac8f99"
+        },
+        "1100": {
+          "$type": "color",
+          "$value": "#00ac8fb8"
+        },
+        "1200": {
+          "$type": "color",
+          "$value": "#00ac8fcc"
+        },
+        "1300": {
+          "$type": "color",
+          "$value": "#00ac8fe0"
+        },
+        "1400": {
+          "$type": "color",
+          "$value": "#00ac8ff5"
+        }
+      }
+    }
+  },
+  "Typography": {
+    "Family": {
+      "Body": {
+        "$type": "fontFamily",
+        "$value": "Inter"
+      }
+    },
+    "Weight": {
+      "Regular": {
+        "$type": "fontWeight",
+        "$value": 480
+      },
+      "Medium": {
+        "$type": "fontWeight",
+        "$value": 520
+      },
+      "Semibold": {
+        "$type": "fontWeight",
+        "$value": 600
+      }
+    },
+    "Size": {
+      "100": {
+        "$type": "dimension",
+        "$value": 11,
+        "$description": "font size"
+      },
+      "200": {
+        "$type": "dimension",
+        "$value": 13,
+        "$description": "font size"
+      },
+      "300": {
+        "$type": "dimension",
+        "$value": 15,
+        "$description": "font size"
+      },
+      "400": {
+        "$type": "dimension",
+        "$value": 17,
+        "$description": "font size"
+      },
+      "500": {
+        "$type": "dimension",
+        "$value": 20,
+        "$description": "font size"
+      },
+      "600": {
+        "$type": "dimension",
+        "$value": 24,
+        "$description": "font size"
+      },
+      "700": {
+        "$type": "dimension",
+        "$value": 28,
+        "$description": "font size"
+      },
+      "800": {
+        "$type": "dimension",
+        "$value": 32,
+        "$description": "font size"
+      },
+      "900": {
+        "$type": "dimension",
+        "$value": 40,
+        "$description": "font size"
+      },
+      "1000": {
+        "$type": "dimension",
+        "$value": 44,
+        "$description": "font size"
+      }
+    },
+    "Height": {
+      "100": {
+        "$type": "dimension",
+        "$value": 16,
+        "$description": "line height"
+      },
+      "200": {
+        "$type": "dimension",
+        "$value": 17,
+        "$description": "line height"
+      },
+      "300": {
+        "$type": "dimension",
+        "$value": 20,
+        "$description": "line height"
+      },
+      "400": {
+        "$type": "dimension",
+        "$value": 22,
+        "$description": "line height"
+      },
+      "500": {
+        "$type": "dimension",
+        "$value": 24,
+        "$description": "line height"
+      },
+      "600": {
+        "$type": "dimension",
+        "$value": 28,
+        "$description": "line height"
+      },
+      "700": {
+        "$type": "dimension",
+        "$value": 32,
+        "$description": "line height"
+      },
+      "800": {
+        "$type": "dimension",
+        "$value": 40,
+        "$description": "line height"
+      },
+      "900": {
+        "$type": "dimension",
+        "$value": 44,
+        "$description": "line height"
+      }
+    },
+    "Spacing": {
+      "Title": {
+        "$type": "dimension",
+        "$value": -4,
+        "$description": "letter spacing (%)"
+      },
+      "Body": {
+        "$type": "dimension",
+        "$value": -2.5,
+        "$description": "letter spacing (%)"
+      },
+      "Caption": {
+        "$type": "dimension",
+        "$value": -1.5,
+        "$description": "letter spacing (%)"
+      }
+    }
+  },
+  "Unit": {
+    "Layout": {
+      "None": {
+        "$type": "dimension",
+        "$value": 0,
+        "$description": "spacing / padding / gap"
+      },
+      "100": {
+        "$type": "dimension",
+        "$value": 2,
+        "$description": "spacing / padding / gap"
+      },
+      "150": {
+        "$type": "dimension",
+        "$value": 4,
+        "$description": "spacing / padding / gap"
+      },
+      "200": {
+        "$type": "dimension",
+        "$value": 6,
+        "$description": "spacing / padding / gap"
+      },
+      "250": {
+        "$type": "dimension",
+        "$value": 8,
+        "$description": "spacing / padding / gap"
+      },
+      "300": {
+        "$type": "dimension",
+        "$value": 10,
+        "$description": "spacing / padding / gap"
+      },
+      "350": {
+        "$type": "dimension",
+        "$value": 12,
+        "$description": "spacing / padding / gap"
+      },
+      "400": {
+        "$type": "dimension",
+        "$value": 16,
+        "$description": "spacing / padding / gap"
+      },
+      "450": {
+        "$type": "dimension",
+        "$value": 20,
+        "$description": "spacing / padding / gap"
+      },
+      "500": {
+        "$type": "dimension",
+        "$value": 24,
+        "$description": "spacing / padding / gap"
+      },
+      "550": {
+        "$type": "dimension",
+        "$value": 32,
+        "$description": "spacing / padding / gap"
+      },
+      "600": {
+        "$type": "dimension",
+        "$value": 40,
+        "$description": "spacing / padding / gap"
+      },
+      "650": {
+        "$type": "dimension",
+        "$value": 64,
+        "$description": "spacing / padding / gap"
+      },
+      "700": {
+        "$type": "dimension",
+        "$value": 80,
+        "$description": "spacing / padding / gap"
+      }
+    },
+    "Radius": {
+      "None": {
+        "$type": "dimension",
+        "$value": 0,
+        "$description": "corner radius"
+      },
+      "100": {
+        "$type": "dimension",
+        "$value": 2,
+        "$description": "corner radius"
+      },
+      "150": {
+        "$type": "dimension",
+        "$value": 4,
+        "$description": "corner radius"
+      },
+      "200": {
+        "$type": "dimension",
+        "$value": 6,
+        "$description": "corner radius"
+      },
+      "250": {
+        "$type": "dimension",
+        "$value": 8,
+        "$description": "corner radius"
+      },
+      "300": {
+        "$type": "dimension",
+        "$value": 12,
+        "$description": "corner radius"
+      },
+      "350": {
+        "$type": "dimension",
+        "$value": 16,
+        "$description": "corner radius"
+      },
+      "400": {
+        "$type": "dimension",
+        "$value": 20,
+        "$description": "corner radius"
+      },
+      "450": {
+        "$type": "dimension",
+        "$value": 24,
+        "$description": "corner radius"
+      },
+      "500": {
+        "$type": "dimension",
+        "$value": 28,
+        "$description": "corner radius"
+      },
+      "550": {
+        "$type": "dimension",
+        "$value": 40,
+        "$description": "corner radius"
+      },
+      "Round": {
+        "$type": "dimension",
+        "$value": 9999,
+        "$description": "corner radius"
+      }
+    },
+    "Border": {
+      "100": {
+        "$type": "dimension",
+        "$value": 1,
+        "$description": "border width"
+      },
+      "150": {
+        "$type": "dimension",
+        "$value": 1.5,
+        "$description": "border width"
+      },
+      "200": {
+        "$type": "dimension",
+        "$value": 2,
+        "$description": "border width"
+      }
+    },
+    "Size": {
+      "None": {
+        "$type": "dimension",
+        "$value": 0,
+        "$description": "control width & height"
+      },
+      "100": {
+        "$type": "dimension",
+        "$value": 4,
+        "$description": "control width & height"
+      },
+      "150": {
+        "$type": "dimension",
+        "$value": 8,
+        "$description": "control width & height"
+      },
+      "200": {
+        "$type": "dimension",
+        "$value": 12,
+        "$description": "control width & height"
+      },
+      "250": {
+        "$type": "dimension",
+        "$value": 16,
+        "$description": "control width & height"
+      },
+      "300": {
+        "$type": "dimension",
+        "$value": 20,
+        "$description": "control width & height"
+      },
+      "350": {
+        "$type": "dimension",
+        "$value": 24,
+        "$description": "control width & height"
+      },
+      "400": {
+        "$type": "dimension",
+        "$value": 28,
+        "$description": "control width & height"
+      },
+      "450": {
+        "$type": "dimension",
+        "$value": 32,
+        "$description": "control width & height"
+      },
+      "500": {
+        "$type": "dimension",
+        "$value": 36,
+        "$description": "control width & height"
+      },
+      "550": {
+        "$type": "dimension",
+        "$value": 40,
+        "$description": "control width & height"
+      },
+      "600": {
+        "$type": "dimension",
+        "$value": 44,
+        "$description": "control width & height"
+      },
+      "650": {
+        "$type": "dimension",
+        "$value": 48,
+        "$description": "control width & height"
+      }
+    }
+  }
+}
