@@ -14,7 +14,7 @@ from switchboard.pr_review.rereview import (
     full_reason,
     knowledge_key,
 )
-from tests.pr_review.fakes import PriorDelta
+from switchboard.pr_review.workspace import PriorDelta
 
 # -- when a review must be full ---------------------------------------------------
 
