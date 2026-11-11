@@ -26,7 +26,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg);
-  padding: 8px;
+  padding: var(--s2);
   border-radius: var(--r-sm);
   max-width: 100%;
 }
@@ -75,7 +75,7 @@
 }
 
 .markdown li.md-task > input {
-  margin: 0 var(--s2) 0 calc(-1 * var(--s4));
+  --plan-pull: calc(-1 * var(--s4)); margin: 0 var(--s2) 0 var(--plan-pull);
   vertical-align: middle;
 }
 
@@ -88,7 +88,7 @@
 /* end workspace Task 4 */
 
 .timeline {
-  margin: 12px 0;
+  margin: var(--s3) 0;
 }
 
 .timeline .waiting {
@@ -97,13 +97,13 @@
 
 .rail {
   border-left: 2px solid var(--border);
-  margin-left: 6px;
-  padding-left: 12px;
+  margin-left: var(--s2);
+  padding-left: var(--s3);
 }
 
 .rail > .phase {
   position: relative;
-  padding: 4px 0 10px;
+  padding: var(--s1) 0 var(--s2);
 }
 
 .rail > .phase::before {
@@ -113,7 +113,7 @@
   top: 10px;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
   background: var(--surface-1);
   border: 2px solid var(--border);
 }
@@ -136,18 +136,18 @@
 }
 
 .rail h4 {
-  margin: 0 0 2px;
+  margin: 0 0 var(--s1);
   font-size: var(--fs-md);
 }
 
 .rail p {
-  margin: 2px 0;
+  margin: var(--s1) 0;
 }
 
 .rail ul,
 .question .paths,
 .repo-delivery .commands {
-  padding-left: 1.2em;
+  padding-left: var(--s5);
   list-style: disc;
 }
 
@@ -157,7 +157,7 @@
 
 .packets > li {
   border-top: 1px solid var(--border);
-  padding: 6px 0;
+  padding: var(--s2) 0;
 }
 
 .packets dt {
@@ -166,7 +166,7 @@
 }
 
 .packets dd {
-  margin: 0 0 4px;
+  margin: 0 0 var(--s1);
 }
 
 .ok {
@@ -187,12 +187,12 @@ button.warn {
 .markdown h4,
 .markdown h5,
 .markdown h6 {
-  margin: 12px 0 4px;
+  margin: var(--s3) 0 var(--s1);
 }
 
 .markdown ul,
 .markdown ol {
-  padding-left: 1.4em;
+  padding-left: var(--s5);
 }
 
 .markdown ul {
@@ -207,17 +207,17 @@ button.warn {
   border: 1px solid var(--attention);
   color: var(--attention);
   border-radius: var(--r-sm);
-  padding: 8px;
-  margin: 8px 0;
+  padding: var(--s2);
+  margin: var(--s2) 0;
 }
 
 .banner p {
-  margin: 0 0 6px;
+  margin: 0 0 var(--s2);
 }
 
 /* Room under the plan for the bar, so its last lines stay reachable. */
 .plan-page.with-bar {
-  padding-bottom: 72px;
+  --bar-room: calc(var(--tap) + var(--s5) + var(--s1)); padding-bottom: var(--bar-room);
 }
 
 .sticky-bar {
@@ -228,9 +228,9 @@ button.warn {
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 12px;
-  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  --bar-pad-b: max(var(--s2), var(--safe-b)); padding-bottom: var(--bar-pad-b);
   background: var(--surface-1);
   border-top: 1px solid var(--border);
 }
@@ -241,7 +241,7 @@ button.warn {
 }
 
 .sheet {
-  margin-top: 12px;
+  margin-top: var(--s3);
 }
 
 /* The editor takes the whole screen on a phone. */
@@ -252,8 +252,8 @@ button.warn {
   display: flex;
   flex-direction: column;
   border-radius: 0;
-  padding: 8px;
-  padding-top: max(8px, env(safe-area-inset-top));
+  padding: var(--s2);
+  --bar-pad-t: max(var(--s2), var(--safe-t)); padding-top: var(--bar-pad-t);
 }
 
 .editor textarea.mono {
@@ -264,11 +264,11 @@ button.warn {
 }
 
 .repo-delivery {
-  margin: 8px 0;
+  margin: var(--s2) 0;
 }
 
 .repo-delivery h3 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--s1);
   font-size: var(--fs-md);
 }
 /* end M4 Task 19 */

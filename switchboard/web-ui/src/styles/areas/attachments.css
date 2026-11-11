@@ -7,7 +7,7 @@
 .composer-attach {
   flex: none; align-self: flex-end; width: var(--tap); height: var(--tap); padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  margin-left: -8px; border: 0; border-radius: var(--r-pill);
+  --chip-pull: calc(-1 * var(--s2)); margin-left: var(--chip-pull); border: 0; border-radius: var(--r-pill);
   background: transparent; color: var(--text-2);
 }
 .composer-attach:hover { color: var(--text); background: var(--surface-3); }

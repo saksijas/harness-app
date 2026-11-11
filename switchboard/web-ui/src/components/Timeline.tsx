@@ -1,7 +1,8 @@
 // repolish Task 10
-import { useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ApiEvent } from "../api/types";
 import { failedToolIds, groupSteps, stepFailed } from "../lib/steps";
+import { callText, duration, toolSpans, toolTarget, type Span } from "../lib/toolCalls"; // 083 T6
 import { NamedIcon, type IconName } from "./icons";
 
 const KEY = "sb.rawLog";
@@ -29,7 +30,47 @@ function text(e: ApiEvent): string {
   return s.text;
 }
 
-function Single({ e, live, failed }: { e: ApiEvent; live: boolean; failed?: boolean }) {
+// 083 T6: a tool call is one mono row (what it did, its target, duration and
+// status) that opens on tap to show the whole target. Status is a word and an
+// icon, never colour alone.
+function ToolRow({ e, live, failed, span }: { e: ApiEvent; live: boolean; failed: boolean; span?: Span }) {
+  const [open, setOpen] = useState(false);
+  const full = callText(e);
+  const named = toolTarget(e);
+  // a target the words already name ("Edited lock.py") is not said twice
+  const target = named && text(e).includes(named) ? "" : full;
+  const running = live && !failed; // the newest line of a working run
+  const status = failed ? "failed" : running ? "running" : "done";
+  const icon: IconName = failed ? "alert" : running ? "spinner" : "check";
+  const time = span?.ms != null ? duration(span.ms) : null;
+  return (
+    <li className={`tl tl-tool tl-call${live ? " tl-live" : ""}${failed ? " tl-failed-step tone-danger" : ""}`} data-status={status}>
+      <button type="button" className="tl-call-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <NamedIcon name={e.step!.icon as IconName} />
+        <span className="tl-call-text">{text(e)}</span>
+        <span className="tl-call-target">{target /* empty keeps the duration and status at the end */}</span>
+        {time && <span className="tl-call-dur num">{time}</span>}
+        <span className={`tl-call-status status-word-${status}`}>
+          <NamedIcon name={icon} size={12} />
+          {status}
+        </span>
+      </button>
+      {open && (
+        <div className="tl-call-body">
+          {full && <code className="tl-call-full">{full}</code>}
+          <p className="muted small">
+            Started {e.at.slice(11, 19)}
+            {time ? ` · took ${time}` : ""}
+            {failed ? " · the error is in the raw log" : ""}
+          </p>
+        </div>
+      )}
+    </li>
+  );
+}
+// end 083 T6
+
+function Single({ e, live, failed, span }: { e: ApiEvent; live: boolean; failed?: boolean; span?: Span }) {
   if (!e.step) {
     return (
       // repolish final fix (B-M3): plain words; the kind stays in the raw log
@@ -41,6 +82,7 @@ function Single({ e, live, failed }: { e: ApiEvent; live: boolean; failed?: bool
     );
   }
   const k = e.step.kind;
+  if (k === "tool" && e.kind === "run.tool") return <ToolRow e={e} live={live} failed={!!failed} span={span} />; // 083 T6
   return (
     <li className={`tl tl-${k}${live ? " tl-live" : ""}${failed ? " tl-failed-step tone-danger" : ""}`}>
       <NamedIcon name={(live ? "spinner" : e.step.icon) as IconName} />
@@ -66,8 +108,13 @@ export function Timeline({
   // end repolish Task 11
   const [raw, setRaw] = useState(() => readRaw() || !!rawDefault);
   const [open, setOpen] = useState<Set<number>>(new Set());
-  const { entries, hidden } = groupSteps(events, { live });
+  // 083 T6: only consecutive reads fold into one row; every other tool call is its own row
+  const { entries, hidden } = groupSteps(events, { live, groups: ["read"] });
   const failedIds = failedToolIds(events);
+  const spans = toolSpans(events);
+  const end = useRef<HTMLDivElement>(null);
+  const unseen = useFollow(end, events.at(-1)?.id, raw);
+  // end 083 T6
   const toggleRaw = () => {
     setRaw(!raw);
     writeRaw(!raw);
@@ -91,7 +138,7 @@ export function Timeline({
         <ol className="tl-list" aria-label={label} /* repolish Task 11 */>
           {entries.map((en, i) => {
             const isLast = i === entries.length - 1;
-            if (en.type === "single") return <Single key={en.event.id} e={en.event} live={live && isLast} failed={stepFailed(en.event, failedIds)} />;
+            if (en.type === "single") return <Single key={en.event.id} e={en.event} live={live && isLast} failed={stepFailed(en.event, failedIds)} span={spans.get(en.event.id)} />;
             const key = en.events[0]!.id;
             const expanded = open.has(key);
             return (
@@ -120,7 +167,7 @@ export function Timeline({
                 {expanded && (
                   <ol>
                     {en.events.map((e) => (
-                      <Single key={e.id} e={e} live={false} failed={stepFailed(e, failedIds)} />
+                      <Single key={e.id} e={e} live={false} failed={stepFailed(e, failedIds)} span={spans.get(e.id)} />
                     ))}
                   </ol>
                 )}
@@ -134,7 +181,50 @@ export function Timeline({
           {hidden} routine {hidden === 1 ? "event" : "events"} hidden
         </p>
       )}
+      {/* 083 T6: the end of the list; new lines follow it only while it is in view */}
+      <div ref={end} className="tl-end" aria-hidden="true" />
+      {unseen.show && (
+        <button type="button" className="tl-jump" onClick={unseen.jump}>
+          <NamedIcon name="chevron" size={14} /> Jump to latest
+        </button>
+      )}
     </div>
   );
 }
+
+// 083 T6: follow new lines only when the end of the list is on screen; when the
+// reader has scrolled away, say so with a "Jump to latest" pill instead. One
+// IntersectionObserver (no scroll listener, no layout reads per line).
+function useFollow(end: RefObject<HTMLDivElement | null>, lastId: number | undefined, raw: boolean) {
+  const atEnd = useRef(true);
+  const seen = useRef(lastId);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const el = end.current;
+    if (!el || typeof IntersectionObserver !== "function") return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        atEnd.current = !!entry?.isIntersecting;
+        if (atEnd.current) setShow(false);
+      },
+      { rootMargin: "0px 0px 64px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [end, raw]);
+  useLayoutEffect(() => {
+    if (lastId === seen.current) return;
+    const first = seen.current === undefined;
+    seen.current = lastId;
+    if (first) return; // the first page never scrolls the reader
+    if (atEnd.current) end.current?.scrollIntoView?.({ block: "end" });
+    else setShow(true);
+  }, [end, lastId]);
+  const jump = () => {
+    end.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
+    setShow(false);
+  };
+  return { show, jump };
+}
+// end 083 T6
 // end repolish Task 10

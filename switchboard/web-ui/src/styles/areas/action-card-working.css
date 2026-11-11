@@ -7,7 +7,7 @@
 }
 .working-dots { display: inline-flex; gap: var(--s1); }
 .working-dots i {
-  width: 6px; height: 6px; border-radius: 50%; background: var(--text-3);
+  width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--text-3);
   animation: working-bounce 1.2s ease-in-out infinite;
 }
 .working-dots i:nth-child(2) { animation-delay: 0.15s; }

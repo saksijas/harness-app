@@ -32,13 +32,13 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px 12px 8px;
+  padding: var(--s2) var(--s3) var(--s2);
   scroll-padding-top: 48px;
 }
 
 .chat-scroll > button {
   display: flex;
-  margin: 8px auto;
+  margin: var(--s2) auto;
   min-height: 44px;
 }
 
@@ -51,7 +51,7 @@
 }
 
 .messages li {
-  margin: 2px 0;
+  margin: var(--s1) 0;
   min-width: 0;
 }
 
@@ -61,9 +61,9 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 12px 0 4px;
-  padding: 6px 0;
+  gap: var(--s3);
+  margin: var(--s3) 0 var(--s1);
+  padding: var(--s2) 0;
   background: var(--surface-1);
 }
 
@@ -76,7 +76,7 @@
 
 .messages li.day button {
   min-height: 28px;
-  padding: 0 4px;
+  padding: 0 var(--s1);
   border: 0;
   background: transparent;
   font-size: var(--fs-xs);
@@ -92,8 +92,8 @@
 .messages li.unread-divider {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 12px 0;
+  gap: var(--s2);
+  margin: var(--s3) 0;
   color: var(--success);
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -107,13 +107,13 @@
 }
 
 .messages li.msg {
-  padding: 8px 12px;
+  padding: var(--s2) var(--s3);
   border-radius: var(--r-md);
   border: 1px solid transparent;
 }
 
 .messages li.msg.first {
-  margin-top: 12px;
+  margin-top: var(--s3);
 }
 
 /* CLI Chat Task 4: the mine bubble, the time under it, the avatar and the
@@ -152,7 +152,7 @@
 button.ghost {
   min-height: 28px;
   min-width: 28px;
-  padding: 4px;
+  padding: var(--s1);
   justify-content: center;
   border-color: transparent;
   background: transparent;
@@ -199,7 +199,7 @@ button.ghost:hover {
 }
 
 .msg-text .markdown p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--s2);
 }
 
 .msg-text .markdown a {
@@ -208,7 +208,7 @@ button.ghost:hover {
 }
 
 .msg-text .markdown :not(pre) > code {
-  padding: 1px 6px;
+  padding: 0 var(--s2);
   border-radius: var(--r-sm);
   background: var(--surface-2);
   color: var(--accent);
@@ -218,19 +218,17 @@ button.ghost:hover {
 
 .msg-text.folded {
   max-height: calc(14 * 1.45em);
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(black 75%, transparent);
-  mask-image: linear-gradient(black 75%, transparent);
+  overflow: hidden; /* 083 T6: flat, no fade mask; the "Show more" button below says it is folded */
 }
 
 .msg-fold {
   min-height: 44px;
-  margin-top: 4px;
+  margin-top: var(--s1);
   font-size: var(--fs-sm);
 }
 
 .msg-state {
-  margin: 4px 0 0;
+  margin: var(--s1) 0 0;
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
@@ -240,7 +238,7 @@ button.ghost:hover {
 }
 
 .msg-state .actions {
-  margin: 4px 0 0;
+  margin: var(--s1) 0 0;
 }
 
 .msg-state button {
@@ -255,7 +253,7 @@ mark {
 
 .jump-wrap {
   position: absolute;
-  inset: auto 0 12px;
+  inset: auto 0 var(--s3);
   z-index: 2;
   display: flex;
   justify-content: center;
@@ -270,10 +268,10 @@ mark {
   min-height: 36px;
   padding: 0;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
   border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
   background: var(--surface-2);
-  box-shadow: 0 2px 10px var(--scrim);
+  box-shadow: var(--shadow-overlay); /* 083 T6: floats over the thread */
   pointer-events: auto;
 }
 
@@ -282,7 +280,7 @@ mark {
   top: -6px;
   right: -6px;
   min-width: 20px;
-  padding: 0 5px;
+  padding: 0 var(--s1);
   border-radius: var(--r-pill);
   background: var(--accent-bubble);
   color: var(--text);
@@ -292,7 +290,7 @@ mark {
 }
 
 .chat-search {
-  padding: 8px 12px;
+  padding: var(--s2) var(--s3);
   border-bottom: 1px solid var(--border);
 }
 
@@ -303,7 +301,7 @@ mark {
 .chat-search ul {
   max-height: 14em;
   overflow-y: auto;
-  margin-top: 6px;
+  margin-top: var(--s2);
 }
 
 .chat-search li button {
@@ -323,22 +321,23 @@ mark {
 }
 
 .chat-status p {
-  margin: 4px 0;
+  margin: var(--s1) 0;
 }
 
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  padding: 6px 6px 6px 18px;
+  gap: var(--s2);
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
   border: 1px solid var(--control-border);
   border-radius: var(--r-md);
   background: var(--surface-2);
 }
 
 .composer:focus-within {
-  border-color: color-mix(in srgb, var(--text) 24%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+  border-color: var(--control-border);
+  outline: 2px solid var(--accent); /* 083 T6: the focus ring, not an in-flow shadow */
+  outline-offset: 2px;
 }
 
 .composer textarea {
@@ -346,7 +345,7 @@ mark {
   resize: none;
   border: 0;
   background: transparent;
-  padding: 10px 0;
+  padding: var(--s2) 0;
   font-size: var(--fs-md);
   line-height: 1.45;
   max-height: calc(6 * 1.45em + 20px);
@@ -371,7 +370,7 @@ mark {
   padding: 0;
   justify-content: center;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -396,7 +395,7 @@ mark {
 
 /* Approval cards in the thread: outlined cards with 48 px buttons. */
 .messages li.approval-item {
-  margin: 8px 0;
+  margin: var(--s2) 0;
 }
 
 .approval-item .card {
@@ -406,15 +405,15 @@ mark {
 .approval-item .approval {
   border: 1px solid var(--attention-edge);
   border-radius: var(--r-md);
-  padding: 14px 16px;
+  padding: var(--s3) var(--s4);
   background: var(--surface-1);
 }
 
 .approval-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: var(--s3);
+  margin-bottom: var(--s2);
 }
 
 .shield-circle {
@@ -424,7 +423,7 @@ mark {
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
   background: var(--attention-surface);
   color: var(--attention);
 }
@@ -437,7 +436,7 @@ mark {
 }
 
 .approval-sub {
-  margin: 2px 0 0;
+  margin: var(--s1) 0 0;
   font-size: var(--fs-xs);
   color: var(--text-2);
   overflow-wrap: anywhere;
@@ -445,7 +444,7 @@ mark {
 
 .pill {
   flex: none;
-  padding: 2px 10px;
+  padding: var(--s1) var(--s2);
   border-radius: var(--r-pill);
   font-size: var(--fs-xs);
   line-height: 1.5;
@@ -458,23 +457,23 @@ mark {
 }
 
 .approval-heading {
-  margin: 0 0 10px;
+  margin: 0 0 var(--s2);
 }
 
 /* final review I3: a group member's file, in full (never cut) */
 .approval-target {
-  margin: 4px 0;
+  margin: var(--s1) 0;
   font-family: var(--mono);
   overflow-wrap: anywhere;
 }
 
 .approval .input {
-  margin: 0 0 10px;
+  margin: 0 0 var(--s2);
 }
 
 /* The path chip: filename first, the parent path cut in the middle. */
 .path-chip {
-  margin-bottom: 10px;
+  margin-bottom: var(--s2);
   border: 0.5px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--surface-2);
@@ -485,8 +484,8 @@ mark {
 .path-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 10px;
+  gap: var(--s2);
+  padding: var(--s1) var(--s1) var(--s1) var(--s2);
 }
 
 .path-file {
@@ -499,7 +498,7 @@ mark {
   flex: 1;
   min-width: 0;
   display: flex;
-  gap: 10px;
+  gap: var(--s2);
   overflow: hidden;
   white-space: nowrap;
 }
@@ -530,8 +529,8 @@ mark {
 .path-full {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 6px 4px 6px 10px;
+  gap: var(--s2);
+  padding: var(--s2) var(--s1) var(--s2) var(--s2);
   border-top: 0.5px solid var(--border);
 }
 
@@ -543,7 +542,7 @@ mark {
 }
 
 .keycap {
-  margin-left: 2px;
+  margin-left: var(--s1);
   font-family: inherit;
   font-size: var(--fs-xs);
   opacity: 0.7;
@@ -570,13 +569,13 @@ mark {
 .tile.round {
   width: 40px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
 }
 
 /* Status chips: tinted, on the right of a card. */
 .chip {
   flex: none;
-  padding: 2px 12px;
+  padding: var(--s1) var(--s3);
   border-radius: var(--r-pill);
   font-size: var(--fs-sm);
 }
@@ -599,8 +598,8 @@ mark {
 .approval.collapsed {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-1);
@@ -647,7 +646,7 @@ mark {
 }
 
 .approval-item.notice {
-  padding: 8px 12px;
+  padding: var(--s2) var(--s3);
   border-radius: var(--r-md);
   background: var(--attention-surface);
 }

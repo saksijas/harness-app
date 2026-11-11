@@ -36,13 +36,13 @@
 .dock-row .dock-steps button { min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-lg); }
 .dock-row > div { flex: 1 1 24rem; min-width: 0; } /* Pair Task 26 fix 2: wraps to its own line before it cuts the command */
 /* the thread: tighter rhythm, the same text size */
-.chat-scroll { padding-top: 4px; padding-bottom: 4px; }
-.chat .messages li { margin: 1px 0; }
-.chat .messages li.msg { padding-block: 3px; }
-.chat .messages li.msg.first { margin-top: 6px; }
+.chat-scroll { padding-top: var(--s1); padding-bottom: var(--s1); }
+.chat .messages li { margin: 0 0; }
+.chat .messages li.msg { padding-block: var(--s1); }
+.chat .messages li.msg.first { margin-top: var(--s2); }
 /* CLI Chat Task 4: the bubble, avatar and name-row sizes went with look B */
-.chat .messages li.day { margin: 6px 0 2px; }
-.chat .messages li.approval-item { margin: 3px 0; }
+.chat .messages li.day { margin: var(--s2) 0 var(--s1); }
+.chat .messages li.approval-item { margin: var(--s1) 0; }
 /* end Pair Task 26 */
 
 /* Pair Task 26 fix round 1 */
@@ -86,13 +86,13 @@
 .mockup-name { font-size: var(--fs-xs); color: var(--text-2); overflow-wrap: anywhere; }
 .mockup-problem { margin: var(--s1) 0; overflow-wrap: anywhere; }
 .option-row { display: grid; }
-.option-row > .mockups { margin: 0 0 var(--s2) calc(var(--s4) + var(--s2)); }
+.option-row > .mockups { --mockups-indent: calc(var(--s4) + var(--s2)); margin: 0 0 var(--s2) var(--mockups-indent); }
 .mockup-dialog {
   position: fixed; z-index: calc(var(--z-sheet) + 1); top: 50%; left: 50%; transform: translate(-50%, -50%);
   width: min(1200px, calc(100vw - var(--s4))); max-height: calc(100dvh - var(--s5)); overflow: auto;
   padding: var(--s3); display: grid; gap: var(--s3);
   background: var(--surface-1); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-md);
-  box-shadow: 0 2px 10px var(--scrim);
+  box-shadow: var(--shadow-overlay); /* 083 T6: a dialog floats */
 }
 .mockup-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .mockup-dialog-head h2 { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
@@ -147,7 +147,7 @@ main { overflow-wrap: anywhere; }
 .composer { margin: 0; border-radius: 0; border-inline: 0; background: transparent;
   padding-left: var(--gutter); }
 .chat-footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3);
-  padding: var(--s1) var(--gutter); padding-bottom: max(var(--s2), var(--safe-b));
+  padding: var(--s1) var(--gutter); --chat-footer-padding-bottom: max(var(--s2), var(--safe-b)); padding-bottom: var(--chat-footer-padding-bottom);
   font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
 /* phones: the tab bar under the footer already pads the inset */
 .shell-phone .chat-footer { padding-bottom: var(--s1); }
@@ -190,9 +190,9 @@ main { overflow-wrap: anywhere; }
 .chat .messages li.mine.failed .msg-text { border: 0; border-left: 2px solid var(--danger);
   background: var(--danger-surface); color: var(--text); }
 .chat .msg-text { font-size: var(--fs-chat); line-height: 1.45; }
-.chat .msg-text .markdown :is(h3, h4, h5, h6) { font-size: var(--fs-chat); margin: var(--s2) 0 2px; }
-.chat .msg-text .markdown :is(ul, ol) { padding-left: 18px; margin: 0 0 var(--s1); }
-.chat .msg-text .markdown li + li { margin-top: 2px; }
+.chat .msg-text .markdown :is(h3, h4, h5, h6) { font-size: var(--fs-chat); margin: var(--s2) 0 var(--s1); }
+.chat .msg-text .markdown :is(ul, ol) { padding-left: var(--s4); margin: 0 0 var(--s1); }
+.chat .msg-text .markdown li + li { margin-top: var(--s1); }
 .chat .msg-text .markdown pre { font-size: var(--fs-mono); }
 .chat .msg-dim { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
 .chat .messages li.day button { font-family: var(--mono); }
@@ -203,7 +203,7 @@ main { overflow-wrap: anywhere; }
    1024px, so no phone override); the dock keeps its frame. And the prompt's ❯. */
 .chat .messages li.notice-row,
 .chat .messages li.approval-item,
-.chat .messages li.working-row { justify-content: flex-start; padding-left: calc(var(--time-col) + var(--glyph-col)); }
+.chat .messages li.working-row { justify-content: flex-start; --working-indent: calc(var(--time-col) + var(--glyph-col)); padding-left: var(--working-indent); }
 .chat .messages li.notice-row,
 .chat .messages li.approval-item { margin: var(--line-gap) 0 0; }
 .chat .notice-line { margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono);
@@ -226,7 +226,7 @@ main { overflow-wrap: anywhere; }
 @media (pointer: coarse) {
   .chat .working-head { min-height: var(--tap); }
 }
-.composer-prompt { flex: none; align-self: flex-start; padding-block: 10px; font-family: var(--mono);
+.composer-prompt { flex: none; align-self: flex-start; padding-block: var(--s2); font-family: var(--mono);
   font-size: var(--fs-md); line-height: 1.45; color: var(--accent); }
 /* end CLI Chat Task 5 */
 

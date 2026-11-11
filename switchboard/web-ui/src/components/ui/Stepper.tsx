@@ -16,7 +16,7 @@ export function Stepper({ steps, label = "Progress" }: { steps: Step[]; label?: 
   return (
     <ol className="ui-steps" aria-label={label}>
       {steps.map((s) => (
-        <li key={s.key} className="ui-step" data-state={s.state} aria-current={s.state === "current" ? "step" : undefined}>
+        <li key={s.key} className="ui-step" data-stage={s.key /* 083 T6 */} data-state={s.state} aria-current={s.state === "current" ? "step" : undefined}>
           <span className="ui-step-mark" aria-hidden="true">
             {s.state === "done" && <NamedIcon name="check" size={14} />}
             {s.state === "blocked" && <NamedIcon name="hand" size={14} />}
