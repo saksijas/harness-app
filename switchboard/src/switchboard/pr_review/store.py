@@ -113,6 +113,22 @@ class Effect:
     updated_at: str | None = None
 
 
+class LeaseLost(Exception):
+    """077 F7: the caller no longer holds the request's lease (it expired
+    and another worker took it, or the row is finished): nothing written."""
+
+
+def _hold_lease(connection: Any, request_id: str, owner: str | None) -> None:
+    if owner is None:
+        return
+    row = connection.execute(
+        "SELECT state, lease_owner FROM pr_review_requests WHERE request_id = ?",
+        (request_id,),
+    ).fetchone()
+    if row is None or row[0] != "reviewing" or row[1] != owner:
+        raise LeaseLost(f"{request_id} is not held by {owner}")
+
+
 class PrReviewStore:
     def __init__(self, core: Core, *, clock: Clock = utc_now) -> None:
         self.core = core
@@ -442,11 +458,20 @@ class PrReviewStore:
         ).fetchone()
         return None if row is None else dict(row)
 
-    def release(self, request_id: str, *, state: str, detail: str | None) -> None:
-        """Back to ``received`` (a retryable failure) or a terminal state."""
+    def release(
+        self,
+        request_id: str,
+        *,
+        state: str,
+        detail: str | None,
+        owner: str | None = None,
+    ) -> None:
+        """Back to ``received`` (a retryable failure) or a terminal state.
+        With ``owner``, only while it holds the lease (else LeaseLost)."""
 
         assert state == "received" or state in TERMINAL_STATES
         with self.core.tx() as connection:
+            _hold_lease(connection, request_id, owner)
             connection.execute(
                 "UPDATE pr_review_requests SET state = ?, lease_owner = NULL, "
                 "lease_expires_at = NULL, detail = ?, updated_at = ? WHERE request_id "
@@ -506,13 +531,17 @@ class PrReviewStore:
         detail: str | None,
         run: dict[str, Any] | None,
         effects: Sequence[tuple[str, dict[str, Any]]],
+        owner: str | None = None,
     ) -> str | None:
         """One transaction: the run row (if any), the request's terminal
-        state, and every effect it produced. Returns the run id."""
+        state, and every effect it produced. Returns the run id. With
+        ``owner`` (a worker's), only while it holds the lease: else
+        LeaseLost and nothing is written."""
 
         now = _stamp(self.clock)
         run_id = run.get("run_id") if run else None
         with self.core.tx() as connection:
+            _hold_lease(connection, request_id, owner)
             if run is not None:
                 columns = sorted(run)
                 connection.execute(
@@ -639,13 +668,21 @@ class PrReviewStore:
         ).fetchone()
         return None if row is None else str(row[0])
 
-    def repost(self, effect_id: str, request: ReviewRequest, *, detail: str) -> None:
+    def repost(
+        self,
+        effect_id: str,
+        request: ReviewRequest,
+        *,
+        detail: str,
+        owner: str | None = None,
+    ) -> None:
         """Hand a failed GitHub post to ``request``: the effect is pending
         again, owned by ``request`` and answering in its Slack thread, and
         ``request`` is ``posted`` (it fails again if the post does)."""
 
         now = _stamp(self.clock)
         with self.core.tx() as connection:
+            _hold_lease(connection, request.request_id, owner)
             row = connection.execute(
                 "SELECT request_json FROM pr_review_effects WHERE effect_id = ?",
                 (effect_id,),

@@ -171,3 +171,29 @@ def test_claim_never_folds_across_dry_run(core) -> None:
         again = store.claim_next("w", lease=timedelta(minutes=5))
         assert again is not None and again.request_id == b
         store.release(b, state="failed", detail="done")
+
+
+def test_finish_refuses_a_caller_without_the_lease(
+    store: PrReviewStore, core: Core
+) -> None:
+    """077 F7: only the lease holder records the outcome."""
+    from switchboard.pr_review.store import LeaseLost
+
+    request_id, _ = slack(store)
+    store.claim_next("w1", lease=timedelta(minutes=5))
+    with pytest.raises(LeaseLost):
+        store.finish(
+            request_id, request_state="posted", detail=None,
+            run=run_row(request_id), effects=[("slack_reply", {"n": 1})],
+            owner="w2",
+        )  # fmt: skip
+    with pytest.raises(LeaseLost):
+        store.release(request_id, state="received", detail="x", owner="w2")
+    assert store.request(request_id).state == "reviewing"  # type: ignore[union-attr]
+    assert core.conn.execute("SELECT COUNT(*) FROM pr_review_runs").fetchone()[0] == 0
+    assert store.pending_effects() == []
+    store.finish(
+        request_id, request_state="posted", detail=None, run=run_row(request_id),
+        effects=[], owner="w1",
+    )  # fmt: skip
+    assert store.request(request_id).state == "posted"  # type: ignore[union-attr]

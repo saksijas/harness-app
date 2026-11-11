@@ -48,7 +48,7 @@ from switchboard.pr_review.logins import CoreFleet, LoopFleet, session_factory
 from switchboard.pr_review.review import ReviewOutcome, run_review
 from switchboard.pr_review.sessions import Session
 from switchboard.pr_review.shadow import add_shadow_parser
-from switchboard.pr_review.store import PrReviewStore, ReviewRequest, new_id
+from switchboard.pr_review.store import LeaseLost, PrReviewStore, ReviewRequest, new_id
 from switchboard.pr_review.worker import (
     Poster,
     ProfileUnknown,
@@ -593,18 +593,22 @@ def _run(
             finished = store.clock().isoformat(timespec="seconds")
             # Every Core write runs on the loop thread, where the lease
             # ticker also writes: one thread per connection.
-            state = loop.call(
-                functools.partial(
-                    record_outcome,
-                    store,
-                    cfg,
-                    request,
-                    outcome,
-                    started=started,
-                    finished=finished,
-                    dry_run=args.dry_run,
+            try:
+                state = loop.call(
+                    functools.partial(
+                        record_outcome,
+                        store,
+                        cfg,
+                        request,
+                        outcome,
+                        started=started,
+                        finished=finished,
+                        dry_run=args.dry_run,
+                        owner=owner,
+                    )
                 )
-            )
+            except LeaseLost:
+                break  # the lease expired and was taken: its outcome stands
             if state != "received":
                 break
             claimed = loop.call(lambda: _claim_now(store, request_id, owner, lease))

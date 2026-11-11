@@ -272,9 +272,11 @@ def record_outcome(
     started: str,
     finished: str,
     dry_run: bool = False,
+    owner: str | None = None,
 ) -> str:
     """Record what one review produced (Harness ``process_request`` after
-    ``run_review``). Returns the request's new state."""
+    ``run_review``). Returns the request's new state. ``owner`` (the
+    claiming worker): every write needs its lease (store.LeaseLost)."""
 
     ref = ref_of(request.repo, request.pr_number)
 
@@ -287,6 +289,7 @@ def record_outcome(
             detail=detail,
             run=run,
             effects=effects,
+            owner=owner,
         )
         return state
 
@@ -305,6 +308,7 @@ def record_outcome(
             outcome.repost_effect,
             request,
             detail="posting a finished review of this head again (no new review)",
+            owner=owner,
         )
         return "posted"
     if outcome.outcome == "closed":
@@ -336,7 +340,12 @@ def record_outcome(
             run = run_row(request, outcome, "failed", started, finished)
             if run is not None:
                 return finish("received", outcome.detail, run, [])
-            store.release(request.request_id, state="received", detail=outcome.detail)
+            store.release(
+                request.request_id,
+                state="received",
+                detail=outcome.detail,
+                owner=owner,
+            )
             return "received"
         return finish(
             "failed",
@@ -415,14 +424,19 @@ def record_outcome(
 
 
 def record_internal_error(
-    store: PrReviewStore, cfg: PrReviewConfig, request: ReviewRequest, error: Exception
+    store: PrReviewStore,
+    cfg: PrReviewConfig,
+    request: ReviewRequest,
+    error: Exception,
+    *,
+    owner: str | None = None,
 ) -> None:
     """Never leave a request stuck in ``reviewing``: back to ``received``
     while attempts are left, else ``failed`` with the reason in its thread."""
 
     detail = f"internal error: {type(error).__name__}: {str(error)[:300]}"
     if request.attempts < cfg.limits.max_attempts:
-        store.release(request.request_id, state="received", detail=detail)
+        store.release(request.request_id, state="received", detail=detail, owner=owner)
         return
     store.finish(
         request.request_id,
@@ -430,6 +444,7 @@ def record_internal_error(
         detail=detail,
         run=None,
         effects=slack_effects(request, f"⚠️ Review failed: {detail}", outcome="failed"),
+        owner=owner,
     )
 
 

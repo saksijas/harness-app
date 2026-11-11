@@ -65,7 +65,13 @@ from switchboard.pr_review.logins import CoreFleet, LoopFleet, session_factory
 from switchboard.pr_review.review import ReviewOutcome, run_review
 from switchboard.pr_review.secrets import SecretMissing, resolve_secret
 from switchboard.pr_review.sessions import Session, live_process_groups
-from switchboard.pr_review.store import PrReviewStore, ReviewRequest, new_id, utc_now
+from switchboard.pr_review.store import (
+    LeaseLost,
+    PrReviewStore,
+    ReviewRequest,
+    new_id,
+    utc_now,
+)
 from switchboard.pr_review.worker import (
     Poster,
     ProfileUnknown,
@@ -304,6 +310,10 @@ class PrReviewService:
         failed: list[str] = []
         for row in self.store.list_requests(state="reviewing", limit=1000):
             if row["lease_owner"] == self.owner:
+                continue
+            # A CLI run (`switchboard pr-review run`) is its own process and
+            # may still be reviewing: its lease expiry requeues it (077 F7).
+            if ":cli-" in (row["lease_owner"] or ""):
                 continue
             if int(row["attempts"]) >= max_attempts:
                 self.store.release(
@@ -561,11 +571,18 @@ class PrReviewService:
             await self._process(request)
         except asyncio.CancelledError:
             raise
+        except LeaseLost:
+            # Another worker holds it now (the lease expired): its outcome
+            # is the one recorded, this one is dropped.
+            _LOGGER.warning("pr-review %s: the lease was lost", request.request_id)
         except Exception as error:
             _LOGGER.warning(
                 "pr-review %s failed: %s", request.request_id, type(error).__name__
             )
-            record_internal_error(self.store, self.cfg, request, error)
+            with contextlib.suppress(LeaseLost):
+                record_internal_error(
+                    self.store, self.cfg, request, error, owner=self.owner
+                )
         finally:
             self._active.pop(request.request_id, None)
             self._kick()
@@ -613,6 +630,7 @@ class PrReviewService:
                 effects=slack_effects(
                     request, f"⚠️ Can't review {ref}: {error}", outcome="failed"
                 ),
+                owner=self.owner,
             )
             return
         sessions = self._sessions(profile)
@@ -682,6 +700,7 @@ class PrReviewService:
                 request.request_id,
                 state="received",
                 detail="cut off by a daemon restart; it runs again",
+                owner=self.owner,
             )
             return
         record_outcome(
@@ -691,6 +710,7 @@ class PrReviewService:
             outcome,
             started=started,
             finished=self._stamp(),
+            owner=self.owner,
         )
 
     async def _held(

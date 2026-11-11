@@ -883,3 +883,23 @@ async def test_a_dry_run_request_with_an_unposted_review_posts_nothing(world) ->
     assert store.pending_effects() == []
     await w.service.drain_effects()
     assert w.gh.posts == []
+
+
+# -- 077 F7: a daemon start never takes over a live CLI review ----------------------
+
+
+async def test_a_daemon_start_leaves_a_live_cli_review_alone(world) -> None:
+    w = world()
+    store = w.service.store
+    cli_row = store.insert_claimed(
+        "host:42:cli-abc123", timedelta(minutes=30), source="cli",
+        requester="cli:me", repo=REPO, pr_number=7, dry_run=True,
+    )  # fmt: skip
+    orphan, _ = store.insert_request(
+        source="slack", requester=USER, repo=REPO, pr_number=8,
+        slack_channel=CHANNEL, slack_ts="1.1", state="reviewing",
+    )  # fmt: skip
+    await w.service.start()
+    await w.service.stop()
+    assert store.request(cli_row.request_id).state == "reviewing"
+    assert store.request(orphan).state == "received"
