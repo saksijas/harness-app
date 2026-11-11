@@ -9,7 +9,7 @@ type S = components["schemas"];
 export type PlanGraph = S["PlanGraphOut"];
 export type PlanTask = S["PlanTaskOut"];
 
-const MOVING = new Set(["pending", "building", "built"]);
+const MOVING = new Set(["pending", "building", "reviewing", "built"]); // 076b: reviewing
 
 export const usePlanGraph = (id: string) =>
   useQuery({

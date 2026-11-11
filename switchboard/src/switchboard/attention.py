@@ -138,6 +138,10 @@ UNREAD_KINDS = UNREAD_KINDS | {"pr.merged", "prwatch.closed"}
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"question.deadline_reminder"}
 UNREAD_KINDS = UNREAD_KINDS | {"question.auto_answered"}
 # end 075c
+# 078: the orchestrator replayed the wakes it kept over a usage-limit reset
+# (a quiet Feed line, never a push)
+UNREAD_KINDS = UNREAD_KINDS | {"orchestrator.limit_recovered"}
+# end 078
 # 075 Task 1: no new pr.merged item is an interrupt; kept for the old rows
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})

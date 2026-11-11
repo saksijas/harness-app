@@ -348,7 +348,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | shipped (#202) | M | none |
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | shipped (#213) | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | shipped (#204) | S | none |
-| [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | idea | M–L | 002a (replaces its merge half) |
+| [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | shipped (#215, with 002a reviewer-fix) | M–L | 002a (replaces its merge half) |
 | [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
 | [073](#073--human-qa-hand-off) | Human QA hand-off | shipped (#211) | M | none |
 | [074](#074--reviewer-quorum-and-unavailable-retry) | Reviewer quorum and "unavailable" retry | shipped (#206) | S | 038 |
@@ -831,6 +831,72 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 **Skip:** the Obsidian memory (needs the app and approvals, overlaps our task notes) and its git hooks (our hook guard would flag them).
 
 **Risks:** exact upstream pins (`graphifyy==0.9.93`) and private upstream APIs; it refuses to start on any other version. Measure with the Phase 3 evals before keeping it.
+
+---
+
+## Control-center round 2 (operator picks, 2026-11-11)
+
+**Why.** A second survey of Jo's control-center found four features Switchboard still lacks. The operator picked all four on 2026-11-11. The first round became 068–075. The survey also listed ideas that were not picked: browser notifications, "Ask DEV to check" on a finding, idle-session parking and remote servers.
+
+**Also in flight on 2026-11-11 (Phase 4 leftovers):** 077 (the PR reviewer bot, replacing Harness's), 078 (recovery after a usage-limit reset), 016s-a, 076b, 075c (low-risk questions only, as the operator decided) and 075d.
+
+| ID | Item | Status | Size | Depends on |
+| --- | --- | --- | --- | --- |
+| 079 | Reviewer wiki: sourced fact pages per repo, picked per PR | idea | L | 077, CC7 |
+| 080 | Review post-filter and a second pass | idea | S–M | 077, CC4 |
+| 081 | CI watcher with saved failure logs and CircleCI holds | idea | M | 017, 071 |
+| 082 | Ticket judge (duplicate tickets) and a launch guard | idea | M | M4L, 010 |
+
+### 079 — Reviewer wiki
+
+**Status:** idea. **Size:** L. **Added:** 2026-11-11 (operator). **Source:** control-center `app/src/server/wiki/` (`select.ts`, `maintain.ts`, `feed.ts`, `lint.ts`, `validate.ts`, `weekly.ts`) and `pages/Wiki.tsx`.
+
+**What.**
+- **Pages.** Dated fact pages per repo and product (lenders, flags, past decisions), each with its sources.
+- **Selection.** Up to 5 pages are picked for a PR by its paths, keywords and lenders, and go into the reviewer's and builder's prompts.
+- **Upkeep.** A maintainer turn feeds in redacted findings, jobs, Linear and decision files as reviews settle. Eight code checks gate every wiki commit and roll it back on failure.
+- **Weekly lint.** It finds contradictions, stale facts (by re-running a `verify:` query) and dismissal drift.
+- **Wiki tab.** Edit, regenerate and accept.
+
+**Why.** CC7 holds only rules. The wiki holds facts that come with sources, so reviews and builds get better over time.
+
+**Start with:** the pages, selection per PR, and the commit gate. The lint and the UI come later.
+
+### 080 — Review post-filter and a second pass
+
+**Status:** idea. **Size:** S–M. **Added:** 2026-11-11 (operator). **Source:** control-center `jobs/postfilter.ts`, `jobs/second-pass.ts`, `checked-defects.ts`.
+
+**What.**
+- **Post-filter.**
+  - Drop nits, and drop findings with confidence under 0.5.
+  - A "high" finding with no tool evidence is capped at medium.
+  - A finding with no anchor becomes a draft.
+  - Duplicates are removed.
+- **Second pass, in the same session.** It finishes unchecked checklist items, tries to refute each finding, and names the 3 most likely defects when a code PR has zero findings.
+
+**First step.** Diff these rules against what 077's ported pipeline and CC4 already do. Port only the gaps.
+
+### 081 — CI watcher with saved failure logs and CircleCI holds
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-11 (operator). **Source:** control-center `ci/watcher.ts`, `ci/checks.ts`.
+
+**What.**
+- **Per-check buckets,** with `ci.ignore_checks`.
+- **Saved failure logs.** The failing step's log is saved per check (`ci/<sha7>-<check>.log`) and shown in a CI table on the task.
+- **States** `ci_watching` and `ci_fixing`, with Poll now and Re-watch.
+- **CircleCI holds.** Approval holds are approved through the API (opt-in per repo).
+
+**Why.** Green-CI delivery without the operator reading CI pages.
+
+**Overlap.** It builds on 017's watcher, 028's failure classification and 071's merge lane.
+
+### 082 — Ticket judge and launch guard
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-11 (operator). **Source:** control-center `jobs/triage.ts` (task path), `prompts/jobs/ticket-judge.md`, `jobs/guard.ts`.
+
+**What.**
+- **Ticket judge.** Before a pasted or chat task starts, keyword overlap finds up to 6 Linear tickets from the last 60 days. A tool-less judge answers `{ticket, confidence, reason}`. At confidence 0.7 or more it reuses that ticket, otherwise it creates one. A preview shows the choice before Start.
+- **Launch guard.** Just before a session starts, a re-check confirms that no second live session exists for the same task or PR. This closes the create-then-launch race.
 
 ---
 

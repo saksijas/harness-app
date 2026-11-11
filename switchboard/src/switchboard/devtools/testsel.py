@@ -709,10 +709,20 @@ def _run(argv: list[str], cwd: Path) -> int:
         return 127
 
 
+# 016s-a: one typecheck per repository at a time, off unless
+# SB_TEST_TYPECHECK_PERMIT=1 (a devtool has no settings.yaml).
+def _typecheck(web: Path) -> int:
+    argv = ["pnpm", "exec", "tsc", "--noEmit"]
+    if os.environ.get("SB_TEST_TYPECHECK_PERMIT", "").strip() not in ("1", "true"):
+        return _run(argv, web)
+    with full_permit(web, "typecheck"):
+        return _run(argv, web)
+
+
 def run_web(plan: WebPlan, web: Path) -> int:
     rc = 0
     if plan.checks:
-        rc = _run(["pnpm", "exec", "tsc", "--noEmit"], web) or rc
+        rc = _typecheck(web) or rc
         rc = _run(["pnpm", "exec", "vitest", "run"], web) or rc
     if plan.configs:
         built = _run(["pnpm", "run", "build"], web)
@@ -821,20 +831,22 @@ def _permit_dir(root: Path) -> Path:
 
 
 @contextlib.contextmanager
-def full_permit(root: Path) -> Iterator[None]:
-    """Hold the repository's full-suite permit: an OS lock (`flock`) on
-    PERMIT_FILE, released with the process, so a dead holder leaves nothing
-    stale. A second holder waits, with one line naming the first."""
+def full_permit(root: Path, cls: str = "full") -> Iterator[None]:
+    """Hold the repository's permit of class `cls` (`full`, or 016s-a's
+    `typecheck`): an OS lock (`flock`) on PERMIT_FILE (`typecheck.lock` for
+    the typecheck class), released with the process, so a dead holder leaves
+    nothing stale. A second holder waits, with one line naming the first."""
     import fcntl
 
-    path = _permit_dir(root) / PERMIT_FILE
+    path = _permit_dir(root) / (PERMIT_FILE if cls == "full" else f"{cls}.lock")
     with open(path, "a+") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             f.seek(0)
             holder = f.read().strip() or "an unknown holder"
-            _say(f"full: waiting for the full-suite permit (held by {holder[:300]})")
+            label = "full-suite" if cls == "full" else cls
+            _say(f"{cls}: waiting for the {label} permit (held by {holder[:300]})")
             fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
         f.truncate()

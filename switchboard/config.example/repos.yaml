@@ -189,6 +189,9 @@ repos: []
 #       # latest verdict at the PR head's SHA passed (an approve, or changes
 #       # with only process demands); each PR of a stack needs its own.
 #       # required_before_pr: false
+#       # 076b: true has Core review each plan task's pushed head (013) with
+#       # a composed review agent before it opens that task's PR.
+#       # per_plan_task: false
 #     # Approved deliveries open ready-for-review PRs; true opens drafts.
 #     # A "Publish draft (not approved)" PR is always a draft.
 #     publish:

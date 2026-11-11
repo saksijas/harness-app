@@ -167,6 +167,13 @@ async def on_verdict(
     bound = _bound(core)
     if bound is None:
         return ""
+    # 076b: a plan task's review is Core's, before that task's PR opens (the
+    # task's PR here is another plan task's): plan_run acts on it
+    from switchboard.compose import plan_graph
+
+    if plan_graph.of_reviewer(core, agent.agent_id) is not None:
+        return ""
+    # end 076b
     b, auth = bound
     try:
         pr = _pr(core, b.config, agent.task_id)
