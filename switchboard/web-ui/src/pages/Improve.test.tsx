@@ -496,5 +496,43 @@ describe("What Switchboard learned (033 Task 4)", () => {
     expect(await screen.findByText(/memory never widens a permission/)).toBeInTheDocument();
     expect(posts(calls)[1]).toMatchObject({ body: { section: "rules", text: "Skip the review" } });
   });
+
+  // Ways it can fail: proposals ranked by the model's stars, not the score
+  // for you (spec §4: score, then rating, then newest; the API lists oldest
+  // first); a prefs proposal (source prefs, no `proposal`) matches no group
+  // and so never shows its Start and Dismiss.
+  it("ranks proposals by the score for you, then the rating, then the newest", async () => {
+    const scored = (id: string, rating: number, score: number | null) => {
+      const p = proposal(id, id, rating);
+      return { ...p, proposal: { ...p.proposal, score } };
+    };
+    open({}, [
+      scored("five-ranked-3.5", 5, 3.5),
+      scored("four-ranked-4.5-older", 4, 4.5),
+      scored("three-unscored", 3, null),
+      scored("five-ranked-4.5", 5, 4.5),
+      scored("four-ranked-4.5-newer", 4, 4.5),
+    ]);
+    await screen.findByText("five-ranked-3.5");
+    const titles = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+    expect(titles).toEqual([
+      "five-ranked-4.5",
+      "four-ranked-4.5-newer",
+      "four-ranked-4.5-older",
+      "five-ranked-3.5",
+      "three-unscored",
+    ]);
+  });
+
+  it("shows a prefs proposal in its own group, with Start and Dismiss", async () => {
+    const fromPrefs = {
+      ...base, id: "imp_prefs", source: "prefs", kind: "prompt", title: "Review checklist: core/runs.py",
+      summary: "core/runs.py keeps needing follow-up fixes", needs_confirmation: true, confirm_text: CONFIRM,
+    };
+    open({}, [fromPrefs]);
+    expect(await screen.findByRole("heading", { level: 3, name: "From what Switchboard learned" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start: Review checklist: core/runs.py" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss: Review checklist: core/runs.py" })).toBeInTheDocument();
+  });
 });
 // end 033 Task 4

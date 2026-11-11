@@ -10,8 +10,9 @@
 // grant offer (Core's, `idea.offer`) shows Make this grant instead of Start.
 //
 // 032 Task 4: the Research Scout's rated proposals (`idea.proposal`) have
-// their own group, best rated first, with the stars, effort, risk, why, where
-// it lands, the evidence links (as text) and the draft brief Start carries.
+// their own group, ranked for you first (033), with the stars, effort, risk,
+// why, where it lands, the evidence links (as text) and the draft brief Start
+// carries.
 // "Research Scout" lists the studies and takes a link to study.
 //
 // 033 Task 4: "What Switchboard learned": the preferences memory planner and
@@ -53,9 +54,16 @@ const SOURCES: { id: string; label: string; intro?: string }[] = [
   {
     id: "proposal",
     label: "Research Scout proposals",
-    intro: "Upgrades from studying similar projects, best rated first. Nothing starts until you tap Start.",
+    intro: "Upgrades from studying similar projects, ranked for you first. Nothing starts until you tap Start.",
   },
   // end 032 Task 4
+  // 033 Task 4: rung 3's prompt and checklist proposals
+  {
+    id: "prefs",
+    label: "From what Switchboard learned",
+    intro: "Prompt and review checklist changes from your repeated corrections. Nothing changes until you tap Start.",
+  },
+  // end 033 Task 4
   { id: "miner", label: "From your past work" },
   { id: "scout", label: "From the web" },
   { id: "paste", label: "Pasted by you" },
@@ -76,6 +84,19 @@ const HELPERS: Record<string, { label: string; note?: string }> = {
 // 032 Task 4
 const RISK: Record<string, string> = { low: "low risk", medium: "some risk", high: "high risk" };
 const EFFORT: Record<string, string> = { S: "small", M: "medium", L: "large" };
+
+// 033 Task 4: the score for you, then the rating, then the newest (spec §4,
+// as the digest ranks). The API lists findings oldest first, so a later one
+// is newer.
+function byRank(all: Idea[]): (a: Idea, b: Idea) => number {
+  const at = new Map(all.map((f, i) => [f.id, i]));
+  const rank = (f: Idea) => f.proposal?.score ?? f.proposal?.rating ?? 0;
+  return (a, b) =>
+    rank(b) - rank(a) ||
+    (b.proposal?.rating ?? 0) - (a.proposal?.rating ?? 0) ||
+    (at.get(b.id) ?? 0) - (at.get(a.id) ?? 0);
+}
+// end 033 Task 4
 
 function stars(rating: number): string {
   const n = Math.max(0, Math.min(5, Math.round(rating)));
@@ -363,10 +384,10 @@ function Ideas() {
         />
       )}
       {SOURCES.map(({ id, label, intro }) => {
-        // 032 Task 4: proposals in their own group, best rated first
+        // 032 Task 4: proposals in their own group, best ranked first
         const group =
           id === "proposal"
-            ? shown.filter((f) => f.proposal).sort((a, b) => (b.proposal?.rating ?? 0) - (a.proposal?.rating ?? 0))
+            ? shown.filter((f) => f.proposal).sort(byRank(shown))
             : shown.filter((f) => f.source === id && !f.proposal);
         if (group.length === 0) return null;
         return (
