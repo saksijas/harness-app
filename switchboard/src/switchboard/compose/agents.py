@@ -25,7 +25,7 @@ from dataclasses import dataclass  # 031 Task 6 fix
 from pathlib import Path
 from typing import Any, Literal
 
-from switchboard.compose import admit, approval, notebook, publish, records
+from switchboard.compose import admit, approval, notebook, plan_graph, publish, records
 from switchboard.compose.ceiling import ceiling_for, resolve_start
 from switchboard.compose.ceiling import check as check_ceiling
 from switchboard.compose.records import Agent
@@ -633,6 +633,12 @@ class ComposeAgentHandler:
             if piped.summary is not None:
                 summary = piped.summary
             # end CC4 Task 5
+            # 076b: a plan task's review goes to its builder: keep the findings
+            elif plan_graph.of_reviewer(core, agent.agent_id) is not None:
+                summary = review_pipeline.summary_of(
+                    body.get("text"), list(body.get("findings") or [])
+                )
+            # end 076b
             gate = admission_check.on_verdict(self.manager, core, agent, body)
             if gate.bounce is not None:
                 return gate.bounce
@@ -731,6 +737,11 @@ class ComposeAgentHandler:
 
             await review_pipeline.on_review_idle(self.manager, core, agent)
             # end CC4 Task 5
+            # 076b: a plan task's reviewer: Core acts on its verdict
+            from switchboard.compose import plan_run
+
+            plan_run.on_review_idle(core, agent)
+            # end 076b
         # end 029
         # 031 Task 7
         if (waker := getattr(self.manager, "compose_waker", None)) is not None:

@@ -32,12 +32,13 @@ BRIEF_MAX = 6000
 _KEY = re.compile(r"[A-Za-z0-9_-]{1,32}")
 _FIELDS = frozenset({"key", "title", "brief", "depends_on"})
 _FENCE = re.compile(r"^```[ \t]*switchboard-tasks[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
-STATES = ("pending", "building", "built", "approved", "merged", "failed")
+# 076b: `reviewing`, pushed and waiting on Core's review before its PR
+STATES = ("pending", "building", "reviewing", "built", "approved", "merged", "failed")
 DONE = ("approved", "merged")  # a dependent may start on it
 # 062 stack on built: with the repo's plan_stack_on_built, an open PR is enough
 STACKABLE = ("built", *DONE)
 # end 062
-STARTED = ("building", "built", "approved", "merged", "failed")
+STARTED = ("building", "reviewing", "built", "approved", "merged", "failed")
 STACKS = "a task stacks on one branch: its other dependencies must be below that one"
 
 
@@ -220,12 +221,70 @@ def of_pr(core: Core, url: str) -> Row | None:
 
 def agent_ids(core: Core, task_id: str) -> set[str]:
     """The agents Core started for the task's plan (never counted by
-    wait_for or the end of a turn: spec D7)."""
+    wait_for or the end of a turn: spec D7); 076b: its plan reviewers too."""
     got = core.conn.execute(
         "SELECT agent_id FROM plan_tasks WHERE task_id = ? AND agent_id IS NOT NULL",
         (task_id,),
     )
-    return {r["agent_id"] for r in got}
+    return {r["agent_id"] for r in got} | set(reviewers(core, task_id))
+
+
+# 076b: Core's review of a plan task's head. The reviewer's brief starts with
+# REVIEW_MARK; a retry (review_quorum) or a fallback (review_fallback) keeps
+# the brief's head, so its review counts for the same plan task.
+REVIEW_MARK = "[Core] Review of plan task {key} of task {task} (076b)."
+_REVIEW_MARK = re.compile(
+    r"\A\[Core\] Review of plan task ([A-Za-z0-9_-]{1,32}) of task ([^\s()]+)"
+    r" \(076b\)\."
+)
+
+
+def review_mark(task_id: str, key: str) -> str:
+    return REVIEW_MARK.format(key=key, task=task_id)
+
+
+def parse_review_mark(brief: str | None) -> tuple[str, str] | None:
+    """(task_id, key) of a plan task reviewer's brief, else None."""
+    m = _REVIEW_MARK.match(brief or "")
+    return None if m is None else (m[2], m[1])
+
+
+def reviewers(core: Core, task_id: str, key: str | None = None) -> dict[str, str]:
+    """{agent_id: key}: the task's review agents that review a plan task
+    (only `key`'s, when given), in spawn order."""
+    got = core.conn.execute(
+        "SELECT a.agent_id, t.body FROM compose_agents a JOIN tasks t"
+        " ON t.id = a.agent_id WHERE a.task_id = ? AND a.capability = 'review'"
+        " ORDER BY a.ordinal",
+        (task_id,),
+    )
+    out: dict[str, str] = {}
+    for r in got:
+        mark = parse_review_mark(r["body"])
+        if mark is not None and mark[0] == task_id and key in (None, mark[1]):
+            out[r["agent_id"]] = mark[1]
+    return out
+
+
+def of_reviewer(core: Core, agent_id: str) -> Row | None:
+    """The plan task `agent_id` reviews (076b), or None."""
+    got = core.conn.execute(
+        "SELECT a.task_id, a.capability, t.body FROM compose_agents a JOIN tasks t"
+        " ON t.id = a.agent_id WHERE a.agent_id = ?",
+        (agent_id,),
+    ).fetchone()
+    if got is None or got["capability"] != "review":
+        return None
+    mark = parse_review_mark(got["body"])
+    if mark is None or mark[0] != got["task_id"]:
+        return None
+    try:
+        return row(core, mark[0], mark[1])
+    except KeyError:
+        return None
+
+
+# end 076b
 
 
 def ready(rs: list[Row], *, stack_on_built: bool = False) -> list[Row]:
@@ -252,7 +311,8 @@ def active(core: Core, task_id: str) -> bool:
             return False
     except Exception:
         return False
-    return any(r.state in ("building", "built") for r in rs) or bool(ready(rs))
+    moving = ("building", "reviewing", "built")  # 076b: reviewing
+    return any(r.state in moving for r in rs) or bool(ready(rs))
 
 
 def record_tx(core: Core, task_id: str, specs: list[Spec], plan_commit: str) -> None:
