@@ -13,6 +13,7 @@ import { ErrorNotice } from "../components/Notice";
 import { useNewTask } from "../components/NewTaskSheet";
 import { ListSkeleton } from "../components/Skeleton";
 import { StateDot } from "../components/TaskCard";
+import { useRowWindow } from "../lib/useRowWindow"; // 083 F1/T3
 import { ageText } from "../lib/cards";
 
 /** "12 MB"; "-" when the walk gave up or could not read it. */
@@ -57,6 +58,7 @@ export function Worktrees() {
   };
 
   const rows = list.data?.rows ?? [];
+  const win = useRowWindow(rows.length, 56, 1); // 083 F1/T3: spacer row first
   return (
     <section className="worktrees-page">
       <header className="page-header">
@@ -88,8 +90,9 @@ export function Worktrees() {
               ))}
             </tr>
           </thead>
-          <tbody role="rowgroup">
-            {rows.map((row) => (
+          <tbody role="rowgroup" ref={win.ref as React.RefObject<HTMLTableSectionElement>}>
+            {win.virtual && <tr aria-hidden="true" style={{ height: win.before }} />}
+            {win.indexes.map((at) => rows[at]!).map((row) => (
               <tr role="row" key={row.path} data-kind={row.kind}>
                 <td role="cell" data-label="Repo">
                   {row.repo}
@@ -134,6 +137,7 @@ export function Worktrees() {
                 </td>
               </tr>
             ))}
+            {win.virtual && <tr aria-hidden="true" style={{ height: win.after }} />}
           </tbody>
         </table>
       )}

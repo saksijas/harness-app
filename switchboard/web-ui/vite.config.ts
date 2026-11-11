@@ -34,6 +34,15 @@ function buildId(): Plugin {
 
 export default defineConfig({
   base: "/app/",
+  build: {
+    manifest: true, // 083 F1/T2: scripts/check-bundle.mjs reads dist/.vite/manifest.json
+    rolldownOptions: {
+      output: {
+        // 083 F1/T1: React changes rarely; apart from the entry it stays cached across deploys
+        codeSplitting: { groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] },
+      },
+    },
+  },
   define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     react(),
@@ -64,7 +73,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Precache the app shell only. No runtime caching: requests to /api
+        // Precache the whole build (shell and every route chunk; check-sw.mjs
+        // fails when one is missing). No runtime caching: requests to /api
         // (data and the SSE stream) and /auth are never answered by the
         // service worker (network only).
         globPatterns: ["**/*.{js,css,html,png,webmanifest}"],

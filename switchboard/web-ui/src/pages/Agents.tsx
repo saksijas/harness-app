@@ -8,6 +8,7 @@ import { Link, Navigate, useSearchParams } from "react-router";
 import { type AgentRow, useAgents } from "../api/agents";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorNotice } from "../components/Notice";
+import { VirtualList } from "../components/VirtualList"; // 083 F1/T3
 import { ListSkeleton } from "../components/Skeleton";
 import { StateDot } from "../components/workspace/StateDot";
 import { STATE_GROUPS, type AgentFilters, filtersFrom, matches, roleChip, roleFamily, searchOf, sortAgents } from "../lib/agents";
@@ -86,11 +87,7 @@ export function Agents() {
       )}
       {list.isSuccess && agents.length > 0 && shown.length === 0 && <p className="muted">{filtered ? "No agents match." : "No agents."}</p>}
       {shown.length > 0 && (
-        <ul className="agent-list" aria-label="Agents">
-          {shown.map((a) => (
-            <AgentRowLink key={a.id} agent={a} />
-          ))}
-        </ul>
+        <VirtualList className="agent-list" label="Agents" items={shown} estimate={64} render={(a) => <AgentRowLink key={a.id} agent={a} />} />
       )}
       {shortShown.length > 0 && (
         <details className="agent-short">

@@ -4,6 +4,8 @@ import {
   type Dispatch,
   type ReactNode,
   type SetStateAction,
+  Suspense, // 083 F1/T1
+  lazy, // 083 F1/T1
   useCallback,
   useContext,
   useEffect,
@@ -12,9 +14,11 @@ import {
   useState,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
+const NewTask = lazy(() => import("../pages/NewTask").then((m) => ({ default: m.NewTask }))); // 083 F1/T1
 import { Drawer } from "vaul";
 import type { Mode } from "../lib/modes"; // repolish Task 24
-import { EMPTY_DRAFT, NewTask, type NewTaskDraft } from "../pages/NewTask";
+import { EMPTY_DRAFT, type NewTaskDraft } from "../lib/newTaskDraft"; // 083 F1/T1
+import { RouteFallback } from "./RouteFallback"; // 083 F1/T1
 import { useIsDesktop } from "./AppShell";
 
 /** `open()` keeps the half-written task; `open(prefill)` replaces it (Task 24:
@@ -62,7 +66,9 @@ export function NewTaskSheet({
         >
           <Drawer.Title className="sheet-title">New task</Drawer.Title>
           <div className="sheet-body">
-            <NewTask draft={draft} setDraft={setDraft} onDone={onDone} />
+            <Suspense fallback={<RouteFallback />}>
+              <NewTask draft={draft} setDraft={setDraft} onDone={onDone} />
+            </Suspense>
           </div>
         </Drawer.Content>
       </Drawer.Portal>
