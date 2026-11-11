@@ -108,11 +108,11 @@ describe("TaskDraftCard", () => {
     const card = await screen.findByRole("article", { name: "Task draft" });
     await user.click(within(card).getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog", { name: "New task" });
-    expect(within(dialog).getByRole("textbox", { name: "Title" })).toHaveValue("Bump the lockfile");
+    expect(await within(dialog).findByRole("textbox", { name: "Title" })).toHaveValue("Bump the lockfile"); // 083 F1: the form loads as a chunk
     expect(within(dialog).getByRole("textbox", { name: /what should the agent do/i })).toHaveValue(
       "Do the thing",
     );
-    expect(within(dialog).getByRole("combobox", { name: "Repository" })).toHaveValue("web");
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Repository" })).toHaveValue("web")); // the repos load after the form chunk
     expect(within(dialog).getByRole("radio", { name: "Investigate" })).toBeChecked(); // P2e Task 5
     expect(within(dialog).queryByRole("group", { name: "Templates" })).toBeNull();
     const save = within(dialog).getByRole("button", { name: "Save as draft" });

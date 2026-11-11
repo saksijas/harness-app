@@ -6,6 +6,7 @@ import { useFeed } from "../api/queries";
 import { EmptyState } from "../components/EmptyState";
 import { FeedThread } from "../components/FeedThread";
 import { ErrorNotice } from "../components/Notice";
+import { VirtualList } from "../components/VirtualList"; // 083 F1/T3
 import { ListSkeleton } from "../components/Skeleton";
 
 export function Feed() {
@@ -40,11 +41,7 @@ export function Feed() {
       {threads.length > 0 && (
         <section aria-labelledby="feed-stream" className="feed-group">
           <h2 id="feed-stream">Latest</h2>
-          <ul className="feed-threads">
-            {threads.map((t) => (
-              <FeedThread key={t.task_id} thread={t} />
-            ))}
-          </ul>
+          <VirtualList className="feed-threads" items={threads} estimate={96} render={(t) => <FeedThread key={t.task_id} thread={t} />} />{/* 083 F1/T3 */}
           {feed.hasNextPage && (
             <button type="button" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>
               Older

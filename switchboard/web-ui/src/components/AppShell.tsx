@@ -1,12 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router"; // repolish Task 25
-import { CommandPalette } from "./CommandPalette"; // repolish Task 25
-import { KeyboardMap } from "./KeyboardMap"; // repolish Task 25
 import { registerHotkey, triggerHotkey } from "../lib/hotkeys"; // repolish Task 25
+// 083 F1/T1: the palette, the key map and the More sheet load after first paint (or on open)
+const CommandPalette = lazy(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })));
+const KeyboardMap = lazy(() => import("./KeyboardMap").then((m) => ({ default: m.KeyboardMap })));
+const MoreSheet = lazy(() => import("./MoreSheet").then((m) => ({ default: m.MoreSheet })));
 import { useFeedUnread, useOverview } from "../api/queries"; // Pair Task 25
 import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
-import { MoreSheet } from "./MoreSheet"; // Pair Task 25
 import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
 import { Toaster } from "sonner"; // repolish Task 15
 import { useResolvedTheme } from "../lib/theme"; // P2e Task 1
@@ -92,7 +93,11 @@ function Tabs({ phone = false }: { phone?: boolean }) {
             <NamedIcon name="more" size={22} />
             <span>More</span>
           </button>
-          <MoreSheet open={more} onOpenChange={setMore} />
+          {more && (
+            <Suspense fallback={null}>
+              <MoreSheet open={more} onOpenChange={setMore} />
+            </Suspense>
+          )}
         </>
       )}
       {/* end Pair Task 25 */}
@@ -165,8 +170,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     <NewTaskProvider>
     {/* repolish Task 25 */}
     <GoToKeys />
-    <CommandPalette />
-    <KeyboardMap />
+    <Suspense fallback={null}>
+      <CommandPalette />
+      <KeyboardMap />
+    </Suspense>
     {/* end repolish Task 25 */}
     <div className={desktop ? "shell shell-desktop" : "shell shell-phone"}>
       {/* a div, not <aside>: the Chat page's agents panel is the page's only "complementary" */}

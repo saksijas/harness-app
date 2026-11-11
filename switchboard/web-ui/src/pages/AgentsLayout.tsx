@@ -4,6 +4,8 @@
 // review, session, worktree and issue page renders inside this layout, so
 // old links keep working and the tabs stay in reach.
 import { Outlet, useLocation } from "react-router";
+import { Suspense } from "react"; // 083 F1/T1
+import { RouteFallback } from "../components/RouteFallback"; // 083 F1/T1
 import { SectionTabs } from "../components/SectionTabs";
 
 export function AgentsLayout() {
@@ -28,7 +30,9 @@ export function AgentsLayout() {
           { to: "/pr-reviews", label: "PR reviews", active: prReviews }, // 077 Task 11
         ]}
       />
-      <Outlet />
+      <Suspense fallback={<RouteFallback />}>
+        <Outlet />
+      </Suspense>
     </>
   );
 }

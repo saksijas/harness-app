@@ -24,6 +24,7 @@ import { QueueList } from "../components/QueueList";
 import type { MenuItem } from "../components/RowMenu";
 import { ListSkeleton } from "../components/Skeleton";
 import { TaskRow } from "../components/TaskRow";
+import { VirtualList } from "../components/VirtualList"; // 083 F1/T3
 import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys";
 import { toast } from "sonner";
 import { plainError } from "../lib/plainError";
@@ -285,7 +286,7 @@ export function Tasks() {
             ) : (
               <h2>{heading}</h2>
             )}
-            {open && others.length > 0 && <ul className="task-list">{others.map(rowOf)}</ul>}
+            {open && others.length > 0 && <VirtualList className="task-list" items={others} estimate={desktop ? 112 : 168} render={rowOf} />} {/* 083 F1/T3 */}
             {open && queued.length > 0 && (
               <>
                 <h3>Up next</h3>
