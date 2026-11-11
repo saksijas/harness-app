@@ -980,22 +980,41 @@ def test_cli_dry_run_posts_nothing_and_ends_dry_run(
 
 def test_cli_dry_run_that_fails_once_is_never_posted_by_the_daemon(
     pr_factory: Callable[..., tuple[World, fx.PrReviewFakes]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A model error on the first call used to release the CLI's request to
-    ``received`` for a daemon worker, which posted it for real."""
+    """A model error on the first call releases the CLI's request to
+    ``received`` before the CLI claims it again. A daemon worker that takes
+    it in that window must still never post it (077 F3: the window is
+    forced, not hoped for)."""
+
+    from switchboard.pr_review import cli
 
     w, fakes = pr_factory()
     fakes.models.respond(
         reviewer=[{"exit": 1, "stderr": "overloaded"}, {"structured": fx.candidates()}],
         verifier=[{"structured": fx.CONFIRMED}],
     )
+    real_claim = cli._claim_now
+    daemon_took: list[int] = []
+
+    def claim_after_the_daemon(store, request_id, owner, lease):
+        # Inside the release window: the daemon's worker claims first.
+        reviewer = w.manager.pr_reviewer
+        daemon_took.append(w.call(reviewer.dispatch_once))
+        return real_claim(store, request_id, owner, lease)
+
+    monkeypatch.setattr(cli, "_claim_now", claim_after_the_daemon)
     cli_dry_run(w, fakes)
-    # Give a daemon worker the chance it must not take.
-    time.sleep(2)
+    assert daemon_took == [1]  # the daemon really took it
+    w.wait(
+        lambda: requests(w)[0]["state"] not in ("received", "reviewing"),
+        "the daemon's review of the CLI request to finish",
+        WAIT,
+    )
     [request] = requests(w)
     assert request["source"] == "cli"
     assert request["state"] in ("failed", "dry_run"), request["detail"]
-    assert request["state"] != "received"
     # The first reviewer call really failed.
     assert [r["role"] for r in fakes.models.records()].count("reviewer") >= 2
+    w.call(w.manager.pr_reviewer.drain_effects)  # anything queued goes out
     assert fakes.gh.posted == [] and no_review_posts(fakes)
