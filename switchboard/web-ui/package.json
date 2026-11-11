@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/check-sw.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-bundle.mjs",
     "typecheck": "tsc --noEmit",
     "lint:css": "stylelint \"src/**/*.css\"",
     "test": "vitest run",

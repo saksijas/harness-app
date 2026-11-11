@@ -8,6 +8,7 @@ import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; //
 import { githubIssuesOn, useDeliverGitHubIssue, useGitHubIssuesStatus } from "../api/queries"; // P2b Task 10
 import type { CreatedTask } from "../api/types";
 import { StackRequestForm } from "../components/StackRequestForm"; // M4b Task 16
+import { EMPTY_DRAFT, type NewTaskDraft } from "../lib/newTaskDraft"; // 083 F1/T1
 import { MODES, type Mode, READ_ONLY_MODES, modeRole, personasForMode } from "../lib/modes";
 import { ErrorNotice, plainError } from "../components/Notice";
 
@@ -39,14 +40,9 @@ function skillHint(
 
 // repolish Task 6: the form's fields can live in the sheet's provider, so a
 // closed sheet keeps the half-written task.
-export interface NewTaskDraft {
-  title: string;
-  repo: string;
-  body: string;
-  mode: Mode | null; // null: the ?mode= link, else Deliver (P2e Task 5)
-  personaId: string;
-  draftId?: string; // repolish Task 24: an orchestrator draft this task replaces
-}
+// 083 F1/T1: NewTaskDraft and EMPTY_DRAFT live in lib/newTaskDraft.ts (the sheet in the shell must not load this page)
+export type { NewTaskDraft };
+export { EMPTY_DRAFT };
 // P2e Task 5: what each mode is called in the form (UI review §3.2).
 export const MODE_CHOICES: { value: Mode; label: string }[] = [
   { value: "deliver", label: "Plan, build and open a PR" },
@@ -57,7 +53,6 @@ export const MODE_CHOICES: { value: Mode; label: string }[] = [
 ];
 // end P2e Task 5
 
-export const EMPTY_DRAFT: NewTaskDraft = { title: "", repo: "", body: "", mode: null, personaId: "" };
 // end repolish Task 6
 
 export function NewTask({

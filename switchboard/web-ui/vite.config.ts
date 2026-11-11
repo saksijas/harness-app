@@ -34,6 +34,15 @@ function buildId(): Plugin {
 
 export default defineConfig({
   base: "/app/",
+  build: {
+    manifest: true, // 083 F1/T2: scripts/check-bundle.mjs reads dist/.vite/manifest.json
+    rolldownOptions: {
+      output: {
+        // 083 F1/T1: React changes rarely; apart from the entry it stays cached across deploys
+        codeSplitting: { groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] },
+      },
+    },
+  },
   define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     react(),

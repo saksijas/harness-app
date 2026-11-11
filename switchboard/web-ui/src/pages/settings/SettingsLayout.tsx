@@ -2,6 +2,8 @@
 // (`/settings` is General). Phone: `/settings` is a grouped list; a group
 // opens on its own page with a way back.
 import { Link, Outlet, useLocation } from "react-router";
+import { Suspense } from "react"; // 083 F1/T1
+import { RouteFallback } from "../../components/RouteFallback"; // 083 F1/T1
 import { useIsDesktop } from "../../components/AppShell";
 import { NamedIcon, type IconName } from "../../components/icons";
 
@@ -61,7 +63,9 @@ export function SettingsLayout() {
       )}
       <div className="settings-page">
         {page && <h1>{page.label}</h1>}
-        <Outlet />
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
       </div>
     </div>
   );
