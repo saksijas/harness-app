@@ -547,14 +547,30 @@ class Poster:
         }
 
 
+PostRunner = Callable[[str, Callable[[], dict[str, Any]]], Awaitable[dict[str, Any]]]
+
+
+async def _post_in_thread(
+    label: str, call: Callable[[], dict[str, Any]]
+) -> dict[str, Any]:
+    return await asyncio.to_thread(call)
+
+
 async def drain_effects(
     store: PrReviewStore,
     poster: Poster,
     slack: SlackSender | None,
     *,
-    to_thread: Callable[..., Awaitable[Any]] = asyncio.to_thread,
+    run_post: PostRunner | None = None,
 ) -> int:
-    """Send every pending effect once. Returns how many completed."""
+    """Send every pending effect once. Returns how many completed.
+
+    ``run_post(label, call)`` runs one GitHub post (synchronous ``call``)
+    off the loop; the service holds the restart for it under ``label``
+    (``pr-review post <repo>#<n>``), so a restart never cuts a POST off
+    after it left and before its review id is journaled."""
+
+    runner = run_post or _post_in_thread
 
     done = 0
     now = store.clock()
@@ -565,10 +581,17 @@ async def drain_effects(
             if effect.operation == "github_review":
                 # The last attempt moves the findings into the body: an
                 # inline anchor GitHub cannot take must not lose the review.
-                response = await to_thread(
-                    poster.post,
-                    effect.payload,
-                    inline=effect.attempts + 1 < MAX_EFFECT_ATTEMPTS,
+                payload = effect.payload
+                inline = effect.attempts + 1 < MAX_EFFECT_ATTEMPTS
+                label = (
+                    f"pr-review post {str(payload['repo']).split('/', 1)[-1]}"
+                    f"#{payload['pr']}"
+                )
+                response = await runner(
+                    label,
+                    lambda payload=payload, inline=inline: poster.post(
+                        payload, inline=inline
+                    ),
                 )
                 if effect.run_id:
                     store.record_github_review(

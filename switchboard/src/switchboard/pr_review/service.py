@@ -30,8 +30,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import logging
 import os
+import signal
 import socket
 import threading
 import uuid
@@ -39,7 +41,7 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from pathlib import Path
 from time import monotonic
-from typing import Any, Final, TypeVar
+from typing import IO, Any, Final, TypeVar
 
 from switchboard.channels.slack import SlackChannel, SlackError, SlackEvent
 from switchboard.config import Config
@@ -62,7 +64,7 @@ from switchboard.pr_review.grammar import (
 from switchboard.pr_review.logins import CoreFleet, LoopFleet, session_factory
 from switchboard.pr_review.review import ReviewOutcome, run_review
 from switchboard.pr_review.secrets import SecretMissing, resolve_secret
-from switchboard.pr_review.sessions import Session
+from switchboard.pr_review.sessions import Session, live_process_groups
 from switchboard.pr_review.store import PrReviewStore, ReviewRequest, new_id, utc_now
 from switchboard.pr_review.worker import (
     Poster,
@@ -90,6 +92,14 @@ CALLBACK_TIMEOUT_S: Final = 60.0
 #: twice (they leave no request row behind).
 _ANSWERED_MAX: Final = 500
 OFF: Final = "PR review is off"
+#: Seconds a model process gets after SIGTERM before SIGKILL.
+KILL_GRACE_S: Final = 3.0
+LOCK_FILE: Final = "serve.lock"
+
+
+class ServiceRefused(Exception):
+    """The service cannot start (another daemon serves this state dir)."""
+
 
 T = TypeVar("T")
 Sessions = Callable[[ExecutionProfile], Callable[[str], Session]]
@@ -171,6 +181,12 @@ class PrReviewService:
         self._outbox_wake = asyncio.Event()
         self._outbox_lock = asyncio.Lock()
         self._draining_since: float | None = None
+        self._lock_file: IO[str] | None = None
+        #: Reviews whose model processes the drain ended: requeued, not
+        #: recorded (their failure is the restart's, not the review's).
+        self._cut_off: set[str] = set()
+        self._models_cut = False
+        self.kill_grace_s = KILL_GRACE_S
 
     @property
     def root(self) -> Path:
@@ -188,8 +204,43 @@ class PrReviewService:
 
     # -- lifecycle ---------------------------------------------------------------
 
+    def _take_lock(self) -> None:
+        """One reviewer per state directory (Harness's single-instance
+        lock): held for the service's life, released on stop or exit."""
+
+        path = self.root / LOCK_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(path, "w")  # noqa: SIM115 -- held until stop()
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            raise ServiceRefused(
+                f"another Switchboard daemon serves PR review from {path.parent}"
+            ) from None
+        self._lock_file = handle
+
+    def _release_lock(self) -> None:
+        handle, self._lock_file = self._lock_file, None
+        if handle is not None:
+            with contextlib.suppress(OSError):
+                fcntl.flock(handle, fcntl.LOCK_UN)
+            handle.close()
+
     async def start(self) -> None:
+        """Raises :class:`ServiceRefused` (nothing started, nothing
+        requeued) when another daemon holds the state directory."""
+
         self._bind()
+        self._take_lock()
+        if self.slack is not None:
+            try:
+                await self._bot_user_id()  # auth.test: a rejected token stops here
+            except SlackError as error:
+                if not error.retryable:
+                    self._release_lock()
+                    raise
+                _LOGGER.warning("slack auth.test failed: %s", error)
         self._requeue_orphans()
         if self.slack is not None:
             await self.slack.start()
@@ -214,7 +265,9 @@ class PrReviewService:
         for _, task in running:
             task.cancel()
         await asyncio.gather(*tasks, *(t for _, t in running), return_exceptions=True)
-        # A review cut off by the stop is reviewed again after the restart.
+        # A review cut off by the stop is reviewed again after the restart;
+        # its model processes (own sessions: they would outlive an exec)
+        # end now instead of spending quota on a dropped review.
         for request_id, _ in running:
             request = self.store.request(request_id)
             if request is not None and request.state == "reviewing":
@@ -223,6 +276,25 @@ class PrReviewService:
                     state="received",
                     detail="the daemon stopped during the review; it runs again",
                 )
+        await self.kill_models()
+        self._release_lock()
+
+    async def kill_models(self) -> None:
+        """SIGTERM every live model process group, then SIGKILL what is
+        left after :attr:`kill_grace_s`."""
+
+        groups = live_process_groups()
+        if not groups:
+            return
+        for group in groups:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(group, signal.SIGTERM)
+        deadline = monotonic() + self.kill_grace_s
+        while monotonic() < deadline and set(groups) & set(live_process_groups()):
+            await asyncio.sleep(0.05)
+        for group in set(groups) & set(live_process_groups()):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(group, signal.SIGKILL)
 
     def _requeue_orphans(self) -> None:
         """Reviews the previous daemon left ``reviewing`` (one daemon per
@@ -444,6 +516,7 @@ class PrReviewService:
         waiting = r is not None and (r.pending is not None or r.requested is not None)
         if not waiting:
             self._draining_since = None
+            self._models_cut = False
         elif self._draining_since is None:
             self._draining_since = monotonic()
         return waiting
@@ -598,7 +671,17 @@ class PrReviewService:
             "already_posted": self._from_thread(already_posted),
         }
         label = f"pr-review {request.repo.split('/', 1)[-1]}#{request.pr_number}"
-        outcome = await self._held(label, request, lambda: self._review(**kwargs))
+        outcome = await self._held(
+            label, lambda: self._review(**kwargs), request=request
+        )
+        if request.request_id in self._cut_off:
+            self._cut_off.discard(request.request_id)
+            store.release(
+                request.request_id,
+                state="received",
+                detail="cut off by a daemon restart; it runs again",
+            )
+            return
         record_outcome(
             store,
             self.cfg,
@@ -609,12 +692,16 @@ class PrReviewService:
         )
 
     async def _held(
-        self, label: str, request: ReviewRequest, call: Callable[[], ReviewOutcome]
-    ) -> ReviewOutcome:
-        """Run the review in a thread inside ``restart.in_flight(label)``,
-        renewing the request's lease. Once a restart has waited
-        ``drain_minutes``, the review stops holding it (the review goes on;
-        a restart that cuts it off requeues it)."""
+        self,
+        label: str,
+        call: Callable[[], T],
+        *,
+        request: ReviewRequest | None = None,
+    ) -> T:
+        """Run ``call`` in a thread inside ``restart.in_flight(label)`` (a
+        review, renewing ``request``'s lease, or a GitHub post). Once a
+        restart has waited ``drain_minutes`` it stops holding it; a review
+        then has its model processes ended and is requeued."""
 
         loop = self._bind()
         future = in_daemon_thread(loop, call)
@@ -628,31 +715,49 @@ class PrReviewService:
                     if done:
                         return future.result()
                     now = monotonic()
-                    if now - renewed >= renew_every:
+                    if request is not None and now - renewed >= renew_every:
                         self.store.renew_lease(
                             request.request_id, self.owner, lease=self._lease
                         )
                         renewed = now
                     if self._drain_spent():
                         hold.close()
+                        if request is not None:
+                            self._cut_off.add(request.request_id)
+                            if not self._models_cut:
+                                self._models_cut = True
+                                await self.kill_models()
         finally:
             future.cancel()  # cut off (a stop): its late result is dropped
 
     # -- the outbox ---------------------------------------------------------------
 
     async def drain_effects(self) -> int:
-        loop = self._bind()
+        self._bind()
 
-        async def to_thread(call: Callable[..., T], *args: Any, **kw: Any) -> T:
-            return await in_daemon_thread(loop, lambda: call(*args, **kw))
+        async def run_post(
+            label: str, call: Callable[[], dict[str, Any]]
+        ) -> dict[str, Any]:
+            return await self._held(label, call)
 
         async with self._outbox_lock:
             return await drain_effects(
-                self.store, self.poster, self.slack, to_thread=to_thread
+                self.store, self.poster, self.slack, run_post=run_post
             )
 
 
 # -- in the daemon ------------------------------------------------------------------
+
+
+def start_failed_text(error: BaseException) -> str:
+    """The Home notice for a reviewer whose ``start`` raised: a refusal
+    says why; anything else is named by type only (no payloads)."""
+
+    if isinstance(error, ServiceRefused):
+        return f"{OFF}: {error}."
+    if isinstance(error, SlackError):  # "method: code", never a token
+        return f"{OFF}: Slack refused the bot token ({error})."
+    return f"{OFF}: it did not start ({type(error).__name__})."
 
 
 def from_config(

@@ -21,7 +21,9 @@ Ways it could fail, written down first:
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+import os
 import threading
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -36,6 +38,7 @@ from switchboard.config import Config
 from switchboard.core import restart
 from switchboard.core.service import Core
 from switchboard.pr_review import service as service_module
+from switchboard.pr_review import sessions
 from switchboard.pr_review.config import LimitsConfig, PrReviewConfig, SlackConfig
 from switchboard.pr_review.github import GhGitHub, GhResult, PullRequest
 from switchboard.pr_review.markers import marker_line
@@ -113,12 +116,18 @@ class FakeGh:
         self.reviews: list[dict[str, Any]] = []
         self.posts: list[dict[str, Any]] = []
         self.state = state
+        #: Set: every POST waits for it (a post in flight).
+        self.hold: threading.Event | None = None
+        self.posting = threading.Event()
 
     def __call__(self, argv: Sequence[str], stdin: str | None) -> GhResult:
         argv = list(argv)
         if argv[:2] == ["api", "user"]:
             return GhResult(0, json.dumps({"login": "sb-bot"}), "")
         if "POST" in argv:
+            self.posting.set()
+            if self.hold is not None:
+                assert self.hold.wait(5)
             payload = json.loads(stdin or "{}")
             self.posts.append(payload)
             mode = self.script.pop(0) if self.script else "ok"
@@ -539,31 +548,102 @@ async def test_restart_waits_for_running_review(world, core, config) -> None:
     assert w.review.threads and threading.get_ident() not in w.review.threads
 
 
+def model_process(kw: dict[str, Any]) -> ReviewOutcome:
+    """A review whose model CLI runs until it is killed (its own session,
+    like a real one)."""
+
+    result = sessions.run_process(
+        ["sleep", "30"], cwd=Path("/"), env={"PATH": "/bin:/usr/bin"}, stdin="",
+        timeout_s=30,
+    )  # fmt: skip
+    return ReviewOutcome("failed", False, f"model exited {result.code}")
+
+
+async def wait_for(predicate: Callable[[], bool], seconds: float = 5.0) -> None:
+    for _ in range(int(seconds / 0.01)):
+        if predicate():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition not reached")
+
+
 async def test_drain_minutes_bounds_the_wait(world, core, config, monkeypatch) -> None:
-    gate = threading.Event()
-
-    def script(kw: dict[str, Any]) -> ReviewOutcome:
-        assert gate.wait(5)
-        return ready(kw)
-
     restarter = restart.Restarter(
         core, config, SimpleNamespace(_moving=set(), _opening={})
     )
-    w = world(review=FakeReview(script), restarter=restarter, drain_minutes=1)
-    ticks = iter(range(0, 10_000, 30))
+    w = world(review=FakeReview(model_process), restarter=restarter, drain_minutes=1)
+    ticks = itertools.count(0, 30)
     monkeypatch.setattr(service_module, "monotonic", lambda: float(next(ticks)))
-    await w.service.submit(mention("1.1", pr_url()))
+    [rid] = await w.service.submit(mention("1.1", pr_url()))
     await w.service.dispatch_once()
-    await asyncio.sleep(0.05)
+    await wait_for(lambda: bool(sessions.live_process_groups()))
     assert restarter.busy() == ["pr-review jo-loans#7"]
     restarter.pending = "r1"
-    for _ in range(50):
-        await asyncio.sleep(0.01)
-        if not restarter.busy():
-            break
-    assert restarter.busy() == []  # held no longer than drain_minutes
-    gate.set()
+    await wait_for(lambda: not restarter.busy())  # held no longer than drain
+    await asyncio.wait_for(w.service.settle(), 10)  # its model was ended
+    # Its model process was ended, and the review is requeued, not failed.
+    assert sessions.live_process_groups() == []
+    request = w.service.store.request(rid)
+    assert request.state == "received" and "restart" in request.detail
+    assert w.slack.texts("1.1") == []  # no failure reply for a cut-off
+
+
+async def test_stop_kills_model_processes_and_requeues(world) -> None:
+    w = world(review=FakeReview(model_process))
+    w.service.kill_grace_s = 0.5
+    [rid] = await w.service.submit(mention("1.1", pr_url()))
+    await w.service.start()
+    await wait_for(lambda: bool(sessions.live_process_groups()))
+    [group] = sessions.live_process_groups()
+    await w.service.stop()
+    await wait_for(lambda: sessions.live_process_groups() == [])
+    with pytest.raises(ProcessLookupError):
+        os.killpg(group, 0)
+    assert w.service.store.request(rid).state == "received"
+
+
+async def test_post_in_flight_holds_the_restart(world, core, config) -> None:
+    restarter = restart.Restarter(
+        core, config, SimpleNamespace(_moving=set(), _opening={})
+    )
+    gh = FakeGh()
+    gh.hold = threading.Event()
+    w = world(review=FakeReview(ready), gh=gh, restarter=restarter)
+    await w.service.submit(mention("1.1", pr_url()))
+    await w.service.dispatch_once()
     await w.service.settle()
+    drain = asyncio.create_task(w.service.drain_effects())
+    await wait_for(gh.posting.is_set)
+    assert "pr-review post jo-loans#7" in restarter.busy()
+    restarter.pending = "r1"
+    assert restarter.blocking() == ["pr-review post jo-loans#7"]
+    gh.hold.set()
+    await drain
+    assert restarter.busy() == [] and len(gh.posts) == 1
+
+
+async def test_single_instance_lock_second_refused_nothing_requeued(
+    world, tmp_path
+) -> None:
+    first = world()
+    await first.service.start()
+    try:
+        # A review the live daemon is running (no lease expiry to requeue it).
+        rid, _ = first.service.store.insert_request(
+            source="slack", requester=USER, repo=REPO, pr_number=7,
+            slack_channel=CHANNEL, slack_ts="1.1", state="reviewing",
+        )  # fmt: skip
+        second = world()
+        with pytest.raises(service_module.ServiceRefused):
+            await second.service.start()
+        assert second.slack.started is False
+        assert second.service.store.request(rid).state == "reviewing"
+    finally:
+        await first.service.stop()
+    # Released on stop: the next daemon takes it.
+    third = world()
+    await third.service.start()
+    await third.service.stop()
 
 
 async def test_concurrency_cap_3_same_pr_serial(world) -> None:
@@ -688,3 +768,35 @@ def test_config_error_one_notice_daemon_starts(
     else:
         assert len(notices) == 1 and expected in notices[0]
         assert "xoxb" not in notices[0]
+
+
+def test_failed_start_one_notice_daemon_starts(config, tmp_path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from switchboard.app import build
+    from switchboard.runtimes.fake import FakeRuntime
+
+    started: list[str] = []
+
+    class Refused:
+        async def start(self) -> None:
+            started.append("start")
+            raise service_module.ServiceRefused(
+                "another Switchboard daemon serves PR review from /s/pr-review"
+            )
+
+        async def stop(self) -> None:
+            started.append("stop")
+
+    monkeypatch.setattr(
+        service_module, "from_config", lambda *a, **k: (Refused(), None)
+    )
+    app, manager = build(config, runtimes={"claude": FakeRuntime()})
+    with TestClient(app):
+        pass
+    notices = [n for n in _notices(manager.core) if "PR review" in n]
+    assert notices == [
+        "PR review is off: another Switchboard daemon serves PR review from "
+        "/s/pr-review."
+    ]
+    assert started == ["start", "stop"]  # stopped once, at the failed start
