@@ -2175,6 +2175,11 @@ class RunManager:
             else None
         )
         # end 032 Task 3
+        # 072: an E2E proof or baseline run (a manual task Core made)
+        from switchboard.core import e2e_proof
+
+        e2e = e2e_proof.run_of(self.core, task_id) if launch is None else None
+        # end 072
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -2378,6 +2383,10 @@ class RunManager:
             elif study is not None:
                 path, branch = study, ""
             # end 032 Task 3
+            # 072: an E2E run's worktree at its commit, then its fresh app DB
+            elif e2e is not None:
+                path, branch = await e2e_proof.workspace(self, task, repo, git_config)
+            # end 072
             else:
                 # P1 Task 3: a manual run's new worktree gets the operator's
                 # copy-list (a delivery's build worktree gets it in
@@ -4032,6 +4041,16 @@ class RunManager:
             await self.pump_queue()
             return
         # end 047 Task 3
+        # 072: an E2E run's turn is its verdict (Core reads the file): no plan
+        # notice, no run_idle wake
+        from switchboard.core import e2e_proof
+
+        if e2e_proof.run_of(self.core, self.core.get_run(run_id).task_id):
+            self._spawn_helper(e2e_proof.on_turn(self, run_id))
+            self._turn_finished_item(run_id)
+            await self.pump_queue()
+            return
+        # end 072
         # P2c Task 3: a helper child's turn is its result (the whole text).
         from switchboard.helpers import start as helper_start
 
