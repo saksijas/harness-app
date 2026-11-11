@@ -264,6 +264,9 @@ def test_m3c_flow(tmp_path: Path, monkeypatch, capsys) -> None:
         "tailscale_login": "me@example.com",
         "max_concurrent_runs": 8,
         "stall_minutes": 100000,
+        # Pair Task 18: nor a "never started" session when the injected clock
+        # jumps (the tick runs on wall time, between the test's own steps)
+        "heartbeat": {"session_start_seconds": 1500},
         "repos_root": str(home / "Repos"),
         "repos_file": str(state / "repos.yaml"),
         "gh_config_dir": str(gh_dir),
@@ -716,12 +719,17 @@ def test_m3c_flow(tmp_path: Path, monkeypatch, capsys) -> None:
         ]
         seen = []
         last_q = None
+
         # gate: since Pair Task 11 a limit whose reset is known, with no other
         # account free, is a quiet wait (no question): the cooldown store's
         # rules are the same either way, and the record says which it was
         def limit_waits(run_id: str) -> list[dict]:
             events = call(core.events_for, "run", run_id)
             return [e for e in events if e["kind"] == "run.limit_wait"]
+
+        def wait_ended(run_id: str) -> list[dict]:
+            events = call(core.events_for, "run", run_id)
+            return [e for e in events if e["kind"] == "run.limit_wait_ended"]
 
         for label, text, later in limits:
             if last_q is not None:
@@ -730,6 +738,14 @@ def test_m3c_flow(tmp_path: Path, monkeypatch, capsys) -> None:
                     {"answer": {"action": "retry"}},
                 )
                 assert again.status_code == 200
+            elif seen:
+                # 057 D3: a failure while the run waits for a reset is the
+                # wait's own close, ignored; the operator's message reopens
+                # the session, which ends the wait, and the next limit is new
+                ended = len(wait_ended(rid2))
+                sent = post(f"/api/runs/{rid2}/send", {"text": "carry on"})
+                assert sent.status_code == 200
+                wait_for(lambda n=ended: len(wait_ended(rid2)) > n, "the wait to end")
             clock.at += timedelta(minutes=later)
             before = len(limit_waits(rid2))
             call(manager.failed, rid2, "rate_limit", text)
