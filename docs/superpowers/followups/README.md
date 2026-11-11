@@ -83,11 +83,19 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | idea | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
-| 058 | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | ready | M | infra#1 |
+| [058](#058--app-databases-per-worktree) | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | in progress | M | infra#1 |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | ready | S–M | none |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | idea | L | CC4, 035 |
 
 Shipped from the 2026-11-03 queue: 056 (#171), 055 (#173), 052 (#167), 054, then 057 (#175), 038 with CC8, 029, 042, review-outcome learning and 013 (#176 stack), 015 (#182). Their sections below stay until the next roadmap cleanup.
+
+### 058 — App databases per worktree
+
+**Status:** in progress. **Size:** M. **Added:** 2026-11-04 (decisions that day were not written down; the 2026-11-11 spec records its own as Assumptions). **Spec and plan:** [design](../specs/2026-11-11-058-app-databases-design.md), [plan](../specs/2026-11-11-058-app-databases-plan.md).
+
+**Problem.** A builder that runs the app (jo-loans: Postgres) needs a database with realistic data. Each task has a database name (`SB_DB_NAME`, 018), but nothing makes the database, and hooks and checks run offline, so `createdb -T` against the host Postgres is out of their reach.
+
+**Take.** The operator's staging dump file is restored once into a template DB on the local Postgres (`switchboard appdb refresh <alias> --dump FILE`). Each build worktree then gets `CREATE DATABASE "<SB_DB_NAME>" TEMPLATE ...` from the daemon (outside the sandbox) at its start, dropped when the task closes and by the workspace sweep after a crash. `core/app_db.py` gives create / reset / drop / info and pinned baseline templates, the interface 072 uses.
 
 ### 056 — Token spend: who burns what, with caps and a budget mode
 
