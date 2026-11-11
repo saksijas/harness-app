@@ -2289,6 +2289,7 @@ uv run sb-test touched            # touched tests, ruff, web checks
 uv run sb-test touched --dry-run  # what it would run, and why
 uv run sb-test full               # the whole pytest suite in parallel, then ruff (035)
 uv run sb-test full --record-durations  # the same, and refresh tests/durations.json
+uv run sb-test full --rerun       # run even when this clean tree passed before (016 salvage)
 ```
 
 `sb-test` is `python -m switchboard.devtools.testsel`. Both tiers run pytest under
@@ -2300,6 +2301,18 @@ config and the real uv cache. The longest files start first
 (`switchboard.devtools.testorder`, from `tests/durations.json`), and `pytest-timeout`
 (900 s per test) is a hang net, not a budget. `full` writes its junit report to
 `.sb-test/` (git-ignored). Nothing is retried: a flake is fixed at its cause.
+
+<!-- 016 salvage -->
+`full` holds the repository's full-suite permit (an OS file lock in the git common dir,
+`sb-test/full.lock`, shared by every worktree), so two full suites never run at once on
+one checkout's repository: a second one prints `full: waiting for the full-suite permit
+(held by pid N in PATH since T)` and starts when the first ends. A pass on a clean tree
+(nothing uncommitted, no pytest arguments) is recorded by tree SHA in
+`sb-test/full-evidence.json`; a later `full` on the same tree, from any worktree,
+prints `full: already passed at COMMIT` and runs nothing (`--rerun` runs it anyway,
+and `--record-durations` always runs). A failure, a dirty tree or a narrowed run
+records nothing.
+<!-- end 016 salvage -->
 
 It compares the branch with `main` (else `origin/main`; `--base REF` picks another) and
 adds the staged, unstaged and untracked files; `--changed F...` names the files instead
