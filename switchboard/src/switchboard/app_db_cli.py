@@ -1,6 +1,8 @@
 """058 Task 1: `switchboard appdb ...`, the app databases of a repo's build
 worktrees (core/app_db.py, spec 2026-11-11-058 D11). Opens Core like
-`switchboard spend`, as the state dir's owner. A refusal is exit 2 with one
+`switchboard spend`, as the state dir's owner. `refresh` builds a template
+from the repo's own migrations and seeds (`app_db.seed`); `--dump FILE` is the
+opt-in alternative. A refusal is exit 2 with one
 line naming the command that clears it (nothing written); a Postgres failure
 is exit 1 with its reason class."""
 
@@ -18,9 +20,16 @@ from switchboard.config import Config, add_config_argument
 def add_parsers(sub: argparse._SubParsersAction) -> None:
     top = sub.add_parser("appdb", help="058: a Postgres DB per build worktree")
     cmds = top.add_subparsers(dest="appdb_command", required=True)
-    p = cmds.add_parser("refresh", help="restore a dump into a new template")
+    p = cmds.add_parser(
+        "refresh",
+        help="build a new template from the repo's migrations and seeds",
+    )
     p.add_argument("alias")
-    p.add_argument("--dump", required=True, type=Path)
+    p.add_argument(
+        "--dump",
+        type=Path,
+        help="restore this dump file instead of seeding (not the default)",
+    )
     p.add_argument("--label", help="a pinned baseline, e.g. v1_4_0")
     p.add_argument("--current", action="store_true", help="make it current")
     add_config_argument(p)
@@ -78,7 +87,8 @@ async def _go(args: argparse.Namespace, config: Config, core: Any) -> int:
                 f for f, on in (("current", t.current), ("pinned", t.pinned)) if on
             )
             print(
-                f"{t.label}\t{t.db_name}\t{t.state}\t{flags or '-'}\t{t.in_use} in use"
+                f"{t.label}\t{t.db_name}\t{t.state}\t{flags or '-'}\t{t.in_use} in"
+                f" use\t{t.source} {t.source_ref[:12]}"
             )
     elif cmd in ("create", "reset"):
         fn = app_db.create if cmd == "create" else app_db.reset
@@ -111,6 +121,8 @@ def run(args: argparse.Namespace, config: Config) -> int:
         return _refuse(str(exc))
     except app_db.AppDbError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        if exc.log_path is not None:
+            print(f"seed output: {exc.log_path}", file=sys.stderr)
         return 1
     finally:
         core.conn.close()

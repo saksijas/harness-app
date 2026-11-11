@@ -1,5 +1,7 @@
-"""058: an app database per build worktree, copied from a template restored
-from the operator's staging dump (spec 2026-11-11-058-app-databases-design).
+"""058: an app database per build worktree, copied from a template built from
+the repo's own migrations and seed scripts (spec
+2026-11-11-058-app-databases-design; the operator's decision of 2026-11-11:
+seeded test data, never a prod or staging copy).
 
 Ways it can fail, written before the code:
 1. two tasks of one repo share a DB, or a task's DB is not named by its
@@ -15,13 +17,24 @@ Ways it can fail, written before the code:
 6. a Postgres failure leaves a `creating` row, or shows the server's text;
 7. the URL carries a password, or a config with a password or a remote host
    loads;
-8. a failing create at start blocks the agent's run.
+8. a failing create at start blocks the agent's run;
+9. a refresh seeds from something other than the default branch's committed
+   migrations and seeds (an uncommitted file or an untracked .env in the
+   operator's clone), or a seed step sees the daemon's own DATABASE_URL (a
+   prod or staging one) instead of the template being built;
+10. a failing seed step leaves a half-built template, a row, or its seed
+    checkout, or shows its output (which can carry data) in the error;
+11. a refresh with neither `app_db.seed` nor `--dump` writes anything.
 
 Postgres is faked at the subprocess boundary (`app_db._run`): FakePostgres
 reads the argv `psql`/`pg_restore` get and keeps a catalog with Postgres's
-rules for the statements Core sends.
+rules for the statements Core sends. The seed steps (`fake-migrate`,
+`fake-seed`) go through the same boundary: they read the files of the checkout
+they run in and write them into the database DATABASE_URL names. The checkout
+itself is real git.
 """
 
+import os
 import re
 import shlex
 import subprocess
@@ -33,11 +46,17 @@ from pydantic import ValidationError
 
 from switchboard.config import AppDbConfig
 from switchboard.core import app_db
+from tests.e2e import m4_harness
 from tests.e2e.m4r_harness import M4RWorld
 from tests.e2e.m4s_security_harness import run_cli
 
 ARTIFACT = "058_app_databases"
 ADMIN = "postgresql://postgres@127.0.0.1:5432/postgres"
+SEED = [
+    {"run": ["fake-migrate", "deploy"]},
+    {"run": ["fake-seed", "--fixtures", "demo"], "cwd": "db"},
+]
+SEEDED = "schema-1+demo-loans-1"
 
 
 class FakePostgres:
@@ -48,13 +67,24 @@ class FakePostgres:
         self.log: list[str] = []
         self.fail: dict[str, str] = {}  # statement prefix -> stderr
         self.busy: set[str] = set()  # databases with an open session
+        self.fail_tool: dict[str, tuple[int, str, str]] = {}  # seed tool -> result
+        self.seed_envs: list[dict[str, str]] = []
 
     @staticmethod
     def _db(data: str) -> dict:
         return {"template": False, "conn": True, "data": data}
 
-    def __call__(self, argv: list[str], timeout: float) -> tuple[int, str, str]:
+    def __call__(
+        self,
+        argv: list[str],
+        timeout: float,
+        *,
+        cwd: Path | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> tuple[int, str, str]:
         tool = Path(argv[0]).name
+        if tool.startswith("fake-"):
+            return self._seed_step(argv, cwd, extra_env)
         url = argv[argv.index("-d") + 1]
         target = url.rsplit("/", 1)[1]
         if tool == "psql":
@@ -73,6 +103,29 @@ class FakePostgres:
             if stmt.startswith(prefix):
                 return 3, "", err
         return self._sql(stmt)
+
+    def _seed_step(
+        self, argv: list[str], cwd: Path | None, env: dict[str, str] | None
+    ) -> tuple[int, str, str]:
+        """The repo's migrate and seed scripts: they read the checkout they
+        run in and write the database DATABASE_URL names."""
+        assert cwd is not None and env is not None, argv
+        tool = Path(argv[0]).name
+        target = env["DATABASE_URL"].rsplit("/", 1)[1]
+        self.log.append(f"{shlex.join(argv)} (in {cwd.name}) -> {target}")
+        self.seed_envs.append(dict(env))
+        if tool in self.fail_tool:
+            return self.fail_tool[tool]
+        db = self.dbs.get(target)
+        if db is None or db["template"]:
+            return 1, "", f"cannot write {target}"
+        if tool == "fake-migrate":
+            db["data"] = (cwd / "db" / "schema.txt").read_text().strip()
+        elif tool == "fake-seed":
+            db["data"] += "+" + (cwd / "seed.txt").read_text().strip()
+        else:
+            raise AssertionError(f"FakePostgres: unexpected seed tool {argv!r}")
+        return 0, "migrated\n", ""
 
     def _restore(self, db: str, text: str) -> tuple[int, str, str]:
         if db not in self.dbs:
@@ -139,8 +192,24 @@ def pg(monkeypatch) -> FakePostgres:
 
 def world(tmp_path, monkeypatch, **app: object) -> M4RWorld:
     w = M4RWorld(tmp_path, monkeypatch)
-    w.edit_repo(app_db={"admin_url": ADMIN, **app})
+    w.edit_repo(app_db={"admin_url": ADMIN, "seed": SEED, **app})
+    commit_seeds(w, "schema-1", "demo-loans-1")
     return w
+
+
+def commit_seeds(w: M4RWorld, schema: str, seed: str) -> str:
+    """The repo's migrations and seed data, committed on its default branch
+    in the daemon's clone."""
+    return m4_harness.commit_files(
+        w.repo_path,
+        {"db/schema.txt": schema + "\n", "db/seed.txt": seed + "\n"},
+        f"seeds {seed}",
+        w.clock,
+    )
+
+
+def seed_dir(w: M4RWorld) -> Path:
+    return w.config.settings.db_path.parent / "app_db"
 
 
 def dump(tmp_path: Path, name: str, text: str) -> Path:
@@ -198,22 +267,42 @@ def test_refresh_create_reset_close_and_sweep(tmp_path, monkeypatch, pg):
     w = world(tmp_path, monkeypatch)
     w.start()
     try:
-        # 1 refresh: the dump becomes the current template
-        code, out, err = cli(
-            w, "refresh", "app", "--dump", str(dump(tmp_path, "stage.dump", "stage-1"))
-        )
+        # 1 refresh: the repo's migrations and seeds build the current
+        # template, from the default branch's commit only: not an uncommitted
+        # edit, not an untracked .env, not the daemon's DATABASE_URL
+        (w.repo_path / "db" / "seed.txt").write_text("REAL CUSTOMER ROWS\n")
+        (w.repo_path / ".env.local").write_text("DATABASE_URL=postgresql://prod\n")
+        monkeypatch.setenv("DATABASE_URL", "postgresql://u@prod.example.com/jo")
+        code, out, err = cli(w, "refresh", "app")
         assert code == 0, err
         (tpl,) = templates(w)
         assert tpl["state"] == "ready" and tpl["current"] == 1 and tpl["pinned"] == 0
         assert re.fullmatch(r"sbt_app_s\d{14}", tpl["db_name"])
         assert pg.dbs[tpl["db_name"]] == {
-            "template": True, "conn": False, "data": "stage-1",
+            "template": True, "conn": False, "data": SEEDED,
         }  # fmt: skip
+        (src,) = w.rows("SELECT source, source_name, source_ref FROM app_db_templates")
+        head = m4_harness.git("rev-parse", "main", cwd=w.repo_path).strip()
+        assert src == {"source": "seed", "source_name": "main", "source_ref": head}
+        url = f"postgresql://postgres@127.0.0.1:5432/{tpl['db_name']}"
+        assert [e["DATABASE_URL"] for e in pg.seed_envs] == [url, url]
+        assert all(e["SB_DB_NAME"] == tpl["db_name"] for e in pg.seed_envs)
+        assert not any("prod" in v for e in pg.seed_envs for v in e.values())
+        assert [p.name for p in seed_dir(w).iterdir()] == [
+            f"{tpl['db_name']}.seed.log"
+        ]  # the seed checkout is gone; its log stays (0600)
+        assert (seed_dir(w) / f"{tpl['db_name']}.seed.log").stat().st_mode & 0o77 == 0
         w.record(
-            "1 refresh restores the dump into the current template",
+            "1 refresh seeds the current template from the default branch",
             template=tpl["db_name"].replace(tpl["label"], "<label>"),
             flags=pg.dbs[tpl["db_name"]],
-            statements=[s.replace(tpl["label"], "<label>") for s in pg.log],
+            source=src["source"],
+            statements=[
+                s.replace(tpl["label"], "<label>").replace(
+                    tpl["db_name"] + ".checkout", "<checkout>"
+                )
+                for s in pg.log
+            ],
         )
         # 2 two tasks start: each its own DB, named by its SB_DB_NAME
         a, b = start(w, "First task"), start(w, "Second task")
@@ -221,7 +310,7 @@ def test_refresh_create_reset_close_and_sweep(tmp_path, monkeypatch, pg):
         envs = {t: next(n for n in names if n.endswith(t)) for t in (a, b)}
         assert [r["db_name"] for r in rows(w)] == [envs[a], envs[b]]
         assert envs[a] == f"sb_app_{a}" and envs[a] != envs[b]
-        assert pg.dbs[envs[a]]["data"] == "stage-1" and not pg.dbs[envs[a]]["template"]
+        assert pg.dbs[envs[a]]["data"] == SEEDED and not pg.dbs[envs[a]]["template"]
         assert events(w, a) == ["app_db.created"]
         info = w.call(app_db.info, w.core, w.config, a)
         assert info.url == f"postgresql://postgres@127.0.0.1:5432/{envs[a]}"
@@ -236,7 +325,7 @@ def test_refresh_create_reset_close_and_sweep(tmp_path, monkeypatch, pg):
         pg.dbs[envs[a]]["data"] = "changed by the builder"
         code, _, err = cli(w, "reset", a)
         assert code == 0, err
-        assert pg.dbs[envs[a]]["data"] == "stage-1"
+        assert pg.dbs[envs[a]]["data"] == SEEDED
         assert events(w, a) == ["app_db.created", "app_db.reset"]
         # 4 close drops the DB and its row
         w.call(w.manager.close_task, a, "done")
@@ -281,8 +370,7 @@ def test_refresh_prunes_unused_and_keeps_baselines(tmp_path, monkeypatch, pg):
         assert cli(w, "refresh", "app", "--dump",
                    str(dump(tmp_path, "r.dump", "release-1.4")),
                    "--label", "v1_4_0")[0] == 0  # fmt: skip
-        assert cli(w, "refresh", "app", "--dump",
-                   str(dump(tmp_path, "s1.dump", "stage-1")))[0] == 0  # fmt: skip
+        assert cli(w, "refresh", "app")[0] == 0  # seeded: demo-loans-1
         old = next(t for t in templates(w) if t["current"])
         a = start(w, "Keeps the old snapshot")
         assert rows(w) == []  # create_on_start: false
@@ -291,17 +379,18 @@ def test_refresh_prunes_unused_and_keeps_baselines(tmp_path, monkeypatch, pg):
         b = start(w, "On the baseline")
         base = w.call(app_db.create, w.core, w.config, b, baseline="v1_4_0")
         assert pg.dbs[base.db_name]["data"] == "release-1.4"
-        # a second refresh: current moves; the old snapshot stays (a uses it)
+        # new seeds land on main; a second refresh builds from them: current
+        # moves, the old snapshot stays (a uses it)
+        commit_seeds(w, "schema-2", "demo-loans-2")
         monkeypatch.setattr(app_db, "_stamp", lambda core: "s20991231235959")
-        assert cli(w, "refresh", "app", "--dump",
-                   str(dump(tmp_path, "s2.dump", "stage-2")))[0] == 0  # fmt: skip
+        assert cli(w, "refresh", "app")[0] == 0
         labels = {t["label"]: (t["current"], t["pinned"]) for t in templates(w)}
         assert labels == {
             "v1_4_0": (0, 1), old["label"]: (0, 0), "s20991231235959": (1, 0),
         }  # fmt: skip
         # reset moves a to the new data; the next prune drops the old snapshot
         w.call(app_db.reset, w.core, w.config, a)
-        assert pg.dbs[got.db_name]["data"] == "stage-2"
+        assert pg.dbs[got.db_name]["data"] == "schema-2+demo-loans-2"
         code, out, _ = cli(w, "prune", "app")
         assert code == 0 and old["db_name"] in out
         assert old["db_name"] not in pg.dbs
@@ -330,7 +419,7 @@ def test_refusals_write_nothing(tmp_path, monkeypatch, pg):
         before = counts(w)
         refused = []
         for argv, clears in [
-            (("create", a), "switchboard appdb refresh app --dump FILE"),
+            (("create", a), "switchboard appdb refresh app`"),
             (("refresh", "app", "--dump", str(tmp_path / "missing.dump")), "dump"),
             (("reset", a), "switchboard appdb create"),
         ]:
@@ -353,6 +442,11 @@ def test_refusals_write_nothing(tmp_path, monkeypatch, pg):
         # no current template (only a baseline): create names the fix
         code, _, err = cli(w, "create", a)
         assert code == 2 and "--current" in err
+        # a dump-restored template is never a seeded_only copy (072)
+        with pytest.raises(app_db.AppDbRefused, match="not seeded"):
+            w.call(app_db.create, w.core, w.config, a, baseline="v1",
+                   seeded_only=True)  # fmt: skip
+        assert counts(w) == before
         assert cli(w, "create", a, "--baseline", "v1")[0] == 0
         # created on v1: another baseline is a reset, not a second create
         assert cli(w, "refresh", "app", "--dump", str(tmp_path / "s.dump"),
@@ -376,8 +470,7 @@ def test_failed_create_at_start_never_blocks(tmp_path, monkeypatch, pg):
     w = world(tmp_path, monkeypatch)
     w.start()
     try:
-        assert cli(w, "refresh", "app", "--dump",
-                   str(dump(tmp_path, "s.dump", "stage")))[0] == 0  # fmt: skip
+        assert cli(w, "refresh", "app")[0] == 0
         pg.busy.add(templates(w)[0]["db_name"])
         a = start(w, "Template busy")
         assert w.rows("SELECT id FROM runs WHERE task_id = ?", a)  # the run started
@@ -398,6 +491,77 @@ def test_failed_create_at_start_never_blocks(tmp_path, monkeypatch, pg):
     finally:
         w.stop()
     w.write_artifact(ARTIFACT + "_failed_start")
+
+
+def test_failed_seed_leaves_nothing(tmp_path, monkeypatch, pg):
+    w = world(tmp_path, monkeypatch)
+    w.start()
+    try:
+        pg.fail_tool["fake-seed"] = (
+            1, "", "ERROR: duplicate key (email)=(jane@example.com)",
+        )  # fmt: skip
+        code, _, err = cli(w, "refresh", "app")
+        assert code == 1 and "seed step 2: exit 1" in err
+        assert "jane" not in err and "seed output:" in err
+        assert templates(w) == [] and pg.names() == []
+        (failed,) = [
+            e for e in w.call(w.core.events_for, "repo", "app")
+            if e["kind"] == "app_db.failed"
+        ]  # fmt: skip
+        assert failed["reason"] == "seed step 2: exit 1"
+        (log_file,) = seed_dir(w).iterdir()  # the checkout is gone
+        assert log_file.name.endswith(".seed.log") and "jane" in log_file.read_text()
+        assert log_file.stat().st_mode & 0o77 == 0
+        # a planted or left-over checkout dir is never reused
+        pg.fail_tool.clear()
+        monkeypatch.setattr(app_db, "_stamp", lambda core: "s20991231235959")
+        planted = seed_dir(w) / "sbt_app_s20991231235959.checkout"
+        planted.mkdir()
+        (planted / "db").mkdir()
+        (planted / "db" / "seed.txt").write_text("planted\n")
+        assert cli(w, "refresh", "app")[0] == 0
+        assert pg.dbs["sbt_app_s20991231235959"]["data"] == SEEDED
+        assert not planted.exists()
+        w.record(
+            "7 a failing seed step: no template, no row, the output only in the log",
+            reason=failed["reason"],
+            retried=pg.dbs["sbt_app_s20991231235959"]["data"],
+        )
+    finally:
+        w.stop()
+    w.write_artifact(ARTIFACT + "_seed_failed")
+
+
+def test_refresh_without_seed_or_dump_is_refused(tmp_path, monkeypatch, pg):
+    w = M4RWorld(tmp_path, monkeypatch)
+    w.edit_repo(app_db={"admin_url": ADMIN})
+    w.start()
+    try:
+        code, _, err = cli(w, "refresh", "app")
+        assert code == 2 and "app_db.seed" in err and "--dump FILE" in err
+        assert counts(w) == (0, 0, 0) and pg.names() == []
+    finally:
+        w.stop()
+
+
+def test_seed_steps_never_see_the_daemons_database_urls(tmp_path, monkeypatch):
+    seen: dict = {}
+
+    def fake(argv, **kw):
+        seen.update(kw["env"], cwd=kw["cwd"])
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    for k in ("DATABASE_URL", "DIRECT_URL", "PROD_DATABASE_URL",
+              "DATABASE_URL_READ_ONLY", "PGHOST", "POSTGRES_URL"):  # fmt: skip
+        monkeypatch.setenv(k, "postgresql://u@prod.example.com/jo")
+    monkeypatch.setenv("NODE_ENV", "test")
+    monkeypatch.setattr(app_db.subprocess, "run", fake)
+    url = "postgresql://postgres@127.0.0.1:5432/sbt_app_v1"
+    app_db._run(["pnpm"], 5, cwd=tmp_path, extra_env={"DATABASE_URL": url})
+    assert seen["DATABASE_URL"] == url and seen["cwd"] == tmp_path
+    assert not any("prod" in str(v) for v in seen.values())
+    assert seen["NODE_ENV"] == "test"  # the rest of the environment stays
+    assert os.environ["DATABASE_URL"].endswith("/jo")  # the daemon's is untouched
 
 
 @pytest.mark.parametrize(
@@ -507,5 +671,26 @@ def test_yaml_example_loads(tmp_path):
         "admin_url: postgresql://postgres@127.0.0.1:5432/postgres\n"
         "bin_dir: /opt/homebrew/opt/postgresql@17/bin\n"
         "create_on_start: true\n"
+        "seed:\n"
+        "  - run: [pnpm, --filter, '@jo/database', db:migrate:deploy]\n"
+        "  - run: [pnpm, --filter, '@jo/database-scripts', db:seed]\n"
+        "    timeout_seconds: 3600\n"
     )
-    assert AppDbConfig(**yaml.safe_load(text)).bin_dir.endswith("/bin")
+    got = AppDbConfig(**yaml.safe_load(text))
+    assert got.bin_dir.endswith("/bin") and len(got.seed) == 2
+    assert got.seed[1].cwd == "." and got.seed[1].timeout_seconds == 3600
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"run": "pnpm db:seed"},  # a shell string, not an argv
+        {"run": []},
+        {"run": ["pnpm"], "cwd": "../outside"},
+        {"run": ["pnpm"], "cwd": "/abs"},
+        {"run": ["pnpm"], "timeout_seconds": 0},
+    ],
+)
+def test_config_refuses_a_bad_seed_step(step):
+    with pytest.raises(ValidationError):
+        AppDbConfig(admin_url=ADMIN, seed=[step])

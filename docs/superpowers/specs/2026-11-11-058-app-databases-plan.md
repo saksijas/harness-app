@@ -1,6 +1,6 @@
 # 058 App databases per worktree: implementation plan
 
-**Goal:** a cheap Postgres database per build worktree, copied from a template restored from a staging dump; create, reset, drop and connection info as one small module 072 builds on.
+**Goal:** a cheap Postgres database per build worktree, copied from a template built from the repo's own migrations and seed scripts (seeded test data); create, reset, drop and connection info as one small module 072 builds on.
 
 **Spec:** `docs/superpowers/specs/2026-11-11-058-app-databases-design.md`. The plan lives beside it (plan files go under `docs/superpowers/specs/` for composed tasks).
 
@@ -9,7 +9,7 @@
 ## Task 1 (one task: the files are coupled through the migration and the lifecycle calls)
 
 1. **E2E first**, `switchboard/tests/e2e/test_058_app_databases.py` on `M4RWorld`, with `FakePostgres` (a catalog at the `psql`/`pg_restore` subprocess boundary, enforcing: one name once, a template with connections cannot be copied, `IF EXISTS`, `IS_TEMPLATE` before a drop):
-   - refresh → a ready current template, `IS_TEMPLATE`, no connections;
+   - refresh runs the `app_db.seed` steps in a fresh checkout of the default branch → a ready current template, `IS_TEMPLATE`, no connections; uncommitted files and the daemon's `DATABASE_URL` never reach it; a failing step leaves nothing but its log;
    - two manual tasks start → two DBs named by their `SB_DB_NAME`, copied from the template;
    - `info` gives the URL with no password; `reset` makes a fresh copy;
    - close drops the DB and the row; a failing drop at close is swept at the next start, once;
@@ -20,14 +20,22 @@
    - the CLI's `appdb templates` and `appdb info`.
    - Artifact `switchboard/tests/e2e/artifacts/058_app_databases.e2e.json`.
 2. `switchboard/tests/test_058_app_db_pg.py`: the real tools on a throwaway `initdb` cluster; skip when it cannot start.
-3. `config.py`: `AppDbConfig` (`admin_url`, `bin_dir`, `create_on_start`), `RepoConfig.app_db`; refuse a password and a non-local host. Fenced `# 058 Task 1`.
-4. `core/migrations.py`: migration 48, `app_db_templates` and `app_dbs`.
+3. `config.py`: `AppDbConfig` (`admin_url`, `bin_dir`, `create_on_start`, `seed`: argv steps), `RepoConfig.app_db`; refuse a password and a non-local host. Fenced `# 058 Task 1`.
+4. `core/migrations.py`: migration 50, `app_db_templates` and `app_dbs`.
 5. `core/app_db.py`: the interface of the spec, `PgClient` (argv-only subprocesses), the row brackets.
 6. Lifecycle, fenced `# 058 Task 1`: `core/runs.py` (create after a manual task's or a build agent's new worktree; drop in `close_task`), `core/workspace_sweep.py` (closed tasks with a row).
 7. `app_db_cli.py` + `cli.py` (`switchboard appdb ...`).
 8. Docs: HOW-IT-WORKS short section, isolation cookbook pointer, roadmap 058 → built.
 
 Tests: the new E2E and unit file, then `uv run sb-test touched`.
+
+## Decisions
+
+- **2026-11-11, operator (PR #218): seeded test data.** The template is built from the repo's own migrations and seed scripts, never a prod or staging dump; no real customer data reaches agents or 072's screenshots. Implemented as spec D9 and D12: `app_db.seed` in `repos.yaml` (operator config, argv steps), `switchboard appdb refresh <alias>` seeds by default, `--dump FILE` is an opt-in. No `jo_prod_copy_*` source existed in this repo's code; the staging-dump wording in the spec, plan, HOW-IT-WORKS, the roadmap, the cookbook and the module docstrings was replaced.
+- **Where the seeds run** (made by the agent, undoable): a detached checkout of the default branch's commit in the state dir, not the operator's clone, so an uncommitted edit, an untracked `.env` (jo-loans' `dotenv -e .env.local`) or an agent's branch never decides the data. Precedent: `worktrees.add_detached` for plan, check and review workspaces. Cost: the steps must install what they need (`pnpm install` as a first step).
+- **Seed environment** (made by the agent): `DATABASE_URL`, `SB_APP_DB_URL` and `SB_DB_NAME` name the template; every database-URL variable of the daemon's environment is dropped, so a step cannot write a server the daemon happens to know.
+- **Migration renumbered 48 → 50** at the merge of `main` (033, 075d and 077 took 47 to 49); the template columns `dump_name`/`dump_sha256` became `source`/`source_name`/`source_ref`. The migration had never shipped, so it was edited, not added to.
+- **`after_restore` follow-up dropped:** the seed steps are the migrations.
 
 ## Risks
 

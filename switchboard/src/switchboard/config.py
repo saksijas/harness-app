@@ -925,12 +925,41 @@ _APP_DB_QUERY_KEYS = frozenset(
 )
 
 
+class AppDbSeedStep(BaseModel):
+    """One step of the repo's own migrations and seeds (spec 058 D9): an
+    argv, never a shell string, run in a fresh checkout of the default
+    branch with DATABASE_URL naming the template being built."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run: list[str] = Field(min_length=1, max_length=64)
+    cwd: str = "."
+    timeout_seconds: int = Field(default=1800, ge=1, le=3 * 3600)
+
+    @field_validator("run")
+    @classmethod
+    def _argv(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("cwd")
+    @classmethod
+    def _cwd(cls, v: str) -> str:
+        return _relative_inside(v, "cwd", allow_dot=True)
+
+
 class AppDbConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     admin_url: str = Field(min_length=1, max_length=500)
     bin_dir: str | None = Field(default=None, min_length=1, max_length=500)
     create_on_start: bool = True
+    # The repo's migrations and seed scripts, in order: `appdb refresh`
+    # builds the template from them (the operator's decision of 2026-11-11:
+    # seeded test data, never a prod or staging copy).
+    seed: list[AppDbSeedStep] = Field(default_factory=list, max_length=10)
 
     @field_validator("admin_url")
     @classmethod

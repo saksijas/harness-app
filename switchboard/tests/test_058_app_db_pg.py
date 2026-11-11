@@ -8,7 +8,9 @@ Ways it can fail, written before the code:
 2. `drop` refuses a template (IS_TEMPLATE must be cleared first), or fails on
    a name that is not there;
 3. a `.sql` dump and a custom-format dump do not both restore;
-4. a server error reaches the caller as its text instead of a reason class.
+4. a server error reaches the caller as its text instead of a reason class;
+5. a seed step does not reach the template it builds through DATABASE_URL,
+   or a failing step is not a reason class.
 """
 
 import os
@@ -19,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from switchboard.config import AppDbConfig
+from switchboard.config import AppDbConfig, AppDbSeedStep
 from switchboard.core import app_db
 
 BIN = next(
@@ -124,3 +126,39 @@ def test_server_errors_are_reason_classes(cluster):
     with pytest.raises(app_db.PgFailed) as exc:
         pg.create_from("sb_app_t_2", "sbt_app_nope")
     assert exc.value.reason == "missing"
+
+
+def test_seed_steps_build_the_template(cluster, tmp_path):
+    pg = app_db.PgClient(cluster)
+    checkout = tmp_path / "checkout"
+    (checkout / "db").mkdir(parents=True)
+    (checkout / "db" / "migrate.sql").write_text("CREATE TABLE loans(id int);\n")
+    (checkout / "db" / "seed.sql").write_text("INSERT INTO loans VALUES (1),(2),(3);\n")
+    psql_ = f"{BIN}/psql -X -q -v ON_ERROR_STOP=1"
+    steps = [
+        AppDbSeedStep(
+            run=["sh", "-c", f'{psql_} -d "$DATABASE_URL" -f db/migrate.sql']
+        ),
+        AppDbSeedStep(
+            run=["sh", "-c", f'{psql_} -d "$DATABASE_URL" -f seed.sql'], cwd="db"
+        ),
+    ]
+    pg.drop("sbt_app_seed1")
+    pg.create_empty("sbt_app_seed1")
+    pg.seed("sbt_app_seed1", checkout, steps, tmp_path / "seed.log")
+    pg.seal("sbt_app_seed1")
+    pg.drop_plain("sb_app_t_3")
+    pg.create_from("sb_app_t_3", "sbt_app_seed1")
+    assert psql(cluster, "sb_app_t_3", "SELECT count(*) FROM loans") == "3"
+    bad = [
+        AppDbSeedStep(run=["sh", "-c", f'{psql_} -d "$DATABASE_URL" -c "SELECT nope"'])
+    ]
+    pg.drop("sbt_app_seed2")
+    pg.create_empty("sbt_app_seed2")
+    with pytest.raises(app_db.PgFailed) as exc:
+        pg.seed("sbt_app_seed2", checkout, bad, tmp_path / "bad.log")
+    assert exc.value.reason == "seed step 1: exit 1"
+    assert "nope" in (tmp_path / "bad.log").read_text()
+    pg.drop_plain("sb_app_t_3")
+    pg.drop("sbt_app_seed1")
+    pg.drop("sbt_app_seed2")

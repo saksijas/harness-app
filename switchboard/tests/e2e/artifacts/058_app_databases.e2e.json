@@ -2,17 +2,19 @@
   {
     "flags": {
       "conn": false,
-      "data": "stage-1",
+      "data": "schema-1+demo-loans-1",
       "template": true
     },
+    "source": "seed",
     "statements": [
       "SELECT 1 FROM pg_database WHERE datname = 'sbt_app_<label>'",
       "DROP DATABASE IF EXISTS \"sbt_app_<label>\" WITH (FORCE)",
       "CREATE DATABASE \"sbt_app_<label>\"",
-      "pg_restore sbt_app_<label> stage.dump",
+      "fake-migrate deploy (in sbt_app_<label>.checkout) -> sbt_app_<label>",
+      "fake-seed --fixtures demo (in db) -> sbt_app_<label>",
       "ALTER DATABASE \"sbt_app_<label>\" WITH IS_TEMPLATE true ALLOW_CONNECTIONS false"
     ],
-    "step": "1 refresh restores the dump into the current template",
+    "step": "1 refresh seeds the current template from the default branch",
     "template": "sbt_app_<label>"
   },
   {

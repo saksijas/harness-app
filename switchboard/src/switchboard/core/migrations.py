@@ -1396,8 +1396,8 @@ MIGRATIONS: list[Migration] = [
     ),
     # end 077 Task 1
     # 058 Task 1: app databases (core/app_db.py, spec 2026-11-11-058 D4): the
-    # templates restored from a dump, and which task owns which copy.
-    # Renumbered from 48 at the merge of main (033, 075d, 077 took 47-49).
+    # templates built from the repo's migrations and seeds (or a dump the
+    # operator passes), and which task owns which copy.
     (
         50,
         (
@@ -1406,7 +1406,8 @@ MIGRATIONS: list[Migration] = [
             " db_name TEXT NOT NULL UNIQUE, pinned INTEGER NOT NULL,"
             " current INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL"
             " CHECK(state IN ('restoring','ready','dropping')),"
-            " dump_name TEXT NOT NULL, dump_sha256 TEXT NOT NULL,"
+            " source TEXT NOT NULL CHECK(source IN ('seed','dump')),"
+            " source_name TEXT NOT NULL, source_ref TEXT NOT NULL,"
             " created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
             " UNIQUE(repo, label))",
             "CREATE UNIQUE INDEX app_db_templates_current"
