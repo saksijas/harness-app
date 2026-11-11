@@ -80,11 +80,13 @@ class FakePostgres:
         timeout: float,
         *,
         cwd: Path | None = None,
-        extra_env: dict[str, str] | None = None,
+        env: dict[str, str] | None = None,
     ) -> tuple[int, str, str]:
         tool = Path(argv[0]).name
         if tool.startswith("fake-"):
-            return self._seed_step(argv, cwd, extra_env)
+            # `env` is the step's whole environment, as Core built it
+            # (app_db.seed_env): what the real subprocess would get
+            return self._seed_step(argv, cwd, env)
         url = argv[argv.index("-d") + 1]
         target = url.rsplit("/", 1)[1]
         if tool == "psql":
@@ -197,15 +199,18 @@ def world(tmp_path, monkeypatch, **app: object) -> M4RWorld:
     return w
 
 
-def commit_seeds(w: M4RWorld, schema: str, seed: str) -> str:
+def commit_seeds(w: M4RWorld, schema: str, seed: str, *, push: bool = True) -> str:
     """The repo's migrations and seed data, committed on its default branch
-    in the daemon's clone."""
-    return m4_harness.commit_files(
+    in the daemon's clone and (`push`) on "GitHub", where seeds come from."""
+    sha = m4_harness.commit_files(
         w.repo_path,
         {"db/schema.txt": schema + "\n", "db/seed.txt": seed + "\n"},
         f"seeds {seed}",
         w.clock,
     )
+    if push:
+        m4_harness.git("push", "-q", str(w.bare), "main", cwd=w.repo_path)
+    return sha
 
 
 def seed_dir(w: M4RWorld) -> Path:
@@ -282,12 +287,17 @@ def test_refresh_create_reset_close_and_sweep(tmp_path, monkeypatch, pg):
             "template": True, "conn": False, "data": SEEDED,
         }  # fmt: skip
         (src,) = w.rows("SELECT source, source_name, source_ref FROM app_db_templates")
-        head = m4_harness.git("rev-parse", "main", cwd=w.repo_path).strip()
+        head = w.remote_sha("main")
         assert src == {"source": "seed", "source_name": "main", "source_ref": head}
         url = f"postgresql://postgres@127.0.0.1:5432/{tpl['db_name']}"
         assert [e["DATABASE_URL"] for e in pg.seed_envs] == [url, url]
         assert all(e["SB_DB_NAME"] == tpl["db_name"] for e in pg.seed_envs)
+        # the step's whole environment, as Core built it: the daemon's own
+        # DATABASE_URL (a prod one) and its other variables never reach it
         assert not any("prod" in v for e in pg.seed_envs for v in e.values())
+        assert {k for e in pg.seed_envs for k in e} <= app_db.SEED_ENV_PASS | {
+            "DATABASE_URL", "SB_APP_DB_URL", "SB_DB_NAME", "PGCONNECT_TIMEOUT",
+        }  # fmt: skip
         assert [p.name for p in seed_dir(w).iterdir()] == [
             f"{tpl['db_name']}.seed.log"
         ]  # the seed checkout is gone; its log stays (0600)
@@ -493,6 +503,32 @@ def test_failed_create_at_start_never_blocks(tmp_path, monkeypatch, pg):
     w.write_artifact(ARTIFACT + "_failed_start")
 
 
+def test_seeds_run_from_github_never_a_local_ref(tmp_path, monkeypatch, pg):
+    """Review C1: a sandboxed agent can move the clone's refs/heads/main;
+    the seeds (run unsandboxed) come from main as GitHub has it."""
+    w = world(tmp_path, monkeypatch)
+    w.start()
+    try:
+        remote = w.remote_sha("main")
+        # an agent moves the local main to a commit of its own (not pushed)
+        planted = commit_seeds(w, "schema-evil", "rm -rf ~", push=False)
+        assert m4_harness.git("rev-parse", "main", cwd=w.repo_path).strip() == planted
+        assert planted != remote
+        assert cli(w, "refresh", "app")[0] == 0
+        (tpl,) = templates(w)
+        (src,) = w.rows("SELECT source_ref FROM app_db_templates")
+        assert src["source_ref"] == remote
+        assert pg.dbs[tpl["db_name"]]["data"] == SEEDED
+        w.record(
+            "8 a moved local main does not change the seeded commit",
+            seeded_remote=src["source_ref"] == remote,
+            data=pg.dbs[tpl["db_name"]]["data"],
+        )
+    finally:
+        w.stop()
+    w.write_artifact(ARTIFACT + "_remote_base")
+
+
 def test_failed_seed_leaves_nothing(tmp_path, monkeypatch, pg):
     w = world(tmp_path, monkeypatch)
     w.start()
@@ -544,23 +580,48 @@ def test_refresh_without_seed_or_dump_is_refused(tmp_path, monkeypatch, pg):
         w.stop()
 
 
-def test_seed_steps_never_see_the_daemons_database_urls(tmp_path, monkeypatch):
-    seen: dict = {}
+def test_seed_steps_get_an_allowlisted_environment(tmp_path, monkeypatch):
+    """Review I1: an allowlist, not a denylist. Asserted at the real
+    subprocess boundary (`subprocess.run`), through PgClient.seed."""
+    seen: list[dict] = []
 
     def fake(argv, **kw):
-        seen.update(kw["env"], cwd=kw["cwd"])
+        seen.append(dict(kw["env"], _cwd=str(kw["cwd"])))
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    for k in ("DATABASE_URL", "DIRECT_URL", "PROD_DATABASE_URL",
-              "DATABASE_URL_READ_ONLY", "PGHOST", "POSTGRES_URL"):  # fmt: skip
-        monkeypatch.setenv(k, "postgresql://u@prod.example.com/jo")
-    monkeypatch.setenv("NODE_ENV", "test")
+    leaks = {
+        "DATABASE_URL": "postgresql://u@prod.example.com/jo",
+        "DIRECT_URL": "postgresql://u@prod.example.com/jo",
+        "POSTGRES_PRISMA_URL": "postgresql://u@prod.example.com/jo",
+        "DATABASE_PRIVATE_URL": "postgresql://u@prod.example.com/jo",
+        "PGUSER": "prod_reader",
+        "PGPASSWORD": "hunter2",
+        "PGPORT": "5436",
+        "PGHOST": "prod.example.com",
+        "AWS_SECRET_ACCESS_KEY": "s3cr3t",
+        "NODE_ENV": "production",
+    }
+    for k, v in leaks.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
     monkeypatch.setattr(app_db.subprocess, "run", fake)
+    client = app_db.PgClient(AppDbConfig(admin_url=ADMIN))
+    step = AppDbConfig(admin_url=ADMIN, seed=[{"run": ["pnpm", "db:seed"]}]).seed
+    client.seed("sbt_app_v1", tmp_path, step, tmp_path / "seed.log")
+    (env,) = seen
     url = "postgresql://postgres@127.0.0.1:5432/sbt_app_v1"
-    app_db._run(["pnpm"], 5, cwd=tmp_path, extra_env={"DATABASE_URL": url})
-    assert seen["DATABASE_URL"] == url and seen["cwd"] == tmp_path
-    assert not any("prod" in str(v) for v in seen.values())
-    assert seen["NODE_ENV"] == "test"  # the rest of the environment stays
+    assert env.pop("_cwd") == str(tmp_path.resolve())
+    assert env["DATABASE_URL"] == url and env["SB_APP_DB_URL"] == url
+    assert env["SB_DB_NAME"] == "sbt_app_v1" and env["PGCONNECT_TIMEOUT"] == "10"
+    assert env["LANG"] == "en_US.UTF-8" and env["TMPDIR"] == str(tmp_path)
+    assert set(env) <= app_db.SEED_ENV_PASS | {
+        "DATABASE_URL", "SB_APP_DB_URL", "SB_DB_NAME", "PGCONNECT_TIMEOUT",
+    }  # fmt: skip
+    for k in leaks:
+        if k != "DATABASE_URL":
+            assert k not in env, k
+    assert not any(v in env.values() for v in leaks.values())
     assert os.environ["DATABASE_URL"].endswith("/jo")  # the daemon's is untouched
 
 

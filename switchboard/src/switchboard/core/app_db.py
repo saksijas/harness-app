@@ -96,9 +96,21 @@ _PG_REDIRECT_ENV = frozenset(
 )
 
 
-# A seed step must reach the template being built, never a database URL the
-# daemon's own environment happens to carry (a prod or staging one).
-_DB_URL_ENV = re.compile(r"(DATABASE|DB|DIRECT|POSTGRES|PG)_?URL", re.IGNORECASE)
+# A seed step's environment is an allowlist (review I1): the few variables a
+# toolchain needs to start, plus the template's own DB variables that Core
+# sets. Nothing else of the daemon's environment reaches it, so no database
+# URL, PG* login or credential it happens to carry (a prod copy's) can.
+SEED_ENV_PASS = frozenset({"PATH", "HOME", "LANG", "TMPDIR", "TMP", "TEMP"})
+
+
+def seed_env(db_vars: dict[str, str]) -> dict[str, str]:
+    """The whole environment of a seed step: SEED_ENV_PASS from the daemon's,
+    then `db_vars` (DATABASE_URL, SB_APP_DB_URL, SB_DB_NAME), then
+    PGCONNECT_TIMEOUT."""
+    env = {k: v for k, v in os.environ.items() if k in SEED_ENV_PASS}
+    env.update(db_vars)
+    env["PGCONNECT_TIMEOUT"] = "10"
+    return env
 
 
 def _run(
@@ -106,16 +118,15 @@ def _run(
     timeout: float,
     *,
     cwd: Path | None = None,
-    extra_env: dict[str, str] | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[int, str, str]:
     """The one subprocess boundary (tests replace it): (exit, stdout, stderr).
-    `cwd` and `extra_env` are a seed step's."""
-    # admin_url alone names the server and database: no PG* default moves it.
-    env = {k: v for k, v in os.environ.items() if k not in _PG_REDIRECT_ENV}
-    if extra_env is not None:
-        env = {k: v for k, v in env.items() if not _DB_URL_ENV.search(k)}
-        env.update(extra_env)
-    env["PGCONNECT_TIMEOUT"] = "10"
+    `cwd` and `env` (the whole environment, `seed_env`) are a seed step's;
+    without `env`, a Postgres tool gets the daemon's minus the PG redirects."""
+    if env is None:
+        # admin_url alone names the server and database: no PG* default moves it.
+        env = {k: v for k, v in os.environ.items() if k not in _PG_REDIRECT_ENV}
+        env["PGCONNECT_TIMEOUT"] = "10"
     proc = subprocess.run(
         argv,
         capture_output=True,
@@ -244,7 +255,7 @@ class PgClient:
         never the output."""
         ident(db)
         url = self.url(db)
-        env = {"DATABASE_URL": url, "SB_APP_DB_URL": url, "SB_DB_NAME": db}
+        env = seed_env({"DATABASE_URL": url, "SB_APP_DB_URL": url, "SB_DB_NAME": db})
         root = checkout.resolve()
         with log_path.open("w", encoding="utf-8") as log_f:
             os.chmod(log_path, 0o600)
@@ -255,7 +266,7 @@ class PgClient:
                 log_f.write(f"$ {' '.join(step.run)}  (cwd {step.cwd})\n")
                 try:
                     code, out, err = _run(
-                        step.run, step.timeout_seconds, cwd=cwd, extra_env=env
+                        step.run, step.timeout_seconds, cwd=cwd, env=env
                     )
                 except FileNotFoundError:
                     raise PgFailed(f"seed step {n}: command not found") from None
@@ -606,6 +617,35 @@ def _seed_paths(config: Config, name: str) -> tuple[Path, Path]:
     return d / f"{name}.checkout", d / f"{name}.seed.log"
 
 
+def _seed_base(config: Config, repo: RepoConfig) -> str:
+    """The commit seeds run from: the default branch as GitHub has it, read by
+    `gitops.fetch_target` (ls-remote, then that exact commit fetched into
+    Core's own ref), as `runs._pair_base` does. Never a local ref: a
+    sandboxed agent can move refs/heads/<default>, and the seed steps run
+    unsandboxed (review C1). Blocking."""
+    from switchboard.core.github import github_auth
+    from switchboard.workflow import gitops
+
+    auth = github_auth(config)
+    if auth is None or not repo.github:
+        raise AppDbRefused(
+            f"repo {repo.alias} needs `github:` in repos.yaml and the daemon's"
+            " GitHub login (switchboard github login) to seed: the seeds run"
+            f" from {repo.default_branch} as GitHub has it"
+        )
+    try:
+        remote = gitops.remote_auth(auth, config.settings.db_path.parent)
+        return gitops.fetch_target(
+            remote, repo, repo.github, repo.default_branch
+        ).target_sha
+    except Exception as exc:
+        log.warning("repo %s: fetching the seed base failed: %s", repo.alias, exc)
+        raise AppDbRefused(
+            f"could not fetch {repo.default_branch} of {repo.alias} from GitHub;"
+            " check `switchboard github status` and retry"
+        ) from None
+
+
 def _seed_checkout(repo: RepoConfig, path: Path, sha: str, guard: str | None) -> None:
     from switchboard.core import worktrees
 
@@ -663,16 +703,11 @@ async def refresh(
             )
         from switchboard.core import worktrees
 
-        sha = await asyncio.to_thread(worktrees.branch_head, repo, repo.default_branch)
-        if sha is None:
-            raise AppDbRefused(
-                f"repo {alias} has no local branch {repo.default_branch!r} to"
-                " seed from; fetch it first"
-            )
         try:
             guard = await worktrees.guard_git_config(core, repo, config)
         except worktrees.WorktreeError as exc:
             raise AppDbRefused(str(exc)) from None
+        sha = await asyncio.to_thread(_seed_base, config, repo)
         source = _Source("seed", repo.default_branch[:200], sha)
     label = label or _stamp(core)
     make_current = (not pinned) if current is None else current
