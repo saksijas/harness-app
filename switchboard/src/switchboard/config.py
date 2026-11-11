@@ -895,6 +895,29 @@ class AppDbConfig(BaseModel):
 # end 058 Task 1
 
 
+# 072: the E2E proof stage (spec 2026-11-11-072 D2). Operator config only.
+class E2eConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    baseline_branch: str | None = Field(default=None, min_length=1, max_length=200)
+    baseline_label: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,24}$")
+    evidence_branch: str = Field(
+        default="e2e-evidence", pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$"
+    )
+
+    @model_validator(mode="after")
+    def _baseline_pair(self) -> Self:
+        if (self.baseline_branch is None) != (self.baseline_label is None):
+            raise ValueError(
+                "e2e.baseline_branch and e2e.baseline_label go together (the"
+                " last release's branch and its pinned appdb template)"
+            )
+        return self
+
+
+# end 072
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -996,6 +1019,16 @@ class RepoConfig(BaseModel):
     # config only: add_repo never writes it.
     app_db: AppDbConfig | None = None
     # end 058 Task 1
+    # 072: the E2E proof stage on this repo's PR watches (needs app_db)
+    e2e: E2eConfig | None = None
+
+    @model_validator(mode="after")
+    def _e2e_needs_app_db(self) -> Self:
+        if self.e2e is not None and self.app_db is None:
+            raise ValueError("e2e needs app_db (the E2E run's fresh database)")
+        return self
+
+    # end 072
 
     @field_validator("plan_docs_dir")
     @classmethod
