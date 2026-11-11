@@ -318,7 +318,9 @@ def _brief(run: E2eRun, repo: RepoConfig, *, defect: str = "") -> str:
 def _fetch(auth: GitHubAuth, repo: RepoConfig, slug: str, branch: str) -> str:
     """The commit `branch` is at on GitHub, fetched into Core's own ref
     (blocking)."""
-    return gitops.fetch_target(auth, repo, slug, branch, ref_prefix=REF_PREFIX).target_sha
+    return gitops.fetch_target(
+        auth, repo, slug, branch, ref_prefix=REF_PREFIX
+    ).target_sha
 
 
 async def start(core: Core, watch_id: str, *, by: str = "operator") -> str:
@@ -719,7 +721,11 @@ async def _settle(core: Core, b: _Binding, run: E2eRun) -> None:
         if commit and folder else []
     )  # fmt: skip
     if v.verdict == "blocked" or (publish_error and v.verdict != "not_reproduced"):
-        why = v.problem or publish_error or (plain(v.reason) or "the agent was blocked")
+        why = (
+            v.problem
+            or publish_error
+            or (f"the agent says: {v.reason}" if v.reason else "the agent was blocked")
+        )
         if run.role == "baseline":
             await _to_builder(core, b, watch, proof, _baseline_note(f"blocked: {why}"))
             return

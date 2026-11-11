@@ -35,7 +35,7 @@ from tests.e2e.compose_harness import (
     publish_pr,
     settle_orchestrator,
 )
-from tests.e2e.m4_harness import SLUG, git
+from tests.e2e.m4_harness import SLUG, git, write_world_artifact
 from tests.e2e.test_058_app_databases import ADMIN, FakePostgres
 
 ARTIFACT = "072_e2e_proof"
@@ -187,12 +187,10 @@ CONFIRMED = {
 }
 
 
-def test_confirmed_walk_publishes_evidence_and_comments_once(
-    tmp_path, monkeypatch, pg
-):
+def test_confirmed_walk_publishes_evidence_and_comments_once(tmp_path, monkeypatch, pg):
     w = world(tmp_path, monkeypatch)
     try:
-        t, pr, wid = reviewed_pr(w)
+        _t, pr, wid = reviewed_pr(w)
         # 1 no template yet: refused, nothing written
         before = counts(w)
         r = press(w, wid)
@@ -217,7 +215,7 @@ def test_confirmed_walk_publishes_evidence_and_comments_once(
         head = w.remote_sha(pr["head"])
         wt = Path(row["worktree"])
         assert git("rev-parse", "HEAD", cwd=wt) == head
-        assert f"git diff " in row["body"] and head in row["body"]
+        assert "git diff " in row["body"] and head in row["body"]
         assert "PII" in row["body"] and "verdict.json" in row["body"]
         db = w.call(app_db.info, w.core, w.config, e2e)
         assert db is not None and db.state == "ready"
@@ -274,6 +272,7 @@ def test_confirmed_walk_publishes_evidence_and_comments_once(
                    cwd=w.tmp) == commit  # fmt: skip
         assert len(comments(w)) == 2
         w.record("5 the next walk is a fast-forward on the evidence branch")
+        write_world_artifact(w, ARTIFACT, "confirmed")
     finally:
         w.stop()
 
@@ -299,7 +298,7 @@ def _not_confirmed(w: ComposeWorld, wid: str, pg: FakePostgres) -> tuple[str, st
 def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, found):
     w = world(tmp_path, monkeypatch, baseline=True)
     try:
-        t, pr, wid = reviewed_pr(w)
+        _t, pr, wid = reviewed_pr(w)
         templates(w, tmp_path, baseline=True)
         git("--git-dir", str(w.bare), "branch", "production", "main", cwd=w.tmp)
         release = w.remote_sha("production")
@@ -345,6 +344,7 @@ def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, fou
             assert w.task(task_id)["status"] == "done"
             assert w.call(app_db.info, w.core, w.config, task_id) is None
         w.record(f"{found}: {c['state']}", fix=bool(fixes))
+        write_world_artifact(w, ARTIFACT, f"baseline_{found}")
     finally:
         w.stop()
 
@@ -375,7 +375,7 @@ def test_a_bad_or_blocked_verdict_is_blocked_and_publishes_nothing(
 ):
     w = world(tmp_path, monkeypatch)
     try:
-        t, pr, wid = reviewed_pr(w)
+        _t, _pr, wid = reviewed_pr(w)
         templates(w, tmp_path)
         e2e = press(w, wid).json()["task_id"]
         verdict, shots, said = BAD[case]
@@ -383,10 +383,14 @@ def test_a_bad_or_blocked_verdict_is_blocked_and_publishes_nothing(
         end_turn(w, e2e)
         c = card(w, wid)
         assert c["state"] == "blocked" and said in c["text"], c
-        assert "<script>" not in c["text"]
+        if case == "blocked":  # the agent's words, labelled; the UI escapes them
+            assert c["text"].startswith("the agent says: ")
+        else:  # Core's reason, never the file's text
+            assert "the agent says" not in c["text"]
         assert evidence_files(w) == [] and comments(w) == []
         assert w.task(e2e)["status"] == "done"
         w.record(f"{case}: blocked", text=c["text"])
+        write_world_artifact(w, ARTIFACT, f"blocked_{case.replace(' ', '_')}")
     finally:
         w.stop()
 
@@ -394,7 +398,7 @@ def test_a_bad_or_blocked_verdict_is_blocked_and_publishes_nothing(
 def test_a_symlinked_verdict_file_is_never_read(tmp_path, monkeypatch, pg):
     w = world(tmp_path, monkeypatch)
     try:
-        t, pr, wid = reviewed_pr(w)
+        _t, _pr, wid = reviewed_pr(w)
         templates(w, tmp_path)
         e2e = press(w, wid).json()["task_id"]
         outside = tmp_path / "planted.json"
@@ -415,7 +419,7 @@ def test_a_symlinked_verdict_file_is_never_read(tmp_path, monkeypatch, pg):
 def test_e2e_needs_a_reviewed_pr_and_the_watched_head(tmp_path, monkeypatch, pg):
     w = world(tmp_path, monkeypatch)
     try:
-        t, pr, wid = reviewed_pr(w)
+        t, _pr, wid = reviewed_pr(w)
         templates(w, tmp_path)
         # head moved on GitHub since the poll: refused, nothing written
         w.call(
