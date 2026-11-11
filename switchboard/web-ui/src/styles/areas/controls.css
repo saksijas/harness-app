@@ -1,0 +1,112 @@
+
+button,
+.button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+.button {
+  min-height: 32px;
+  padding: 6px 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--control-border);
+  background: var(--surface-1);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--control-border);
+  background: var(--bg);
+}
+
+label {
+  display: block;
+  margin: 8px 0;
+}
+
+label.option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+label.option input {
+  width: auto;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  margin: 8px 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  /* a tall sibling (a checkbox label) must not stretch the buttons */
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+kbd {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-sm);
+  color: var(--text-2); /* P2e Task 1: was opacity .8, which failed AA in light */
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.search {
+  margin-bottom: 8px;
+}
+
+@media (hover: none) {
+  .hint,
+  kbd {
+    display: none;
+  }
+}
+

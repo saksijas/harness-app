@@ -1,0 +1,30 @@
+/* 083 C1: the stylesheet, layered. Source order is kept: every area file sits in
+   `features` in the order the old styles.css had, so no rule changes winner. */
+@layer reset, tokens, base, primitives, patterns, features, utilities;
+
+@import "./tokens.css" layer(tokens);
+@import "./reset.css" layer(reset);
+@import "./base.css" layer(base);
+@import "./areas/cards.css" layer(features);
+@import "./areas/chat.css" layer(features);
+@import "./areas/controls.css" layer(features);
+@import "./areas/settings.css" layer(features);
+@import "./areas/delivery-plan.css" layer(features);
+@import "./areas/integrations.css" layer(features);
+@import "./areas/status.css" layer(features);
+@import "./areas/attachments.css" layer(features);
+@import "./areas/home-tasks.css" layer(features);
+@import "./areas/inbox.css" layer(features);
+@import "./areas/action-card.css" layer(features);
+@import "./areas/polish.css" layer(features);
+@import "./areas/feedback.css" layer(features);
+@import "./areas/task-page.css" layer(features);
+@import "./areas/task-card.css" layer(features);
+@import "./areas/issues.css" layer(features);
+@import "./areas/worktrees.css" layer(features);
+@import "./areas/home-board.css" layer(features);
+@import "./areas/chat-rows.css" layer(features);
+@import "./areas/workspace.css" layer(features);
+@import "./areas/jam.css" layer(features);
+@import "./areas/agents.css" layer(features);
+@import "./areas/fleet.css" layer(features);

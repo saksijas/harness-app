@@ -1,0 +1,42 @@
+
+/* repolish Task 1 */
+html, body { background: var(--bg); color: var(--text); font: var(--fs-md)/var(--lh) var(--font); }
+input, textarea, select { font-size: max(16px, 1em); }
+/* repolish C33: checkboxes and radios keep their natural size; their label is the hit area (C33 block) */
+/* P2e Task 1: 44px hit areas on touch only (see the C33 block below); desktop controls are 32px, never under 24px. */
+/* end repolish C33 */
+/* end repolish Task 1 */
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+a {
+  color: var(--accent);
+}
+
+main {
+  padding: 12px;
+}
+
+.panes {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 1024px) {
+  .panes {
+    /* Overview: inbox, agents, queue and drafts. */
+    grid-template-columns: 1.2fr 2fr 1.2fr;
+    align-items: start;
+  }
+  /* P2e Task 4: .panes.two (the old task page) is gone: .task-page */
+}
+

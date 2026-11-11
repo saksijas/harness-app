@@ -1,10 +1,10 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { allCss } from "./styles/readCss"; // 083 C1
 import { describe, expect, it } from "vitest";
 
 // repolish Task 1 (dark) and P2e Task 1 (light): every text/surface pair the
 // app draws, at WCAG AA, in both themes.
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const css = allCss(); // 083 C1
 const fence = css.slice(0, css.indexOf("/* end tokens */"));
 
 /** The declarations of the first rule whose selector line starts with `open`. */

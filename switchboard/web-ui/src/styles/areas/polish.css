@@ -1,0 +1,140 @@
+/* repolish Task 25: command palette and keyboard map */
+.palette-overlay { position: fixed; inset: 0; background: var(--scrim); z-index: 60; }
+.palette {
+  position: fixed; z-index: 61; top: 12vh; left: 50%; transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px)); max-height: 70dvh; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--control-border); border-radius: var(--r-md);
+  padding: var(--s2);
+}
+.palette-input { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); color: var(--text-2); }
+.palette-input input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font-size: var(--fs-md); min-height: var(--tap); }
+.palette [cmdk-group-heading] { font-size: var(--fs-xs); color: var(--text-3); padding: var(--s2) var(--s3) var(--s1); }
+.palette [cmdk-item] { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-sm); cursor: pointer; color: var(--text); min-height: var(--tap); align-items: center; }
+.palette [cmdk-item][data-selected="true"] { background: var(--surface-3); }
+.palette [cmdk-empty] { padding: var(--s3); color: var(--text-3); }
+.palette-hint { color: var(--text-3); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keymap { padding: var(--s4); }
+.keymap h2 { margin: 0 0 var(--s3); font-size: var(--fs-lg); }
+.keymap h3 { margin: var(--s3) 0 var(--s1); font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; }
+.keymap dl { margin: 0; }
+.keymap dl > div { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0; }
+.keymap dd { margin: 0; display: flex; gap: var(--s1); }
+/* P2e Task 8: key hints inside menu items */
+.kbd-hint { display: inline-flex; gap: var(--s1); margin-left: auto; padding-left: var(--s3); }
+.palette-hint + .kbd-hint { margin-left: var(--s2); }
+.tl-failed { font-weight: 600; }
+/* end P2e Task 8 */
+.palette-search-btn { background: transparent; border: 0; color: var(--text-2); min-width: var(--tap); min-height: var(--tap); }
+/* end repolish Task 25 */
+
+/* repolish C33: the polish wave (tap targets and the visual bugs the rp flow found) */
+/* B. every control is at least 44x44 */
+/* P2e Task 1: the 44px floor applies to coarse pointers; desktop is 32px. */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea { min-height: 32px; }
+@media (pointer: coarse) {
+  button, a.button, [role="button"], .button { min-height: var(--tap); min-width: var(--tap); }
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea { min-height: var(--tap); }
+  .composer textarea { min-height: var(--tap); }
+}
+/* the Agents rows: the title link is a full-height hit area */
+.agents-page .drafts li > a {
+  display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap);
+}
+/* fix round 1: min-height, not line-height (a wrapped title is not 44px per line) */
+.agents-page .agent-row > a { display: block; min-height: var(--tap); padding-block: 10px; }
+.run-title a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.messages li.day { padding: 0; }
+.messages li.day button { min-height: var(--tap); }
+
+/* C1. sonner's live region takes no layout room while empty (it was a 30px card column).
+   P5a final: fixed makes it a stacking context of its own, so it needs the toast
+   layer, above the confirm scrim and dialog (sheet 40/41), below the palette. */
+section[aria-label^="Notifications"] {
+  position: fixed; z-index: var(--z-toast); width: 0; height: 0; padding: 0; margin: 0;
+  border: 0; background: none; min-width: 0; overflow: visible;
+}
+
+/* C2. checkboxes and radios at their natural size, inside a 44px label */
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto; min-width: 0; min-height: 0; padding: 0; margin: 0 var(--s2) 0 0;
+  inline-size: 18px; block-size: 18px; flex: none; vertical-align: middle;
+  accent-color: var(--accent);
+}
+label:has(> input[type="checkbox"]):not(.preset-choice),
+label:has(> input[type="radio"]):not(.preset-choice) {
+  display: flex; align-items: center; min-height: var(--tap); min-width: var(--tap); margin: 0;
+}
+.raw-toggle { display: inline-flex; }
+label.preset-choice { display: block; padding-block: 11px; }
+
+/* C3. the phone Settings list: full-width grouped rows, no underline, chevron right.
+   main sat in a flex column with auto margins, so it shrank to its content. */
+.shell-main > main { width: 100%; }
+.settings-list {
+  display: flex; flex-direction: column; gap: 0; width: 100%;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden;
+}
+.settings-list .settings-row {
+  width: 100%; border: 0; border-radius: 0; color: var(--text); text-decoration: none;
+  padding: 0 var(--s4); min-height: 52px;
+}
+.settings-list .settings-row + .settings-row { border-top: 1px solid var(--border); }
+.settings-list .settings-row > :last-child { color: var(--text-3); }
+
+/* C5. an Inbox title wraps instead of being cut; the detail line may ellipsize */
+.inbox-title > strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.inbox-title { padding-block: var(--s1); }
+/* end repolish C33 */
+
+/* P2e Task 9: Settings groups (desktop side nav; on a phone a grouped list and a back link) */
+.settings-layout { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.settings-desktop { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: var(--s5); }
+.settings-side { display: flex; flex-direction: column; gap: var(--s1); }
+.settings-side a {
+  display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3);
+  color: var(--text-2); text-decoration: none; font-size: var(--fs-sm); border-radius: var(--r-sm);
+}
+.settings-side a:hover { background: var(--surface-2); color: var(--text); }
+.settings-side a[aria-current="page"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.settings-back {
+  display: inline-flex; align-items: center; min-height: var(--tap); width: fit-content;
+  color: var(--text-2); text-decoration: none; font-size: var(--fs-sm);
+}
+.settings-page { min-width: 0; }
+.settings-page > h1 { font-size: var(--fs-lg); margin: 0 0 var(--s3); }
+.theme-choice { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.theme-option { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.advanced-fold > summary { min-height: var(--tap); display: flex; align-items: center; color: var(--text-2); cursor: pointer; }
+/* end P2e Task 9: Settings groups */
+/* repolish final fix: toast buttons (B-I3) — Undo is the only undo on phones: at least 44px, above sonner's 24px rule */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button] {
+  height: auto; min-height: var(--tap); min-width: var(--tap); font-size: var(--fs-sm);
+}
+/* end repolish final fix: toast buttons */
+
+
+/* P2 Task 4: the watched PRs. Slugs and errors have no break opportunity of
+   their own: they wrap instead of widening the page (phone first). */
+.pr-watches {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.pr-watches h3 {
+  margin: 16px 0 4px;
+}
+
+.pr-watches li {
+  margin: 8px 0;
+}
+
+/* P2e Task 4: each watch is a PrRow (its Open on GitHub link is a .button,
+   a 44px target on touch through the coarse-pointer rule). */
+/* end P2 Task 4 */
+
