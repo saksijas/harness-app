@@ -30,4 +30,6 @@ passes its first review (one shot) and needs only that one review.
 | # | Rule | Seen | From |
 |---|---|---|---|
 | P1 | Check every file path the plan names. A path that doesn't exist yet is written "Create:"; otherwise use the real path. | 1 | 083 S3 (switchboard/AGENTS.md did not exist) |
+| P3 | A one-time proof (a frozen snapshot, a before/after diff) stays in the commit that made it. It must not become a permanent test that every later task has to edit. | 1 | 083 C1 |
+| P4 | Before a parallel wave, the plan names which task owns each shared file. | 1 | 083 C1 |
 | P2 | A plan that profiles must name what happens to the finding (fix here, new task or follow-up), so it isn't lost in a report. | 1 | 083 S1 (the scorecard N+1 became S4) |
