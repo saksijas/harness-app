@@ -12,9 +12,11 @@ reviewed.
 Harness's bounds, as code: only modified existing files (no new, deleted,
 renamed or binary file, no mode change), at most MAX_FILES files and
 MAX_LINES changed lines, every path in the reviewed change and none agent
-config. Behind `review.reviewer_fix` (off until 008 judges it). A refusal
-writes nothing: the tool's answer says why, and the findings go to the
-builder as usual.
+config. Only a `changes` verdict carries one, and it names the findings it
+fixes. Behind `review.reviewer_fix` (off until 008 judges it). A refused or
+non-applying fix builds no commit and no ref: one Core line hands its
+findings to the builder as ordinary findings, and the tool's answer tells
+the reviewer why.
 """
 
 import asyncio
@@ -215,13 +217,24 @@ async def _target(core: Core, repo: Any, agent: records.Agent, head: str) -> str
     return found[0]
 
 
-def line(review_id: str, build_id: str, commit: str, parsed: Parsed) -> str:
+def ids(fix: dict) -> str:
+    return ", ".join(str(n) for n in fix["findings"])
+
+
+def refused_line(review_id: str, fix: dict, why: str) -> str:
+    return (
+        f"{review_id} reviewer-fix not applied ({why}): findings {ids(fix)} go"
+        f" to the builder as ordinary findings ({fix['note']})"
+    )
+
+
+def line(review_id: str, build_id: str, head: str, commit: str, parsed: Parsed) -> str:
     n = len(parsed.files)
     return (
         f"{review_id} reviewer-fix: commit {commit[:12]} for {build_id}"
         f" ({n} file{'' if n == 1 else 's'}, {parsed.lines} lines): {build_id}"
-        f" fast-forwards to it (git merge --ff-only {commit}); a fresh review"
-        " covers it"
+        f" fast-forwards to it (git merge --ff-only {commit}) and pushes; a"
+        f" fresh review checks only the fix ({head[:12]}..{commit[:12]})"
     )
 
 
@@ -231,9 +244,12 @@ async def on_verdict(manager: Any, core: Core, agent: records.Agent, body: dict)
     fix = body.get("fix")
     if not fix or agent.capability != "review":
         return ""
+    why = ""
     try:
         if not on(manager.config):
             raise Refused(OFF)
+        if body.get("kind") != "changes":
+            raise Refused("a fix rides only a `changes` verdict")
         from switchboard.compose import review_pipeline
 
         parsed = parse(fix["patch"])
@@ -250,7 +266,7 @@ async def on_verdict(manager: Any, core: Core, agent: records.Agent, body: dict)
         check_paths(parsed, changed)
         build_id = await _target(core, repo, agent, head)
         message = (
-            f"reviewer-fix: {fix['note']}\n\n"
+            f"reviewer-fix: {ids(fix)}\n\n{fix['note']}\n\n"
             f"Reviewer-Fix: {agent.agent_id}\nReviewed-Head: {head}\n"
         )
         try:
@@ -261,22 +277,30 @@ async def on_verdict(manager: Any, core: Core, agent: records.Agent, body: dict)
         except WorktreeError as exc:
             raise Refused("git could not build the commit") from exc
     except Refused as exc:
-        return (
-            f" Core did not apply your fix: {exc}. Your findings go to the"
-            " builder as usual."
-        )
+        why = str(exc)
     except Exception:
         log.exception("reviewer-fix of %s failed", agent.agent_id)
-        return " Core could not apply your fix; your findings go to the builder."
+        why = "Core could not build it"
+    if why:
+        if why != OFF:  # off: the verdict only, as before 002a
+            with core.tx():
+                notebook.core_line_tx(
+                    core, agent.task_id, refused_line(agent.agent_id, fix, why)
+                )
+        return (
+            f" Core did not apply your fix: {why}. Your findings go to the"
+            " builder as usual."
+        )
     with core.tx():
         core._event(
             "task", agent.agent_id, EVENT, build_agent=build_id, head=head,
             commit=commit, files=list(parsed.files), lines=parsed.lines,
+            findings=fix["findings"],
         )  # fmt: skip
         notebook.core_line_tx(
-            core, agent.task_id, line(agent.agent_id, build_id, commit, parsed)
+            core, agent.task_id, line(agent.agent_id, build_id, head, commit, parsed)
         )
     return (
         f" Core built your fix as commit {commit[:12]} for {build_id}; the"
-        " orchestrator hands it to the builder, and a fresh review covers it."
+        " orchestrator hands it to the builder, and a fresh review checks it."
     )

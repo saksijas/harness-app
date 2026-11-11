@@ -8,8 +8,13 @@
     ],
     "on": [
       {
-        "step": "1 a fix outside the change: refused, nothing written",
+        "line": "t1 reviewer-fix not applied (README.md is not in the reviewed change): findings 1 go to the builder as ordinary findings (check the password)",
+        "step": "1 a fix outside the change: refused, to the builder as a finding",
         "told": " apply your fix: README.md is not in the reviewed change. Your findings go to the builder as usual."
+      },
+      {
+        "step": "1b an approve's fix: refused",
+        "told": " apply your fix: a fix rides only a `changes` verdict. Your findings go to the builder as usual."
       },
       {
         "event": {
@@ -18,7 +23,7 @@
           ],
           "lines": 2
         },
-        "line": "t1 reviewer-fix: commit <fix> for t2 (1 file, 2 lines): t2 fast-forwards to it (git merge --ff-only <fix>); a fresh review covers it",
+        "line": "t1 reviewer-fix: commit <fix> for t2 (1 file, 2 lines): t2 fast-forwards to it (git merge --ff-only <fix>) and pushes; a fresh review checks only the fix (<head>..<fix>)",
         "step": "2 the fix: a labelled commit on the reviewed head"
       },
       {

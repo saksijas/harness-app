@@ -68,12 +68,17 @@ def test_check_paths():
 
 
 def test_the_tool_checks_the_shape():
-    ok = {"patch": diff("x"), "note": "fix x"}
-    assert worker_tools.review_keys({"fix": ok})["fix"] == ok
-    for bad in ({"patch": diff("x")}, {**ok, "note": "a\nb"}, {**ok, "extra": 1},
-                {**ok, "patch": ""}):  # fmt: skip
+    one = [{"severity": "Minor", "text": "x is wrong"}]
+    ok = {"patch": diff("x"), "note": "fix x", "findings": [1, 1]}
+    got = worker_tools.review_keys({"findings": one, "fix": ok})["fix"]
+    assert got == {**ok, "findings": [1]}
+    for bad in ({"patch": diff("x"), "note": "x"}, {**ok, "note": "a\nb"},
+                {**ok, "extra": 1}, {**ok, "patch": ""}, {**ok, "findings": []},
+                {**ok, "findings": [2]}, {**ok, "findings": [0]}):  # fmt: skip
         with pytest.raises(ValueError, match="fix"):
-            worker_tools.review_keys({"fix": bad})
+            worker_tools.review_keys({"findings": one, "fix": bad})
+    with pytest.raises(ValueError, match="this verdict has 0"):
+        worker_tools.review_keys({"fix": ok})  # a fix names the verdict's findings
 
 
 def _git(cwd: Path, *args: str) -> str:

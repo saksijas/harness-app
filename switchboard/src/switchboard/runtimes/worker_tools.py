@@ -489,7 +489,7 @@ def review_keys(args: dict[str, Any]) -> dict[str, Any]:
     # end CC4 Task 3
     # 002a reviewer-fix: a diff Core may build as a commit (compose/reviewer_fix)
     if "fix" in args:
-        out["fix"] = _fix(args["fix"])
+        out["fix"] = _fix(args["fix"], len(out.get("findings", [])))
     # end 002a
     return out
 
@@ -499,10 +499,18 @@ def review_keys(args: dict[str, Any]) -> dict[str, Any]:
 FIX_PATCH_MAX, FIX_NOTE_MAX = 20_000, 200
 
 
-def _fix(item: Any) -> dict[str, str]:
-    if not isinstance(item, dict) or set(item) != {"patch", "note"}:
-        raise ValueError("fix is {patch, note}")
-    patch, note = item["patch"], item["note"]
+def _fix(item: Any, findings: int) -> dict[str, Any]:
+    """`findings` names the verdict's own findings (1-based) the fix is for."""
+    if not isinstance(item, dict) or set(item) != {"patch", "note", "findings"}:
+        raise ValueError("fix is {patch, note, findings}")
+    patch, note, nums = item["patch"], item["note"], item["findings"]
+    if not isinstance(nums, list) or not nums or len(nums) > FINDINGS_MAX:
+        raise ValueError("fix.findings lists the numbers of the findings it fixes")
+    nums = sorted({_number(n, "a fix.findings entry") for n in nums})
+    if nums[-1] > findings:
+        raise ValueError(
+            f"fix.findings names finding {nums[-1]}, and this verdict has {findings}"
+        )
     if not isinstance(patch, str) or not patch.strip() or len(patch) > FIX_PATCH_MAX:
         raise ValueError(
             f"fix.patch is a unified diff of at most {FIX_PATCH_MAX} characters"
@@ -510,7 +518,7 @@ def _fix(item: Any) -> dict[str, str]:
     note = _short(note, "fix.note")
     if len(note) > FIX_NOTE_MAX or "\n" in note or "\r" in note:
         raise ValueError(f"fix.note is one line of at most {FIX_NOTE_MAX} characters")
-    return {"patch": patch, "note": note}
+    return {"patch": patch, "note": note, "findings": nums}
 
 
 # end 002a
@@ -616,10 +624,11 @@ _COMPOSE_VERDICT_DESC = (
     "(severity, path, line, text); on a recheck, `accept` the finding "
     "numbers whose answer you accept and give `followups` for the others."
     # 002a reviewer-fix
-    " For a small mechanical correction you may add `fix` {patch: a unified"
-    " diff that only modifies files in the change, at most 3 files and 50"
-    " changed lines; note: one line}. You never edit files: Core builds it as"
-    " a separate commit for the builder, and a fresh review covers it."
+    " With `changes`, for mechanical findings only, you may add `fix` {patch:"
+    " a unified diff that only modifies files in the change, at most 3 files"
+    " and 50 changed lines; note: one line; findings: the numbers of the"
+    " `findings` it fixes}. You never edit files: Core commits it for the"
+    " builder, and a fresh review checks the fix."
 )
 
 
@@ -716,8 +725,13 @@ def _compose_spec(name: str) -> tuple[str, dict[str, Any]]:
                     "properties": {
                         "patch": {"type": "string", "minLength": 1},
                         "note": {"type": "string", "minLength": 1},
+                        "findings": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {"type": "integer", "minimum": 1},
+                        },
                     },
-                    "required": ["patch", "note"],
+                    "required": ["patch", "note", "findings"],
                     "additionalProperties": False,
                 },
                 # end 002a

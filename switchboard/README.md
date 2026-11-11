@@ -438,13 +438,13 @@ review:
 ```
 <!-- end CC4 -->
 
-<!-- 002a -->**Reviewer-fix (off by default).** A composed review's verdict may carry a small
-mechanical `fix`: a diff of at most 3 files and 50 changed lines that only modifies files
+<!-- 002a -->**Reviewer-fix (off by default).** A composed review's `changes` verdict may carry a
+small mechanical `fix` for the findings it names: a diff of at most 3 files and 50 changed lines that only modifies files
 already in the change, never agent config. The reviewer stays read-only. Core builds the fix
 as a separate commit on the reviewed head (author `Switchboard reviewer-fix`). It writes
 nothing in any worktree. The notebook tells the orchestrator which idle build agent
-fast-forwards to it, and a fresh review covers the new head. A fix out of bounds is refused,
-nothing is written, and the findings go to the builder as usual. On with:
+fast-forwards to it, and a fresh review checks only the fix. A fix out of bounds is refused:
+no commit is built, and its findings go to the builder as ordinary findings. On with:
 
 ```yaml
 review:
