@@ -24,8 +24,12 @@ This is the same rule as 076, applied per plan task: no PR without a review of i
    - past `review.github_rounds` (055's cap and knob), or on any non-pass that is not `changes` (an escalate, or a flagged approve), the task is parked as `failed`, with no orchestrator wake. The operator gets one `ask` question, the same way 055's `_ask_operator` asks.
 6. **Recovery.** The tick (`plan_run.tick`, which now selects `reviewing`) re-checks each `reviewing` task at its stored head with `_at_head`, without pushing, as `built` would be re-checked. Three cases:
    - a verdict that landed while Core was down is acted on;
-   - a reviewer that ended without a verdict is replaced, at most `REVIEW_SPAWNS` (2) per head, and then the task fails;
-   - a live reviewer is waited for.
+   - a reviewer in a turn is waited for;
+   - an idle reviewer with no verdict at the head gets one nudge, "Give your verdict with the verdict tool." (event `compose.plan_task_review_nudged`, which records how many turns had ended);
+   - if a later turn ends with still no verdict, that reviewer is stopped and replaced at the same head;
+   - after `REVIEW_SPAWNS` (2) such reviewers, the task is parked as `parked: reviewer gave no verdict`, and the operator is asked one question.
+
+   Every step writes a notebook line. Turns are counted from `run.status` idle events, so this survives a restart.
 7. **055 and 069 isolation.** A plan reviewer's verdict is not posted on GitHub: `review_gh.flow.on_verdict` returns early for one. The task's bottom PR belongs to another plan task, and 055 would wake "the last live builder", which could be the wrong one. Its reviewed head is its own checkout, never that PR's recheck head (`review_gate.head_of`). Its notebook summary keeps the findings (`review_pipeline.summary_of`), so the builder receives them even with CC4 off.
 8. **UI.** `PlanGraph` shows the `reviewing` label with the `waiting` chip, and `usePlanGraph` keeps polling while a task is reviewing.
 
@@ -44,10 +48,10 @@ This is the same rule as 076, applied per plan task: no PR without a review of i
   - C's approve opens C's PR while B stays `reviewing`;
   - B's `changes` reaches B's builder only, and the fix is reviewed again at the new head and then opened;
   - with the round cap at 1, the task parks and the operator is asked exactly once;
-  - after a restart, a verdict Core never acted on is acted on by the tick, with no second reviewer.
+  - after a restart, a verdict Core never acted on is acted on by the tick, with no second reviewer;
+  - a reviewer that is silent gets one nudge (the tick adds no second one), is replaced on its next idle, and once the cap is past, the task parks with one question.
 - `web-ui/src/components/PlanGraph.test.tsx`: the `reviewing` label.
 
 ## Limits
 
 - A brief that someone else writes with the review mark at its start is treated as a plan reviewer. Only Core and the orchestrator spawn review agents.
-- A reviewer that stays idle without ever giving a verdict is waited for. Only an ended one is replaced.

@@ -62,6 +62,9 @@ FAILED = "compose.plan_task_failed"  # also its wake kind
 REVIEWING = "compose.plan_task_reviewing"  # 076b: a reviewer spawned at a head
 REVIEW_CHANGES = "compose.plan_task_review_changes"  # 076b: findings sent
 REVIEW_SPAWNS = 2  # 076b: reviewers at one head that ended with no verdict
+REVIEW_NUDGED = "compose.plan_task_review_nudged"  # 076b fix: one per reviewer
+NUDGE = "Give your verdict with the verdict tool."
+SILENT = "parked: reviewer gave no verdict"
 DONE = "compose.plan_done"  # also its wake kind
 RUNTIME = "claude"
 HEADER = (
@@ -403,16 +406,78 @@ async def _reviewed(
         a for a in records.agents(core, r.task_id)
         if a.agent_id in mine and a.checkout_ref == sha
     ]  # fmt: skip
-    if any(a.state not in records.ENDED_STATES for a in at):
+    if any(a.state in IN_TURN for a in at):
         return False  # its verdict is coming
-    if len(at) >= REVIEW_SPAWNS:
-        await _fail(
-            core, b, r.task_id, r.key,
-            f"its review at {sha[:12]} ended {len(at)} times with no verdict",
+    # 076b fix: an idle reviewer here has no verdict at this head: one
+    # nudge; its next idle with still none spends it
+    for a in [a for a in at if a.state == "idle"]:
+        if not await _silent_spent(core, b, r, a):
+            return False
+    # every reviewer at this head has now ended with no verdict
+    ended = [a for a in records.agents(core, r.task_id)
+             if a.agent_id in mine and a.checkout_ref == sha]  # fmt: skip
+    if len(ended) >= REVIEW_SPAWNS:
+        await _park(
+            core, b, r, SILENT,
+            asked=f"{len(ended)} review agents at {sha[:12]} gave no verdict",
         )  # fmt: skip
         return False
     await _spawn_reviewer(core, b, r, target, sha)
     return False
+
+
+IN_TURN = ("queued", "running", "waiting")
+
+
+def _idles(core: Core, agent_id: str) -> int:
+    """How many turns of the agent's runs have ended (`run.status` idle)."""
+    got = core.conn.execute(
+        "SELECT COUNT(*) AS n FROM events e JOIN runs r ON r.id = e.subject_id"
+        " WHERE e.subject_type = 'run' AND e.kind = 'run.status'"
+        " AND json_extract(e.data_json, '$.status') = 'idle' AND r.task_id = ?",
+        (agent_id,),
+    ).fetchone()
+    return int(got["n"])
+
+
+async def _silent_spent(
+    core: Core, b: _Binding, r: plan_graph.Row, a: records.Agent
+) -> bool:
+    """An idle reviewer with no verdict at the head: the first time it gets
+    ONE nudge (False: wait for it); once a later turn ended with still no
+    verdict, it is stopped (True: spent, counted toward REVIEW_SPAWNS).
+    Restart-safe: the nudge records the turns ended so far."""
+    from switchboard.compose import agents as compose_agents
+
+    nudged = [
+        e for e in core.events_for("task", r.task_id)
+        if e["kind"] == REVIEW_NUDGED and e.get("agent_id") == a.agent_id
+    ]  # fmt: skip
+    if not nudged:
+        idles = _idles(core, a.agent_id)
+        with core.tx():
+            core._event(
+                "task", r.task_id, REVIEW_NUDGED, key=r.key, agent_id=a.agent_id,
+                head=a.checkout_ref, idles=idles,
+            )  # fmt: skip
+            notebook.core_line_tx(
+                core, r.task_id,
+                f"Plan task {r.key}: {a.agent_id} ended its turn with no verdict;"
+                " nudged to give its verdict",
+            )  # fmt: skip
+        try:
+            await compose_agents.message(b.manager, core, a.agent_id, NUDGE)
+            return False
+        except Exception as exc:
+            log.warning("the reviewer %s was not nudged: %s", a.agent_id, exc)
+    elif _idles(core, a.agent_id) <= int(nudged[-1].get("idles") or 0):
+        return False  # the nudge's turn has not ended yet
+    await compose_agents._end(
+        b.manager, core, b.config, a,
+        f"(review) gave no verdict for plan task {r.key} after Core's nudge:"
+        " replaced",
+    )  # fmt: skip
+    return True
 
 
 async def _spawn_reviewer(
@@ -488,7 +553,14 @@ async def _not_passed(
             reviewer=reviewer, verdict=kind, parked=park,
         )  # fmt: skip
     if park:
-        await _park(core, b, r, sha, reviewer, kind, n, cap)
+        if kind == "changes":
+            why = (
+                f"parked: review rounds used up ({n - 1} of {cap}), changes at"
+                f" {sha[:12]}"
+            )
+        else:
+            why = f"parked: {reviewer}'s {kind} at {sha[:12]} does not pass its review"
+        await _park(core, b, r, why, asked=f"the builder had its {cap} review round(s)")
         return
     note = BUILDER_NOTE.format(
         n=n, key=r.key, sha7=sha[:7], reviewer=reviewer,
@@ -513,20 +585,18 @@ async def _not_passed(
 
 
 async def _park(
-    core: Core, b: _Binding, r: plan_graph.Row, sha: str, reviewer: str,
-    kind: str, n: int, cap: int,
-) -> None:  # fmt: skip
-    """The task stops (`failed`, no wake) and the operator is asked once,
-    as 055's round cap asks (review_gh.flow._ask_operator)."""
+    core: Core, b: _Binding, r: plan_graph.Row, why: str, *, asked: str
+) -> None:
+    """The task stops (`failed` with `why`, no wake) and the operator is
+    asked once, as 055's round cap asks (review_gh.flow._ask_operator)."""
     from switchboard.compose import questions
 
-    if kind == "changes":
-        why = f"parked: review rounds used up ({n - 1} of {cap}), changes at {sha[:12]}"
-    else:
-        why = f"parked: {reviewer}'s {kind} at {sha[:12]} does not pass its review"
     with core.tx():
         plan_graph.set_tx(core, r.task_id, r.key, state="failed", why=why)
         core._event("task", r.task_id, FAILED, key=r.key, why=why)
+        notebook.core_line_tx(
+            core, r.task_id, f"Plan task {r.key} is {why}; the operator is asked"
+        )
     title = core.get_task(r.task_id).title
     question = (
         f"Plan task {r.key} of {title} is parked before its PR: {why}. Its"
@@ -536,7 +606,7 @@ async def _park(
         with core.tx():
             questions.raise_ask_tx(
                 core, r.task_id, question=question, options=list(PARK_OPTIONS),
-                why=f"the builder had its {cap} review round(s)",
+                why=asked,
                 recommendation="Read the review in the notebook and decide",
             )  # fmt: skip
     except ValueError as exc:

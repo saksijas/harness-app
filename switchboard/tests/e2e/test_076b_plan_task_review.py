@@ -12,7 +12,9 @@ Ways it can fail, written before the code:
    the builder's fix is not reviewed again at its new head;
 5. past the round cap the task loops on, or the operator is asked twice;
 6. a verdict that landed while Core did not act on it (a restart) leaves
-   the task `reviewing` for good.
+   the task `reviewing` for good;
+7. a reviewer that ends its turn with no verdict stalls the task: it is
+   not nudged, nudged twice, never replaced, or replaced past the cap.
 """
 
 import pytest
@@ -62,12 +64,16 @@ def reviewers(w: WakeCostWorld, t: str) -> list[dict]:
 def reviewer_at(w: WakeCostWorld, t: str, sha: str) -> str:
     """The review agent Core spawned at `sha`, once its run started."""
 
-    def there() -> bool:
-        return any(r["checkout_ref"] == sha and r["run_id"] for r in reviewers(w, t))
+    def live() -> list[dict]:
+        return [
+            r for r in reviewers(w, t)
+            if r["checkout_ref"] == sha and r["run_id"]
+            and r["state"] not in ("stopped", "done")
+        ]  # fmt: skip
 
-    w.wait(there, f"a review agent at {sha[:12]}")
+    w.wait(lambda: bool(live()), f"a review agent at {sha[:12]}")
     w.settle()
-    (r,) = [r for r in reviewers(w, t) if r["checkout_ref"] == sha]
+    (r,) = live()
     return r["agent_id"]
 
 
@@ -200,3 +206,48 @@ def test_recovery_rechecks_a_reviewing_task(w, monkeypatch):
     assert gh_pr(w, a["pr_number"])["base"] == "main"
     assert len(reviewers(w, t)) == 1  # re-checked, not reviewed again
     w.record("076b recovery from reviewing", reviewer=ra)
+
+
+NUDGE = "Give your verdict with the verdict tool."
+
+
+def nudges(w: WakeCostWorld, reviewer: str) -> int:
+    return sum(NUDGE in x for x in w.sent_texts(reviewer))
+
+
+def test_a_silent_reviewer_is_nudged_replaced_then_parked(w):
+    t, _ = approved_plan(w)
+    wait_state(w, t, "A", "building")
+    head = built_by(w, t, "A", {"app/schema.py": "TABLE = 'users'\n"})
+    wait_state(w, t, "A", "reviewing")
+    r1 = reviewer_at(w, t, head)
+    # 7 its turn ends with no verdict: ONE nudge
+    w.agents.idle(r1, "Looked around.")
+    w.wait(lambda: nudges(w, r1) == 1, "the nudge")
+    w.tick(seconds=60)  # the tick re-checks: no second nudge, no replacement
+    assert nudges(w, r1) == 1 and len(reviewers(w, t)) == 1
+    assert states(w, t)["A"] == "reviewing"
+    # its next idle, still no verdict: spent, a replacement at the same head
+    w.agents.idle(r1, "Still looking.")
+    r2 = reviewer_at(w, t, head)
+    assert r2 != r1 and nudges(w, r1) == 1
+    assert {r["agent_id"]: r["state"] for r in reviewers(w, t)}[r1] == "stopped"
+    # the replacement is silent twice too: past the cap, parked, asked once
+    w.agents.idle(r2, "Hmm.")
+    w.wait(lambda: nudges(w, r2) == 1, "the replacement's nudge")
+    w.agents.idle(r2, "Hmm again.")
+    a = wait_state(w, t, "A", "failed")
+    (why,) = w.rows("SELECT why FROM plan_tasks WHERE task_id = ? AND key = 'A'", t)
+    assert why["why"] == "parked: reviewer gave no verdict", why
+    assert a["pr_url"] is None and w.prs() == []
+    asked = w.rows(
+        "SELECT body_json FROM workflow_questions WHERE body_json LIKE ?",
+        "%plan task A%",
+    )
+    assert len(asked) == 1, asked
+    w.tick(seconds=120)
+    assert len(reviewers(w, t)) == 2 and states(w, t)["A"] == "failed"
+    nb = w.notebook(t)
+    for said in ("nudged to give its verdict", "replaced", "parked: reviewer"):
+        assert said in nb, (said, nb)
+    w.record("076b silent reviewer: nudged, replaced, parked", why=why["why"])
