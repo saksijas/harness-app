@@ -12,7 +12,7 @@
 .chat-sessions > .chat-shell { min-height: 0; }
 .chat-sessions > .ss-side { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); padding: var(--s2) var(--s2) var(--s2) var(--s2); }
 .ss-dot-gap { flex: none; width: 8px; }
-.session-dot { flex: none; display: inline-block; width: 8px; height: 8px; margin-top: .45em; border-radius: 50%; background: var(--accent); }
+.session-dot { flex: none; display: inline-block; width: 8px; height: 8px; margin-top: var(--s2); border-radius: var(--r-pill); background: var(--accent); }
 .session-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); padding-bottom: var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
 .session-title { margin: 0; font-size: var(--fs-md); min-width: 0; }
 .session-title-button { background: transparent; border: 0; padding: 0; min-height: 0; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: text; overflow-wrap: anywhere; }
@@ -30,16 +30,16 @@
 /* 048 Task 5: All agents (spec 2026-11-03-048-050 §3.6) */
 .agents-page { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .agent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
-.agent-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "dot role label" ". meta meta" ". line line"; align-items: center; gap: 2px var(--s2); min-height: var(--tap); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; min-width: 0; }
-.agent-row:hover, .agent-row:focus-visible { background: var(--surface-2); }
-.agent-row > .ws-dot { grid-area: dot; }
+.agent-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: "dot role label" ". meta meta" ". line line"; align-items: center; gap: var(--s1) var(--s2); min-height: var(--tap); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; min-width: 0; }
+.agent-row:hover, .agent-row:focus-visible { background: var(--surface-3); }
+.agent-state { grid-area: dot; }
 .agent-role { grid-area: role; font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; }
 .agent-label { grid-area: label; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-meta { grid-area: meta; }
 .agent-line { grid-area: line; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-short > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--text-2); }
 @media (min-width: 1024px) {
-  .agent-row { grid-template-columns: auto 9rem minmax(0, 1fr) minmax(0, 14rem); grid-template-areas: "dot role label meta" ". . line line"; }
+  .agent-row { grid-template-columns: 8rem 9rem minmax(0, 1fr) minmax(0, 14rem); grid-template-areas: "dot role label meta" ". . line line"; }
   .agent-meta { text-align: right; }
 }
 /* end 048 Task 5 */
@@ -79,7 +79,7 @@
 [data-look="terminal"] :is(.chat .messages, .chat .composer, .ws-transcript-wrap, .ws-composer, .agent-view, .term-surface) :is(textarea, input, button, pre, code, .markdown, .markdown *) {
   font-family: var(--term-font); }
 /* the markers */
-[data-look="terminal"] .ws-entry[data-role] { position: relative; padding-left: 2ch; }
+[data-look="terminal"] .ws-entry[data-role] { position: relative; padding-left: var(--ch-2); }
 [data-look="terminal"] .ws-entry[data-role]::before { position: absolute; left: 0; top: 0; }
 [data-look="terminal"] .ws-entry[data-role] :is(.markdown, .markdown > :first-child, p, summary) { margin-top: 0; }
 [data-look="terminal"] .ws-entry[data-role="agent"]::before { content: "●"; color: var(--text); }
@@ -89,18 +89,18 @@
 [data-look="terminal"] .msg.first[data-role="you"] .msg-mark::before { content: "❯"; position: absolute; left: 0; color: var(--text-3); }
 [data-look="terminal"] .msg[data-role="you"] .msg-text { color: var(--text-2); }
 [data-look="terminal"] [data-role="tool"] .ws-chevron { display: none; }
-[data-look="terminal"] [data-role="tool"] .ws-tool-head::before { content: "●"; margin-right: 1ch; color: var(--text-2); }
+[data-look="terminal"] [data-role="tool"] .ws-tool-head::before { content: "●"; margin-right: var(--ch-1); color: var(--text-2); }
 [data-look="terminal"] [data-role="tool"] { border: 0; background: none; }
-[data-look="terminal"] [data-role="tool"] .ws-tool-part { position: relative; padding-left: 3ch; color: var(--text-2); }
+[data-look="terminal"] [data-role="tool"] .ws-tool-part { position: relative; padding-left: var(--ch-3); color: var(--text-2); }
 [data-look="terminal"] [data-role="tool"] .ws-tool-part::before { content: "⎿"; position: absolute; left: 1ch; top: 0; color: var(--text-3); }
 /* Markdown */
 [data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown table { border-collapse: collapse; }
-[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown :is(th, td) { border: 1px solid var(--border); padding: 0 1ch; }
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown :is(th, td) { border: 1px solid var(--border); padding: 0 var(--ch-1); }
 [data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown :is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 700; line-height: 1.5; margin: var(--s2) 0 0; }
-[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown pre { background: none; border: 0; border-left: 2px solid var(--border); border-radius: 0; padding: 0 0 0 1ch; }
+[data-look="terminal"] :is(.chat .messages, .ws-transcript-wrap, .agent-view, .term-surface) .markdown pre { background: none; border: 0; border-left: 2px solid var(--border); border-radius: 0; padding: 0 0 0 var(--ch-1); }
 /* the composer: a bordered box with the prompt glyph */
 [data-look="terminal"] :is(.ws-composer, .agent-composer) .ws-compose-row { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0 var(--s1); align-items: flex-start; }
-[data-look="terminal"] .term-prompt { display: inline-flex; flex: none; padding-block: 10px; color: var(--text-3); }
+[data-look="terminal"] .term-prompt { display: inline-flex; flex: none; padding-block: var(--s3); color: var(--text-3); }
 [data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea { border: 0; background: none; }
 [data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea::placeholder { color: var(--text-3); }
 /* end 048 Task 8 */
