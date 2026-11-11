@@ -208,6 +208,17 @@ READ_RETRY_DELAYS: Final = (2.0, 4.0)
 _GH_TIMEOUT_EXIT: Final = 124
 
 
+def _api_message(stdout: str) -> str:
+    """The ``message`` of a GitHub API error body, if stdout is one."""
+
+    try:
+        body = json.loads(stdout)
+    except ValueError:
+        return ""
+    message = body.get("message") if isinstance(body, dict) else None
+    return " ".join(message.split())[:200] if isinstance(message, str) else ""
+
+
 class GhGitHub:
     """The GitHub reads and the one write a review needs."""
 
@@ -241,11 +252,18 @@ class GhGitHub:
         runner = self._runner or GH_RUNNER
         result = runner(list(argv), stdin)
         if result.code != 0:
-            text = " ".join((result.stderr or result.stdout).split())[:400]
-            status = _HTTP_STATUS.search(text)
+            # Raw stderr/stdout can carry token fragments and reaches the
+            # outbox, store and logs: only the status code and the API
+            # body's own ``message`` field are ever echoed.
+            status = _HTTP_STATUS.search(result.stderr or "") or _HTTP_STATUS.search(
+                result.stdout or ""
+            )
             code = int(status.group(1)) if status else None
+            detail = _api_message(result.stdout)
+            what = f"HTTP {code}" if code else f"exit {result.code}"
             raise GitHubError(
-                f"gh {' '.join(argv[:2])} failed: {text or f'exit {result.code}'}",
+                f"gh {' '.join(argv[:2])} failed ({what})"
+                + (f": {detail}" if detail else ""),
                 status=code,
                 transient=code in TRANSIENT_STATUSES
                 or (code is None and result.code == _GH_TIMEOUT_EXIT),

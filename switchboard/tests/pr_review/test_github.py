@@ -218,3 +218,23 @@ def test_runner_uses_the_daemon_gh_login(
 
 def test_default_runner_fails_closed_without_a_login() -> None:
     assert gh_module._unconfigured(["api", "user"], None).code == 127
+
+
+def test_error_text_never_carries_raw_gh_output() -> None:
+    token = "ghp_" + "A" * 36
+    stderr = f"gh: Validation Failed (HTTP 422) Authorization: token {token}"
+    stdout = json.dumps({"message": "Pull request review thread line is invalid"})
+    script = Script(GhResult(1, stdout, stderr))
+    with pytest.raises(GitHubError) as raised:
+        client(script).submit_review(REF, commit_id=SHA, body="b", comments=[])
+    text = str(raised.value)
+    assert token not in text and "Authorization" not in text and stderr not in text
+    assert "422" in text and "review thread line is invalid" in text
+    assert raised.value.status == 422
+
+
+def test_error_text_without_a_body_is_a_fixed_phrase() -> None:
+    script = Script(GhResult(1, "", "boom ghp_secret"))
+    with pytest.raises(GitHubError) as raised:
+        client(script).pull(REF)
+    assert "ghp_secret" not in str(raised.value) and "exit 1" in str(raised.value)
