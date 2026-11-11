@@ -111,6 +111,20 @@ describe("theme plumbing", () => {
     const rest = css.slice(css.indexOf("/* end tokens */"));
     expect(rest.match(/var\(--(panel|card|raised|muted|sub|faint|border-strong|input-border|input-bg|accent-soft|focus|ring|glow|shadow|ok|ok-soft|ok-edge|warn|notice-bg|alert-bg|mine|on-mine|lav|lav-soft|honey|honey-bg|honey-text|pill-bg|card-edge|send|on-send|send-idle|send-idle-icon|nav-active-bg|nav-active-text|nav-underline|chip-bg|chip-border|chip-name|code-bg|code-text|log-bg|err-edge|err-chip-bg|err-chip-text|r-lg)[,)]/g) ?? []).toEqual([]);
   });
+  // 083 T1: the new tokens. Border tiers are decoration (not text), so the pair is "ordered and visible":
+  // each tier is at least as strong as the one before; the scrim darkens the page in both themes.
+  it("border tiers get stronger, and the scrim is black, in every block", () => {
+    for (const [name, b] of [["dark", DARK], ["light media", LIGHT_MEDIA], ["light attr", LIGHT_ATTR]] as const) {
+      const alpha = (t: string) => {
+        const m = b.match(new RegExp(`--${t}:\\s*rgb\\((\\d+) (\\d+) (\\d+) / ([0-9.]+)\\)`));
+        if (!m) throw new Error(`${name}: --${t} missing or not rgb(r g b / a)`);
+        return Number(m[4]);
+      };
+      expect(alpha("border-subtle"), name).toBeLessThanOrEqual(alpha("border"));
+      expect(alpha("border"), name).toBeLessThanOrEqual(alpha("border-strong"));
+      expect(b, name).toMatch(/--scrim:\s*rgb\(0 0 0 \/ /);
+    }
+  });
   it("no colour literal outside the fence", () => {
     const rest = css.slice(css.indexOf("/* end tokens */"));
     expect(rest.match(/#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d/g) ?? []).toEqual([]);
