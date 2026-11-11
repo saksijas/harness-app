@@ -565,13 +565,18 @@ class PrReviewStore:
                 ),
             )
 
-    def pending_effects(self, limit: int = 50) -> list[Effect]:
+    def pending_effects(
+        self, limit: int = 50, *, request_id: str | None = None
+    ) -> list[Effect]:
+        """Pending effects, oldest first; only ``request_id``'s when given."""
+
+        only = " AND request_id = ?" if request_id is not None else ""
+        args = (request_id,) if request_id is not None else ()
         rows = self.core.conn.execute(
             "SELECT effect_id, request_id, run_id, operation, attempts, request_json, "
-            "updated_at FROM pr_review_effects WHERE state = 'pending' ORDER BY "
-            "created_at, "
-            "rowid LIMIT ?",
-            (limit,),
+            f"updated_at FROM pr_review_effects WHERE state = 'pending'{only} "
+            "ORDER BY created_at, rowid LIMIT ?",
+            (*args, limit),
         ).fetchall()
         return [
             Effect(

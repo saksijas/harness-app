@@ -572,8 +572,13 @@ async def drain_effects(
     slack: SlackSender | None,
     *,
     run_post: PostRunner | None = None,
+    only_request: str | None = None,
 ) -> int:
     """Send every pending effect once. Returns how many completed.
+
+    ``only_request`` (the CLI): only that request's GitHub post. A CLI run
+    never touches the daemon's outbox: its Slack sends would burn their
+    attempts, and a post the daemon is also sending could go out twice.
 
     ``run_post(label, call)`` runs one GitHub post (synchronous ``call``)
     off the loop; the service holds the restart for it under ``label``
@@ -584,7 +589,9 @@ async def drain_effects(
 
     done = 0
     now = store.clock()
-    for effect in store.pending_effects():
+    for effect in store.pending_effects(request_id=only_request):
+        if only_request is not None and effect.operation != "github_review":
+            continue
         if effect.operation == "github_review" and not post_due(effect, now):
             continue
         if effect.operation == "github_review":

@@ -540,3 +540,38 @@ def test_shadow_dispatches_to_its_handler_and_returns_its_exit_code(
     # An unserved repo is a usage error, and the exit code passes through.
     bad = parse(config_dir, "shadow", "--repo", "other/repo")
     assert cli.run(bad, config) == 2
+
+
+# -- 077 F6: a CLI run drains only its own GitHub post ------------------------------
+
+
+def test_a_cli_run_leaves_the_daemons_effects_alone(
+    config_dir: Path, core: Core, config: Config
+) -> None:
+    store = PrReviewStore(core)
+    daemon_request, _ = store.insert_request(
+        source="slack", requester="U1", repo=REPO, pr_number=9,
+        slack_channel="C0REVIEW", slack_ts="1.1", state="posted",
+    )  # fmt: skip
+    store.enqueue(
+        daemon_request, "k", "slack_reply", {"channel": "C0REVIEW", "text": "hi"}
+    )
+    store.enqueue(
+        daemon_request, "k", "github_review",
+        {
+            "repo": REPO, "pr": 9, "commit_id": "a" * 40, "release": "r1",
+            "body": "x", "body_without_inline": "x", "comments": [],
+        },
+    )  # fmt: skip
+    gh = FakeGh()
+    assert do_run(config_dir, core, config, gh, FakeReview(ready), "--full") == 0
+    assert len(gh.posts) == 1  # its own review, not the daemon's
+    rows = core.conn.execute(
+        "SELECT operation, state, attempts FROM pr_review_effects "
+        "WHERE request_id = ? ORDER BY operation",
+        (daemon_request,),
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        ("github_review", "pending", 0),
+        ("slack_reply", "pending", 0),
+    ]

@@ -614,8 +614,15 @@ def _run(
         if not args.dry_run:
             poster = Poster(github, cfg)
             for _ in range(3):
-                loop.run_async(drain_effects(store, poster, None))
-                if not loop.call(store.pending_effects):
+                # Only this request's post (077 F6): the daemon's outbox
+                # (its Slack sends, its posts) is the daemon's.
+                loop.run_async(
+                    drain_effects(store, poster, None, only_request=request_id)
+                )
+                pending = loop.call(
+                    lambda: store.pending_effects(request_id=request_id)
+                )
+                if not any(e.operation == "github_review" for e in pending):
                     break
     finally:
         # Whatever ended the review (an error, Ctrl-C), the row is never
