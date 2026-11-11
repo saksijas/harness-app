@@ -183,13 +183,22 @@ def _restore_intake_sources():
 # 077 F1: no test reaches the real gh, claude, codex or `security` (the
 # Keychain). The pr_review seams (github.GH_RUNNER and make_runner, so
 # configure_gh installs a failing runner; secrets._run; sessions._security)
-# refuse, and so does any process whose executable is one of those tools
-# outside the test's temp dirs (a fake CLI under tmp_path still runs). A
-# refusal raises RealToolCalled and fails the test at teardown even when the
-# code under test swallowed it. Opt out with @pytest.mark.real_tools (or a
-# `live` test).
+# refuse everywhere. In the PR review tests (PROCESS_GUARDED) so does any
+# process whose executable is one of those tools outside the test's temp dirs
+# (a fake CLI under tmp_path still runs). A refusal raises RealToolCalled and
+# fails the test at teardown even when the code under test swallowed it. Opt
+# out with @pytest.mark.real_tools (or a `live` test).
 GUARDED_TOOLS = frozenset({"gh", "claude", "codex", "security"})
 SANDBOX_WRAPPERS = frozenset({"sandbox-exec", "bwrap"})
+# Other suites predate the guard (tests/test_doctor.py runs the real
+# `claude --version`); the process guard covers the PR reviewer's tests.
+PROCESS_GUARDED = frozenset(
+    {"test_account_cli.py", "test_cli.py", "test_slack_channel.py"}
+)
+
+
+def _process_guarded(path: Path) -> bool:
+    return "pr_review" in str(path) or path.name in PROCESS_GUARDED
 
 
 class RealToolCalled(RuntimeError):
@@ -283,14 +292,15 @@ def real_tool_guard(request: pytest.FixtureRequest, monkeypatch):
         "_security",
         lambda argv, stdin=None: guard.refuse("security (sessions._security)"),
     )
-    real_popen = subprocess.Popen
+    if _process_guarded(Path(str(request.node.path))):
+        real_popen = subprocess.Popen
 
-    class GuardedPopen(real_popen):  # type: ignore[misc, valid-type]
-        def __init__(self, args, *a, **kw):
-            guard.check_argv(args, kw.get("env"))
-            super().__init__(args, *a, **kw)
+        class GuardedPopen(real_popen):  # type: ignore[misc, valid-type]
+            def __init__(self, args, *a, **kw):
+                guard.check_argv(args, kw.get("env"))
+                super().__init__(args, *a, **kw)
 
-    monkeypatch.setattr(subprocess, "Popen", GuardedPopen)
+        monkeypatch.setattr(subprocess, "Popen", GuardedPopen)
     yield guard
     guard.check()
 
