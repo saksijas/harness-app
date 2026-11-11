@@ -1334,6 +1334,7 @@ MIGRATIONS: list[Migration] = [
             " CHECK (notify IN ('thread', 'emoji', 'silent')),"
             " scope TEXT NOT NULL DEFAULT 'auto'"
             " CHECK (scope IN ('auto', 'full')),"
+            " dry_run INTEGER NOT NULL DEFAULT 0 CHECK (dry_run IN (0, 1)),"
             " CHECK (source = 'cli' OR"
             " (slack_channel IS NOT NULL AND slack_ts IS NOT NULL)))",
             "CREATE UNIQUE INDEX pr_review_requests_slack_message"

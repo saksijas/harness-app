@@ -69,6 +69,8 @@ class ReviewRequest:
     #: ``auto`` (incremental when the PR has an earlier posted review) or
     #: ``full`` (always the whole PR).
     scope: str = "auto"
+    #: A ``--dry-run`` request: whoever claims it, it never posts to GitHub.
+    dry_run: bool = False
 
     @classmethod
     def from_row(cls, row: Any) -> ReviewRequest:
@@ -90,6 +92,7 @@ class ReviewRequest:
             detail=row["detail"],
             notify=row["notify"],
             scope=row["scope"],
+            dry_run=bool(row["dry_run"]),
         )
 
     @property
@@ -135,12 +138,18 @@ class PrReviewStore:
         scope: str = "auto",
         state: str = "received",
         detail: str | None = None,
+        dry_run: bool = False,
+        claim: tuple[str, timedelta] | None = None,
     ) -> tuple[str, bool]:
         """``(request_id, inserted)``. A Slack message already recorded for
         this PR returns the existing id and ``False``."""
 
         now = _stamp(self.clock)
         request_id = new_id("prr")
+        attempts, owner, expires = 0, None, None
+        if claim is not None:
+            state, attempts, owner = "reviewing", 1, claim[0]
+            expires = _stamp(lambda: self.clock() + claim[1])
         with self.core.tx() as connection:
             if source == "slack":
                 existing = connection.execute(
@@ -155,8 +164,9 @@ class PrReviewStore:
                 "INSERT INTO pr_review_requests(request_id, source, slack_channel, "
                 "slack_ts, thread_ts, requester, requester_name, repo, pr_number, "
                 "profile_id, context_json, force, notify, scope, state, attempts, "
-                "detail, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                "detail, created_at, updated_at, dry_run, lease_owner, "
+                "lease_expires_at) "
+                "VALUES (" + ", ".join("?" * 22) + ")",
                 (
                     request_id,
                     source,
@@ -173,12 +183,42 @@ class PrReviewStore:
                     notify,
                     scope,
                     state,
+                    attempts,
                     detail,
                     now,
                     now,
+                    1 if dry_run else 0,
+                    owner,
+                    expires,
                 ),
             )
         return request_id, True
+
+    def insert_claimed(
+        self, owner: str, lease: timedelta, **fields: Any
+    ) -> ReviewRequest:
+        """One transaction: a request inserted already ``reviewing``, held by
+        ``owner`` for ``lease`` (the CLI's own review: no daemon worker may
+        take it)."""
+
+        request_id, _ = self.insert_request(claim=(owner, lease), **fields)
+        request = self.request(request_id)
+        assert request is not None
+        return request
+
+    def abandon_claim(self, request_id: str, owner: str, detail: str) -> bool:
+        """End a request ``owner`` still holds (or that went back to
+        ``received``) as ``failed``. False when another worker has it."""
+
+        with self.core.tx() as connection:
+            cursor = connection.execute(
+                "UPDATE pr_review_requests SET state = 'failed', lease_owner = NULL, "
+                "lease_expires_at = NULL, detail = ?, updated_at = ? WHERE "
+                "request_id = ? AND (state = 'received' OR "
+                "(state = 'reviewing' AND lease_owner = ?))",
+                (detail, _stamp(self.clock), request_id, owner),
+            )
+        return cursor.rowcount == 1
 
     def request(self, request_id: str) -> ReviewRequest | None:
         row = self.core.conn.execute(
@@ -250,7 +290,9 @@ class PrReviewStore:
         answers every request queued for it. The older ones are folded
         into it (:meth:`superseded_by` lists them for the worker to answer)
         and the claimed request inherits their ``re-review`` and ``full``
-        asks and their context paths, so folding never narrows a review."""
+        asks and their context paths, so folding never narrows a review. Folding is only
+        among requests of the same ``dry_run`` value: a dry run never
+        swallows a real request, nor the other way round."""
 
         now = self.clock()
         stamp = _stamp(lambda: now)
@@ -258,7 +300,8 @@ class PrReviewStore:
         with self.core.tx() as connection:
             if request_id is None:
                 oldest = connection.execute(
-                    "SELECT repo, pr_number FROM pr_review_requests AS r WHERE "
+                    "SELECT repo, pr_number, dry_run FROM pr_review_requests AS r "
+                    "WHERE "
                     "state = 'received' AND NOT EXISTS (SELECT 1 FROM "
                     "pr_review_requests AS o WHERE o.state = 'reviewing' AND "
                     "o.repo = r.repo AND o.pr_number = r.pr_number) "
@@ -269,8 +312,8 @@ class PrReviewStore:
                 waiting = connection.execute(
                     "SELECT request_id, force, scope, context_json FROM "
                     "pr_review_requests WHERE state = 'received' AND repo = ? AND "
-                    "pr_number = ? ORDER BY created_at, rowid",
-                    (oldest[0], oldest[1]),
+                    "pr_number = ? AND dry_run = ? ORDER BY created_at, rowid",
+                    (oldest[0], oldest[1], oldest[2]),
                 ).fetchall()
                 newest = waiting[-1]
                 older = waiting[:-1]

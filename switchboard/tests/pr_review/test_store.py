@@ -146,3 +146,28 @@ def test_finish_run_then_effects_lifecycle(store: PrReviewStore) -> None:
     store.fail_effect(effects[1].effect_id, "boom", permanent=True)
     assert store.pending_effects() == []
     assert [r["run_id"] for r in store.runs_for(request_id)] == ["run-1"]
+
+
+def test_claim_never_folds_across_dry_run(core) -> None:
+    from datetime import timedelta
+
+    from switchboard.pr_review.store import PrReviewStore
+
+    for first, second in ((True, False), (False, True)):
+        store = PrReviewStore(core)
+        a, _ = store.insert_request(
+            source="cli", requester="x", repo="o/r", pr_number=9, dry_run=first
+        )
+        b, _ = store.insert_request(
+            source="cli", requester="x", repo="o/r", pr_number=9, dry_run=second
+        )
+        claimed = store.claim_next("w", lease=timedelta(minutes=5))
+        assert claimed is not None and claimed.request_id == a
+        other = store.request(b)
+        assert other is not None and other.state == "received"
+        assert other.detail is None
+        # Neither swallowed the other: both end up reviewed on their own.
+        store.release(a, state="failed", detail="done")
+        again = store.claim_next("w", lease=timedelta(minutes=5))
+        assert again is not None and again.request_id == b
+        store.release(b, state="failed", detail="done")
