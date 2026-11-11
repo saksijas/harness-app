@@ -4,7 +4,7 @@
 /* personas (Task 9): cards, not a table, so the page fits a phone. */
 .personas {
   display: grid;
-  gap: 8px;
+  gap: var(--s2);
 }
 
 @media (min-width: 640px) {
@@ -23,14 +23,14 @@
 }
 
 .personas h3 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--s1);
 }
 
 .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 8px 0;
+  gap: var(--s1) var(--s4);
+  margin: var(--s2) 0;
 }
 
 .facts dt {
@@ -46,7 +46,7 @@
 
 .form-grid {
   display: grid;
-  gap: 0 12px;
+  gap: 0 var(--s3);
 }
 
 @media (min-width: 640px) {
@@ -56,13 +56,13 @@
 }
 
 .field label {
-  margin-bottom: 2px;
+  margin-bottom: var(--s1);
 }
 
 .field > .small,
 .field-error {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: var(--s2);
 }
 
 .field-error {
@@ -83,7 +83,7 @@
 }
 
 .setup ul {
-  padding-left: 1.2em;
+  padding-left: var(--s4);
 }
 
 .setup pre {
@@ -92,7 +92,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg);
-  padding: 8px;
+  padding: var(--s2);
   border-radius: var(--r-sm);
   max-height: 24em;
   overflow: auto;
@@ -119,7 +119,7 @@
 }
 
 table.accounts td button {
-  margin-top: 4px;
+  margin-top: var(--s1);
 }
 
 /* On a phone each account is a card: label and value per line. */
@@ -137,14 +137,14 @@ table.accounts td button {
 
   table.accounts tr {
     display: block;
-    padding: 8px 0;
+    padding: var(--s2) 0;
     border-bottom: 1px solid var(--border);
   }
 
   table.accounts td {
     display: block;
     border: 0;
-    padding: 2px 0;
+    padding: var(--s1) 0;
   }
 
   table.accounts td::before {
@@ -162,8 +162,8 @@ table.accounts td button {
 }
 
 .add-repo {
-  margin: 8px 0;
-  padding: 8px;
+  margin: var(--s2) 0;
+  padding: var(--s2);
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
 }
@@ -212,9 +212,14 @@ table.accounts td button {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg);
-  padding: 8px;
+  padding: var(--s2);
   border-radius: var(--r-sm);
   max-width: 100%;
 }
 /* end M3c github login */
 
+
+/* 083 T7: the Settings home is a Board of Tiles; a section inside a .card steps up one surface */
+.settings-tile { display: flex; flex-direction: column; gap: var(--s1); }
+.settings-tile-title { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 600; color: var(--text); }
+/* end 083 */

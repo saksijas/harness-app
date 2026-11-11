@@ -7,7 +7,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--bg);
-  padding: 8px;
+  padding: var(--s2);
   border-radius: var(--r-sm);
   max-width: 100%;
 }
@@ -22,16 +22,16 @@
 }
 
 .linear-issues h4 {
-  margin: 12px 0 4px;
+  margin: var(--s3) 0 var(--s1);
 }
 
 .linear-issues li > button,
 .linear-ops li > button {
-  margin-top: 4px;
+  margin-top: var(--s1);
 }
 
 .linear-ops li {
-  margin: 6px 0;
+  margin: var(--s2) 0;
 }
 
 .linear-error {
@@ -51,16 +51,16 @@
 }
 
 .github-issues h4 {
-  margin: 12px 0 4px;
+  margin: var(--s3) 0 var(--s1);
 }
 
 .github-issues li > button,
 .github-ops li > button {
-  margin-top: 4px;
+  margin-top: var(--s1);
 }
 
 .github-ops li {
-  margin: 6px 0;
+  margin: var(--s2) 0;
 }
 
 .github-error {
@@ -92,7 +92,7 @@
 }
 
 .stack-head p {
-  margin: 4px 0;
+  margin: var(--s1) 0;
 }
 
 .stack-pr header h3 {
@@ -101,21 +101,21 @@
 }
 
 .stack-pr p {
-  margin: 4px 0;
+  margin: var(--s1) 0;
 }
 
 .stack-list,
 .stack-findings {
-  padding-left: 1.2em;
-  margin: 4px 0;
+  padding-left: var(--s4);
+  margin: var(--s1) 0;
 }
 
 .stack-findings > li {
-  margin: 8px 0;
+  margin: var(--s2) 0;
 }
 
 .stack-finding .facts {
-  margin: 4px 0;
+  margin: var(--s1) 0;
 }
 
 .freshness-current {
@@ -134,18 +134,18 @@
 }
 
 .stack-history ul {
-  padding-left: 1.2em;
+  padding-left: var(--s4);
 }
 /* end M4b Task 16 */
 
 /* M4R Task 13: the Health card, stall / cap / hook facts on question cards. */
 .health h4 {
-  margin: 12px 0 4px;
+  margin: var(--s3) 0 var(--s1);
   font-size: var(--fs-md);
 }
 
 .bar-row p {
-  margin: 6px 0 2px;
+  margin: var(--s2) 0 var(--s1);
 }
 
 .bar {
@@ -166,18 +166,18 @@
 }
 
 .health-list {
-  padding-left: 1.2em;
-  margin: 4px 0;
+  padding-left: var(--s4);
+  margin: var(--s1) 0;
 }
 
 .health-list > li {
-  margin: 6px 0;
+  margin: var(--s2) 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .health-list p {
-  margin: 2px 0;
+  margin: var(--s1) 0;
 }
 
 pre.tail {
@@ -190,12 +190,12 @@ pre.tail {
   max-height: 16em;
   overflow: auto;
   background: var(--bg);
-  padding: 6px;
+  padding: var(--s2);
   border-radius: var(--r-sm);
 }
 
 .m4r-facts p {
-  margin: 4px 0;
+  margin: var(--s1) 0;
   overflow-wrap: anywhere;
 }
 
@@ -204,7 +204,7 @@ pre.tail {
 }
 
 ul.hooks {
-  padding-left: 1.2em;
+  padding-left: var(--s4);
 }
 
 ul.hooks li {
@@ -226,7 +226,7 @@ ul.hooks code {
 .executor-chips {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--s1);
   max-width: 100%;
 }
 
@@ -244,7 +244,7 @@ ul.hooks code {
 }
 
 .graph-panel {
-  margin: 8px 0;
+  margin: var(--s2) 0;
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -259,15 +259,15 @@ ul.hooks code {
 .graph-nodes.stacked {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--s1);
   list-style: none;
-  margin: 8px 0;
+  margin: var(--s2) 0;
   padding: 0;
 }
 
 .graph-node {
   min-width: 0;
-  padding: 2px 8px;
+  padding: var(--s1) var(--s2);
   border-left: 3px solid var(--border);
 }
 
@@ -278,7 +278,7 @@ ul.hooks code {
 
 .graph-node .waiting {
   font-weight: 400;
-  margin: 2px 0;
+  margin: var(--s1) 0;
 }
 
 .executor-settings {
@@ -332,14 +332,14 @@ table.accounts .nowrap,
 }
 
 .account-card .fix-line button {
-  margin: 0 0 0 6px;
+  margin: 0 0 0 var(--s2);
 }
 
 .account-card .fix-command {
   font-family: var(--mono);
   overflow-wrap: anywhere;
   background: var(--bg);
-  padding: 1px 4px;
+  padding: 0 var(--s1);
   border-radius: var(--r-sm);
 }
 

@@ -12,7 +12,7 @@ export function Repositories() {
   const sameChecks = checks.length > 1 && checks.every((c) => c === checks[0]);
   return (
     <>
-    <section>
+    <section className="card">
       <h2 id="repos-heading">Configured repositories</h2>
       {repos.isError && <ErrorNotice error={repos.error} onRetry={() => void repos.refetch()} />}
       {repos.data &&

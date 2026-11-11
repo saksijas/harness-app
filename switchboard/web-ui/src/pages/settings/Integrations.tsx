@@ -129,7 +129,7 @@ function InstalledMcp() {
   const q = useMcpInstalls("active");
   const rows = q.data?.installs ?? [];
   return (
-    <section aria-labelledby="installed-mcp-heading" className="mcp-status">
+    <section aria-labelledby="installed-mcp-heading" className="card mcp-status">
       <h2 id="installed-mcp-heading">Installed from chat</h2>
       {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Installed servers could not be read: " />}
       {rows.length === 0 ? (
@@ -168,7 +168,7 @@ function QuestionRouting() {
   const q = useQuestionRouting();
   const d = q.data;
   return (
-    <section aria-labelledby="questions-heading" className="question-routing">
+    <section aria-labelledby="questions-heading" className="card question-routing">
       <h2 id="questions-heading">Agents' questions</h2>
       {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Question counts could not be read: " />}
       {d && (
@@ -195,21 +195,25 @@ export function Integrations() {
   return (
     <section className="integrations">
       <GithubLogin />
-      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Integrations could not be read: " />}
+      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Integrations could not be read: " onRetry={() => void q.refetch()} />} {/* 083 T7 */}
       {/* 083 S2: the repository checks are a snapshot */}
-      {data && (
-        <SnapshotStatus
-          asOf={data.as_of}
-          refreshing={data.refreshing}
-          refreshError={data.refresh_error}
-          busy={refresh.isPending} onRefresh={() => refresh.mutate()} />
+      {(data || refresh.isError) && (
+        <section className="card" aria-label="Repository checks">
+          {data && (
+            <SnapshotStatus
+              asOf={data.as_of}
+              refreshing={data.refreshing}
+              refreshError={data.refresh_error}
+              busy={refresh.isPending} onRefresh={() => refresh.mutate()} />
+          )}
+          {refresh.isError && <ErrorNotice tone="info" error={refresh.error} prefix="Couldn't refresh: " />}
+          {data && <GithubRepos repos={data.github.repos} />}
+        </section>
       )}
-      {refresh.isError && <ErrorNotice tone="info" error={refresh.error} prefix="Couldn't refresh: " />}
       {/* end 083 */}
-      {data && <GithubRepos repos={data.github.repos} />}
       <LinearCard />
       <GitHubIssuesCard />
-      <section aria-labelledby="telegram-heading" className="telegram-status">
+      <section aria-labelledby="telegram-heading" className="card telegram-status">
         <h2 id="telegram-heading">Telegram</h2>
         {data && (
           <>
@@ -221,13 +225,13 @@ export function Integrations() {
           </>
         )}
       </section>
-      <section aria-labelledby="mcp-heading" className="mcp-status">
+      <section aria-labelledby="mcp-heading" className="card mcp-status">
         <h2 id="mcp-heading">MCP servers</h2>
         {data && <McpTable rows={data.mcp} />}
       </section>
       <InstalledMcp /> {/* 049 Task 10 */}
       {/* Connectors Task 8 */}
-      <section aria-labelledby="connectors-heading" className="connectors-status">
+      <section aria-labelledby="connectors-heading" className="card connectors-status">
         <h2 id="connectors-heading">Subscription connectors</h2>
         <p className="muted small">
           Reads run unasked; every write waits for your Allow.
@@ -236,7 +240,7 @@ export function Integrations() {
       </section>
       {/* end Connectors Task 8 */}
       <QuestionRouting /> {/* orchestrator first */}
-      <section aria-labelledby="int-accounts-heading">
+      <section className="card" aria-labelledby="int-accounts-heading">
         <h2 id="int-accounts-heading">Accounts</h2>
         <p>
           {/* Pair Task 17 (review minor 9): a control, so a 44px tap target on touch */}

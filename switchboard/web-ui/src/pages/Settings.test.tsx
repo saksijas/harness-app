@@ -153,7 +153,9 @@ test("never shows config paths and offers no sign-out or push", async () => {
   expect(container.textContent).not.toContain("/home/me");
   expect(screen.getByText("No repositories configured.")).toBeInTheDocument();
   // M3c: the only actions are Check now per account and Add repo.
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+  // 083 T7: a failed read's Retry (inside a notice) is not an action on the config
+  const actions = () => screen.getAllByRole("button").filter((b) => !b.closest(".sb-notice"));
+  expect(actions().map((b) => b.textContent)).toEqual([
     "Add repo",
     "Check now",
     "Check now",
@@ -161,7 +163,7 @@ test("never shows config paths and offers no sign-out or push", async () => {
     "Check now",
   ]);
   // Task 12 review: each one is named after its account.
-  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+  expect(actions().map((b) => b.getAttribute("aria-label"))).toEqual([
     null,
     "Check claude-a now",
     "Check claude-b now",
