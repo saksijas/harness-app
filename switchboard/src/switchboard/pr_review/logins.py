@@ -491,7 +491,10 @@ def session_factory(
         if fallback == "none":
             # No failover: the role's first login that can run a review at
             # all (a token-less or unknown alias is not that login).
-            candidates = [c for c in candidates if c.session is not None][:1]
+            # With none usable, every login stays (each is passed over), so
+            # AllLoginsHeld says why: "no review token" (077 F17).
+            usable = [c for c in candidates if c.session is not None][:1]
+            candidates = usable or candidates
         return FailoverSession(role, candidates, fleet)
 
     return build

@@ -476,3 +476,18 @@ def test_fleet_timeout_records_failed_call(core, tmp_path):
         session(_request(tmp_path))
     assert [(c.account, c.outcome) for c in session.calls] == [("codex-a", "failed")]
     assert "account state unavailable" in session.calls[0].detail
+
+
+def test_fallback_none_with_no_usable_login_says_why(core, config, tmp_path):
+    """077 F17: AllLoginsHeld keeps the "no review token" reasons."""
+    build = session_factory(
+        BUILTIN_PROFILES["claude"],
+        _cfg(fallback="none"),
+        config,
+        core,
+        token_for=lambda a: None,
+    )
+    session = build("reviewer")
+    with pytest.raises(AllLoginsHeld) as held:
+        session(_request(tmp_path))
+    assert "no review token" in str(held.value.detail)
