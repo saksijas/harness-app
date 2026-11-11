@@ -291,7 +291,7 @@ def _not_confirmed(w: ComposeWorld, wid: str, pg: FakePostgres) -> tuple[str, st
     )  # fmt: skip
     end_turn(w, proof)
     base = [r for r in e2e_proof._runs(w.core, wid) if r.of == proof]
-    assert len(base) == 1, "a baseline run checks the defect"
+    assert len(base) == 1, card(w, wid)
     return proof, base[0].task_id
 
 
@@ -307,7 +307,7 @@ def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, fou
         assert card(w, wid)["state"] == "checking_baseline"
         row = w.task(base)
         assert git("rev-parse", "HEAD", cwd=Path(row["worktree"])) == release
-        assert "<<<DATA e2e_defect" in row["body"]
+        assert "<<<DATA proof_defect" in row["body"]
         assert "Submit does nothing" in row["body"]
         db = w.call(app_db.info, w.core, w.config, base)
         assert db is not None and db.template_label == "v1_4_0"
@@ -333,9 +333,13 @@ def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, fou
             assert c["state"] == "not_confirmed", c
             assert fixes == [c["fix_task_id"]]
             goal = w.call(records.get, w.core, fixes[0]).goal
-            assert "<<<DATA e2e_evidence" in goal
+            assert "<<<DATA proof_evidence" in goal
             assert "Submit does nothing" in goal and "not reproduced" in goal
-            assert f"/blob/{w.remote_sha(EVIDENCE)}/" in goal
+            # the proof's screenshots: the evidence commit before the baseline's
+            tip = w.remote_sha(EVIDENCE)
+            proof_commit = git("--git-dir", str(w.bare), "rev-parse", f"{tip}^",
+                               cwd=w.tmp)  # fmt: skip
+            assert f"/blob/{proof_commit}/pr-{pr['number']}/{proof}/01-form.png" in goal
         assert comments(w) == [], "a defect is never commented as confirmed"
         for task_id in (proof, base):
             assert w.task(task_id)["status"] == "done"
@@ -376,8 +380,6 @@ def test_a_bad_or_blocked_verdict_is_blocked_and_publishes_nothing(
         e2e = press(w, wid).json()["task_id"]
         verdict, shots, said = BAD[case]
         write_walk(w, e2e, verdict, shots)
-        if case == "a gap":  # and the verdict file a symlink: still refused
-            pass
         end_turn(w, e2e)
         c = card(w, wid)
         assert c["state"] == "blocked" and said in c["text"], c

@@ -364,7 +364,7 @@ async def _start(
 
 
 # 072: an E2E run's evidence instead of comments (spec 2026-11-11-072 D9)
-E2E_LABEL = "e2e_evidence"
+E2E_LABEL = "proof_evidence"
 E2E_HEAD = (
     "Switchboard's E2E proof run walked pull request #{n} at {sha} in a browser"
     " and did not confirm the change. Fix the defect on the PR's own branch"

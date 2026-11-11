@@ -48,7 +48,7 @@ The base is fetched the same way, so the agent can diff exactly `base_sha..head_
 - PII masked before every shot: names, emails, phone numbers, addresses, ID, account and card numbers, dates of birth (Playwright `mask` or a CSS blur).
 - The verdict file `.switchboard/e2e/verdict.json`.
 - "Never ask the operator, never push, never commit the screenshots."
-A baseline run's brief adds the proof run's defect report in a fence (`e2e_defect`), because an agent wrote it.
+A baseline run's brief adds the proof run's defect report in a fence (`proof_defect`), because an agent wrote it.
 
 The verdict file:
 
@@ -76,7 +76,7 @@ A missing or bad file is `blocked` with Core's reason (`no verdict file`, `bad v
 - **proof `not_confirmed`**: with a baseline slot (D2), a baseline run starts at the fetched tip of `baseline_branch` on the `baseline_label` DB, briefed with the defect. Without one, the run goes to the builder.
 - **baseline `reproduced`**: outcome `pre_existing`. The defect is on the last release too, so this PR did not cause it. Nothing goes to the builder; the card says so.
 - **baseline `not_reproduced` or `blocked`**: the run goes to the builder, with the baseline's result in the note.
-- **To the builder**: `prwatch.fixup.start_fixup(watch, evidence=...)`, the existing "Send to builder" path (a composed fix task on the PR's own branch). Its brief carries the evidence, fenced (`e2e_evidence`): the summary, the defect, and the image links. With `evidence`, no open comment is needed. Every other fix-up refusal holds (PR not open, head moved, a fix-up running). Outcome `not_confirmed` with `fix_task_id`, or with `fix_error` and the refusal's text when it was refused ("press Send to builder").
+- **To the builder**: `prwatch.fixup.start_fixup(watch, evidence=...)`, the existing "Send to builder" path (a composed fix task on the PR's own branch). Its brief carries the evidence, fenced (`proof_evidence`): the summary, the defect, and the image links. With `evidence`, no open comment is needed. Every other fix-up refusal holds (PR not open, head moved, a fix-up running). Outcome `not_confirmed` with `fix_task_id`, or with `fix_error` and the refusal's text when it was refused ("press Send to builder").
 - **`blocked`**: outcome `blocked`, with Core's reason or the agent's escaped reason, on the card.
 
 Then the E2E task closes `done`, by Core. Closing drops its DB (058) and its worktree, and frees its ports. A baseline run's task closes the same way.

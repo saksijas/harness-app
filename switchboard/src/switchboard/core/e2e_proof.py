@@ -58,7 +58,7 @@ VERDICTS = {
     "proof": ("confirmed", "not_confirmed", "blocked"),
     "baseline": ("reproduced", "not_reproduced", "blocked"),
 }
-DEFECT_LABEL, EVIDENCE_LABEL = "e2e_defect", "e2e_evidence"
+DEFECT_LABEL, EVIDENCE_LABEL = "proof_defect", "proof_evidence"
 MARKER = "<!-- switchboard:e2e task={task} -->"
 STATES = (
     "none", "running", "checking_baseline", "confirmed", "not_confirmed",
@@ -318,7 +318,7 @@ def _brief(run: E2eRun, repo: RepoConfig, *, defect: str = "") -> str:
 def _fetch(auth: GitHubAuth, repo: RepoConfig, slug: str, branch: str) -> str:
     """The commit `branch` is at on GitHub, fetched into Core's own ref
     (blocking)."""
-    return gitops.fetch_target(auth, repo, slug, branch, ref_prefix=REF_PREFIX).sha
+    return gitops.fetch_target(auth, repo, slug, branch, ref_prefix=REF_PREFIX).target_sha
 
 
 async def start(core: Core, watch_id: str, *, by: str = "operator") -> str:
@@ -597,7 +597,7 @@ def _publish(
         if tip is not None:
             parent = gitops.fetch_target(
                 auth, repo, run.slug, branch, ref_prefix=REF_PREFIX
-            ).sha
+            ).target_sha
         sha = _commit(repo, parent, folder, files, message)
         pushed = gitops.push_sha(auth, repo, run.slug, sha, branch)
         if pushed.ok or gitops.ls_remote(auth, repo, run.slug, branch) == sha:
@@ -821,6 +821,9 @@ async def _baseline(
     try:
         await _launch(core, b, watch, run, repo, by="core", defect=defect)
     except E2eRefused:
+        return False
+    except Exception:
+        log.exception("the E2E baseline run of %s did not start", proof.task_id)
         return False
     return True
 
