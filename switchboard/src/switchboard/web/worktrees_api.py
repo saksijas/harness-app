@@ -14,15 +14,21 @@ Clean up of an open task is `RunManager.close_task(id, "cancelled")` (the plan
 is kept, `before_remove` runs, the branch and its commits stay); of a
 leftover, `workspace_sweep.sweep_task`. It is refused while a run is live.
 
-Disk use and the dirty flag are the slow parts, so they are read in a thread
-and cached for WORKTREES_CACHE_S; the rows themselves are read fresh. The disk
-walk never follows a symlink and stops at DISK_WALK_CAP entries. The dirty
+The dirty flag is read in a thread and cached for WORKTREES_CACHE_S, stamped
+when the read ends, one probe at a time. Disk use is never read on the request
+path: a row shows the last size walked (None until the first walk), and a
+single background walk refreshes sizes older than DISK_CACHE_S. A jo-loans
+worktree (node_modules) takes about 5 s to walk; walking them serially on every
+request made this page take 60-110 s and starved the event loop. The rows
+themselves are read fresh. The disk walk never follows a symlink and stops at
+DISK_WALK_CAP entries. The dirty
 flag is `worktrees.is_dirty` (the admin-dir pin, never the worktree's own
 `.git` file).
 """
 
 import asyncio
 import os
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -37,7 +43,8 @@ from switchboard.core.runs import PublicationInProgress, RunManager
 from switchboard.web.cards import CardOut, Dot, _age, cards_for
 from switchboard.workflow import records
 
-WORKTREES_CACHE_S = 60  # disk use and dirty only; the rows themselves are read fresh
+WORKTREES_CACHE_S = 60  # the dirty flag; the rows themselves are read fresh
+DISK_CACHE_S = 600  # disk use, refreshed in the background
 DISK_WALK_CAP = 200_000  # entries; past it disk_bytes is None
 
 STATE_WORDS = {
@@ -48,12 +55,19 @@ STATE_WORDS = {
 }
 CLOSED = ("done", "cancelled")
 
-# path -> (read at, disk_bytes, dirty)
-_CACHE: dict[str, tuple[float, int | None, bool | None]] = {}
+# path -> (read at, dirty), stamped when the read ends
+_CACHE: dict[str, tuple[float, bool | None]] = {}
+_PROBE_LOCK = threading.Lock()  # one dirty probe at a time; the next hits its cache
+# path -> (walked at, disk_bytes)
+_DISK: dict[str, tuple[float, int | None]] = {}
+_DISK_TASK: "asyncio.Task[None] | None" = None
 
 
 def forget_cache() -> None:
+    global _DISK_TASK
     _CACHE.clear()
+    _DISK.clear()
+    _DISK_TASK = None
 
 
 def disk_bytes(path: Path, *, cap: int = DISK_WALK_CAP) -> int | None:
@@ -154,37 +168,73 @@ def probe(
     manager: RunManager,
     items: list[tuple[str, str]],
     clock: Callable[[], float] = time.monotonic,
-) -> dict[str, tuple[bool, int | None, bool | None]]:
-    """{path: (exists, disk_bytes, dirty)} for (path, repo alias) pairs;
-    disk and dirty from the cache while it is fresh. Runs in a thread."""
-    out: dict[str, tuple[bool, int | None, bool | None]] = {}
-    now = clock()
-    for path, alias in items:
-        if not os.path.isdir(path):
-            _CACHE.pop(path, None)
-            out[path] = (False, None, None)
-            continue
-        hit = _CACHE.get(path)
-        if hit is not None and now - hit[0] < WORKTREES_CACHE_S:
-            out[path] = (True, hit[1], hit[2])
-            continue
-        disk = disk_bytes(Path(path))
-        try:
-            dirty = worktrees.is_dirty(manager.config.repo(alias), Path(path))
-        except KeyError:
-            dirty = None
-        _CACHE[path] = (now, disk, dirty)
-        out[path] = (True, disk, dirty)
+) -> dict[str, tuple[bool, bool | None]]:
+    """{path: (exists, dirty)} for (path, repo alias) pairs; dirty from the
+    cache while it is fresh. Never walks the disk (see refresh_disk). Runs in
+    a thread, one at a time."""
+    out: dict[str, tuple[bool, bool | None]] = {}
+    with _PROBE_LOCK:
+        for path, alias in items:
+            if not os.path.isdir(path):
+                _CACHE.pop(path, None)
+                out[path] = (False, None)
+                continue
+            hit = _CACHE.get(path)
+            if hit is not None and clock() - hit[0] < WORKTREES_CACHE_S:
+                out[path] = (True, hit[1])
+                continue
+            try:
+                dirty = worktrees.is_dirty(manager.config.repo(alias), Path(path))
+            except KeyError:
+                dirty = None
+            _CACHE[path] = (clock(), dirty)  # stamped when the read ends
+            out[path] = (True, dirty)
     return out
 
 
+def cached_disk(
+    paths: list[str], clock: Callable[[], float] = time.monotonic
+) -> dict[str, int | None]:
+    """{path: the last walked size}, None for a path never walked."""
+    return {p: (_DISK[p][1] if p in _DISK else None) for p in paths}
+
+
+def _walk_all(paths: list[str], clock: Callable[[], float]) -> None:
+    for path in paths:
+        _DISK[path] = (clock(), disk_bytes(Path(path)))
+
+
+def refresh_disk(
+    paths: list[str], clock: Callable[[], float] = time.monotonic
+) -> "asyncio.Task[None] | None":
+    """Start one background walk of the paths whose size is missing or older
+    than DISK_CACHE_S; the walk already running when there is one; None when
+    every size is fresh. Call it on the event loop."""
+    global _DISK_TASK
+    if _DISK_TASK is not None and not _DISK_TASK.done():
+        return _DISK_TASK
+    now = clock()
+    stale = [p for p in paths if p not in _DISK or now - _DISK[p][0] >= DISK_CACHE_S]
+    if not stale:
+        return None
+    _DISK_TASK = asyncio.get_running_loop().create_task(
+        asyncio.to_thread(_walk_all, stale, clock)
+    )
+    return _DISK_TASK
+
+
 async def worktree_rows(
-    manager: RunManager, *, clock: Callable[[], float] = time.monotonic
+    manager: RunManager,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    with_disk: bool = True,
 ) -> list[WorktreeRowOut]:
     """Every worktree on disk: open tasks' (`task`, or `workspace` for a
     delivery's registered one), live workspaces that are no task's own, and
-    closed tasks' (`leftover`). SQLite on the event loop, disk and dirty in a
-    thread (cached)."""
+    closed tasks' (`leftover`). SQLite on the event loop, dirty in a thread
+    (cached). `with_disk`: the last walked sizes, and a background refresh of
+    stale ones; False (the Sessions tree) leaves disk_bytes None and walks
+    nothing."""
     core = manager.core
     now = core.clock()
     live = live_tasks(core)
@@ -222,6 +272,11 @@ async def worktree_rows(
             if ws["task_id"] in space_tasks
         ],
     )
+    on_disk = [p for p, (exists, _) in found.items() if exists]
+    sizes: dict[str, int | None] = {}
+    if with_disk:
+        sizes = cached_disk(on_disk, clock=clock)
+        refresh_disk(on_disk, clock=clock)
     wanted = list(dict.fromkeys([t.id for t in tasks] + list(space_tasks)))
     cards: dict[str, CardOut] = {
         c.task_id: c for c in cards_for(core, manager.config, wanted, now)
@@ -240,9 +295,10 @@ async def worktree_rows(
         age: int | None = None,
         delivery: bool = False,
     ) -> None:
-        exists, disk, dirty = found[path]
+        exists, dirty = found[path]
         if not exists:
             return
+        disk = sizes.get(path)
         card = cards.get(task.id)
         if kind == "leftover":
             word = "Done" if task.status == "done" else "Cancelled"

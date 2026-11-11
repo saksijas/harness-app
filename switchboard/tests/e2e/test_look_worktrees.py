@@ -126,7 +126,14 @@ def test_lists_every_worktree(tmp_path, monkeypatch):
         assert by[left]["task_status"] == "cancelled"
         assert by[idle]["branch"] == f"sb/{idle}"
         assert by[idle]["task_title"] == "Resting work" and by[idle]["repo"] == "app"
-        assert all(r["disk_bytes"] and r["disk_bytes"] > 0 for r in got)
+
+        # sizes come from a background walk, never the request path
+        def sized() -> list[dict] | None:
+            now = rows(w)
+            return now if all(r["disk_bytes"] for r in now) else None
+
+        got = w.wait(sized, "the disk sizes")
+        assert all(r["disk_bytes"] > 0 for r in got)
         total = call(w, "GET", "/api/worktrees")["total_bytes"]
         assert total == sum(r["disk_bytes"] for r in got)
         for r in sorted(got, key=lambda r: r["task_title"]):
@@ -222,7 +229,8 @@ def test_disk_walk_never_follows_symlinks(tmp_path, monkeypatch):
         idle = idle_task(w)
         (worktree(w, idle) / "root").symlink_to("/")
         worktrees_api.forget_cache()
-        assert row(w, idle)["disk_bytes"] < 50_000_000
+        size = w.wait(lambda: row(w, idle)["disk_bytes"], "the disk size")
+        assert size < 50_000_000
         big = tmp_path / "big"
         big.mkdir()
         for n in range(10):
