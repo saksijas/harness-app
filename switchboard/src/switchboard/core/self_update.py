@@ -5,11 +5,12 @@ Every `poll_seconds` the tick checks two things and, when either changed,
 asks core/restart.Restarter.request_self (graceful shutdown, then os.execv
 of the same argv; running agents are re-attached by recovery):
 
-- **the config** under --config (switchboard.yaml, accounts.yaml and the
-  repo list): a file whose bytes changed since the daemon started restarts
-  it, once the new config loads (`load_config`, in a fresh interpreter: the
-  code that will run). A config that does not load is not applied: logged,
-  one attention item per content, and the daemon keeps running.
+- **the config** under --config (switchboard.yaml, accounts.yaml,
+  pr-review.yaml and the repo list): a file whose bytes changed since the
+  daemon started (or that appeared) restarts it, once the new config
+  loads (`load_config`, in a fresh interpreter: the code that will run).
+  A config that does not load is not applied: logged, one attention
+  item per content, and the daemon keeps running.
 - **its own checkout** (the git repository the package runs from): on its
   default branch with no tracked change (untracked files are fine), Core
   fetches origin; when origin's branch moved ahead, it fast-forwards
@@ -142,7 +143,9 @@ class SelfUpdate:
 
     def _config_files(self) -> list[Path]:
         repos = self.config.settings.repos_file or self.config_dir / "repos.yaml"
-        names = ("switchboard.yaml", "accounts.yaml")
+        # 077: pr-review.yaml too (cutover and rollback edit it); a file that
+        # appears where there was none is a change (its hash was None)
+        names = ("switchboard.yaml", "accounts.yaml", "pr-review.yaml")
         return [*(self.config_dir / n for n in names), repos]
 
     def _config_sig(self) -> dict[str, str | None]:

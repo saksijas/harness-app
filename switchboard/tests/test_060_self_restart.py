@@ -317,3 +317,26 @@ async def test_web_sources_with_a_built_dist_say_rebuild(
     await u.tick()
     await asyncio.sleep(0.01)
     assert no_exit == [r] and "pnpm run build" in r.reason
+
+
+async def test_a_pr_review_yaml_edit_restarts(tmp_path, core, config, no_exit):
+    """077 F5: cutover and rollback edit pr-review.yaml; that restarts."""
+    (config_dir(tmp_path) / "pr-review.yaml").write_text("enabled: false\n")
+    u, r, d = updater(tmp_path, core, config, None)
+    await u.tick()
+    assert no_exit == []
+    (d / "pr-review.yaml").write_text("enabled: true\n")
+    await u.tick()
+    await asyncio.sleep(0.01)
+    assert no_exit == [r] and r.reason == "pr-review.yaml changed"
+
+
+async def test_a_pr_review_yaml_that_appears_restarts(tmp_path, core, config, no_exit):
+    u, r, d = updater(tmp_path, core, config, None)
+    assert not (d / "pr-review.yaml").exists()
+    await u.tick()
+    assert no_exit == []
+    (d / "pr-review.yaml").write_text("enabled: true\n")
+    await u.tick()
+    await asyncio.sleep(0.01)
+    assert no_exit == [r] and r.reason == "pr-review.yaml changed"
