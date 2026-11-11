@@ -19,6 +19,7 @@ import stat
 import tempfile
 import threading
 import time
+import types
 from pathlib import Path
 
 import httpx
@@ -217,7 +218,8 @@ def test_cli_serve_binds_before_build_and_serves_that_socket(
 
     def fake_build(cfg_obj):
         seen["socket_at_build"] = stat.S_ISSOCK(path.lstat().st_mode)
-        return "app", None
+        # serve reads app.state.restarter (fullaccess, 064); none here
+        return types.SimpleNamespace(state=types.SimpleNamespace()), None
 
     class FakeServer:
         def __init__(self, cfg_obj):
