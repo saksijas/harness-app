@@ -37,7 +37,7 @@ The files of a merged PR are `git diff --name-only <merge-base> <head>` in the r
 
 Migration 45, table `operator_prefs` (**Decision:** a table, not CC7's committed file, because each line needs its own provenance and sources and the operator edits single lines on the Improve page; the file-in-a-config-repo half of CC7 stays CC7's):
 
-`id, section (rules|facts|patterns|inbox), text, provenance (operator|core|untrusted), sources_json (list of {kind, ref}), key (unique when set: Core's own lines update in place), created_at, updated_at`.
+`id, section (rules|facts|patterns|inbox), text, provenance (operator|core|untrusted), sources_json (list of {kind, ref}), key (unique when set: Core's own lines update in place), created_at, updated_at`. A Core line the operator edited, kept or deleted, or that the cap dropped from the Inbox, is retired (kv `improve.prefs.retired.<key>`), so a refresh never brings it back.
 
 - **Capped:** all sections together hold at most `improve.prefs_max_chars` (6,000) characters of text. An operator write over the cap is refused (writes nothing; "remove or shorten a line first"). Core's Inbox appends drop the oldest Inbox lines to fit; Core's Patterns lines are replaced in place by key.
 - **Provenance:** `operator` (typed on the Improve page, or the operator's quoted plan comment or typed answer), `core` (Core's own words about the operator's actions: counts and rates), `untrusted` (any text an agent or a PR wrote, e.g. a picked option). An operator edit of a line makes it `operator` only when the line was not `untrusted`: an agent's words stay untrusted however they are moved (**Decision**: provenance is who wrote the words, not who kept them).
@@ -89,7 +89,7 @@ The fingerprint is the cluster's sorted source ids' first member plus the patter
 Per category (proposal kind), the ladder (`improve/ladder.py`) is derived, never stored:
 - The category's **decisions**, oldest first: a started proposal whose PR merged as-is (`clean`), merged after changes or closed (`unclean`), still open (not counted yet), a dismissal or a skip (`dismissed`). An auto-started proposal whose task was cancelled or whose PR was closed counts as a dismissal.
 - **Earned** when, among the decisions after the latest dismissal, the last `improve.auto_start_window` (10) are all decided and at least `improve.auto_start_needed` (9) are clean. One dismissal makes the window start over: that is "one dismissal steps the category back down".
-- The rung shown on the Improve page: 1 Remember (always), 2 Re-rank (at least one decision), 3 Propose (category has a `prefs` proposal or enough history for one), 4 Earned.
+- The rung shown on the Improve page: 1 Remember (no decision yet), 2 Re-rank (at least one decision), 3 Propose (a full window of decisions, not earned), 4 Earned. **Decision:** rung 3's proposals are about prompts and checklists, not one kind, so per kind it means "enough history to learn from".
 
 **Auto-start**, behind `improve.auto_start` (**off by default**). On each `improve_prefs` tick, at most one `new` proposal of an earned category is started, at most `improve.auto_start_per_week` (2) a week, through `proposals.start_finding(..., by="core")`: the same claim, the same composed task, `started_by='core'`, the same plan gate. `ladder.may_auto_start` refuses (writes nothing, logs the reason) when:
 - `improve.auto_start` is off, or the category is not earned;
