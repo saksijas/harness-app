@@ -901,6 +901,44 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 
 ---
 
+## The move to Hetzner (operator, 2026-11-11)
+
+Switchboard moves to one Hetzner box built by `saksijas/infra` (spec and plan in infra#1). The Mac becomes a client. **The order:**
+1. infra;
+2. the move;
+3. 085;
+4. the reviewer cutover on the box;
+5. 036, before the box runs unattended.
+
+| ID | Item | Status | Size | Depends on |
+| --- | --- | --- | --- | --- |
+| 084 | Server logins: long-lived Claude token file, plus three login fixes | idea | S–M | none |
+| 085 | The PR reviewer (077) on Linux | idea | M | 077 |
+
+### 084 — Server logins
+
+**Status:** idea. **Size:** S–M. **Added:** 2026-11-11. **Source:** infra spec §4.5 (where it was called "harness-app 059", a number since reused) and the login incidents of 2026-11-05 and 2026-11-06.
+
+**What.**
+- **Long-lived token.** On a server, sudo's `env_reset` strips `CLAUDE_CODE_OAUTH_TOKEN`. So `claude-worker` reads `<config_dir>/.oauth-token` (0600, owned by the worker user) and exports it, and the account probe treats that file as logged in. `switchboard account login <alias> --long-lived` runs `claude setup-token` and writes it.
+- **Three login fixes:**
+  1. `account check` sends a real request instead of reading the stored login, which reported a dead login as fine.
+  2. The orchestrator switches accounts on a login error, not only on a usage limit.
+  3. `account login` names the email that actually signed in and refuses a wrong one.
+
+### 085 — The PR reviewer on Linux
+
+**Status:** idea. **Size:** M. **Added:** 2026-11-11. **Source:** 077 is laptop-only (spec D4, D5; the deferred `daemon_hop`).
+
+**What.**
+- **Sandbox.** A bubblewrap sandbox for Claude review sessions replaces macOS `sandbox-exec`, with the same rules: the checkout and inputs read-only, home denied, no network except the model host, a fresh config dir per call. The doctor's sandbox probe gets the same check.
+- **Secrets.** Slack tokens and review tokens come from root-owned 0600 files under `/etc/switchboard/secrets/`, through a new `{file: path}` secret reference next to `{keychain: ...}` and `{env: ...}`. `account review-token` writes the file on Linux.
+- **GitHub.** `gh` runs as the daemon user (`daemon_hop`).
+
+The tests run on Linux in CI, or in a container locally. 077's end-to-end scenarios pass with the bubblewrap sandbox.
+
+---
+
 ## Phase 5: the learning loop
 
 **Why this phase.** Switchboard spends quota that would otherwise expire on getting better. It finds what wastes tokens or confuses people, and proposes fixes; the operator decides. It runs in two stages:
