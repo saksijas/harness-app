@@ -206,14 +206,29 @@ class LoopThread:
                 with contextlib.suppress(Exception):
                     fn()
 
-        self._ticker = asyncio.run_coroutine_threadsafe(tick(), self.loop)
+        async def start() -> asyncio.Task[None]:
+            return asyncio.create_task(tick(), name="pr-review-cli-lease")
+
+        self._ticker: asyncio.Task[None] | None = self.run_async(start(), 60)
 
     def stop(self) -> None:
+        """Cancel the ticker and wait for it to end (077 F4: no "Task was
+        destroyed but it is pending"), then stop and close the loop."""
+
         ticker = getattr(self, "_ticker", None)
         if ticker is not None:
-            ticker.cancel()
+
+            async def cancelled() -> None:
+                ticker.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await ticker
+
+            with contextlib.suppress(Exception):
+                self.run_async(cancelled(), timeout=5)
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._thread.join(5)
+        if not self._thread.is_alive():
+            self.loop.close()
 
 
 def run(
@@ -631,12 +646,18 @@ def _run(
     finally:
         # Whatever ended the review (an error, Ctrl-C), the row is never
         # left for the daemon: finished as failed unless already finished.
-        loop.call(
-            lambda: store.abandon_claim(
-                request_id, owner, "interrupted before it finished"
+        # A failure here still stops the loop (077 F4); the lease expiry
+        # then requeues the row.
+        try:
+            loop.call(
+                lambda: store.abandon_claim(
+                    request_id, owner, "interrupted before it finished"
+                )
             )
-        )
-        loop.stop()
+        except Exception as error:
+            print(f"pr-review: could not finish {request_id}: {error}", file=sys.stderr)
+        finally:
+            loop.stop()
     return _report(args, store, request_id, repo, ref.number)
 
 

@@ -610,3 +610,42 @@ def test_doctor_service_line_from_the_daemons_state(tmp_path: Path) -> None:
     write(running=False, connected=False)
     off = service_check(tmp_path, enabled=False, now=now, alive=lambda pid: True)
     assert off.level == "ok" and "off" in off.detail
+
+
+# -- 077 F4: a clean exit -----------------------------------------------------------
+
+
+def test_a_cli_run_leaves_no_pending_task(
+    config_dir: Path,
+    core: Core,
+    config: Config,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import gc
+    import logging
+
+    caplog.set_level(logging.ERROR, logger="asyncio")
+    assert (
+        do_run(config_dir, core, config, FakeGh(), FakeReview(ready), "--dry-run") == 0
+    )
+    gc.collect()
+    assert "Task was destroyed but it is pending" not in caplog.text
+
+
+def test_the_loop_stops_even_when_the_final_abandon_fails(
+    config_dir: Path, core: Core, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped: list[bool] = []
+    real_stop = cli.LoopThread.stop
+
+    def stop(self: cli.LoopThread) -> None:
+        stopped.append(True)
+        real_stop(self)
+
+    def broken_abandon(self: PrReviewStore, *a: Any) -> bool:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(cli.LoopThread, "stop", stop)
+    monkeypatch.setattr(PrReviewStore, "abandon_claim", broken_abandon)
+    do_run(config_dir, core, config, FakeGh(), FakeReview(ready), "--dry-run")
+    assert stopped == [True]
