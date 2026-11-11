@@ -229,12 +229,17 @@ async def on_review_idle(manager: Any, core: Any, agent: Any) -> None:
         if pend is None:
             return
         line = str(pend.get("line") or "")
+        from switchboard.compose import review_gate  # 076 Task 2
+
+        reviewed = review_gate.head_of(core, manager.config, agent)
         with core.tx():
             _outcome_tx(core, agent, "review", "unanswered", bounced=True, a=None,
                         line=line)  # fmt: skip
             notebook.core_line_tx(
                 core, agent.task_id, review_line(agent.agent_id, "approve", [line])
             )
+            # 076 Task 2: a flagged approve is recorded, never passing
+            review_gate.record_tx(core, agent, "approve", reviewed, False)
         from switchboard.review_gh import flow as review_flow
 
         held = {"kind": "approve", "text": str(pend.get("held_text") or "")}

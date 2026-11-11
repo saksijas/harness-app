@@ -1,0 +1,28 @@
+{
+  "worlds": {
+    "gate": [
+      {
+        "step": "1 no review",
+        "why": "no PR opened: sb/t1 at ae25902faae0 has no review (repos.yaml review.required_before_pr): spawn a review agent with checkout_ref sha1 and open the PR once it approves"
+      },
+      {
+        "step": "2 stale",
+        "why": "no PR opened: sb/t1 at 2a7f9c496fb9 was reviewed only at ae25902faae0: review the new head (spawn a review agent with checkout_ref sha2) (repos.yaml review.required_before_pr)"
+      },
+      {
+        "step": "3 changes",
+        "why": "no PR opened: sb/t1 at 2a7f9c496fb9: t2 asked for changes; fix them, push, and review the new head (repos.yaml review.required_before_pr)"
+      },
+      {
+        "head": "sha3",
+        "position": 1,
+        "step": "4 opened"
+      },
+      {
+        "position": 2,
+        "step": "5 stack",
+        "why": "no PR opened: sb/t1-api at c7950c4ea0df was reviewed only at 9d986be1d2ff: review the new head (spawn a review agent with checkout_ref sha4) (repos.yaml review.required_before_pr)"
+      }
+    ]
+  }
+}

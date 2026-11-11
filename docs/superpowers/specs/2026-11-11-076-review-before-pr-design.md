@@ -38,11 +38,11 @@ The orchestrator opened PRs #216, #217 and #218 without running a reviewer on th
 
 The verdict tool and its kinds. 029, CC4, 069, 070, 055's own logic and records. `finish(pr)`, `push_branch`, the merge lane. Migrations.
 
-## Open questions (with the recommendation)
+## Open questions (decided as recommended at plan approval)
 
-1. **013 plan tasks** (`plan_run._open_pr`, `tree=True`): Core opens each plan task's PR as soon as its builder goes idle, with no composed reviewer between; 013 reviews on GitHub after the PR opens (`on_review_pass`). With the gate on, every plan task would fail "pushed, but no PR". **Recommend:** exempt `tree=True` calls, with a Core line `review gate: plan task PR, reviewed on GitHub (013)`, and a named follow-up **076b** (a composed review per plan task before its PR).
-2. **The operator's own message** (`operator_ask.asked`, which skips the plan check): **recommend no bypass**: the setting is the operator's policy; turning it off for the repo is the way out.
-3. **A head that moves after the PR opened** (`push_branch` to the PR, then `finish(pr)`): out of this brief ("a PR cannot open"). **Recommend:** named follow-up **076c**, the same `refusal` at `finish(pr)` per PR of the stack.
+1. **013 plan tasks** (`plan_run._open_pr`, `tree=True`): Core opens each plan task's PR as soon as its builder goes idle, with no composed reviewer between; 013 reviews on GitHub after the PR opens (`on_review_pass`). With the gate on, every plan task would fail "pushed, but no PR". **Decided:** `tree=True` calls are exempt (no Core line: 013's own lines say the PR opened), named follow-up **076b** (a composed review per plan task before its PR).
+2. **The operator's own message** (`operator_ask.asked`, which skips the plan check): **decided: no bypass**: the setting is the operator's policy; turning it off for the repo is the way out.
+3. **A head that moves after the PR opened** (`push_branch` to the PR, then `finish(pr)`): out of this brief ("a PR cannot open"). **Decided:** named follow-up **076c**, the same `refusal` at `finish(pr)` per PR of the stack.
 
 ## Limits
 

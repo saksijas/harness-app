@@ -635,6 +635,13 @@ class ComposeAgentHandler:
         if name == worker_tools.VERDICT_TOOL:
             passed = review_flow.process_pass(core, agent.task_id, body)
         # end 070
+        # 076 Task 2: the reviewed head, read before the verdict's transaction
+        from switchboard.compose import review_gate
+
+        reviewed = None
+        if name == worker_tools.VERDICT_TOOL:
+            reviewed = review_gate.head_of(core, self.manager.config, agent)
+        # end 076 Task 2
         with core.tx():
             if guard is not None:  # 069 Task 3
                 review_guard.record_tx(core, agent, guard)
@@ -645,6 +652,10 @@ class ComposeAgentHandler:
                 if passed:  # 070 D2
                     line = process_demands.review_line(agent.agent_id, passed)
                 notebook.core_line_tx(core, agent.task_id, line)
+                ok = review_gate.passes(  # 076 Task 2
+                    body["kind"], flagged=bool(gate.admits), process=bool(passed)
+                )
+                review_gate.record_tx(core, agent, body["kind"], reviewed, ok)
                 if summary.strip():  # CC4 Task 5: with the kept findings
                     notebook.summary_tx(core, agent.task_id, agent.agent_id, summary)
             else:
