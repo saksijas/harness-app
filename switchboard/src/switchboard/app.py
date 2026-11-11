@@ -565,6 +565,7 @@ def build(
             wake=wake,
             accounts=OrchestratorAccounts(core, config, use_account),
             attachments_dir=settings.attachments_dir,  # attachments Task 3
+            replay_after_limit=settings.orchestrator_replay_after_limit,  # 078
         )
         # end M4 Task 16
         manager.listeners.append(orch.listener)

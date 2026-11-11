@@ -355,6 +355,22 @@ Claude does not) are passed over while another is under it, and the least used s
 runs when all are over. Why each other account was not picked goes into the run's events
 and into the "waiting for a usable account" note.
 
+<!-- 078 -->**Orchestrator replay after a limit reset.** While every Claude account the
+orchestrator can use is at its limit, its wakes are kept instead of dropped: user
+messages (as before) and every wake Core can re-derive (`run_idle`, `task_start_failed`,
+`question`, merged `events`, `routine_question`, `plan_run`, composed `task_event`). The
+non-user ones are stored in the kv key `orch.kept_wakes`, so a restart replays them too.
+A limit hit mid-turn arms a timer at that account's reset (+5 s; it checks again at
+least hourly); when it fires and any account is usable the kept wakes are replayed,
+after dropping each whose subject moved on (task closed, question answered, run no longer
+idle or idle since a later turn, failed task no longer a draft), each kept over 12
+hours ago, and duplicates (folded already when kept; at most 200 kept, the oldest
+dropped). The all-down timer replays nothing while no account is usable. One
+quiet Feed notice (never Telegram) says "Recovered after the <account> limit reset:
+replayed N wakes (M dropped as stale)." `orchestrator_replay_after_limit` (default
+`true`) turns it off: then only user messages and composed task wakes are kept, in
+memory.<!-- end 078 -->
+
 <!-- fullaccess accounts -->**Fallback.** `account_fallback` (default `true`): no delivery
 step waits while any account is free. With none of the persona's runtime's accounts
 ready, the step runs on a ready account of the other runtime, with that runtime's default
