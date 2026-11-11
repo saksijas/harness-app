@@ -9,7 +9,8 @@ B-R30). Three outcomes:
   starts, which later raises `pr.merged`. A task with a stack of PRs
   (stacked PRs) finishes with `pr_urls`, exactly its stack bottom first:
   each PR checked so at its own head and recorded base, one notice listing
-  them, one watch each;
+  them, one watch each. 073: with the repo's `qa` set, `compose.qa.gate`
+  first asks its tester and the finish waits for their pass;
 - `answered`: a task that needed no PR. Refused while an agent is live (stop
   them first); one Unread `compose.answered_done`; the task closes `done`;
 - `cancelled`: the task closes `cancelled`. A pending question of the task
@@ -102,6 +103,9 @@ async def finish(
                     message_id=wake.message_id,
                 )  # fmt: skip
             records.update_tx(core, task_id, finished_outcome="cancelled")
+            from switchboard.compose import qa  # 073: an open ask is withdrawn
+
+            qa.withdraw_tx(core, task_id)
             core._event("task", task_id, "compose.finished", outcome="cancelled")
         await complete(engine, task_id)
         return "finished: cancelled"
@@ -189,6 +193,12 @@ async def _finish_pr(
     _, tip, check = checks[0]
     if not check.ok:
         raise Refused(f"not finished: {check.problem}")
+    # 073 Human QA: the repo's tester checks the PR before the operator merges
+    from switchboard.compose import qa
+
+    if (waiting := await qa.gate(engine, core, config, runner, c, checks)) is not None:
+        return waiting
+    # end 073
     task = core.get_task(task_id)
     text = f"PR ready for review: {task.title}\n{pr_url}"
     extra: dict[str, Any] = {}
@@ -202,6 +212,7 @@ async def _finish_pr(
     if config.settings.compose.finish_accepts_draft:
         text += "\nA draft stays a draft: mark it ready to send it to review."
     # end 067
+    text += qa.ready_line(core, task_id, [s for _, s, _ in checks])  # 073
     with core.tx():
         # one PR per task: finish's own write wins against a parallel one
         if records.get(core, task_id).finished_outcome:
