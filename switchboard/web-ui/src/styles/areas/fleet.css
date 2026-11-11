@@ -1,0 +1,155 @@
+/* 050 Task 3: the "what is going on" card (spec §5) */
+.situation-card { display: grid; gap: var(--s1); padding: var(--s2); margin-bottom: var(--s2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-1); overflow-wrap: anywhere; }
+.situation-card[data-kind="failed"], .situation-card[data-kind="stalled"] { border-color: var(--danger-edge); }
+.situation-now { margin: 0; font-weight: 600; }
+.situation-why { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: baseline; }
+.situation-chip { font-size: var(--fs-xs); padding: 0 var(--s1); border-radius: var(--r-sm); color: var(--text-2); border: 1px solid var(--border); }
+.situation-chip[data-tone="bad"] { color: var(--danger); background: var(--danger-surface); border-color: var(--danger-edge); }
+.situation-chip[data-tone="warn"] { color: var(--attention); }
+.situation-command { flex-basis: 100%; margin: 0; }
+.situation-command code { font-family: var(--term-font, ui-monospace, monospace); }
+.situation-done { margin: 0; padding-left: 2ch; color: var(--text-2); }
+.situation-actions { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.situation-explain { border-left: 2px solid var(--border); padding-left: var(--s1); }
+.situation-explain-text { margin: 0; white-space: pre-wrap; }
+.situation-error { color: var(--danger); margin: 0; }
+/* end 050 Task 3 */
+/* 050 Task 10 */
+.situation-keep-plan { display: flex; gap: var(--s1); align-items: center; margin-top: var(--s2); }
+
+/* 049 Task 10: the MCP install card's key fields and tool list */
+.mcp-secrets { display: grid; gap: var(--s2); margin: var(--s2) 0; }
+.mcp-secret { display: grid; gap: var(--s1); }
+.mcp-secret input { width: 100%; max-width: 32rem; }
+.mcp-secrets button { justify-self: start; }
+.mcp-tools { margin: var(--s2) 0; padding-left: 1.2em; }
+.mcp-error { color: var(--danger, inherit); }
+.mcp-diff ul { margin: var(--s1) 0; padding-left: 1.2em; }
+/* end 049 Task 10 */
+
+/* 034 Task 6: the Gate tile on Home and the Gate tab */
+.gate-tile-body { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.gate-score { margin: 0; font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gate-score[data-passes] { color: var(--success); }
+.gate-interrupts { margin: 0; }
+.gate-interrupts[data-over] strong { color: var(--danger); }
+.gate-week { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s1); font-variant-numeric: tabular-nums; }
+.gate-week li { min-width: 2ch; padding: 0 var(--s1); border-radius: var(--r-sm); background: var(--surface-2); text-align: center; color: var(--text-2); }
+.gate-week li:last-child { color: var(--text); font-weight: 600; }
+.gate-week li[data-over] { color: var(--danger); font-weight: 600; }
+.gate-page > p { margin: 0; }
+.gate-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); min-width: 0; }
+.gate-check { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.gate-check p { margin: 0; }
+.gate-check-title { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.gate-id { font-family: var(--mono); color: var(--text-2); }
+.gate-result { font-weight: 600; }
+.gate-result.gate-pass { color: var(--success); }
+.gate-result.gate-fail { color: var(--danger); }
+.gate-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); margin-top: var(--s1); min-width: 0; }
+.gate-choice { display: flex; gap: var(--s3); margin: 0; padding: 0; border: 0; min-height: var(--tap); align-items: center; }
+.gate-choice label { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); }
+.gate-field { display: grid; gap: 2px; flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.gate-field input { min-height: var(--tap); min-width: 0; width: 100%; }
+.gate-form button { min-height: var(--tap); }
+/* end 034 Task 6 */
+
+/* 052 Task 6: Home's Fleet section (crew) */
+.fleet-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.fleet-flags { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0; }
+.fleet-flags > div { display: flex; gap: var(--s1); align-items: baseline; min-width: 0; }
+.fleet-flags dt { flex: none; font-weight: 600; }
+.fleet-flags dd { margin: 0; min-width: 0; color: var(--text-2); }
+.fleet-flags > div[data-on] dd { color: var(--danger); font-weight: 600; }
+.fleet-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); min-width: 0; }
+.fleet-actions button { min-height: var(--tap); }
+.fleet-field { display: grid; gap: 2px; flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.fleet-field input { min-height: var(--tap); min-width: 0; width: 100%; }
+.fleet-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.fleet-error { margin: 0; color: var(--danger); }
+.fleet-captain-head { margin: var(--s1) 0 0; font-size: var(--fs-md); }
+/* 054 Task 6: Home's Scorecard and Settings → Advanced → Knobs */
+.scorecard-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.scorecard-body p { margin: 0; }
+.scorecard-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--s1) var(--s4); margin: 0; }
+.scorecard-rows > div { display: flex; justify-content: space-between; gap: var(--s2); min-width: 0; }
+.scorecard-rows dt { flex: none; color: var(--text-2); }
+.scorecard-rows dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.knobs-card { display: grid; gap: var(--s2); margin-bottom: var(--s4); min-width: 0; }
+.knobs-card > p { margin: 0; }
+.knobs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.knob-row { display: grid; gap: var(--s1); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.knob-row[data-state="moved by crew"], .knob-row[data-state="on trial"] { border-color: var(--accent); }
+.knob-trial { margin: 0; color: var(--text-2); }
+.knob-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; }
+.knob-facts > div { display: flex; flex-wrap: wrap; gap: 0 var(--s1); align-items: baseline; min-width: 0; }
+.knob-facts dt { flex: none; color: var(--text-2); }
+.knob-facts dd { margin: 0; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.knob-pin { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); width: fit-content; }
+/* end 054 Task 6 */
+.fleet-captain { margin: 0; padding-left: var(--s4); display: grid; gap: var(--s1); font-variant-numeric: tabular-nums; }
+.fleet-captain li { min-width: 0; }
+.fleet-reason { display: block; color: var(--text-2); font-size: var(--fs-sm); }
+.fleet-body p { margin: 0; }
+/* end 052 Task 6 */
+
+/* 056 Task 6: Agents → Spend and Home's Spend card */
+.spend-section { display: grid; gap: var(--s2); min-width: 0; }
+.spend-section > h2 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+.spend-totals > p { margin: 0; }
+.spend-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: var(--s1) var(--s4); margin: 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.spend-rows > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s2); min-width: 0; }
+.spend-rows dt { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.spend-rows dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spend-rows dd .small { font-weight: 400; }
+.spend-agents { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.spend-agent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "role label cost" "meta meta meta"; align-items: center; gap: 2px var(--s2); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
+.spend-agent .agent-role { grid-area: role; }
+.spend-agent-label { grid-area: label; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: var(--tap); display: inline-flex; align-items: center; }
+.spend-agent-cost { grid-area: cost; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spend-agent-meta { grid-area: meta; min-width: 0; overflow-wrap: anywhere; }
+.spend-agent-meta a { display: inline-block; min-height: var(--tap); line-height: var(--tap); }
+.spend-trend { list-style: none; margin: 0; padding: var(--s3); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s1); align-items: end; block-size: 10rem; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); }
+.spend-trend li { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; block-size: 100%; min-width: 0; }
+.spend-bar { align-self: end; inline-size: 70%; min-block-size: 2px; border-radius: var(--r-sm) var(--r-sm) 0 0; background: var(--accent); }
+.spend-bar-value, .spend-bar-day { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 100%; }
+.spend-card-body { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; overflow-wrap: anywhere; }
+.spend-card-body p { margin: 0; }
+.spend-hold { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2); border: 1px solid var(--danger); border-radius: var(--r-md); }
+.spend-hold p { flex: 1 1 14rem; min-width: 0; color: var(--danger); font-weight: 600; }
+.spend-hold button, .spend-mode button { min-height: var(--tap); }
+.spend-mode { margin: 0; padding: 0; border: 0; display: grid; gap: var(--s1); min-width: 0; }
+.spend-mode legend { padding: 0; font-weight: 600; }
+.spend-mode-choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+.spend-mode-choices label { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); }
+/* end 056 Task 6 */
+
+/* 013 Task 4: a composed plan's tasks, indented by dependency depth. */
+.plan-task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.plan-task {
+  overflow-wrap: anywhere;
+}
+
+/* 077 Task 11: Agents → PR reviews */
+.pr-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pr-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.pr-review-pr { font-weight: 600; }
+.pr-review-state { font-size: var(--fs-sm); padding: 1px 8px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid currentColor; color: var(--text-2); }
+.pr-review-state[data-state="posted"] { color: var(--success); }
+.pr-review-state[data-state="reviewing"], .pr-review-state[data-state="received"] { color: var(--working); }
+.pr-review-state[data-state="blocked"], .pr-review-state[data-state="dry_run"] { color: var(--attention); }
+.pr-review-state[data-state="failed"], .pr-review-state[data-state="refused"] { color: var(--danger); }
+.pr-review-accounts { display: inline-flex; gap: 4px; }
+.pr-review-account { padding: 0 6px; border-radius: var(--r-sm); border: 1px solid var(--text-2); color: var(--text-2); }
+.pr-review-detail { flex-basis: 100%; }
+
+/* 075d: a button whose action is running (ActionButton, useAction) */
+button[data-pending] { opacity: 0.65; cursor: progress; }
+.action-error { display: block; margin-top: 0.25rem; font-size: var(--fs-sm); color: var(--danger); }

@@ -1,0 +1,275 @@
+/* Pair Task 26: compact Chat question rows, the dock's single row, and a
+   denser Chat thread. Only .chat and the dock change; no body font shrinks. */
+.action-card.compact { padding: var(--s1) var(--s2); }
+.action-card.compact:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.compact-row { display: flex; align-items: center; gap: var(--s2); min-width: 0; min-height: var(--tap); }
+.compact-row .action-avatar { width: 24px; height: 24px; font-size: var(--fs-xs); }
+.compact-toggle {
+  flex: 1; min-width: 0; min-height: var(--tap); padding: 0; border: 0; background: transparent;
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--s2);
+  text-align: left; color: inherit; font: inherit; cursor: pointer;
+}
+.compact-kind { flex: none; display: inline-flex; color: var(--text-2); }
+.compact-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compact-title { font-weight: 600; }
+.compact-action {
+  flex: none; min-width: var(--tap); min-height: var(--tap); padding: 0 var(--s3);
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--accent-bubble); border-radius: var(--r-md);
+  background: var(--accent-bubble); color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap;
+}
+.action-card.compact .action-body, .action-card.compact .action-choices, .action-card.compact .action-more {
+  padding-inline: var(--s2);
+}
+.action-card.compact .action-choices { margin-top: var(--s2); }
+@media (max-width: 639.98px) {
+  /* two lines: the title beside the button, the preview under the title */
+  .compact-row .action-avatar { display: none; }
+  .compact-text { display: flex; flex-direction: column; white-space: normal; }
+  .compact-title, .compact-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .compact-sub { font-size: var(--fs-sm); }
+}
+/* the dock: counter, arrows and the one row on a line (wrapping on a phone) */
+.decision-dock.dock-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: var(--s1) var(--s2); }
+.dock-row .dock-count { margin: 0; flex: none; }
+.dock-row .dock-steps { flex: none; display: inline-flex; }
+.dock-row .dock-steps button { min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-lg); }
+.dock-row > div { flex: 1 1 24rem; min-width: 0; } /* Pair Task 26 fix 2: wraps to its own line before it cuts the command */
+/* the thread: tighter rhythm, the same text size */
+.chat-scroll { padding-top: 4px; padding-bottom: 4px; }
+.chat .messages li { margin: 1px 0; }
+.chat .messages li.msg { padding-block: 3px; }
+.chat .messages li.msg.first { margin-top: 6px; }
+/* CLI Chat Task 4: the bubble, avatar and name-row sizes went with look B */
+.chat .messages li.day { margin: 6px 0 2px; }
+.chat .messages li.approval-item { margin: 3px 0; }
+/* end Pair Task 26 */
+
+/* Pair Task 26 fix round 1 */
+.dock-chevron { display: inline-flex; }
+.dock-chevron.prev { transform: rotate(90deg); }
+.dock-chevron.next { transform: rotate(-90deg); }
+.compact-action .keycap { margin-left: var(--s2); }
+/* end Pair Task 26 fix round 1 */
+
+/* Pair Task 26 fix round 2: the command being allowed, in monospace on the row */
+.compact-code { font-family: var(--mono); }
+/* end Pair Task 26 fix round 2 */
+
+/* Pair Task 26 fix round 2: one width for every row action (Allow, Allow with
+   its key hint, Review), so swapping them never changes how much text fits
+   (a swap that changed it would flip the cut-off test back and forth). */
+.action-grant .compact-action { min-width: 7rem; }
+/* end Pair Task 26 fix round 2 */
+
+/* mockups Task 6: design mockups on question and plan cards
+   (components/Mockups.tsx). A thumbnail is 240x150 at most; an HTML mockup
+   is laid out at 1200x750 and scaled down, so it reads like its screenshot.
+   The iframe takes no pointer events: the button over it opens the dialog. */
+.mockups { margin: var(--s2) 0; }
+.mockup-list { display: flex; flex-wrap: wrap; gap: var(--s3); list-style: none; margin: 0; padding: 0; }
+.mockup { display: grid; gap: var(--s1); max-width: 240px; }
+.mockup-thumb {
+  position: relative; width: 240px; height: 150px; overflow: hidden;
+  background: var(--canvas); border: 1px solid var(--border); border-radius: var(--r-sm);
+}
+.mockup-img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.mockup-frame {
+  display: block; width: 1200px; height: 750px; border: 0; background: var(--canvas);
+  transform: scale(.2); transform-origin: 0 0; pointer-events: none;
+}
+.mockup-open {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0;
+  margin: 0; border: 0; border-radius: 0; background: transparent; cursor: zoom-in;
+}
+.mockup-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mockup-name { font-size: var(--fs-xs); color: var(--text-2); overflow-wrap: anywhere; }
+.mockup-problem { margin: var(--s1) 0; overflow-wrap: anywhere; }
+.option-row { display: grid; }
+.option-row > .mockups { margin: 0 0 var(--s2) calc(var(--s4) + var(--s2)); }
+.mockup-dialog {
+  position: fixed; z-index: calc(var(--z-sheet) + 1); top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(1200px, calc(100vw - var(--s4))); max-height: calc(100dvh - var(--s5)); overflow: auto;
+  padding: var(--s3); display: grid; gap: var(--s3);
+  background: var(--surface-1); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: 0 2px 10px var(--scrim);
+}
+.mockup-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.mockup-dialog-head h2 { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.mockup-img.large { width: 100%; height: auto; max-height: calc(100dvh - 8rem); background: var(--canvas); }
+.mockup-frame.large {
+  width: 100%; height: min(75vh, calc(100dvh - 8rem)); transform: none; pointer-events: auto;
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+}
+/* end mockups Task 6 */
+
+/* config changes: a notice with several lines (a settings change's diff)
+   keeps its lines and shows all of them. CLI Chat Task 5: the rule moved to
+   .notice-line.multiline in the CLI Chat Task 5 block. */
+
+/* CLI Chat Task 1: pages run edge to edge (spec §3.1); only prose keeps a
+   readable measure. Lists, tables, code, logs and steppers use the width. */
+@media (min-width: 1024px) {
+  main { padding: var(--s4) var(--gutter); }
+}
+.markdown > :is(p, ul, ol, h3, h4, h5, h6),
+.page-header p,
+.action-body,
+.run-details p { max-width: var(--measure); }
+main { overflow-wrap: anywhere; }
+/* end CLI Chat Task 1 */
+
+/* CLI Chat Task 3: Chat edge to edge (spec §3.2, §3.5): one top bar, then the
+   thread (the only scroller), the dock, the prompt and the CLI footer, one
+   screen tall at every width through a flex chain (no calc() heights). Phones
+   keep the fix-m4-scroll rules above (shell-main 100dvh, main a column). */
+@media (min-width: 1024px) {
+  .shell-main:has(.chat-shell) { height: 100dvh; }
+  .shell-main:has(.chat-shell) > main { flex: 1; min-height: 0; padding: 0; display: flex; flex-direction: column; }
+  #chat-panel-decisions { padding: var(--s3) var(--gutter); }
+}
+.chat-shell { flex: 1; min-height: 0; gap: 0; }
+.chat-topbar { flex: none; display: flex; align-items: center; gap: var(--s2); min-height: 36px;
+  padding: 0 var(--gutter); border-bottom: 1px solid var(--border); }
+.chat-topbar .chat-tabs { flex: 1; border-bottom: 0; }
+.chat-topbar .chat-tabs [role="tab"] { min-height: 36px; }
+.chat-topbar .icon-button { width: 32px; height: 32px; min-height: 32px; padding: 0; justify-content: center;
+  border-color: transparent; background: transparent; color: var(--text-2); }
+.chat-topbar .icon-button:hover,
+.chat-topbar .icon-button[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+.chat-panel, .chat-page { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.chat-panel { overflow-y: auto; }
+/* a floor for the thread on short screens that never exceeds a share of them */
+.chat { flex: 1; min-height: min(320px, 40dvh); }
+.chat-scroll, .chat-search { padding-inline: var(--gutter); }
+.decision-dock { margin-inline: var(--gutter); }
+/* the prompt: a full-width strip between two rules, not a rounded box */
+.composer { margin: 0; border-radius: 0; border-inline: 0; background: transparent;
+  padding-left: var(--gutter); }
+.chat-footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3);
+  padding: var(--s1) var(--gutter); padding-bottom: max(var(--s2), var(--safe-b));
+  font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+/* phones: the tab bar under the footer already pads the inset */
+.shell-phone .chat-footer { padding-bottom: var(--s1); }
+.chat-footer .foot-link { display: inline-flex; align-items: center; min-height: 24px; padding: 0 var(--s1);
+  border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: none; }
+.chat-footer .foot-link:hover { color: var(--text); }
+.chat-footer .working { color: var(--working); }
+.chat-footer .need { color: var(--attention); }
+.chat-footer .need:disabled { color: var(--text-3); cursor: default; }
+.chat-footer .foot-spacer { flex: 1; }
+.sheet-right.crew-drawer { width: min(var(--drawer-w), 100vw); }
+.crew-drawer-body { padding-top: var(--s2); }
+@media (max-width: 1023.98px) {
+  .chat-footer .wide-only { display: none; }
+}
+@media (pointer: coarse) {
+  .chat-topbar .chat-tabs [role="tab"] { min-height: var(--tap); }
+  .chat-topbar .icon-button { width: var(--tap); height: var(--tap); min-height: var(--tap); }
+  .chat-footer .foot-link { min-height: var(--tap); min-width: var(--tap); justify-content: center; }
+}
+/* end CLI Chat Task 3 */
+
+/* CLI Chat Task 4: look-B rows (spec §3.3): a time gutter, a marker column and
+   the body; every row left-aligned and full width, no avatar, no bubble.
+   --time-col is local to the thread, not a token: 64px holds an en-US
+   "10:31 PM" at --fs-xs mono; under 1024px it is 40px and "PM" wraps under
+   the time (a 24-hour time fits on one line). */
+.chat .messages { --time-col: 64px; }
+@media (max-width: 1023.98px) { .chat .messages { --time-col: 40px; } }
+.chat .messages li.msg { display: grid; grid-template-columns: var(--time-col) var(--glyph-col) minmax(0, 1fr);
+  align-items: baseline; align-self: stretch; max-width: none; gap: 0; margin: var(--line-gap) 0 0; padding: 0;
+  border: 0; border-radius: 0; }
+.chat .messages li.msg.first { margin-top: var(--turn-gap); }
+.chat .msg-gutter { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); line-height: 1.3; }
+.chat .msg-mark { font-family: var(--mono); color: var(--text); }
+.chat .messages li.mine .msg-mark { color: var(--accent); }
+.chat .messages li.mine .msg-text { background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--text-2);
+  padding: 0 var(--s2); border-radius: 0; }
+.chat .messages li.mine.failed .msg-mark { color: var(--danger); }
+.chat .messages li.mine.failed .msg-text { border: 0; border-left: 2px solid var(--danger);
+  background: var(--danger-surface); color: var(--text); }
+.chat .msg-text { font-size: var(--fs-chat); line-height: 1.45; }
+.chat .msg-text .markdown :is(h3, h4, h5, h6) { font-size: var(--fs-chat); margin: var(--s2) 0 2px; }
+.chat .msg-text .markdown :is(ul, ol) { padding-left: 18px; margin: 0 0 var(--s1); }
+.chat .msg-text .markdown li + li { margin-top: 2px; }
+.chat .msg-text .markdown pre { font-size: var(--fs-mono); }
+.chat .msg-dim { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.chat .messages li.day button { font-family: var(--mono); }
+/* end CLI Chat Task 4 */
+
+/* CLI Chat Task 5: dim monospace status lines and slim decision rows in the
+   thread (spec §3.3), indented to the body column (--time-col changes under
+   1024px, so no phone override); the dock keeps its frame. And the prompt's ❯. */
+.chat .messages li.notice-row,
+.chat .messages li.approval-item,
+.chat .messages li.working-row { justify-content: flex-start; padding-left: calc(var(--time-col) + var(--glyph-col)); }
+.chat .messages li.notice-row,
+.chat .messages li.approval-item { margin: var(--line-gap) 0 0; }
+.chat .notice-line { margin: 0; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono);
+  font-size: var(--fs-xs); color: var(--text-3); }
+.chat .notice-line.multiline .notice-text { white-space: pre-wrap; }
+/* (the font goes on the line, not the li, so the li's 2ch indent matches the rows') */
+.chat .messages li.approval-item.notice { padding-block: 0; padding-right: 0; border-radius: 0; background: none; }
+.chat .messages li.approval-item.notice p { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.chat .working-indicator { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.chat .working-bubble { min-height: 0; padding: 0; border: 0; background: none; }
+.chat .working-head { min-height: 24px; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+.chat .messages li.unread-divider { font-family: var(--mono); font-size: var(--fs-xs); }
+.chat .messages li.approval-item .action-card { border: 0; border-left: 2px solid transparent; border-radius: 0;
+  background: transparent; padding: 0 0 0 var(--s2); }
+.chat .messages li.approval-item[data-waiting="true"] .action-card.compact { border-left-color: var(--attention); }
+.chat .messages .action-card.resolved { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+@media (pointer: fine) {
+  .chat .messages :is(.compact-action, .compact-toggle, .compact-row) { min-height: 32px; }
+}
+@media (pointer: coarse) {
+  .chat .working-head { min-height: var(--tap); }
+}
+.composer-prompt { flex: none; align-self: flex-start; padding-block: 10px; font-family: var(--mono);
+  font-size: var(--fs-md); line-height: 1.45; color: var(--accent); }
+/* end CLI Chat Task 5 */
+
+/* CLI Chat Task 6: a PR-ready card in the thread is one row: the title on the
+   left, its buttons at the right end. The head shrinks first (a 12rem basis
+   and min-width 0, so the title ends in "…"); the buttons wrap under it only
+   when 12rem of title and the buttons no longer fit (a phone), pushed right by
+   margin-left:auto, and wrap among themselves if the card is narrower still.
+   Resolved ("Closed") cards and every other card kind keep their layout. */
+.chat .messages li.approval-item .action-card.action-delivery:not(.resolved) {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); row-gap: var(--s1); }
+.chat .messages li.approval-item .action-delivery:not(.resolved) .action-head { flex: 1 1 12rem; min-width: 0; }
+.chat .messages li.approval-item .action-delivery:not(.resolved) .action-title {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.chat .messages li.approval-item .action-delivery:not(.resolved) .action-choices {
+  flex: 0 1 auto; min-width: 0; margin-top: 0; margin-left: auto; justify-content: flex-end; }
+@media (pointer: fine) {
+  .chat .messages li.approval-item .action-delivery:not(.resolved) .action-choices button { min-height: 32px; padding-block: 0; }
+}
+/* end CLI Chat Task 6 */
+
+/* 031 Task 10: a composed task's notebook (NotebookPanel): Core's plain-text
+   render, read-only, capped at the prose measure; long lines wrap. */
+.notebook-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); }
+.notebook-text {
+  margin: 0; max-width: var(--measure); white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: var(--fs-mono); line-height: 1.5; }
+/* end 031 Task 10 */
+
+/* plan view: a composed task's plan (one column; the reading width capped on
+   desktop; a wide table or diagram scrolls inside its own block, never the
+   page; every way in or between versions is a full tap target). */
+.composed-plan { max-width: 72ch; min-width: 0; }
+.composed-plan .plan-facts { margin: 0 0 var(--s3); }
+.composed-plan .plan-facts p { margin: 0 0 var(--s1); }
+.composed-plan .plan-facts .row { flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.plan-path code { overflow-wrap: anywhere; }
+.pill.ok { background: var(--success-surface); color: var(--success); }
+.plan-version-list { list-style: none; margin: 0; padding: 0; }
+.plan-version-list a {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
+  min-height: var(--tap); padding: var(--s1) 0; text-decoration: none; }
+.plan-version-list a[aria-current="page"] { font-weight: 600; }
+.read-plan { display: inline-flex; align-items: center; min-height: var(--tap); }
+.plan-card h2 { gap: var(--s2); align-items: center; }
+/* end plan view */

@@ -1,0 +1,235 @@
+/* P2e Task 1: only .card draws a box; sections are plain. */
+section { min-width: 0; }
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px;
+  min-width: 0;
+}
+
+.card {
+  margin: 8px 0;
+}
+
+/* Run failed: an error-styled card (chat polish 2). */
+.card.question.failure {
+  border: 1px solid var(--danger-edge);
+  background: var(--surface-2);
+}
+
+.card.failure > header.row {
+  gap: 10px;
+}
+
+.alert-circle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--danger-surface);
+  color: var(--danger);
+}
+
+.card.failure .question-title {
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.pill.err {
+  background: var(--danger-surface);
+  color: var(--danger);
+}
+
+.card.failure header.row a {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  text-decoration: none;
+}
+
+.card.failure header.row a:hover {
+  text-decoration: underline;
+}
+
+pre.log {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+pre.log.clamped {
+  max-height: calc(4 * 1.5 * 13px + 10px);
+  padding-bottom: 0;
+  overflow: hidden;
+}
+
+button.log-toggle {
+  min-height: 28px;
+  padding: 0 4px;
+  margin-bottom: 8px;
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.card.failure .actions button {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: var(--fs-sm);
+  background: transparent;
+}
+
+.cap {
+  display: inline-block;
+}
+
+.cap::first-letter {
+  text-transform: uppercase;
+}
+
+.card.focused {
+  outline: 2px solid var(--accent);
+}
+
+h2 {
+  font-size: var(--fs-md);
+  margin: 0 0 8px;
+}
+
+h3 {
+  font-size: var(--fs-md);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.small {
+  font-size: var(--fs-sm);
+}
+
+.error,
+[role="alert"] {
+  color: var(--danger);
+}
+
+ul,
+ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.runs li,
+.queue li,
+.drafts li {
+  padding: 8px;
+  border-radius: var(--r-sm);
+}
+
+.runs li.selected {
+  background: var(--bg);
+  outline: 1px solid var(--accent);
+}
+
+/* M4S final: a run title with a long unbroken token (a Linear title, an
+   agent's text) wraps instead of widening the phone page; the M4L browser
+   flow failed on it whenever the run row was on screen at its check. */
+.runs .row > a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* end M4S final */
+
+.latest {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.queue li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  margin-bottom: 6px;
+  background: var(--surface-1);
+}
+
+.queue li.dragging {
+  opacity: 0.5;
+}
+
+.handle {
+  cursor: grab;
+  color: var(--text-2);
+}
+
+.badge {
+  font-size: var(--fs-xs);
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+}
+
+.feed li {
+  display: grid;
+  grid-template-columns: 5.5em 1fr;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.feed time {
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+
+.feed code,
+pre.input {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.feed .message {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+pre.input {
+  background: var(--bg);
+  padding: 8px;
+  border-radius: var(--r-sm);
+  max-height: 20em;
+  overflow: auto;
+}
+

@@ -1,0 +1,55 @@
+/* Pair Task 17: Home as a board. A desktop shows the columns side by side
+   (Idle only after "Show idle"); a phone stacks them as sections. */
+.home-board { grid-template-columns: minmax(0, 1fr); }
+.board { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
+.board[data-layout="columns"] { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.board[data-layout="columns"][data-idle] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.board-column { min-width: 0; }
+.board-column > h2 { margin: 0 0 var(--s2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+.board[data-layout="columns"] .board-column { padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); }
+.board-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.board-cards > li { min-width: 0; }
+.board-cards .task-card { margin: 0; }
+.board-idle-toggle { justify-self: start; }
+.board[data-layout="columns"] .board-idle-toggle { grid-column: 1 / -1; }
+/* a card's title link and its helpers' links are controls: 24px with a
+   mouse, 44px on touch (P2e Task 1) */
+.board .task-card .card-title a, .board .task-card .card-children summary, .board .task-card .card-children a { display: inline-flex; align-items: center; min-height: 24px; }
+@media (pointer: coarse) {
+  .board .task-card .card-title a, .board .task-card .card-children summary, .board .task-card .card-children a { min-height: var(--tap); }
+}
+.board-loose > h3 { margin: var(--s3) 0 var(--s2); }
+/* a lone link that is a control (Settings -> Integrations' accounts link) */
+.tap-link { display: inline-flex; align-items: center; min-height: 24px; }
+@media (pointer: coarse) { .tap-link { min-height: var(--tap); } }
+/* end Pair Task 17 */
+/* Pair Task 21: the Feed */
+.feed-page { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.feed-group { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.feed-group h2 { margin: 0; font-size: var(--fs-md); }
+.feed-threads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.feed-thread { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.feed-thread-head { display: flex; align-items: center; gap: var(--s2); width: 100%; text-align: left; background: none; border: 0; padding: var(--s3); color: inherit; font: inherit; cursor: pointer; min-height: var(--tap); }
+.feed-thread-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.feed-thread-title { font-weight: 600; overflow-wrap: anywhere; }
+.feed-thread-latest { overflow-wrap: anywhere; }
+.feed-thread-age { flex: none; }
+.feed-thread-body { display: flex; flex-direction: column; gap: var(--s2); padding: 0 var(--s3) var(--s3); min-width: 0; }
+.feed-thread-body .button { align-self: flex-start; }
+.feed-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.feed-entry { overflow-wrap: anywhere; }
+.feed-entry-preview { margin: var(--s1) 0 0; white-space: pre-line; color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* end Pair Task 21 */
+
+/* Pair Task 25: the phone's bottom bar (Home, Feed, Chat, More) and the More sheet */
+.tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--text-2); font: inherit;
+  font-size: var(--fs-xs); cursor: pointer; }
+.tabbar button.active { color: var(--text); }
+.nav-rail nav { gap: var(--s1); }
+.more-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.more-link { display: flex; align-items: center; gap: var(--s3); min-height: var(--tap); padding: 0 var(--s2);
+  color: var(--text); text-decoration: none; border-radius: var(--r-sm); }
+.more-link[aria-current="page"] { background: var(--surface-3); font-weight: 600; }
+/* end Pair Task 25 */
+

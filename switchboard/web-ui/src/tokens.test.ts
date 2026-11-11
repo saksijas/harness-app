@@ -1,12 +1,12 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { allCss } from "./styles/readCss"; // 083 C1
 import { describe, expect, it } from "vitest";
 
-// P2e Task 1: after the token block, styles.css uses the type scale, the radius
+// P2e Task 1: after the token block, the stylesheet uses the type scale, the radius
 // scale and the two breakpoints. Today's offenders are listed in ALLOWED with
 // their counts; each later task deletes the entries it fixes. A new offender,
 // or a fixed one still listed, fails the test.
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const css = allCss(); // 083 C1
 const rest = css.slice(css.indexOf("/* end tokens */")).replace(/\/\*[\s\S]*?\*\//g, "");
 
 const FONT_OK = /^(var\(--fs-(xs|sm|md|lg|xl|chat|mono|term)\)|inherit|1em|max\(16px, 1em\))$/; // CLI Chat Task 1: chat, mono; 048 Task 8: term
@@ -45,7 +45,7 @@ function tally(list: string[]): Record<string, number> {
 // P2e Task 10: every page is on the scales, so the allowlist is empty and stays so.
 const ALLOWED: Record<string, number> = {};
 
-describe("styles.css uses the scales", () => {
+describe("the stylesheet uses the scales", () => {
   it("the checker catches a raw size, a raw radius and a stray breakpoint", () => {
     expect(
       offenders(".a{font-size:13px}.b{border-radius:6px}@media (min-width: 700px){.c{}}@media (max-width: 1024px){.d{}}"),

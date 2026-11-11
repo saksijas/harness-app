@@ -1,0 +1,20 @@
+/* P2 Task 4: the watched PRs. Slugs and errors have no break opportunity of
+   their own: they wrap instead of widening the page (phone first). */
+.pr-watches {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.pr-watches h3 {
+  margin: 16px 0 4px;
+}
+
+.pr-watches li {
+  margin: 8px 0;
+}
+
+/* P2e Task 4: each watch is a PrRow (its Open on GitHub link is a .button,
+   a 44px target on touch through the coarse-pointer rule). */
+/* end P2 Task 4 */
+

@@ -1,0 +1,68 @@
+/* repolish Task 15: the one Inbox (rows, swipe, ⋯ menu, zero state) */
+.inbox-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+.inbox-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.inbox-head h2 { margin: 0; font-size: var(--fs-lg); }
+.inbox-filter[aria-pressed="true"] { background: var(--surface-3); }
+.inbox-section { min-width: 0; }
+.inbox-section > h3 { margin: 0 0 var(--s2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.inbox-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.inbox-row { position: relative; display: flex; align-items: center; gap: var(--s3); min-width: 0;
+  padding: var(--s2) var(--s3); border: 1px solid transparent; border-radius: var(--r-md);
+  background: var(--surface-1); touch-action: pan-y; }
+.inbox-row.selected { border-color: var(--control-border); background: var(--surface-2); }
+.inbox-row.swiping { transform: translateX(var(--dx)); transition: none; }
+.inbox-row:not(.swiping) { transition: transform 150ms ease-out; }
+.inbox-avatar { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--surface-3); color: var(--text); }
+.inbox-avatar[data-role="build"] { background: color-mix(in srgb, var(--accent) 24%, var(--surface-2)); }
+.inbox-avatar[data-role="plan"] { background: color-mix(in srgb, var(--working) 24%, var(--surface-2)); }
+.inbox-avatar[data-role="review"] { background: color-mix(in srgb, var(--success) 24%, var(--surface-2)); }
+.inbox-initial { font-weight: 600; }
+.inbox-ring { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; background: var(--bg); border-radius: 50%; }
+.inbox-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+/* fix round 1: the title link is a 44px-tall tap target (rows without a primary button open through it) */
+/* (it stretches across .inbox-text, a column, so its width is the row's text width) */
+.inbox-title { display: flex; align-items: center; min-height: var(--tap); min-width: 0;
+  color: var(--text); text-decoration: none; }
+.inbox-title > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-note { margin: var(--s1) 0 0; }
+.inbox-note:empty { margin: 0; }
+.inbox-primary { flex: none; }
+.inbox-menu { position: relative; flex: none; }
+.inbox-menu > summary { list-style: none; display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap);
+  border-radius: var(--r-sm); cursor: pointer; color: var(--text-2); }
+.inbox-menu > summary::-webkit-details-marker { display: none; }
+.inbox-menu-list { position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column;
+  min-width: 220px; padding: var(--s1); gap: var(--s1); background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--r-md); }
+.inbox-menu-list > a, .inbox-menu-list > button { justify-content: flex-start; min-height: var(--tap); padding: 0 var(--s3);
+  border: 0; background: transparent; color: var(--text); text-decoration: none; display: flex; align-items: center;
+  border-radius: var(--r-sm); }
+.inbox-menu-list > a:hover, .inbox-menu-list > button:hover { background: var(--surface-3); }
+.inbox-empty { padding: var(--s6) 0; text-align: center; }
+.inbox-empty p { margin: var(--s1) 0; }
+@media (prefers-reduced-motion: reduce) { .inbox-row:not(.swiping) { transition: none; } }
+/* end repolish Task 15 */
+
+/* repolish Task 21: Settings layout */
+.settings-list { display: grid; gap: var(--s2); }
+.settings-row-label { display: inline-flex; align-items: center; gap: var(--s3); }
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); min-width: 0; }
+.settings-layout[data-wide="true"] { grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
+.settings-page { min-width: 0; }
+.settings-subnav { display: flex; flex-direction: column; gap: 2px; }
+.settings-subnav a { display: flex; align-items: center; gap: var(--s3); min-height: var(--tap);
+  padding: 0 var(--s3); border-radius: var(--r-md); color: var(--text-2); text-decoration: none; }
+.settings-subnav a[aria-current="page"] { background: var(--surface-3); color: var(--text); }
+/* end repolish Task 21 */
+
+/* repolish Task 18 */
+.messages li.notice-row {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+}
+/* CLI Chat Task 5: the notice pill became NoticeLine (its rules are in the
+   CLI Chat Task 5 block) */
+/* end repolish Task 18 */

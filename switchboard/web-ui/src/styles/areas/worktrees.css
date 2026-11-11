@@ -1,0 +1,10 @@
+/* Pair Task 23: the Worktrees page. It borrows the accounts table's phone
+   layout (a card per row); only its own bits are here. */
+.worktrees-page { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+table.worktrees .worktree-branch { overflow-wrap: anywhere; }
+table.worktrees .worktree-state { display: inline-flex; align-items: center; gap: var(--s2); }
+table.worktrees .worktree-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+table.worktrees .worktree-actions button, table.worktrees .worktree-actions a { margin-top: 0; }
+@media (min-width: 640px) { table.worktrees td, table.worktrees th { vertical-align: middle; } }
+/* end Pair Task 23 */
+
