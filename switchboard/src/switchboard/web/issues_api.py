@@ -93,6 +93,7 @@ class IssuesOut(BaseModel):
     # refresh is running
     as_of: str | None = None
     refreshing: bool = False
+    refresh_error: str | None = None  # fix round 1: the last refresh's failure
     # end 083 S2
 
 
@@ -424,6 +425,7 @@ def issues_router(
             update={
                 "as_of": iso(as_of) if as_of is not None else None,
                 "refreshing": refreshing,
+                "refresh_error": snap.last_error,  # fix round 1
             }
         )
 

@@ -5124,6 +5124,8 @@ export interface components {
             github: components["schemas"]["GithubIntegrationOut"];
             /** Mcp */
             mcp: components["schemas"]["McpRowOut"][];
+            /** Refresh Error */
+            refresh_error?: string | null;
             /**
              * Refreshing
              * @default false
@@ -5186,6 +5188,8 @@ export interface components {
             fetched_at: string;
             /** Problems */
             problems: string[];
+            /** Refresh Error */
+            refresh_error?: string | null;
             /**
              * Refreshing
              * @default false

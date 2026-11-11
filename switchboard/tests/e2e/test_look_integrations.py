@@ -22,12 +22,16 @@ Ways it could fail, written down before the code:
    `refreshing`;
 8. a hanging gh delays the read;
 9. a refresh that raises empties the rows, or turns the read into a 500;
-10. two refreshes asked for at once run gh twice.
+10. two refreshes asked for at once run gh twice;
+11. (fix round 1) a first fill that keeps failing is fetched again on every
+    read (the page polls), or never says why;
+12. (fix round 1) the orchestrator told "not signed in" when GitHub was
+    never read.
 """
 
 import json
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from switchboard import attention_store
 from switchboard.core import mcp_pins
@@ -47,7 +51,7 @@ class FakeGh:
     def __init__(self) -> None:
         self.answers: dict[str, CommandResult] = {}
         self.log: list[str] = []
-        # 083 S2: a gh that hangs (up to 30 s, until the test releases it)
+        # 083 S2: a gh that hangs (up to 5 s, until the test releases it)
         # or raises
         self.hang: threading.Event | None = None
         self.hung = threading.Event()
@@ -80,7 +84,7 @@ class FakeGh:
             raise RuntimeError("gh exploded")
         if self.hang is not None:
             self.hung.set()
-            self.hang.wait(30)
+            self.hang.wait(5)  # fix round 1: a read that waited fails fast
         return self.answers.get(path, CommandResult(1, "", "gh: Not Found (HTTP 404)"))
 
 
@@ -343,7 +347,7 @@ def test_a_hanging_gh_never_delays_the_read(tmp_path, monkeypatch):
         b = w.api("POST", "/api/integrations/refresh")
         assert (a.status_code, b.status_code) == (202, 202)
         assert a.json()["refreshing"] is True and b.json()["refreshing"] is True
-        assert gh.hung.wait(10), "the refresh never reached gh"
+        assert gh.hung.wait(2), "the refresh never reached gh"
         out = integrations(w)  # answered while gh is still held
         assert not hang.is_set()
         assert out["refreshing"] is True
@@ -381,3 +385,65 @@ def test_a_failing_refresh_keeps_the_last_rows(tmp_path, monkeypatch):
         write_world_artifact(w, "look_integrations", "snapshot_fails")
     finally:
         w.stop()
+
+
+# fix round 1
+def test_a_failing_first_fill_backs_off_and_says_why(tmp_path, monkeypatch):
+    w, gh = world(tmp_path, monkeypatch)
+    try:
+        gh.boom = True  # gh is broken from the start
+        first = integrations(w)  # the first read starts the fill
+        w.call(snap(w).settled)
+        fetches = snap(w).fetches
+        assert fetches == 1
+        polls = [integrations(w) for _ in range(5)]  # 11: the page polls
+        w.call(snap(w).settled)
+        assert snap(w).fetches == 1  # no fetch inside the backoff
+        last = polls[-1]
+        assert (last["refreshing"], last["as_of"]) == (False, None)
+        assert last["refresh_error"] == "an unexpected error (RuntimeError)"
+        assert "gh exploded" not in json.dumps(last)  # never the raw text
+        # 12: the orchestrator's words: unknown, with the reason
+        tool = integrations_api.status_words(
+            integrations_api.IntegrationsOut(**last), _LinearOff()
+        )["github"]
+        assert (tool["status"], tool["signed_in"]) == ("unknown", None)
+        assert tool["refresh_error"] == last["refresh_error"]
+        # Retry (POST) asks at once, inside the backoff
+        r = w.api("POST", "/api/integrations/refresh")
+        assert r.status_code == 202
+        w.call(snap(w).settled)
+        assert snap(w).fetches == 2
+        # past the backoff a read asks again; gh is back
+        gh.boom = False
+        gh.protection(200, ruleset=None)
+        w.clock.advance(timedelta(minutes=5))
+        integrations(w)
+        w.call(snap(w).settled)
+        assert snap(w).fetches == 3
+        healed = integrations(w)
+        assert healed["refresh_error"] is None and healed["as_of"] is not None
+        w.record(
+            "1 a failing first fill: one fetch per backoff, the reason shown",
+            first_refreshing=first["refreshing"],
+            fetches_in_backoff=1,
+            refresh_error=last["refresh_error"],
+            tool=[tool["status"], tool["signed_in"], tool["refresh_error"]],
+            retry_fetches=2, after_backoff=3,
+            healed=[healed["refresh_error"], healed["as_of"] is not None],
+        )  # fmt: skip
+        write_world_artifact(w, "look_integrations", "snapshot_backoff")
+    finally:
+        w.stop()
+
+
+class _LinearOff:
+    on = False
+    configured = False
+    signed_in = False
+    last_error = None
+    last_poll_at = None
+    open = 0
+
+
+# end fix round 1

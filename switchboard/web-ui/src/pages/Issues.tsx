@@ -190,6 +190,7 @@ export function Issues() {
           <SnapshotStatus
             asOf={list.data.as_of}
             refreshing={list.data.refreshing}
+            refreshError={list.data.refresh_error}
             busy={refresh.isPending}
             onRefresh={() => refresh.mutate(undefined, { onError: (e) => void toast.error(plainError(e)) })}
           />
@@ -224,7 +225,7 @@ export function Issues() {
       {list.isError && <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />}
       <div role="tabpanel" id="issues-panel" aria-labelledby={`issues-tab-${tab}`}>
         {list.isPending && <ListSkeleton rows={4} />}
-        {list.isSuccess && rows.length === 0 && !(list.data.refreshing && !list.data.as_of) && <EmptyState title="Nothing here." body="Nothing open matches this tab." />}
+        {list.isSuccess && rows.length === 0 && !(!list.data.as_of && (list.data.refreshing || list.data.refresh_error)) && <EmptyState title="Nothing here." body="Nothing open matches this tab." />}
         {rows.length > 0 && desktop && (
           <table className="issues-table">
             <thead>

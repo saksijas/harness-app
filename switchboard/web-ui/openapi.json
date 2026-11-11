@@ -5936,6 +5936,17 @@
             "title": "Mcp",
             "type": "array"
           },
+          "refresh_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Error"
+          },
           "refreshing": {
             "default": false,
             "title": "Refreshing",
@@ -6108,6 +6119,17 @@
             },
             "title": "Problems",
             "type": "array"
+          },
+          "refresh_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Error"
           },
           "refreshing": {
             "default": false,

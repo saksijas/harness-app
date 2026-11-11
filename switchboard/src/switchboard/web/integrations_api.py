@@ -40,7 +40,12 @@ from switchboard.core.runs import RunManager
 from switchboard.core.store import iso
 from switchboard.runtimes import connectors as connector_rules  # Connectors T8
 from switchboard.steps import clean
-from switchboard.web.snapshots import REFRESH_TIMEOUT_S, Snapshot, Snapshots
+from switchboard.web.snapshots import (
+    REFRESH_TIMEOUT_S,
+    Snapshot,
+    SnapshotError,
+    Snapshots,
+)
 
 # doctor's sync command runner: the one external boundary of the probes
 RUNNER: doctor.Runner = doctor.run_command
@@ -115,6 +120,7 @@ class IntegrationsOut(BaseModel):
     # refresh is running
     as_of: str | None = None
     refreshing: bool = False
+    refresh_error: str | None = None  # fix round 1: the last refresh's failure
     # end 083 S2
 
 
@@ -299,6 +305,9 @@ class IntegrationsReader:
         )
         if snapshots is not None:
             snapshots.add(self.github_snap)
+        # fix round 1: the doctor probes' thread; one at a time (a timed-out
+        # refresh leaves it running, and a thread cannot be cancelled)
+        self._probes: asyncio.Future[list[doctor.Check]] | None = None
 
     async def _fetch_github(self) -> GithubIntegrationOut:
         manager, auth, runner = self.manager, self.auth, self.runner
@@ -310,12 +319,19 @@ class IntegrationsReader:
                 login = status.login if status.signed_in else None
             except Exception:
                 signed_in, login = False, None
-        checks = await asyncio.to_thread(
-            doctor.github_repos_checks,
-            manager.config,
-            RUNNER,
-            daemon_user=gs.current_user()[0],
+        if self._probes is not None and not self._probes.done():
+            raise SnapshotError("the last GitHub check is still running")
+        self._probes = asyncio.ensure_future(
+            asyncio.to_thread(
+                doctor.github_repos_checks,
+                manager.config,
+                RUNNER,
+                daemon_user=gs.current_user()[0],
+            )
         )
+        # shielded: a timeout ends this wait, not the future, which stays
+        # pending until the thread has returned
+        checks = await asyncio.shield(self._probes)
         return GithubIntegrationOut(
             signed_in=signed_in, login=login, repos=_repo_rows(checks, manager)
         )
@@ -344,6 +360,7 @@ class IntegrationsReader:
             connectors=connector_rows(manager),  # Connectors Task 8
             as_of=iso(as_of) if as_of is not None else None,  # 083 S2
             refreshing=refreshing,  # 083 S2
+            refresh_error=self.github_snap.last_error,  # fix round 1
         )
 
 
@@ -390,9 +407,14 @@ def status_words(snap: IntegrationsOut, linear: Any) -> dict[str, Any]:
         linear_status = "error"
     else:
         linear_status = "on"
+    # fix round 1: GitHub never read is "unknown", not "not signed in"
+    known = snap.as_of is not None
     return {
         "github": {
-            "signed_in": snap.github.signed_in,
+            "status": "read" if known else "unknown",
+            "refreshing": snap.refreshing,
+            "refresh_error": snap.refresh_error,
+            "signed_in": snap.github.signed_in if known else None,
             "login": snap.github.login,
             "repos": [
                 {

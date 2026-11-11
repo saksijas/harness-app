@@ -39,7 +39,7 @@ A colour never carries a status alone: every ring has an icon, and the label is 
 - `roleName(role)` (`lib/status.ts`): "Builder", "Planner", ... for a run's role.
 - `statusLabel(status, minutes)` (`lib/status.ts`): the table above.
 - `relativeTime(iso, now)` (`lib/chatTime.ts`): "just now", "4 min ago", "2 h ago", "Mon", "28 Sep". Put `fullStamp(iso)` in the `title`.
-- `<SnapshotStatus>` (`components/SnapshotStatus.tsx`, 083 S2): a page read from a server snapshot says "As of 3 min ago · Refresh" (the age from `relativeTime`, `fullStamp` in the `title`), and "Refreshing…" while a refresh runs or the snapshot was never filled.
+- `<SnapshotStatus>` (`components/SnapshotStatus.tsx`, 083 S2): a page read from a server snapshot says "As of 3 min ago · Refresh" (the age from `relativeTime`, `fullStamp` in the `title`), and "Refreshing…" while a refresh runs. A failed refresh says "Couldn't refresh: <reason>. Retry" (after the age when there is one), also when the snapshot was never filled.
 - `short_title` (`sb/core/models.py`, `TaskOut.short_title`): the card title; the detail page keeps the full text.
 
 ## The PR row (P2e Task 4)

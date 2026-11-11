@@ -198,7 +198,11 @@ export function Integrations() {
       {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Integrations could not be read: " />}
       {/* 083 S2: the repository checks are a snapshot */}
       {data && (
-        <SnapshotStatus asOf={data.as_of} refreshing={data.refreshing} busy={refresh.isPending} onRefresh={() => refresh.mutate()} />
+        <SnapshotStatus
+          asOf={data.as_of}
+          refreshing={data.refreshing}
+          refreshError={data.refresh_error}
+          busy={refresh.isPending} onRefresh={() => refresh.mutate()} />
       )}
       {refresh.isError && <ErrorNotice tone="info" error={refresh.error} prefix="Couldn't refresh: " />}
       {/* end 083 */}

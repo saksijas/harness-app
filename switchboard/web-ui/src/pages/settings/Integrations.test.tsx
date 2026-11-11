@@ -142,3 +142,18 @@ test("an empty snapshot says it is refreshing", async () => {
   expect(await screen.findByText("Refreshing…")).toBeInTheDocument();
   expect(screen.queryByRole("table", { name: "GitHub repository checks" })).toBeNull();
 });
+
+// fix round 1: a failed refresh after a good one keeps the age and says why
+test("a failed refresh keeps the age and says why", async () => {
+  const at = new Date(Date.now() - 3 * 60_000).toISOString();
+  mockApi({
+    "GET /api/integrations": () =>
+      json({ ...DATA, as_of: at, refreshing: false, refresh_error: "an unexpected error (RuntimeError)" }),
+    "GET /api/github": () => json({ configured: true, signed_in: true, login: "octo", fix: null }),
+  });
+  renderPage(<Integrations />);
+  expect(await screen.findByText("As of 3 min ago")).toBeInTheDocument();
+  expect(screen.getByText(/Couldn't refresh: an unexpected error \(RuntimeError\)\./)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+});

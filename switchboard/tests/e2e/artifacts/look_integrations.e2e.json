@@ -48,6 +48,25 @@
         "used": true
       }
     ],
+    "snapshot_backoff": [
+      {
+        "after_backoff": 3,
+        "fetches_in_backoff": 1,
+        "first_refreshing": true,
+        "healed": [
+          null,
+          true
+        ],
+        "refresh_error": "an unexpected error (RuntimeError)",
+        "retry_fetches": 2,
+        "step": "1 a failing first fill: one fetch per backoff, the reason shown",
+        "tool": [
+          "unknown",
+          null,
+          "an unexpected error (RuntimeError)"
+        ]
+      }
+    ],
     "snapshot_fails": [
       {
         "as_of_kept": true,

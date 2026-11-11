@@ -151,6 +151,19 @@
         "step": "1 refused"
       }
     ],
+    "snapshot_backoff": [
+      {
+        "after_backoff": 3,
+        "fetches_in_backoff": 1,
+        "healed": [
+          null,
+          1
+        ],
+        "refresh_error": "an unexpected error (RuntimeError)",
+        "retry_fetches": 2,
+        "step": "1 a failing first fill: one fetch per backoff, the reason shown"
+      }
+    ],
     "snapshot_fails": [
       {
         "as_of_kept": true,

@@ -42,7 +42,7 @@ const ROWS: Row[] = [
   row({ ref: "github:o/app#15", title: "Tidy the README", status: "Working", task_id: "t_linked" }),
 ];
 
-type Snap = { as_of: string | null; refreshing: boolean };
+type Snap = { as_of: string | null; refreshing: boolean; refresh_error?: string | null };
 
 function api(
   over: { rows?: Row[]; problems?: string[]; orchestrator?: boolean; snap?: () => Snap; rowsNow?: () => Row[] } = {},
@@ -196,6 +196,22 @@ describe("Issues (Pair Task 22)", () => {
     renderPage(<Issues />, { path: "/issues", route: "/issues" });
     expect(await screen.findByText("As of 3 min ago")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/issues/refresh")).toBe(true));
+  });
+
+  // fix round 1: a failed refresh says why, and offers Retry; never
+  // "Refreshing…" or "Nothing here." for a snapshot that failed to fill
+  it("a failed first fill says why and Retry asks again", async () => {
+    mockMatchMedia(false);
+    const calls = api({
+      rows: [],
+      snap: () => ({ as_of: null, refreshing: false, refresh_error: "timed out after 90 s" }),
+    });
+    renderPage(<Issues />, { path: "/issues", route: "/issues" });
+    expect(await screen.findByText(/Couldn't refresh: timed out after 90 s\./)).toBeInTheDocument();
+    expect(screen.queryByText("Refreshing…")).toBeNull();
+    expect(screen.queryByText("Nothing here.")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/issues/refresh")).toBe(true));
   });
 });

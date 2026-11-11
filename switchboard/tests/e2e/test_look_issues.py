@@ -23,7 +23,9 @@ Ways it could fail, written down before the code:
    saying `refreshing`;
 8. a hanging gh delays the read;
 9. a refresh that raises empties the list, or turns the read into a 500;
-10. two refreshes asked for at once read the sources twice.
+10. two refreshes asked for at once read the sources twice;
+11. (fix round 1) a first fill that keeps failing is fetched again on every
+    read (the page polls), or never says why.
 
 The world is the Phase 2b issues world, with Linear on and M4S's
 `SteeringBrain` (it obeys every instruction it reads in a wake), so a hostile
@@ -410,7 +412,7 @@ class HeldGh:
 
     async def viewer_login(self) -> str:
         self.reached.append("viewer")
-        await asyncio.wait_for(self.gate.wait(), 30)  # hangs 30 s at most
+        await asyncio.wait_for(self.gate.wait(), 5)  # fix round 1: fail fast
         return await self.real.viewer_login()
 
     def __getattr__(self, name: str) -> Any:
@@ -480,7 +482,7 @@ def test_a_hanging_gh_never_delays_the_read(tmp_path, monkeypatch):
         b = w.api("POST", "/api/issues/refresh")
         assert (a.status_code, b.status_code) == (202, 202)
         assert a.json()["refreshing"] is True and b.json()["refreshing"] is True
-        w.wait(lambda: src.reached, "the refresh to reach gh")
+        w.wait(lambda: src.reached, "the refresh to reach gh", 2)
         out = w.get()  # answered while gh is still held
         assert not w.call(src.gate.is_set)
         assert out["refreshing"] is True
@@ -523,3 +525,48 @@ def test_a_failing_refresh_keeps_the_last_list(tmp_path, monkeypatch):
         w.app.state.issues_sources = None
         w.stop()
     write_world_artifact(w, ARTIFACT, "snapshot_fails")
+
+
+# fix round 1
+def test_a_failing_first_fill_backs_off_and_says_why(tmp_path, monkeypatch):
+    w = start(tmp_path, monkeypatch)
+    try:
+        src = Sources(w)
+        src.fail = True  # the sources are broken from the start
+        w.app.state.issues_sources = src
+        w.get()  # the first read starts the fill
+        w.call(w.snap.settled)
+        assert src.calls == 1
+        polls = [w.get() for _ in range(5)]  # 11: the page polls
+        w.call(w.snap.settled)
+        assert src.calls == 1  # no fetch inside the backoff
+        last = polls[-1]
+        assert (last["rows"], last["refreshing"], last["as_of"]) == ([], False, None)
+        assert last["refresh_error"] == "an unexpected error (RuntimeError)"
+        assert "exploded" not in json.dumps(last)
+        r = w.api("POST", "/api/issues/refresh")  # Retry asks at once
+        assert r.status_code == 202
+        w.call(w.snap.settled)
+        assert src.calls == 2
+        src.fail = False
+        w.gh_issue(12, title="Fix the login", assignees=[{"login": VIEWER}])
+        w.clock.advance(timedelta(minutes=5))
+        w.get()  # past the backoff a read asks again
+        w.call(w.snap.settled)
+        assert src.calls == 3
+        healed = w.get()
+        assert healed["refresh_error"] is None
+        assert [r["ref"] for r in healed["rows"]] == [f"github:{SLUG}#12"]
+        w.record(
+            "1 a failing first fill: one fetch per backoff, the reason shown",
+            fetches_in_backoff=1, refresh_error=last["refresh_error"],
+            retry_fetches=2, after_backoff=3,
+            healed=[healed["refresh_error"], len(healed["rows"])],
+        )  # fmt: skip
+    finally:
+        w.app.state.issues_sources = None
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "snapshot_backoff")
+
+
+# end fix round 1

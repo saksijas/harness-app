@@ -8,6 +8,13 @@ background) and answers its empty value with `refreshing` true.
 bounded by `timeout`, and never raises: a failed or timed-out fetch is logged
 and the last good value stays.
 
+Fix round 1: a failure is kept (`last_error`, a short operator-readable
+reason; `failed_at`, on the snapshot's clock). After one, a read does not
+start another fill until REFRESH_EVERY_S has passed (a broken source is not
+asked again on every poll); `kick()` (Refresh) and the refresher still do.
+A fetch raises `SnapshotError(reason)` for a reason it words itself; any
+other exception is "an unexpected error (<class>)", its text only in the log.
+
 `Snapshots` is the daemon's set of them (`app.state.snapshots`): the
 lifespan runs `forever()`, which refreshes every snapshot that has been read
 since start every REFRESH_EVERY_S, and `stop()` cancels the fetches in
@@ -27,6 +34,10 @@ log = logging.getLogger(__name__)
 
 REFRESH_EVERY_S = 300  # every 5 min
 REFRESH_TIMEOUT_S = 90.0  # above a refresh's longest chain of bounded calls
+
+class SnapshotError(Exception):
+    """A refresh failed for a reason the operator may read as it is."""
+
 
 def _retrieve(task: "asyncio.Task[bool]") -> None:
     if not task.cancelled():
@@ -55,6 +66,9 @@ class Snapshot[T]:
         self._task: asyncio.Task[bool] | None = None
         self._all: set[asyncio.Task[bool]] = set()  # with the ones clear() let go
         self._gen = 0
+        self.last_error: str | None = None  # fix round 1
+        self.failed_at: datetime | None = None
+        self.backoff_s: float = REFRESH_EVERY_S
 
     @property
     def refreshing(self) -> bool:
@@ -69,9 +83,14 @@ class Snapshot[T]:
             and self.made_from is not self._key()
         ):
             self.clear()
-        if self.as_of is None:
+        if self.as_of is None and not self._backing_off():
             self.kick()
         return self.value, self.as_of, self.refreshing
+
+    def _backing_off(self) -> bool:
+        if self.failed_at is None:
+            return False
+        return (self._clock() - self.failed_at).total_seconds() < self.backoff_s
 
     def kick(self) -> "asyncio.Task[bool]":
         """The refresh in flight, or a new one (single flight)."""
@@ -101,7 +120,7 @@ class Snapshot[T]:
         """The value, filling it first when it never was (for callers that
         are not a request: the orchestrator's tools)."""
         value, as_of, _ = self.get()
-        if as_of is None:
+        if as_of is None and (self.refreshing or not self._backing_off()):
             await self.refresh()
             value = self.value
         return value
@@ -111,6 +130,7 @@ class Snapshot[T]:
         dropped): the next read starts a fill. For a change of what the fetch
         reads (the Issues page's sources, a test seam)."""
         self.value, self.as_of, self.made_from = self._empty, None, None
+        self.last_error = self.failed_at = None
         self._gen += 1
         self._task = None
 
@@ -121,14 +141,23 @@ class Snapshot[T]:
             value = await asyncio.wait_for(self._fetch(), self._timeout)
         except TimeoutError:
             log.warning("the %s snapshot timed out after %ss", self.name, self._timeout)
-            return False
-        except Exception:
+            return self._failed(gen, f"timed out after {self._timeout:g} s")
+        except SnapshotError as exc:
+            log.warning("the %s snapshot could not be refreshed: %s", self.name, exc)
+            return self._failed(gen, str(exc))
+        except Exception as exc:
             log.exception("the %s snapshot could not be refreshed", self.name)
-            return False
+            return self._failed(gen, f"an unexpected error ({type(exc).__name__})")
         if gen != self._gen:  # cleared while it ran
             return False
         self.value, self.as_of, self.made_from = value, self._clock(), made_from
+        self.last_error = self.failed_at = None
         return True
+
+    def _failed(self, gen: int, reason: str) -> bool:
+        if gen == self._gen:
+            self.last_error, self.failed_at = reason, self._clock()
+        return False
 
     async def stop(self) -> None:
         for task in list(self._all):
