@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
+from switchboard.pr_review.github import PrRef, find_pr_links
+
 Mode = Literal["review-thread", "review-emoji", "review-silent"]
 
 EMOJI: Final = {
@@ -31,40 +33,6 @@ QUIET_EMOJI: Final = {
     "refused": "no_entry_sign",
     "help": "question",
 }
-
-_PR_URL = re.compile(
-    r"https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:[/?#][^\s>|]*)?"
-)
-
-
-@dataclass(frozen=True)
-class PrRef:
-    owner: str
-    repo: str
-    number: int
-
-    @property
-    def full_name(self) -> str:
-        return f"{self.owner}/{self.repo}"
-
-    @property
-    def url(self) -> str:
-        return f"https://github.com/{self.owner}/{self.repo}/pull/{self.number}"
-
-    def __str__(self) -> str:
-        return f"{self.owner}/{self.repo}#{self.number}"
-
-
-def find_pr_links(text: str) -> list[PrRef]:
-    """Every distinct PR link in ``text``, in order."""
-
-    seen: dict[tuple[str, str, int], PrRef] = {}
-    for match in _PR_URL.finditer(text):
-        owner, repo, number = match.group(1), match.group(2), int(match.group(3))
-        seen.setdefault(
-            (owner.lower(), repo.lower(), number), PrRef(owner, repo, number)
-        )
-    return list(seen.values())
 
 
 def help_text(repos: tuple[str, ...] | list[str] = ()) -> str:
@@ -100,6 +68,8 @@ class Mention:
 @dataclass(frozen=True)
 class Help:
     text: str = field(default_factory=help_text)
+    #: The mode the message named: a refusal or the help answer follows it.
+    mode: Mode | None = None
 
 
 @dataclass(frozen=True)
@@ -142,10 +112,10 @@ def parse_mention(text: str, *, bot_user: str) -> Mention | Help | Unparsable:
         else []
     )
     rereview = bool(_REREVIEW.search(text))
-    prs = find_pr_links(text)
-    if not prs and not rereview:
-        return Help()
+    prs = list(find_pr_links(text))
     mode: Mode | None = f"review-{notify.group(1).lower()}" if notify else None  # type: ignore[assignment]
+    if not prs and not rereview:
+        return Help(mode=mode)
     return Mention(
         prs=prs,
         profile=profile.group(1).lower() if profile else None,

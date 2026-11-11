@@ -216,6 +216,21 @@ class SlackChannel:
             )
         return self._bot_user
 
+    async def display_name(self, user_id: str) -> str:
+        """The user's Slack display name, or the id when it cannot be read."""
+
+        try:
+            user = (await self._bot.call("users.info", user=user_id)).get("user") or {}
+        except SlackError:
+            return user_id
+        profile = user.get("profile") or {}
+        return str(
+            profile.get("display_name")
+            or profile.get("real_name")
+            or user.get("name")
+            or user_id
+        )
+
     async def reply(self, channel: str, thread_ts: str | None, text: str) -> str:
         payload: dict[str, Any] = {
             "channel": channel,
@@ -347,5 +362,8 @@ class SlackChannel:
                 await self._on_mention(self._event(event))
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                _LOGGER.exception("slack mention handler failed")
+            except Exception as error:
+                # The type only: a traceback can carry the message's text.
+                _LOGGER.warning(
+                    "slack mention handler failed: %s", type(error).__name__
+                )
