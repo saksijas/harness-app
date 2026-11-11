@@ -353,14 +353,20 @@ _LOCKS: "weakref.WeakKeyDictionary[Core, asyncio.Lock]" = weakref.WeakKeyDiction
 
 
 def _cas_tx(core: Core, r: Request, now: datetime, **cols: Any) -> bool:
-    """Inside `core.tx()`: update `r` only while it still has the state and
-    head this pass read (a cancel or a concurrent pass wins)."""
+    """Inside `core.tx()`: update `r` only while it is still the row this
+    pass read (a cancel or a concurrent pass wins). State and head alone
+    repeat (attempted, waiting, attempted again at one head), so the lease,
+    the counts and `updated_at` are compared too: `attempts` grows with
+    every merge call, so a stale pass can neither clear a fresh lease nor
+    send a second call for one attempt."""
     cols["updated_at"] = iso(now)
     sets = ", ".join(f"{k} = ?" for k in cols)
     cur = core.conn.execute(
-        f"UPDATE merge_requests SET {sets} WHERE id = ? AND state = ? AND head = ?",
-        (*cols.values(), r.id, r.state, r.head),
-    )
+        f"UPDATE merge_requests SET {sets} WHERE id = ? AND state = ? AND head = ?"
+        " AND attempts = ? AND refusals = ? AND lease_until IS ? AND updated_at = ?",
+        (*cols.values(), r.id, r.state, r.head, r.attempts, r.refusals,
+         r.lease_until, r.updated_at),
+    )  # fmt: skip
     return cur.rowcount == 1
 
 
@@ -509,6 +515,10 @@ async def drive_one(
             return
         r = carried
     if r.state in ("attempted", "updating", "queued"):
+        if r.state == "attempted" and (detail := _refused(core, r)) is not None:
+            # GitHub's committed answer to this attempt was a final refusal
+            # (the pass that got it never read the PR again): stop, no call.
+            return _end(core, r, now, "stopped", reason="refused", detail=detail)
         if r.state == "queued" or _lease_live(r, now):
             reason: Reason = "behind" if r.state == "updating" else "github"
             text = {"queued": QUEUED, "updating": UPDATING}.get(r.state, FINISHING)
@@ -667,15 +677,23 @@ async def _merge(
         args = ["api", "-X", "PUT", f"repos/{r.slug}/pulls/{r.number}/merge",
                 "-f", f"sha={r.head}", "-f", f"merge_method={method}"]  # fmt: skip
     out = classify_merge(await _write(auth, args, runner))
-    answer = ("merge_lane.answer", {"answer": out.kind, "status": out.status})
+    data = {"answer": out.kind, "status": out.status, "attempt": nxt.attempts}
+    answer = ("merge_lane.answer", data)
     if out.kind == "sent" and queue:
         _cas(core, nxt, now, state="queued", lease_until=None, detail=QUEUED,
              event=answer)  # fmt: skip
         return
-    with core.tx():  # the answer itself, before anything reads GitHub again
+    # The answer and its refusal count, before anything reads GitHub again:
+    # a pass that loses the reread below (or a restart) finds them, and
+    # `_refused` stops the press within its bound.
+    with core.tx():
         _event(core, nxt, answer[0], **answer[1])
+        if out.kind in ("refused", "bounded"):
+            _cas_tx(core, nxt, now, refusals=nxt.refusals + 1)
     if out.kind == "wait":
         return  # stays attempted for the lease; the next pass reconciles
+    nxt = get(core.conn, r.id)
+    assert nxt is not None
     # sent, refused or bounded: read the PR once (a merge may have landed)
     try:
         after = await gh_reads.merge_view(auth, r.slug, r.number, runner=runner)
@@ -683,10 +701,22 @@ async def _merge(
         return
     if after.state == "MERGED":
         return await _merged(core, nxt, now, auth, runner)
-    if out.kind == "sent" or after.state != "OPEN" or after.head_sha != r.head:
+    if after.state != "OPEN" or after.head_sha != r.head or nxt.state != "attempted":
         return  # the next pass reads it again
-    refusals = nxt.refusals + 1
-    if out.kind == "refused" or refusals >= 2:
-        return _end(core, nxt, now, "stopped", reason="refused",
-                    detail=refused_text(out.status))  # fmt: skip
-    _cas(core, nxt, now, refusals=refusals)
+    if (detail := _refused(core, nxt)) is not None:
+        _end(core, nxt, now, "stopped", reason="refused", detail=detail)
+
+
+def _refused(core: Core, r: Request) -> str | None:
+    """The stop's detail when GitHub's committed answer to `r`'s current
+    attempt is final: a 405 at once, a 403 or 422 the second time at this
+    head (`refusals`, committed with the answer). None otherwise."""
+    for e in reversed(core.events_for("merge_request", r.id)):
+        if e["kind"] != "merge_lane.answer":
+            continue
+        if e.get("attempt") != r.attempts:
+            return None  # this attempt has no answer yet
+        if e["answer"] == "refused" or (e["answer"] == "bounded" and r.refusals >= 2):
+            return refused_text(e.get("status"))
+        return None
+    return None

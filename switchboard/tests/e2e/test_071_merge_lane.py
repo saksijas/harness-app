@@ -12,10 +12,18 @@ The ways this fails, written before the code (each world pins some):
 5. a press that waits (checks running) is silent: no "Merge blocked";
 6. a refused press writes a row, or the same press twice makes two rows;
 7. a manual watch (not a Switchboard task's reviewed PR) can be merged.
+8. the read after a refusal fails (or Core restarts), the refusal is lost,
+   and the next pass calls merge again past its bound;
+9. a stale pass (its read older than another pass's attempt) clears the
+   fresh lease and sends a second merge call.
 """
 
+import asyncio
 from typing import Any
 
+import pytest
+
+from switchboard.core.github import github_auth, run_cmd
 from switchboard.prwatch import merge_lane
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.p2_harness import P2World
@@ -200,6 +208,82 @@ def test_refusals_are_bounded(tmp_path, monkeypatch):
         assert "not mergeable" not in str(requests(w))
         w.record("2 a 405: stopped after one call", requests=requests(w))
         write_world_artifact(w, ARTIFACT, "refused")
+    finally:
+        w.stop()
+
+
+@pytest.mark.parametrize(
+    ("fault", "bound"),
+    [("http_405:Pull Request is not mergeable", 1), ("http_403", 2),
+     ("http_422", 2)],
+)  # fmt: skip
+def test_a_refusal_whose_reread_fails_keeps_its_bound(
+    tmp_path, monkeypatch, fault, bound
+):
+    w, d = world(tmp_path, monkeypatch, merge_faults=[fault] * 3)
+    status = fault[5:8]
+    try:
+        assert press(w, d["watch"], d["head"]).status_code == 201
+        for n in range(1, bound + 1):
+            w.set_gh(after_merge_view_faults=1)  # the read after the answer fails
+            w.poll()
+            (req,) = requests(w)
+            assert req["state"] == "attempted" and req["refusals"] == n
+            assert len(calls(w)) == n
+            w.advance(7)  # past the lease
+        w.poll()
+        (req,) = requests(w)
+        assert req["state"] == "stopped" and req["reason"] == "refused"
+        assert req["detail"] == f"GitHub refused the merge (HTTP {status})."
+        assert len(calls(w)) == bound
+        w.advance(7)
+        w.poll()
+        assert len(calls(w)) == bound
+        w.record("1 the read failed after each refusal: stopped within the bound",
+                 requests=requests(w), calls=calls(w))  # fmt: skip
+        write_world_artifact(w, ARTIFACT, f"refused_unread_{status}")
+    finally:
+        w.stop()
+
+
+def test_a_stale_pass_never_clears_a_fresh_lease(tmp_path, monkeypatch):
+    w, d = world(tmp_path, monkeypatch, merge_faults=["http_502", "http_502"])
+    try:
+        assert press(w, d["watch"], d["head"]).status_code == 201
+        w.poll()
+        assert requests(w)[0]["state"] == "attempted" and len(calls(w)) == 1
+        w.advance(7)  # the lease ended with the PR open: one more call is due
+        rid = w.call(lambda: merge_lane.latest_for(w.core.conn, d["watch"]).id)
+        s, auth, now = w.config.settings.pr_watch, github_auth(w.config), w.clock()
+
+        async def race() -> None:
+            # Pass A reads the row, then stalls on its PR read while pass B
+            # runs whole: B ends the old lease, calls merge, takes a new one.
+            paused, go = asyncio.Event(), asyncio.Event()
+
+            async def stalled(argv, env, timeout):
+                if not paused.is_set() and argv[1:3] == ["pr", "view"]:
+                    paused.set()
+                    await go.wait()
+                return await run_cmd(argv, env, timeout)
+
+            a = asyncio.create_task(
+                merge_lane.drive_one(w.core, rid, s, auth, now=now, runner=stalled)
+            )
+            await paused.wait()
+            await merge_lane.drive_one(w.core, rid, s, auth, now=now, runner=run_cmd)
+            go.set()
+            await a
+
+        w.call(race)
+        (req,) = requests(w)
+        assert req["state"] == "attempted" and req["attempts"] == 2
+        assert len(calls(w)) == 2
+        lease = w.call(lambda: merge_lane.get(w.core.conn, rid).lease_until)
+        assert lease is not None and lease > merge_lane.iso(now)
+        w.record("1 the stale pass lost its compare-and-set: one call",
+                 requests=requests(w), calls=calls(w))  # fmt: skip
+        write_world_artifact(w, ARTIFACT, "stale_pass")
     finally:
         w.stop()
 

@@ -151,7 +151,7 @@
             "merge_sha": null,
             "method": "squash",
             "reason": "refused",
-            "refusals": 1,
+            "refusals": 2,
             "state": "stopped"
           }
         ],
@@ -167,7 +167,7 @@
             "merge_sha": null,
             "method": "squash",
             "reason": "refused",
-            "refusals": 1,
+            "refusals": 2,
             "state": "stopped"
           },
           {
@@ -178,11 +178,98 @@
             "merge_sha": null,
             "method": "squash",
             "reason": "refused",
-            "refusals": 0,
+            "refusals": 1,
             "state": "stopped"
           }
         ],
         "step": "2 a 405: stopped after one call"
+      }
+    ],
+    "refused_unread_403": [
+      {
+        "calls": [
+          "merge:2567e1c",
+          "merge:2567e1c"
+        ],
+        "requests": [
+          {
+            "attempts": 2,
+            "decided_head": "sha1",
+            "detail": "GitHub refused the merge (HTTP 403).",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": "squash",
+            "reason": "refused",
+            "refusals": 2,
+            "state": "stopped"
+          }
+        ],
+        "step": "1 the read failed after each refusal: stopped within the bound"
+      }
+    ],
+    "refused_unread_405": [
+      {
+        "calls": [
+          "merge:2567e1c"
+        ],
+        "requests": [
+          {
+            "attempts": 1,
+            "decided_head": "sha1",
+            "detail": "GitHub refused the merge (HTTP 405).",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": "squash",
+            "reason": "refused",
+            "refusals": 1,
+            "state": "stopped"
+          }
+        ],
+        "step": "1 the read failed after each refusal: stopped within the bound"
+      }
+    ],
+    "refused_unread_422": [
+      {
+        "calls": [
+          "merge:2567e1c",
+          "merge:2567e1c"
+        ],
+        "requests": [
+          {
+            "attempts": 2,
+            "decided_head": "sha1",
+            "detail": "GitHub refused the merge (HTTP 422).",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": "squash",
+            "reason": "refused",
+            "refusals": 2,
+            "state": "stopped"
+          }
+        ],
+        "step": "1 the read failed after each refusal: stopped within the bound"
+      }
+    ],
+    "stale_pass": [
+      {
+        "calls": [
+          "merge:2567e1c",
+          "merge:2567e1c"
+        ],
+        "requests": [
+          {
+            "attempts": 2,
+            "decided_head": "sha1",
+            "detail": "GitHub is finishing the merge.",
+            "head": "sha1",
+            "merge_sha": null,
+            "method": "squash",
+            "reason": "github",
+            "refusals": 0,
+            "state": "attempted"
+          }
+        ],
+        "step": "1 the stale pass lost its compare-and-set: one call"
       }
     ],
     "unknown_outcome": [

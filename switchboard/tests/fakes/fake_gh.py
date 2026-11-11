@@ -141,6 +141,8 @@ P3 Task 2 (eval harvest; the module is evals/gh_allow.py):
   "timeout_after" (merges, then sleeps 120 s), "timeout_before" (sleeps),
   "http_<status>" or "http_<status>:<message>" (exit 1, nothing changes),
   null (normal). Every write is appended to `merge_calls`.
+- `after_merge_view_faults`: k, used by the next merge or update-branch
+  call: the PR's next k `pr view` reads fail (as `view_faults`).
 """
 
 import fcntl
@@ -1232,6 +1234,8 @@ def merge_writes(state: dict, argv: list[str]) -> int | None:
     if argv[:1] != ["api"] or api_method(argv) != "PUT" or m is None:
         return None
     state.setdefault("merge_calls", []).append(argv)
+    if k := state.pop("after_merge_view_faults", 0):
+        state.setdefault("view_faults", {})[m[2]] = k
     save(state)
     row = (state.get("pr_reads") or {}).get(f"{m[1]}#{m[2]}")
     if row is None:
