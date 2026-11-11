@@ -753,6 +753,11 @@ def build(
 
     review_flow.bind(core, manager, config, gh_runner or run_cmd)
     # end 055 Task 5
+    # 073 Human QA: the tester's answer reaches the builder and the orchestrator
+    from switchboard.compose import qa as compose_qa
+
+    compose_qa.bind(core, manager)
+    # end 073
     manager.gh_runner = gh_runner or run_cmd  # agents push
     # 013: Core runs an approved plan's tasks (compose/plan_run.py)
     from switchboard.compose import plan_run

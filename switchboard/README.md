@@ -438,6 +438,18 @@ review:
 ```
 <!-- end CC4 -->
 
+<!-- 069 -->**The review loop guard (off by default).** On a re-review, Core declines a
+non-blocking finding on code unchanged since the task's first reviewed head (no changed
+line near it, no changed name it mentions, not a repeat), with a reason. Critical,
+security, data-loss, money and failing-test findings are never declined. The task card
+lists each decline with Reopen, which sends it to the orchestrator. On with:
+
+```yaml
+review:
+  loop_guard: true   # default false
+```
+<!-- end 069 -->
+
 <!-- 042 -->**A code graph for builders and planners.** A repo with `code_graph: true` in
 `repos.yaml` (`add_repo` writes it) gives its Claude builders, planners and composed build
 and read agents graphify's MCP server (`code_graph`: `query_graph`, `get_node`,

@@ -224,6 +224,11 @@ async def _poll(
 
         await review_flow.on_watch_pass(core, w, items)
         # end 055 Task 5
+        # 073 Human QA: a tester's `/qa pass` or `/qa fail`
+        from switchboard.compose import qa
+
+        await qa.on_watch_pass(core, w, items)
+        # end 073
         # 013 D5: an approved plan task's PR starts its dependents
         from switchboard.compose import plan_run
 

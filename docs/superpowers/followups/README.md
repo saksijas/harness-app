@@ -371,7 +371,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 ### 069 — Review loop guard: decline late findings on code the reviewer already saw
 
-**Status:** shipped (#213). **Size:** S–M. **Added:** 2026-11-10. **Source:** control-center `server/factory/review-loop.ts` (§4.3a). Their research on 35 PRs: 26 of 167 re-review rounds held only findings on code unchanged since the reviewer's first review.
+**Status:** shipped (#213), off by default (`review.loop_guard`) ([spec](../specs/2026-11-10-069-review-loop-guard-design.md), [plan](../specs/2026-11-10-069-review-loop-guard-plan.md)). **Follow-up 069b:** a reopened finding as a 055 GitHub finding. **Size:** S–M. **Added:** 2026-11-10. **Source:** control-center `server/factory/review-loop.ts` (§4.3a). Their research on 35 PRs: 26 of 167 re-review rounds held only findings on code unchanged since the reviewer's first review.
 
 **Take:** before a re-review brief reaches the builder, judge each non-blocking finding against `git diff -U0 -M F1 H` (F1 = the reviewer's first reviewed head). Unchanged code, no changed caller, not a repeat → Core declines it with a reason ("unchanged since your first review at F1"). Never declined: blocking findings, security or authorization, data loss or migration, money/pricing/sizing, a failing test/build/typecheck. Each decline is an event, and the task card lists them with a Reopen button. Fits CC4 and CC9 delta re-review.
 
@@ -395,7 +395,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 ### 073 — Human QA hand-off
 
-**Status:** shipped (#211). **Size:** M. **Added:** 2026-11-10. **Source:** control-center §4.6 (`server/factory/qa.ts`).
+**Status:** shipped (#211) ([spec](../specs/2026-11-10-073-human-qa-design.md)); follow-ups 073b tester Telegram, 073c QA comment notice, 073d skip QA. **Size:** M. **Added:** 2026-11-10. **Source:** control-center §4.6 (`server/factory/qa.ts`).
 
 **Take:** a "Human QA" stop between review and merge: Switchboard messages a named tester with the PR preview, waits for the answer, and moves the task on it, so the operator doesn't chase the tester by hand.
 

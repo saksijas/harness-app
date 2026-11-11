@@ -1,0 +1,22 @@
+{
+  "worlds": {
+    "guard": [
+      {
+        "declined": [
+          "the report loop is O(n^2)",
+          "rename `rows` to `lines`"
+        ],
+        "step": "1 declined"
+      },
+      {
+        "step": "2 the summary",
+        "summary": "Core declined 2 finding(s) on code unchanged since a023a2c (loop guard): the task card lists them."
+      },
+      {
+        "left": 1,
+        "line": "The operator reopened t1's declined review finding t1.1 (Important \u00b7 app/report.py:3): pass it to the builder",
+        "step": "3 reopened"
+      }
+    ]
+  }
+}

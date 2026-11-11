@@ -981,6 +981,11 @@ def api_router(
 
     router.include_router(compose_router(core))
     # end 031 Task 2
+    # 069 Task 4: Reopen a review finding the loop guard declined
+    from switchboard.web.review_guard_api import review_guard_router
+
+    router.include_router(review_guard_router(manager))
+    # end 069 Task 4
     # Pair Task 17: Home as a board (GET /api/board).
     from switchboard.web.board_api import board_router
 
