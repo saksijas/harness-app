@@ -295,6 +295,15 @@ class SlackChannel:
             try:
                 if not await self._serve(connection):
                     return
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                # Any failure of one connection cycle (a failed ack, a dropped
+                # recv, a bug) is logged by type and ends in a backoff and a
+                # reconnect: only stop() ends the loop.
+                _LOGGER.warning("slack socket cycle failed: %s", type(error).__name__)
+                await self._sleep(backoff)
+                backoff = min(backoff * 2, BACKOFF_MAX)
             finally:
                 with contextlib.suppress(Exception):
                     await connection.close()
@@ -311,9 +320,7 @@ class SlackChannel:
                 return not closed.final
             except asyncio.CancelledError:
                 raise
-            except Exception as error:
-                _LOGGER.warning("slack socket dropped: %s", type(error).__name__)
-                return True
+            # any other recv error propagates to _run's backoff-and-reconnect
             try:
                 envelope = json.loads(raw)
             except ValueError:

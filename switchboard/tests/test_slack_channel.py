@@ -282,3 +282,68 @@ async def test_catch_up_survives_a_failing_channel() -> None:
 def test_repr_hides_tokens() -> None:
     channel = make([], FakeTransport(), None)
     assert "SECRET" not in repr(channel) and "SECRET" not in repr(channel._app)
+
+
+async def test_ack_send_failure_reconnects_and_continues() -> None:
+    from websockets.exceptions import ConnectionClosed
+
+    log: list = []
+    sleeps: list = []
+
+    class BadAck(FakeSocket):
+        async def send(self, message):
+            raise ConnectionClosed(None, None)
+
+    sockets = [
+        BadAck([envelope("e1", MENTION)], log),
+        FakeSocket([envelope("e2", {**MENTION, "ts": "12.1"})], log),
+    ]
+
+    async def connect(url):
+        return sockets.pop(0)
+
+    channel = make(log, FakeTransport(), connect, sleeps=sleeps)
+    await run_until_done(channel)
+    assert log == [("ack", "e2"), ("handled", "12.1")]
+    assert sleeps == [1.0]
+
+
+async def test_recv_error_and_cycle_bug_back_off_and_continue() -> None:
+    log: list = []
+    sleeps: list = []
+
+    class BadRecv(FakeSocket):
+        async def recv(self):
+            raise RuntimeError("boom xoxb-SECRET")
+
+    sockets = [BadRecv([], log), FakeSocket([envelope("e1", MENTION)], log)]
+
+    async def connect(url):
+        return sockets.pop(0)
+
+    channel = make(log, FakeTransport(), connect, sleeps=sleeps)
+    await run_until_done(channel)
+    assert sleeps == [1.0]
+    assert log == [("ack", "e1"), ("handled", "10.1")]
+
+
+async def test_stop_ends_loop_promptly_after_a_failed_cycle() -> None:
+    log: list = []
+    n = {"c": 0}
+
+    class Hang(FakeSocket):
+        async def recv(self):
+            await asyncio.sleep(3600)
+
+    async def connect(url):
+        n["c"] += 1
+        if n["c"] == 1:
+            raise RuntimeError("once")
+        return Hang([], log)
+
+    channel = make(log, FakeTransport(), connect)
+    await channel.start()
+    await asyncio.sleep(0.01)
+    assert n["c"] == 2
+    await asyncio.wait_for(channel.stop(), 1)
+    assert channel._task is None
