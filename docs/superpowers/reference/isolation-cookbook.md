@@ -28,6 +28,17 @@ Evals lease from their own `eval_port_range` (default 30000-30999), because an e
 
 Hooks and validation commands run offline under M4S, and nothing the operator sets opens the network (`network: true` is refused). On the Linux server they run under bubblewrap with `--unshare-net`, so 127.0.0.1 is their own empty loopback; `/run`, `/var/run` and the other daemon socket directories are masked and `/tmp` is private, so a host database's Unix socket is not there either. The macOS laptop sandbox denies the network too (`(deny network*)`), and under that rule even binding a Unix socket fails (`Operation not permitted`), so no database server can run inside a hook or check there. So **a database server on the host or on another machine is not reachable from a hook or a check.** Use a file database, or (Linux only) start a server inside the command. On the macOS laptop runner SQLite is the only option.
 
+## Postgres on the host: let Core make the database (058)
+
+A host Postgres is out of reach of hooks and checks, but not of Core. Give the repo an `app_db` in `repos.yaml` and Core makes `$SB_DB_NAME` on it per build worktree, copied from a template it restored from your dump, and drops it when the task closes:
+
+```yaml
+app_db:
+  admin_url: postgresql://postgres@127.0.0.1:5432/postgres   # no password: ~/.pgpass
+```
+
+Then `switchboard appdb refresh <alias> --dump stage.dump` once (and again for fresh data). The agent's app points at `postgresql://<host>:<port>/$SB_DB_NAME`; say the host in the repo's `agent_notes` or `.env.test`. Checks still cannot reach it: use the recipes below for them.
+
 ## SQLite: a copy per delivery
 
 ```yaml
