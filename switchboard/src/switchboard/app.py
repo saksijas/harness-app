@@ -602,7 +602,10 @@ def build(
         from switchboard.compose.wakes import ComposeWaker
 
         compose_waker = ComposeWaker(
-            core, orchestrator, core.clock, settings.compose  # 057
+            core,
+            orchestrator,
+            core.clock,
+            settings.compose,  # 057
         )
         orchestrator.compose = compose_waker
         manager.compose_waker = compose_waker
@@ -803,7 +806,9 @@ def build(
             from switchboard.core import knobs  # 054 Task 2: the review model
 
             await prwatch_judge.run_next(
-                job_core, judge, knobs.section(job_core, config.settings, "pr_watch"),
+                job_core,
+                judge,
+                knobs.section(job_core, config.settings, "pr_watch"),
                 now=now,
             )
 
@@ -854,11 +859,30 @@ def build(
                 # end M3c Task 9
                 # 016 salvage: host memory, before anything starts a worker
                 hp = settings.host_pressure
-                if hp.red_free_gib or hp.yellow_free_gib:
+                if (
+                    hp.red_free_gib
+                    or hp.yellow_free_gib
+                    or hp.red_free_disk_gib
+                    or hp.yellow_free_disk_gib
+                    or hp.red_load_ratio
+                    or hp.yellow_load_ratio
+                ):
                     from switchboard.core import host_pressure
 
-                    free = await asyncio.to_thread(host_pressure.read_free_bytes)
-                    host_pressure.observe(core, hp, free)
+                    free = disk = load = None
+                    if hp.red_free_gib or hp.yellow_free_gib:
+                        free = await asyncio.to_thread(host_pressure.read_free_bytes)
+                    if hp.red_free_disk_gib or hp.yellow_free_disk_gib:
+                        disk = await asyncio.to_thread(
+                            host_pressure.read_free_disk,
+                            config.db_path.parent,
+                            config.worktree_root,
+                        )
+                    if hp.red_load_ratio or hp.yellow_load_ratio:
+                        load = host_pressure.read_load_ratio()
+                    host_pressure.observe(core, hp, free, disk, load)
+                    if hp.checkpoint_on_red:
+                        await host_pressure.request_checkpoints(core, manager)
                 # end 016 salvage
                 await manager.pump_queue()
                 await manager.check_stalls()
