@@ -838,6 +838,63 @@ class EvalHarvestConfig(BaseModel):
 # end P3 Task 2
 
 
+# 058 Task 1: the repo's app databases (spec 2026-11-11-058 D1): a role on the
+# operator's local Postgres that may CREATE DATABASE. No password in the URL
+# (~/.pgpass, PGPASSFILE or trust) and no remote host, so a typo never points
+# Core at a shared or staging server; the input is never echoed in an error.
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+class AppDbConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    admin_url: str = Field(min_length=1, max_length=500)
+    bin_dir: str | None = Field(default=None, min_length=1, max_length=500)
+    create_on_start: bool = True
+
+    @field_validator("admin_url")
+    @classmethod
+    def _local_no_password(cls, v: str) -> str:
+        from urllib.parse import parse_qs, urlsplit
+
+        if not v.startswith(("postgresql://", "postgres://")):
+            raise ValueError("admin_url must be a postgresql:// URL")
+        try:
+            u = urlsplit(v)
+            query = parse_qs(u.query)
+            host = u.hostname
+        except ValueError:
+            raise ValueError("admin_url is not a valid URL") from None
+        if u.password is not None or "password" in query:
+            raise ValueError(
+                "admin_url may not carry a password; use ~/.pgpass, PGPASSFILE"
+                " or trust auth"
+            )
+        hosts = [host] if host else []
+        hosts += query.get("host", [])
+        if not hosts:
+            raise ValueError("admin_url needs a local host or ?host=/socket/dir")
+        for h in hosts:
+            if not (h in _LOCAL_HOSTS or h.startswith("/")):
+                raise ValueError(
+                    "admin_url must name a local Postgres (localhost, 127.0.0.1,"
+                    " ::1 or a socket directory)"
+                )
+        if u.path.strip("/") == "" or "/" in u.path.strip("/"):
+            raise ValueError("admin_url must name a database, e.g. /postgres")
+        return v
+
+    @field_validator("bin_dir")
+    @classmethod
+    def _absolute(cls, v: str | None) -> str | None:
+        if v is not None and not v.startswith("/"):
+            raise ValueError("bin_dir must be an absolute path")
+        return v
+
+
+# end 058 Task 1
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -935,6 +992,10 @@ class RepoConfig(BaseModel):
     # `add_repo` writes true while code_graph.enabled. None/false: off.
     code_graph: bool | None = None
     # end 042 Task 1
+    # 058 Task 1: a Postgres DB per build worktree (core/app_db.py). Operator
+    # config only: add_repo never writes it.
+    app_db: AppDbConfig | None = None
+    # end 058 Task 1
 
     @field_validator("plan_docs_dir")
     @classmethod

@@ -243,6 +243,11 @@ def main(argv: list[str] | None = None) -> int:
 
     spend_cli.add_parsers(sub)
     # end 056 Task 5
+    # 058 Task 1: appdb refresh|templates|create|reset|drop|info|prune.
+    from switchboard import app_db_cli
+
+    app_db_cli.add_parsers(sub)
+    # end 058 Task 1
     # review-outcome learning Task 3: review learn [--week] (review_cli.py).
     from switchboard import review_cli
 
@@ -597,6 +602,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "spend":
         return spend_cli.run(args, config)
     # end 056 Task 5
+    # 058 Task 1
+    if args.command == "appdb":
+        return app_db_cli.run(args, config)
+    # end 058 Task 1
     # review-outcome learning Task 3
     if args.command == "review":
         return review_cli.run(args, config)
