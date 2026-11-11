@@ -6,6 +6,7 @@ const CommandPalette = lazy(() => import("./CommandPalette").then((m) => ({ defa
 const KeyboardMap = lazy(() => import("./KeyboardMap").then((m) => ({ default: m.KeyboardMap })));
 const MoreSheet = lazy(() => import("./MoreSheet").then((m) => ({ default: m.MoreSheet })));
 import { useFeedUnread, useOverview } from "../api/queries"; // Pair Task 25
+import { StaleBanner } from "./ui"; // 083 T4
 import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
 import { NewTaskProvider } from "./NewTaskSheet"; // repolish Task 6
@@ -192,9 +193,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* end repolish Task 25 */}
         <span className={`conn-dot conn-${status}`} role="img" aria-label={`Live updates: ${status}`} />
         {banner && status !== "live" && ( // repolish final fix (T4)
-          <div className="conn-banner" role="status" aria-live="polite">
-            {BANNER[status]}
-          </div>
+          <StaleBanner>{BANNER[status]}</StaleBanner> /* 083 T4 */
         )}
         <NewerBuildBar /> {/* 075 Task 2: a newer web build is deployed */}
         <main>{children}</main>
