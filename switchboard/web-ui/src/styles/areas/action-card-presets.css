@@ -1,5 +1,5 @@
 /* repolish Task 23: permission presets */
-.preset-picker { display: grid; gap: var(--s2); margin: 0 0 var(--s4); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); min-width: 0; }
+.preset-picker { display: grid; gap: var(--s2); margin: 0 0 var(--s4); padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); min-width: 0; } /* 083 T7: inside a .card, one step up */
 .preset-choice { display: block; min-height: var(--tap); overflow-wrap: anywhere; }
 .grant-chips { display: flex; flex-wrap: wrap; gap: var(--s2); list-style: none; padding: 0; margin: 0; }
 .grant-chip { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); }
