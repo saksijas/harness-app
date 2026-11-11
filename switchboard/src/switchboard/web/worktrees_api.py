@@ -40,7 +40,7 @@ from pydantic import BaseModel
 from switchboard.core import plan_keep, workspace_sweep, worktrees
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Task
 from switchboard.core.runs import PublicationInProgress, RunManager
-from switchboard.web.cards import CardOut, Dot, _age, cards_for
+from switchboard.web.cards import CardOut, Dot, _age, cards_pass
 from switchboard.workflow import records
 
 WORKTREES_CACHE_S = 60  # the dirty flag; the rows themselves are read fresh
@@ -277,14 +277,24 @@ async def worktree_rows(
     if with_disk:
         sizes = cached_disk(on_disk, clock=clock)
         refresh_disk(on_disk, clock=clock)
-    wanted = list(dict.fromkeys([t.id for t in tasks] + list(space_tasks)))
-    cards: dict[str, CardOut] = {
-        c.task_id: c for c in cards_for(core, manager.config, wanted, now)
-    }
+    # 083 S1: cards only for the worktrees that exist on disk
+    present = set(on_disk)
+    wanted = list(
+        dict.fromkeys(
+            [t.id for t in tasks if t.worktree in present]
+            + [
+                tid
+                for tid, _ in space_tasks.items()
+                if any(ws["task_id"] == tid and ws["path"] in present for ws in spaces)
+            ]
+        )
+    )
+    got = cards_pass(core, wanted, now)
+    cards: dict[str, CardOut] = {c.task_id: c for c in got.cards}
     for tid in wanted:  # a helper child is folded into its parent's card
-        if tid not in cards:
-            for c in cards_for(core, manager.config, [tid], now):
-                cards[c.task_id] = c
+        if tid not in cards and tid in got.built:
+            cards[tid] = got.built[tid]
+    # end 083
 
     out: list[WorktreeRowOut] = []
 

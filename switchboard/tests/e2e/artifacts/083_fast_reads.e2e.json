@@ -1,0 +1,36 @@
+[
+  {
+    "cards_built_for": [
+      4,
+      4
+    ],
+    "closed_tasks": 40,
+    "rows": [
+      {
+        "kind": "task",
+        "path": "worktrees/app/t1",
+        "state": "Idle",
+        "title": "Open 0"
+      },
+      {
+        "kind": "task",
+        "path": "worktrees/app/t2",
+        "state": "Working",
+        "title": "Open 1"
+      },
+      {
+        "kind": "task",
+        "path": "worktrees/app/t3",
+        "state": "Working",
+        "title": "Open 2"
+      },
+      {
+        "kind": "task",
+        "path": "worktrees/app/t4",
+        "state": "Working",
+        "title": "Reviewer"
+      }
+    ],
+    "step": "1 cards for the worktrees on disk only"
+  }
+]
