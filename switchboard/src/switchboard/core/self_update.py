@@ -8,9 +8,12 @@ of the same argv; running agents are re-attached by recovery):
 - **the config** under --config (switchboard.yaml, accounts.yaml,
   pr-review.yaml and the repo list): a file whose bytes changed since the
   daemon started (or that appeared) restarts it, once the new config
-  loads (`load_config`, in a fresh interpreter: the code that will run).
-  A config that does not load is not applied: logged, one attention
-  item per content, and the daemon keeps running.
+  loads, in a fresh interpreter (the code that will run): `load_config`
+  and, for pr-review.yaml, `load_pr_review_config` (a missing file is
+  fine: the reviewer is off). A config that does not load, a malformed
+  pr-review.yaml included, is not applied: logged, one attention item per
+  content, and the daemon keeps running (never restarting into a
+  disabled reviewer).
 - **its own checkout** (the git repository the package runs from): on its
   default branch with no tracked change (untracked files are fine), Core
   fetches origin; when origin's branch moved ahead, it fast-forwards
@@ -52,16 +55,25 @@ SYNC_TIMEOUT = 900.0
 CHECK_TIMEOUT = 120.0
 DEPENDENCY_FILES = ("pyproject.toml", "uv.lock")
 NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0"}
-# load_config in a fresh interpreter: the code the restart will run
+# load_config and load_pr_review_config in a fresh interpreter: the code the
+# restart will run (077: a malformed pr-review.yaml must not restart the
+# daemon into a disabled reviewer; a missing one loads as None)
 CHECK = (
     "import sys\n"
     "from pathlib import Path\n"
     "from pydantic import ValidationError\n"
     "from switchboard.config import config_error_text, load_config\n"
+    "from switchboard.pr_review.config import (\n"
+    "    PrReviewConfigError, load_pr_review_config,\n"
+    ")\n"
     "try:\n"
     "    load_config(Path(sys.argv[1]))\n"
     "except ValidationError as exc:\n"
     "    sys.exit(config_error_text(exc))\n"
+    "try:\n"
+    "    load_pr_review_config(Path(sys.argv[1]))\n"
+    "except PrReviewConfigError as exc:\n"
+    "    sys.exit(str(exc))\n"
 )
 
 

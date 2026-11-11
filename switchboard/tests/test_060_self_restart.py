@@ -319,13 +319,17 @@ async def test_web_sources_with_a_built_dist_say_rebuild(
     assert no_exit == [r] and "pnpm run build" in r.reason
 
 
+VALID_PR_REVIEW = "enabled: true\nrepos: [o/r]\n"
+
+
 async def test_a_pr_review_yaml_edit_restarts(tmp_path, core, config, no_exit):
     """077 F5: cutover and rollback edit pr-review.yaml; that restarts."""
-    (config_dir(tmp_path) / "pr-review.yaml").write_text("enabled: false\n")
+    off = "enabled: false\nrepos: [o/r]\n"
+    (config_dir(tmp_path) / "pr-review.yaml").write_text(off)
     u, r, d = updater(tmp_path, core, config, None)
     await u.tick()
     assert no_exit == []
-    (d / "pr-review.yaml").write_text("enabled: true\n")
+    (d / "pr-review.yaml").write_text(VALID_PR_REVIEW)
     await u.tick()
     await asyncio.sleep(0.01)
     assert no_exit == [r] and r.reason == "pr-review.yaml changed"
@@ -336,7 +340,32 @@ async def test_a_pr_review_yaml_that_appears_restarts(tmp_path, core, config, no
     assert not (d / "pr-review.yaml").exists()
     await u.tick()
     assert no_exit == []
-    (d / "pr-review.yaml").write_text("enabled: true\n")
+    (d / "pr-review.yaml").write_text(VALID_PR_REVIEW)
+    await u.tick()
+    await asyncio.sleep(0.01)
+    assert no_exit == [r] and r.reason == "pr-review.yaml changed"
+
+
+async def test_a_malformed_pr_review_yaml_is_not_applied(
+    tmp_path, core, config, no_exit, caplog
+):
+    """077 (e): a pr-review.yaml that does not load keeps the daemon running
+    on the config it started with (no restart into a disabled reviewer)."""
+    (config_dir(tmp_path) / "pr-review.yaml").write_text(VALID_PR_REVIEW)
+    u, r, d = updater(tmp_path, core, config, None)
+    await u.tick()
+    (d / "pr-review.yaml").write_text("enabled: true\nno_such_key: 1\n")
+    await u.tick()
+    await u.tick()
+    await asyncio.sleep(0.01)
+    assert no_exit == [] and r.pending is None
+    items = core.conn.execute(
+        "SELECT key FROM attention_items WHERE key LIKE 'self_update:config:%'"
+    ).fetchall()
+    assert len(items) == 1
+    assert attention_store.item_for_key(core, items[0][0]).kind == "core.notice"
+    assert "pr-review.yaml: 1 validation error" in caplog.text
+    (d / "pr-review.yaml").write_text("enabled: false\nrepos: [o/r]\n")
     await u.tick()
     await asyncio.sleep(0.01)
     assert no_exit == [r] and r.reason == "pr-review.yaml changed"
