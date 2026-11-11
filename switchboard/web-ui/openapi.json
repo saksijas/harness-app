@@ -3033,6 +3033,116 @@
         "title": "DroppedPluginOut",
         "type": "object"
       },
+      "E2eOut": {
+        "properties": {
+          "can_start": {
+            "title": "Can Start",
+            "type": "boolean"
+          },
+          "evidence_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Url"
+          },
+          "fix_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fix Task Id"
+          },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "running",
+              "checking_baseline",
+              "confirmed",
+              "not_confirmed",
+              "pre_existing",
+              "blocked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "state",
+          "text",
+          "task_id",
+          "head_sha",
+          "evidence_url",
+          "fix_task_id",
+          "can_start",
+          "why_not"
+        ],
+        "title": "E2eOut",
+        "type": "object"
+      },
+      "E2eStartedOut": {
+        "properties": {
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "title"
+        ],
+        "title": "E2eStartedOut",
+        "type": "object"
+      },
       "EventOut": {
         "properties": {
           "at": {
@@ -9641,6 +9751,16 @@
             "default": 0,
             "title": "Checks Total",
             "type": "integer"
+          },
+          "e2e": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/E2eOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "title": "Id",
@@ -22473,6 +22593,62 @@
           }
         },
         "summary": "Check"
+      }
+    },
+    "/api/pr-watches/{watch_id}/e2e": {
+      "post": {
+        "description": "Walk the PR head in a browser on a fresh app DB.",
+        "operationId": "e2e_api_pr_watches__watch_id__e2e_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "watch_id",
+            "required": true,
+            "schema": {
+              "title": "Watch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/E2eStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "E2E"
       }
     },
     "/api/pr-watches/{watch_id}/fix": {

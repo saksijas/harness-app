@@ -29,7 +29,38 @@ export interface PrRowWatch {
   open_comments: number;
   last_error?: string | null;
   judge_error?: string | null;
+  e2e?: PrRowE2e | null; // 072: the E2E proof stage (the watch list's rows)
 }
+
+// 072: the watch's E2E proof run (`E2eOut`): its state in Core's words, the
+// button's `can_start` and `why_not`
+export interface PrRowE2e {
+  state: string;
+  text: string;
+  task_id: string | null;
+  evidence_url: string | null;
+  fix_task_id: string | null;
+  can_start: boolean;
+  why_not: string | null;
+}
+
+const E2E_WORDS: Record<string, string> = {
+  none: "Not walked yet",
+  running: "Walking the PR",
+  checking_baseline: "Checking the last release",
+  confirmed: "Confirmed",
+  not_confirmed: "Not confirmed",
+  pre_existing: "Defect is on the last release too",
+  blocked: "Blocked",
+};
+
+function e2eTone(state: string): Tone {
+  if (state === "confirmed") return "success";
+  if (state === "not_confirmed" || state === "blocked") return "danger";
+  if (state === "pre_existing") return "attention";
+  return "neutral";
+}
+// end 072
 
 type StateKey = "open" | "draft" | "merged" | "closed" | "paused";
 const STATES: Record<StateKey, { word: string; icon: IconName; tone: Tone }> = {
@@ -122,6 +153,21 @@ export function PrRow({
         </p>
       )}
       {note && <p className="small warn">{note}</p>}
+      {/* 072: the E2E proof stage; agent words are React text */}
+      {watch?.e2e && (
+        <p className="pr-row-facts small" data-testid="pr-e2e">
+          <span className={`tone-${e2eTone(watch.e2e.state)}`}>
+            E2E: {E2E_WORDS[watch.e2e.state] ?? watch.e2e.state}
+          </span>
+          {watch.e2e.text && <span className="muted">{watch.e2e.text}</span>}
+          {watch.e2e.evidence_url && isHttpsUrl(watch.e2e.evidence_url) && (
+            <a href={watch.e2e.evidence_url} target="_blank" rel="noreferrer noopener">
+              Screenshots
+            </a>
+          )}
+        </p>
+      )}
+      {/* end 072 */}
       <div className="pr-row-actions">
         {watch && watch.state === "parked" && (
           <button
@@ -160,6 +206,19 @@ export function PrRow({
             Stop
           </button>
         )}
+        {/* 072 */}
+        {live && watch.e2e && (
+          <button
+            type="button"
+            disabled={act.isPending || !watch.e2e.can_start}
+            title={watch.e2e.why_not ?? "Walk the PR in a browser on a fresh app database"}
+            aria-label={`E2E ${name}`}
+            onClick={() => act.mutate({ id: watch.id, verb: "e2e" })}
+          >
+            E2E
+          </button>
+        )}
+        {/* end 072 */}
         {isHttpsUrl(url) && (
           <a className="button" href={url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${name} on GitHub`}>
             Open on GitHub
