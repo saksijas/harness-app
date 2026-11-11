@@ -347,6 +347,7 @@ def test_default_config_registers_the_improve_jobs():
         "improve_miner", "improve_scout", "improve_ux", "improve_bucket",
         "improve_asks",  # asks Task 2
         "improve_study",  # 032 Task 3
+        "improve_prefs",  # 033 Task 3
     }  # fmt: skip
 
 

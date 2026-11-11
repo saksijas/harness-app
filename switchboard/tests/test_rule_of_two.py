@@ -324,6 +324,7 @@ def test_compose_roles_are_pinned() -> None:
         assert label not in r2.TRUSTED_LABELS and label not in r2.UNFENCED_INPUTS
     base = ("orchestrator_brief", "orchestrator_note", "repo")
     docs = ("review_checklist", "target_document")  # 015
+    docs = (*docs, "operator_preferences_untrusted")  # 033 Task 3
     for role in ("compose_build", "compose_review"):
         assert ROLE_INPUTS[role] == (*base, *docs), role
     assert ROLE_INPUTS["compose_read"] == base

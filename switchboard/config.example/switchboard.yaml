@@ -563,6 +563,15 @@ sandbox:
 #   study_followup_days: 60    # a studied project is looked at again
 #   study_discover_max: 3      # GitHub discovery, repos queued a week
 #   study_queries: ["agent orchestrator coding agents", "coding agent web ui", "mcp server tooling"]
+#   # 033: what Switchboard learned from your actions (Settings > Improve);
+#   # planner and reviewer agents read it. Auto-start of a category that earned
+#   # it (9 of the last 10 started with clean merges) is off by default.
+#   prefs_enabled: true
+#   prefs_max_chars: 6000
+#   auto_start: false
+#   auto_start_window: 10
+#   auto_start_needed: 9
+#   auto_start_per_week: 2
 #
 # --- Code graph (042) -----------------------------------------------------------
 # Claude builders and planners of a repo with `code_graph: true` (repos.yaml;

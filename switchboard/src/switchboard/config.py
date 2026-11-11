@@ -1254,6 +1254,23 @@ class ImproveSettings(BaseModel):
         max_length=10,
     )
     # end 032 Task 1
+    # 033 Task 1: the operator's preferences memory (sb/improve/prefs.py),
+    # capped across its sections; auto-start of an earned category (the
+    # ladder, sb/improve/ladder.py), off by default.
+    prefs_enabled: bool = True
+    prefs_max_chars: int = Field(default=6000, ge=500, le=20000)
+    auto_start: bool = False
+    auto_start_window: int = Field(default=10, ge=3, le=50)
+    auto_start_needed: int = Field(default=9, ge=1, le=50)
+    auto_start_per_week: int = Field(default=2, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def _auto_start_window(self) -> Self:
+        if self.auto_start_needed > self.auto_start_window:
+            raise ValueError("improve.auto_start_needed is over auto_start_window")
+        return self
+
+    # end 033 Task 1
 
 
 # end P5a Task 1
