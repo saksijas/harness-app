@@ -34,6 +34,7 @@ from switchboard.pr_review.config import (
     load_pr_review_config,
 )
 from switchboard.pr_review.github import (
+    ChangedFile,
     ExistingReview,
     GhGitHub,
     GitHubError,
@@ -94,6 +95,8 @@ class ShadowRow:
     matched: int = 0
     accounts: tuple[str, ...] = ()
     detail: str = ""
+    #: The PR's head is not the head Harness reviewed.
+    moved: bool = False
 
     @property
     def errored(self) -> bool:
@@ -120,6 +123,19 @@ class ShadowReport:
     def percent(self) -> float:
         return 100.0 * self.agreed / len(self.counted) if self.counted else 0.0
 
+    @property
+    def unmoved(self) -> list[ShadowRow]:
+        return [r for r in self.counted if not r.moved]
+
+    @property
+    def unmoved_agreed(self) -> int:
+        return sum(1 for r in self.unmoved if r.agrees)
+
+    @property
+    def unmoved_percent(self) -> float:
+        n = len(self.unmoved)
+        return 100.0 * self.unmoved_agreed / n if n else 0.0
+
 
 def match_findings(
     harness: Sequence[tuple[str, int]], ours: Sequence[tuple[str, int]]
@@ -144,6 +160,8 @@ class ShadowGitHub(GhGitHub):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._pinned: dict[PrRef, str] = {}
+        self._live: dict[PrRef, str] = {}
+        self._bases: dict[PrRef, str] = {}
 
     def pin(self, ref: PrRef, sha: str) -> None:
         self._pinned[ref] = sha
@@ -223,11 +241,72 @@ class ShadowGitHub(GhGitHub):
 
     def pull(self, ref: PrRef) -> PullRequest:
         pr = super().pull(ref)
+        self._live[ref] = pr.head_sha
         sha = self._pinned.get(ref)
         if sha is None:
             return pr
-        # The Harness head, and open even if the PR has since merged.
-        return replace(pr, head_sha=sha, state="open")
+        base = self._base_at(ref, pr, sha)
+        # The Harness head and the base it was reviewed against, and open
+        # even if the PR has since merged.
+        return replace(pr, head_sha=sha, base_sha=base, state="open")
+
+    def live_head(self, ref: PrRef) -> str | None:
+        """The PR's head as GitHub has it now (seen by the last pull)."""
+
+        return self._live.get(ref)
+
+    def _compare(self, ref: PrRef, base: str, sha: str) -> list[dict[str, Any]]:
+        pages = self._read(
+            [
+                "api",
+                "--paginate",
+                "--slurp",
+                f"repos/{ref.full_name}/compare/{base}...{sha}?per_page=100",
+            ]
+        )
+        return (
+            [p for p in pages if isinstance(p, dict)] if isinstance(pages, list) else []
+        )
+
+    def _base_at(self, ref: PrRef, pr: PullRequest, sha: str) -> str:
+        """The base the head was reviewed against: its merge-base with the
+        base branch. A head already inside the base (the PR merged) keeps
+        the base GitHub recorded for the PR."""
+
+        if ref in self._bases:
+            return self._bases[ref]
+        base = pr.base_sha
+        try:
+            pages = self._compare(ref, pr.base_ref, sha)
+            merge_base = (
+                (pages[0].get("merge_base_commit") or {}).get("sha") if pages else None
+            )
+            if isinstance(merge_base, str) and merge_base and merge_base != sha:
+                base = merge_base
+        except GitHubError:
+            pass  # checkout still takes the merge-base against the pinned head
+        self._bases[ref] = base
+        return base
+
+    def files(self, ref: PrRef) -> tuple[ChangedFile, ...]:
+        sha = self._pinned.get(ref)
+        if sha is None:
+            return super().files(ref)
+        base = self._bases.get(ref)
+        if base is None:
+            return super().files(ref)
+        files: list[ChangedFile] = []
+        for page in self._compare(ref, base, sha):
+            for item in page.get("files") or []:
+                patch = item.get("patch")
+                files.append(
+                    ChangedFile(
+                        path=str(item.get("filename")),
+                        status=str(item.get("status")),
+                        patch=patch if isinstance(patch, str) else None,
+                    )
+                )
+        return tuple(files)
 
     def reviews(self, ref: PrRef) -> tuple[ExistingReview, ...]:
         # The Harness review of this very head must not read as a duplicate.
@@ -256,22 +335,27 @@ def find_harness_reviews(
     ``limit``. A repository that cannot be read is skipped."""
 
     found: list[HarnessReview] = []
+    queues: list[tuple[str, str, list[int]]] = []
     for repo in repos:
         owner, name = repo.split("/", 1)
         try:
-            numbers = github.recent_pulls(repo, since)
+            queues.append((owner, name, github.recent_pulls(repo, since)))
         except GitHubError:
             continue
-        for number in numbers:
+    # Round-robin, so the first repository cannot use the whole limit.
+    while len(found) < limit and any(q for _, _, q in queues):
+        for owner, name, numbers in queues:
             if len(found) >= limit:
-                return found
-            ref = PrRef(owner, name, number)
-            try:
-                review = github.harness_review(ref, since)
-            except GitHubError:
-                continue
-            if review is not None:
-                found.append(review)
+                break
+            while numbers:
+                ref = PrRef(owner, name, numbers.pop(0))
+                try:
+                    review = github.harness_review(ref, since)
+                except GitHubError:
+                    continue
+                if review is not None:
+                    found.append(review)
+                    break
     return found
 
 
@@ -295,7 +379,7 @@ def loop_fleet(core: Core) -> Iterator[LoopFleet]:
         loop.close()
 
 
-def shadow_row(
+def _replay_row(
     harness: HarnessReview,
     *,
     github: ShadowGitHub,
@@ -355,6 +439,18 @@ def shadow_row(
     )
 
 
+def shadow_row(
+    harness: HarnessReview, *, github: ShadowGitHub, **kwargs: Any
+) -> ShadowRow:
+    """One PR: review it at the Harness head, never post; flag a PR whose
+    head has moved since."""
+
+    row = _replay_row(harness, github=github, **kwargs)
+    live = github.live_head(harness.ref)
+    row.moved = live is not None and live != harness.sha
+    return row
+
+
 def _accounts(outcome: ReviewOutcome) -> tuple[str, ...]:
     seen: dict[str, None] = {}
     for call in outcome.calls:
@@ -381,12 +477,20 @@ def render_report(report: ShadowReport, *, days: int, today: str) -> str:
             f"| [{h.ref.short_name}#{h.ref.number}]({h.ref.url}) | {h.sha[:7]} "
             f"| {h.status or 'unknown'} ({h.event}) | {row.status} "
             f"| {len(h.findings)} | {len(row.findings)} | {row.matched} "
-            f"| {', '.join(row.accounts) or '-'} | {mark} |"
+            f"| {', '.join(row.accounts) or '-'} | {mark}"
+            f"{' (PR moved since Harness review)' if row.moved else ''} |"
         )
     lines += [
         "",
         f"status agreement: {report.agreed}/{len(report.counted)} "
         f"({report.percent:.0f}%)",
+        f"agreement on unmoved PRs: {report.unmoved_agreed}/{len(report.unmoved)} "
+        f"({report.unmoved_percent:.0f}%)",
+        "",
+        "Caveat: the head, its base and its changed files are pinned to what "
+        "Harness reviewed, but the closure audit reads the PR's threads as they "
+        "are now. A PR flagged as moved can disagree for that reason alone, so "
+        "judge the cutover on the unmoved line.",
     ]
     disagreements = [r for r in report.counted if not r.agrees]
     if disagreements:
@@ -507,9 +611,9 @@ def shadow_command(args: argparse.Namespace) -> int:
     if not configure_gh(config):
         print("gh_config_dir is not set: GitHub cannot be read")
         return 2
-    unknown = [r for r in args.repo if cfg.serves(*r.split("/", 1)) is None]
-    if unknown or any("/" not in r for r in args.repo):
-        print(f"not a served repository: {', '.join(unknown or args.repo)}")
+    bad = [r for r in args.repo if "/" not in r or cfg.serves(*r.split("/", 1)) is None]
+    if bad:
+        print(f"not a served repository (use owner/repo): {', '.join(bad)}")
         return 2
     run_shadow(
         config,

@@ -27,6 +27,7 @@ NOW = datetime(2026, 11, 11, 10, 0, tzinfo=UTC)
 OLD_HEAD = "a" * 40
 NEW_HEAD = "b" * 40
 RELEASE = "abc123"
+MERGE_BASE = "d" * 40
 
 
 def harness_body(status: str, sha: str = OLD_HEAD) -> str:
@@ -125,6 +126,25 @@ class FakeGh:
                         "head": {"sha": NEW_HEAD, "ref": "h"},
                         "base": {"sha": "c" * 40, "ref": "main"},
                     }
+                ),
+                "",
+            )
+        if "/compare/" in path:
+            return GhResult(
+                0,
+                json.dumps(
+                    [
+                        {
+                            "merge_base_commit": {"sha": MERGE_BASE},
+                            "files": [
+                                {
+                                    "filename": "a.py",
+                                    "status": "modified",
+                                    "patch": "@@",
+                                }
+                            ],
+                        }
+                    ]
                 ),
                 "",
             )
@@ -306,3 +326,85 @@ def test_a_failed_review_is_an_error_row(
         review=lambda **kw: held,
     )
     assert row.errored and "all logins held" in row.detail and not row.agrees
+
+
+def test_pins_base_and_files_to_the_harness_head() -> None:
+    gh = shadow.ShadowGitHub(FakeGh())
+    ref = PrRef("o", "r", 1)
+    gh.pin(ref, OLD_HEAD)
+    pr = gh.pull(ref)
+    assert (pr.head_sha, pr.base_sha) == (OLD_HEAD, MERGE_BASE)
+    assert [f.path for f in gh.files(ref)] == ["a.py"]
+    assert gh.live_head(ref) == NEW_HEAD
+
+
+def test_moved_pr_is_flagged_and_left_out_of_the_unmoved_line(
+    cfg: PrReviewConfig, tmp_path: Path
+) -> None:
+    gh = shadow.ShadowGitHub(FakeGh())  # PR 1 is now at NEW_HEAD
+    h = shadow.HarnessReview(
+        PrRef("o", "r", 1), OLD_HEAD, RELEASE, "merge-ready", "APPROVE", "u", ()
+    )
+    row = shadow.shadow_row(
+        h,
+        github=gh,
+        cfg=cfg,
+        state_dir=tmp_path,
+        profile_id="p",
+        profile=None,  # type: ignore[arg-type]
+        sessions=lambda role: None,  # type: ignore[arg-type,return-value]
+        review=lambda **kw: (
+            kw["github"].pull(kw["ref"]),
+            outcome("needs-changes", []),
+        )[1],
+    )
+    assert row.moved and not row.agrees
+    steady = make_row("needs-changes", "needs-changes", 2)
+    report = shadow.ShadowReport(rows=[row, steady])
+    text = shadow.render_report(report, days=14, today="2026-11-11")
+    assert "status agreement: 1/2 (50%)" in text
+    assert "agreement on unmoved PRs: 1/1 (100%)" in text
+    assert "PR moved since Harness review" in text
+    assert "closure audit reads the PR's threads as they are now" in text
+
+
+@pytest.mark.parametrize("status", ["needs-human", "incomplete"])
+def test_harness_status_parses_every_status(status: str) -> None:
+    assert shadow.harness_status(harness_body(status)) == status
+
+
+def test_limit_is_spread_across_repos_round_robin() -> None:
+    class Two(shadow.ShadowGitHub):
+        def recent_pulls(self, repo: str, since: datetime) -> list[int]:
+            return [1, 2, 3]
+
+        def harness_review(self, ref: PrRef, since: datetime):  # type: ignore[no-untyped-def]
+            return shadow.HarnessReview(
+                ref, OLD_HEAD, RELEASE, None, "COMMENT", "u", ()
+            )
+
+    found = shadow.find_harness_reviews(Two(FakeGh()), ["o/a", "o/b"], NOW, limit=4)
+    assert [(r.ref.repo, r.ref.number) for r in found] == [
+        ("a", 1),
+        ("b", 1),
+        ("a", 2),
+        ("b", 2),
+    ]
+
+
+@pytest.mark.parametrize("repo", ["noslash", "o/other"])
+def test_bad_repo_is_a_clear_error(
+    repo: str,
+    cfg: PrReviewConfig,
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(shadow, "load_config", lambda d: config)
+    monkeypatch.setattr(shadow, "load_pr_review_config", lambda d: cfg)
+    monkeypatch.setattr("switchboard.pr_review.github.configure_gh", lambda c: True)
+    args = shadow.argparse.Namespace(
+        config=Path("."), repo=[repo], days=14, limit=5, out=None
+    )
+    assert shadow.shadow_command(args) == 2
+    assert repo in capsys.readouterr().out
