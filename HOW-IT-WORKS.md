@@ -443,7 +443,8 @@ never from a persona:
 default branch). **There is no agent cap:** a spawn is never refused for a count. Run
 slots (`max_concurrent_runs`) and each account's `max_runs` bound how many run at once;
 the rest wait `queued` and start in turn, and a queued agent's workspace is made only
-when it starts. One task can fill every slot, so other tasks' agents wait behind it.
+when it starts. With `host_pressure` floors set (016 salvage), low host memory holds new
+starts too: red holds every start, yellow only background work; running agents go on. One task can fill every slot, so other tasks' agents wait behind it.
 Agents **never publish** (Core does, above), **never ask you** (Claude: what would ask is
 denied with "ask the orchestrator through send_to_peer"; Codex: approvals `never`; a
 question that reaches Core anyway is refused with a Core line), and **get no

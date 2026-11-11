@@ -5,6 +5,15 @@ worktree_root: /srv/switchboard/worktrees
 tailscale_login: you@example.com
 max_concurrent_runs: 2
 stall_minutes: 20
+# 016 salvage: new workers wait while host memory is low (off while no floor
+# is set). At or below yellow_free_gib of available memory, background work
+# (Scout, studies, the spare-quota backlog) does not start; at or below
+# red_free_gib no new run starts. Running workers are never stopped. The level
+# relaxes one step after calm_samples calmer ticks in a row.
+# host_pressure:
+#   yellow_free_gib: 4
+#   red_free_gib: 2
+#   calm_samples: 3
 # Yolo (Pair Task 20), the default every repo inherits unless repos.yaml sets
 # `yolo` on it: agents are never asked; what no grant covers is denied with a
 # reason to the agent, and Codex build runs have approvals off inside their

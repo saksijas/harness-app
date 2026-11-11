@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from switchboard.config import AccountConfig, Config
 from switchboard.core import account_state as st
+from switchboard.core import host_pressure  # 016 salvage
 from switchboard.core.account_state import utc_iso
 from switchboard.core.account_status import account_status  # M3c final review
 from switchboard.core.models import ACTIVE_RUN_STATUSES, Task
@@ -433,7 +434,13 @@ def _removed(core: Core, alias: str) -> bool:
 # end M3c final review
 
 
-def has_global_slot(core: Core, max_concurrent: int) -> bool:
+def has_global_slot(
+    core: Core, max_concurrent: int, *, background: bool = False
+) -> bool:
+    """A run slot is free, and host memory allows a new start (016 salvage:
+    red holds every start, yellow `background` work)."""
+    if host_pressure.holds(core, background=background):
+        return False
     row = core.conn.execute(
         f"SELECT COUNT(*) AS n FROM runs WHERE status IN ({_ACTIVE})"
     ).fetchone()

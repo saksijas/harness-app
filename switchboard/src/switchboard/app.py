@@ -847,6 +847,14 @@ def build(
                 # M3c Task 9 fixes: additive while open tasks use an alias.
                 config.reload_repos(in_use=aliases_in_use(core))
                 # end M3c Task 9
+                # 016 salvage: host memory, before anything starts a worker
+                hp = settings.host_pressure
+                if hp.red_free_gib or hp.yellow_free_gib:
+                    from switchboard.core import host_pressure
+
+                    free = await asyncio.to_thread(host_pressure.read_free_bytes)
+                    host_pressure.observe(core, hp, free)
+                # end 016 salvage
                 await manager.pump_queue()
                 await manager.check_stalls()
                 # M4R Task 4: agent time (spec §7.2), after the stall check so
