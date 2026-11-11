@@ -613,19 +613,42 @@ def test_doctor_service_line_from_the_daemons_state(tmp_path: Path) -> None:
 
 
 def test_doctor_says_the_reviewer_is_off_when_disabled(tmp_path: Path) -> None:
-    """Cutover step 2 and the rollback: `ok reviewer: off (enabled: false)`
-    without reading service.json (here missing, then stale)."""
+    """Cutover step 2 and the rollback: with no fresh service.json, a
+    disabled config is `ok reviewer: off (enabled: false)`."""
     from switchboard.pr_review.doctor import service_check
 
-    off = service_check(tmp_path, enabled=False)
+    now = 1_762_855_200.0
     expected = ("ok", "reviewer", "off (enabled: false)")
+    off = service_check(tmp_path, enabled=False, now=now)
     assert (off.level, off.name, off.detail) == expected
     root = tmp_path / "pr-review"
     root.mkdir()
-    status = {"pid": 4242, "running": False, "updated_at": 0.0}
-    (root / "service.json").write_text(json.dumps(status))
-    off = service_check(tmp_path, enabled=False, alive=lambda pid: False)
+    status = {"pid": 4242, "running": True, "connected": True}
+    stale = status | {"updated_at": now - 3600}
+    (root / "service.json").write_text(json.dumps(stale))
+    off = service_check(tmp_path, enabled=False, now=now, alive=lambda pid: True)
     assert (off.level, off.name, off.detail) == expected
+    fresh = status | {"updated_at": now - 5}
+    (root / "service.json").write_text(json.dumps(fresh))
+    gone = service_check(tmp_path, enabled=False, now=now, alive=lambda pid: False)
+    assert (gone.level, gone.name, gone.detail) == expected
+
+
+def test_doctor_warns_while_a_disabled_reviewer_still_runs(tmp_path: Path) -> None:
+    """Rollback safety: the live state comes before the config. A fresh
+    service.json that says running (draining) is a warn, not `off`."""
+    from switchboard.pr_review.doctor import service_check
+
+    now = 1_762_855_200.0
+    root = tmp_path / "pr-review"
+    root.mkdir()
+    for running, connected in ((True, True), (True, False), (False, True)):
+        status = {"pid": 4242, "running": running, "connected": connected}
+        (root / "service.json").write_text(json.dumps(status | {"updated_at": now - 5}))
+        check = service_check(tmp_path, enabled=False, now=now, alive=lambda pid: True)
+        assert check.level == "warn" and check.name == "reviewer"
+        assert "still running (stopping after drain)" in check.detail
+        assert "wait until this says off" in check.detail
 
 
 # -- 077 F4: a clean exit -----------------------------------------------------------

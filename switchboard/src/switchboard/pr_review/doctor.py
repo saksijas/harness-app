@@ -470,46 +470,61 @@ def service_check(
     alive: Callable[[int], bool] = _pid_alive,
 ) -> Check:
     """077 F2: the daemon's reviewer, from the state it writes every
-    ``STATUS_EVERY_S`` (``<state dir>/pr-review/service.json``). A missing,
-    unreadable or stale file, or a daemon that is gone, is "could not
-    check": a warn, never a fail. A reviewer the config turns off
-    (``enabled: false`` or no file) is ``off`` without reading the file."""
+    ``STATUS_EVERY_S`` (``<state dir>/pr-review/service.json``).
+
+    The live state comes first (rollback safety): a fresh file (pid alive,
+    under ``3 * STATUS_EVERY_S`` old) that says running or connected is
+    "running", a warn "stopping after drain" when the config now says
+    ``enabled: false`` (wait before starting the other bot). Only without
+    a fresh file does a disabled config (``enabled: false`` or no file)
+    read ``ok off (enabled: false)``. A missing, unreadable or stale file
+    while enabled, or a daemon that is gone, is "could not check": a warn,
+    never a fail."""
 
     import time
 
     from switchboard.pr_review.service import STATUS_EVERY_S, STATUS_FILE
 
-    if not enabled:  # enabled: false or no pr-review.yaml: nothing to read
-        return Check("ok", "reviewer", "off (enabled: false)")
     path = state_dir / "pr-review" / STATUS_FILE
     when = time.time() if now is None else now
+    off = Check("ok", "reviewer", "off (enabled: false)")
     try:
         status = json.loads(path.read_text())
         pid = int(status["pid"])
         updated = float(status["updated_at"])
     except (OSError, ValueError, KeyError, TypeError):
+        if not enabled:
+            return off
         return Check(
             "warn",
             "reviewer",
             f"could not check: no state from the daemon at {path} (is it running?)",
         )
     if not alive(pid) or when - updated > 3 * STATUS_EVERY_S:
+        if not enabled:
+            return off
         return Check(
             "warn",
             "reviewer",
             f"could not check: the daemon's last state (pid {pid}) is "
             f"{int(when - updated)}s old; is the daemon running?",
         )
-    if not status.get("running"):
-        level = "warn" if enabled else "ok"
-        why = "" if enabled else " (enabled: false)"
-        return Check(level, "reviewer", f"off{why}")
+    if not status.get("running") and not status.get("connected"):
+        return Check("warn", "reviewer", "off") if enabled else off
     last = status.get("last_event_at")
     seen = (
         f" · last event {int(when - float(last))}s ago"
         if isinstance(last, (int, float))
         else " · no event yet"
     )
+    if not enabled:
+        slack = "connected" if status.get("connected") else "disconnected"
+        return Check(
+            "warn",
+            "reviewer",
+            f"still running (stopping after drain) · Slack {slack}{seen}; "
+            "wait until this says off",
+        )
     if status.get("connected"):
         return Check("ok", "reviewer", f"running · Slack connected{seen}")
     return Check("warn", "reviewer", f"running · Slack disconnected{seen}")
