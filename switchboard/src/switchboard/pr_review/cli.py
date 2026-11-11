@@ -47,6 +47,7 @@ from switchboard.pr_review.github import (
 from switchboard.pr_review.logins import CoreFleet, LoopFleet, session_factory
 from switchboard.pr_review.review import ReviewOutcome, run_review
 from switchboard.pr_review.sessions import Session
+from switchboard.pr_review.shadow import add_shadow_parser
 from switchboard.pr_review.store import PrReviewStore, ReviewRequest, new_id
 from switchboard.pr_review.worker import (
     Poster,
@@ -166,6 +167,8 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     learn.add_argument("--json", action="store_true")
     for parser in noun.choices.values():
         add_config_argument(parser)
+    # The shadow parser adds its own --config; register it after the loop.
+    add_shadow_parser(noun)
 
 
 def _emit(payload: Any, *, as_json: bool, human: str) -> None:
@@ -228,6 +231,9 @@ def run(
     ``sessions`` and ``doctor_options`` are seams tests replace."""
 
     command = args.pr_review_command
+    if command == "shadow":
+        # Loads its own config and opens its own state; returns an exit code.
+        return int(args.handler(args))
     as_json = bool(getattr(args, "json", False))
     config_dir = Path(args.config)
     try:

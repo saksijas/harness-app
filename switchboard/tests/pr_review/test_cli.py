@@ -505,3 +505,38 @@ def test_the_lease_is_renewed_while_a_review_runs(
     )
     assert code == 0
     assert len(renewals) >= 3
+
+
+# -- 077: shadow is wired into the CLI ---------------------------------------------
+
+
+def test_shadow_help_lists_its_flags(
+    config_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stop:
+        parse(config_dir, "shadow", "--help")
+    assert stop.value.code == 0
+    out = capsys.readouterr().out
+    for flag in ("--days", "--repo", "--limit", "--out", "--config"):
+        assert flag in out
+
+
+def test_shadow_dispatches_to_its_handler_and_returns_its_exit_code(
+    config_dir: Path, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from switchboard.pr_review import shadow
+
+    seen: dict[str, Any] = {}
+
+    def stub(cfg: Any, pr_cfg: Any, **kwargs: Any) -> None:
+        seen.update(kwargs)
+
+    monkeypatch.setattr(shadow, "run_shadow", stub)
+    monkeypatch.setattr(shadow, "load_config", lambda _path: config)
+    monkeypatch.setattr("switchboard.pr_review.github.configure_gh", lambda _c: True)
+    args = parse(config_dir, "shadow", "--days", "3", "--limit", "4")
+    assert cli.run(args, config) == 0
+    assert seen["days"] == 3 and seen["limit"] == 4
+    # An unserved repo is a usage error, and the exit code passes through.
+    bad = parse(config_dir, "shadow", "--repo", "other/repo")
+    assert cli.run(bad, config) == 2
