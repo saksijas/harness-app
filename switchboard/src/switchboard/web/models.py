@@ -289,9 +289,7 @@ class TaskDetailOut(TaskOut):
     # end P2b Task 9
     # P2c Task 7: this task's helper requests, and whose helper this task is
     # (both left out of the JSON when empty, so other tasks keep their shape).
-    helpers: "list[HelperOut]" = Field(
-        default_factory=list, exclude_if=lambda v: not v
-    )
+    helpers: "list[HelperOut]" = Field(default_factory=list, exclude_if=lambda v: not v)
     helper_of: "HelperOfOut | None" = Field(
         default=None, exclude_if=lambda v: v is None
     )

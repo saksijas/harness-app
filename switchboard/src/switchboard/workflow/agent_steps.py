@@ -224,9 +224,11 @@ class AgentSteps:
                     row.sha256,
                 )
             except (NotFound, attachments.Unverified, OSError, ValueError) as exc:
-                reason = "the stored file is missing" if isinstance(
-                    exc, NotFound
-                ) else str(exc)[:300]
+                reason = (
+                    "the stored file is missing"
+                    if isinstance(exc, NotFound)
+                    else str(exc)[:300]
+                )
                 log.warning("attachment %s not copied: %s", att_id, reason)
                 self.core.record_event(
                     "workflow",

@@ -305,9 +305,7 @@ async def _start(
     except intake.AdmissionRefused as exc:
         raise FixupRefused("head_moved", f"{exc.reason}; {exc.fix}") from None
     if target.branch != branch:
-        raise FixupRefused(
-            "not_ours", f"PR #{watch.number} is no longer on {branch}"
-        )
+        raise FixupRefused("not_ours", f"PR #{watch.number} is no longer on {branch}")
     if target.head_sha != watch.head_sha:
         raise FixupRefused(
             "head_moved",

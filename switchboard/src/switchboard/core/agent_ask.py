@@ -47,8 +47,7 @@ MAX_TOKENS = 2000
 ASK_KINDS = ("ask", "explain")
 # 050 Task 2: the card's Explain (spec §5)
 EXPLAIN_QUESTION = (
-    "In five lines: what was this agent doing, what went wrong, and what "
-    "would fix it?"
+    "In five lines: what was this agent doing, what went wrong, and what would fix it?"
 )
 LABEL_MAX = 80
 
@@ -262,7 +261,10 @@ async def answer(
             core, ask_id, "assistant", transcript.text_body(result.text)
         )
         agent_sessions.finish(
-            core, ask_id, status="done", cost_usd=result.usage_usd or None,
+            core,
+            ask_id,
+            status="done",
+            cost_usd=result.usage_usd or None,
             usage=getattr(result, "usage", None),  # 056 Task 1
         )
     except Exception as exc:  # the answer failed: say so in its session

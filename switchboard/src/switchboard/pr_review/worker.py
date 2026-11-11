@@ -290,6 +290,16 @@ def record_outcome(
         )
         return state
 
+    # The request's own flag, whoever claimed it: a dry-run request never
+    # produces a github_review effect.
+    dry_run = dry_run or request.dry_run
+    if outcome.outcome == "repost" and request.dry_run:
+        return finish(
+            "dry_run",
+            "dry run: a finished review of this head exists; nothing was posted",
+            None,
+            [],
+        )
     if outcome.outcome == "repost" and outcome.repost_effect is not None:
         store.repost(
             outcome.repost_effect,
@@ -577,6 +587,15 @@ async def drain_effects(
     for effect in store.pending_effects():
         if effect.operation == "github_review" and not post_due(effect, now):
             continue
+        if effect.operation == "github_review":
+            owner_request = store.request(effect.request_id)
+            if owner_request is not None and owner_request.dry_run:
+                store.fail_effect(
+                    effect.effect_id,
+                    "refused: the request is a dry run",
+                    permanent=True,
+                )
+                continue
         try:
             if effect.operation == "github_review":
                 # The last attempt moves the findings into the body: an

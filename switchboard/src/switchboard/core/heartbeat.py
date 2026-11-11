@@ -66,7 +66,12 @@ log = logging.getLogger(__name__)
 
 Cause = Literal[
     "never_started",  # Pair Task 18
-    "session_gone", "tool_overrun", "tool_hung", "silent", "tool_loop", "no_progress"
+    "session_gone",
+    "tool_overrun",
+    "tool_hung",
+    "silent",
+    "tool_loop",
+    "no_progress",
 ]
 CAUSES: tuple[Cause, ...] = (
     "never_started",  # Pair Task 18

@@ -336,8 +336,10 @@ async def admit_brief(
     if plan == "skip" and (why := approval.waiver_refusal(wake)) is not None:
         raise intake.AdmissionRefused(why, "request_plan_approval on the task")
     # end direct mode
-    if origin in INTAKE_ORIGINS and config.settings.compose.enabled and not (
-        config.settings.compose.intake
+    if (
+        origin in INTAKE_ORIGINS
+        and config.settings.compose.enabled
+        and not (config.settings.compose.intake)
     ):
         raise intake.AdmissionRefused(INTAKE_OFF, INTAKE_ON)
     got = admit_composed(

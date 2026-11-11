@@ -239,6 +239,7 @@ def stuck_text(q: "Question | dict[str, Any]") -> str:
 
 # end Pair Task 14
 
+
 def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered:
     """Plain text (never a parse_mode) within Telegram's limit; the `plan`
     entries of a failure body are never shown."""
@@ -309,8 +310,7 @@ def render_workflow_question(q: Question, task: Task, base_url: str) -> Rendered
     elif q.kind == "failure":
         lines = [
             # Pair Task 4: the known kinds in words
-            f"{delivery_stopped(q.body.get('error_kind'))}: "
-            f"{q.body.get('detail', '')}",
+            f"{delivery_stopped(q.body.get('error_kind'))}: {q.body.get('detail', '')}",
             *_packet_lines(q.body.get("packets")),
             *_path_lines(q.body.get("paths")),
         ]

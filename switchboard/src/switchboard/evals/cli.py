@@ -232,6 +232,8 @@ def _outcomes(args: argparse.Namespace, config: Config) -> int:
         print(f"{r['prompt_digest'][:23]:<24} {r['posted']:>6} {r['fixed']:>6} "
               f"{r['dismissed']:>9} {r['total']:>6}")  # fmt: skip
     return 0
+
+
 # end P3 Task 8
 # P3 Task 2
 def _harvest(args: argparse.Namespace, config: Config) -> int:

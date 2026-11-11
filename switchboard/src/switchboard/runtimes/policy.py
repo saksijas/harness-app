@@ -738,9 +738,7 @@ DENY_CONNECTOR = (
     "this connector is not enabled for Switchboard runs (switchboard.yaml "
     "connectors); use the ones listed"
 )
-DENY_MCP_SERVER = (
-    "this MCP server was not given to this run by Switchboard: denied"
-)
+DENY_MCP_SERVER = "this MCP server was not given to this run by Switchboard: denied"
 
 
 def connector_rule(
@@ -1199,9 +1197,9 @@ def agent_push_target(command: Any) -> str | None:
 _GIT_OR_GH = re.compile(r"(?<![\w.-])(?:git|gh)(?![\w-])")
 # 061 publish words in paths: `refs/switchboard/push/...` or `.../create/...`
 # is a path segment, not a git or gh verb
-_PUBLISH_WORD = re.compile(
-    r"(?<![\w./-])(?:push|send-pack|create|ready)(?![\w/-])"
-)
+_PUBLISH_WORD = re.compile(r"(?<![\w./-])(?:push|send-pack|create|ready)(?![\w/-])")
+
+
 # end 061
 # 066 quote context
 def _contexts(command: str) -> list[int]:

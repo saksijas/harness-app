@@ -399,7 +399,9 @@ class ClaudeBrain:
             # Constant for a given config, so the prompt prefix caches.
             # M4S final fix C: a routine question's session has its own.
             system_prompt=session_system_prompt(
-                self.session_kind, self.repos, names,  # Connectors Task 4
+                self.session_kind,
+                self.repos,
+                names,  # Connectors Task 4
                 compose=self.compose,  # 031 Task 10
             ),
             # The only built-in tools that exist in this session.
@@ -425,9 +427,7 @@ class ClaudeBrain:
             setting_sources=[],
             # skip permissions: what `--dangerously-skip-permissions` sets;
             # the hook below is then the only gate before a call runs
-            permission_mode="bypassPermissions"
-            if self.skip_permissions
-            else "default",
+            permission_mode="bypassPermissions" if self.skip_permissions else "default",
             hooks=self._hooks(),
             # end skip permissions
             can_use_tool=self._can_use_tool,

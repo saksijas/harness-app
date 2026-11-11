@@ -210,7 +210,7 @@ def _read_file(path: Path, since: datetime, sub: bool, groups: dict[str, GroupCo
             ) / 1e6  # fmt: skip
         cost.usd_cf = cf
         last, last_prompt = at, prompt
-        for key in ((SUB, f"{SUB}|{model}") if sub else (MAIN,)):
+        for key in (SUB, f"{SUB}|{model}") if sub else (MAIN,):
             groups.setdefault(key, GroupCost()).add(cost)
     return n
 
@@ -280,4 +280,3 @@ def format_report(report: TtlReport) -> str:
         )
     lines.append(recommend(report)[1])
     return "\n".join(lines)
-

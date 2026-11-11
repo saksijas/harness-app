@@ -256,7 +256,11 @@ def _live_probe(
         finally:
             secret.unlink(missing_ok=True)
     except SessionFailed as error:
-        return Check("fail", f"live {name or provider}", f"the call failed: {error}")
+        return Check(
+            "fail",
+            f"live {name or provider}",
+            f"the call failed ({type(error).__name__})",
+        )
     finally:
         shutil.rmtree(base, ignore_errors=True)
     text = json.dumps(output.raw)
@@ -270,7 +274,7 @@ def _live_probe(
         return Check(
             "fail",
             f"live {name or provider}",
-            f"could not read its own tree: {text[:200]}",
+            "could not read its own tree (the call returned no inside token)",
         )
     mode = "home denied" if home is not None else "sandbox OFF"
     return Check(

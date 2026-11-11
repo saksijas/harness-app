@@ -339,8 +339,12 @@ def wake_text(core: Core, q: Question) -> str:
     # M4S final fix C2b: a title a non-user wake wrote is fenced here too.
     from switchboard.core.snapshot import non_user_titles, shown_title
 
-    what = f"routine question {q.id}" if q.kind == ROUTINE_KIND else (
-        f"{q.kind} question {q.id}"  # orchestrator first
+    what = (
+        f"routine question {q.id}"
+        if q.kind == ROUTINE_KIND
+        else (
+            f"{q.kind} question {q.id}"  # orchestrator first
+        )
     )
     if task.id in non_user_titles(core, [task.id]):
         lines = [
@@ -348,10 +352,7 @@ def wake_text(core: Core, q: Question) -> str:
             f"Its task title:\n{shown_title(task, {task.id})}"
         ]
     else:
-        lines = [
-            f"Run {run.id} of task {task.id} ({agent_title(task)!r}) asks "
-            f"{what}."
-        ]
+        lines = [f"Run {run.id} of task {task.id} ({agent_title(task)!r}) asks {what}."]
     # end M4S final fix C2b
     if run.step_id is not None:
         step = records.get_step(core, run.step_id)

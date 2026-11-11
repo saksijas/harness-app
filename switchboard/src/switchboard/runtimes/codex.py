@@ -1093,9 +1093,7 @@ class CodexRuntime:
         return out
 
     @staticmethod
-    def _read_only_note(
-        spec: RunSpec, reads: dict[str, tuple[str, ...]] | None
-    ) -> str:
+    def _read_only_note(spec: RunSpec, reads: dict[str, tuple[str, ...]] | None) -> str:
         if reads is None:
             return CONNECTOR_READ_ONLY_NOTE + (
                 "Codex could not list their tools (app/read), so their reads "
@@ -1411,9 +1409,7 @@ class CodexRuntime:
         for note in self._mcp_notes(turned_off, spec.allow_mcp):
             await self.callbacks.message(spec.run_id, note)
         if spec.connectors:  # Connectors Task 6
-            await self.callbacks.message(
-                spec.run_id, self._read_only_note(spec, reads)
-            )
+            await self.callbacks.message(spec.run_id, self._read_only_note(spec, reads))
         # M4 Task 13b: what the thread got, for the run's timeline and for
         # the next prompt of a step that resumes this thread (AgentSteps).
         if refused is not None and spec.routine_tool:  # P2c Task 2: and asked
@@ -1596,9 +1592,7 @@ class CodexRuntime:
             ctx = started.get("appContext")
             app = ctx.get("connectorId") if isinstance(ctx, dict) else None
             if started.get("server") == connector_rules.CODEX_APPS and app:
-                name = connector_rules.codex_tool_id(
-                    str(app), str(started.get("tool"))
-                )
+                name = connector_rules.codex_tool_id(str(app), str(started.get("tool")))
             # end Connectors Task 6
             tool_input = started.get("arguments") or {}
         elif kind == "webSearch":

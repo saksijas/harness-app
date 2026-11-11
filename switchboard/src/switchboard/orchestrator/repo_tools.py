@@ -541,9 +541,7 @@ def fetch_spec(text: str) -> tuple[str, str]:
     return remote, f"{FETCH_REF_PREFIX}{kind}/{name}"
 
 
-def fetch_into(
-    auth: Any, repo: RepoConfig, remote_ref: str, local_ref: str
-) -> str:
+def fetch_into(auth: Any, repo: RepoConfig, remote_ref: str, local_ref: str) -> str:
     """Fetch GitHub's `remote_ref` of `repo` into Core's `local_ref` (the SHA
     ls-remote reported, checked after the fetch; refused as a symbolic ref
     before and after, as gitops.fetch_target). The SHA. Blocking (git)."""

@@ -210,6 +210,4 @@ def write_probe(read_tools: Iterable[str]) -> str:
     """A tool name that `read_tools` calls a write (the Rule-of-Two probe's
     write call)."""
     reads = tuple(read_tools)
-    return next(
-        (t for t in _WRITE_PROBES if not is_read(t, reads)), _WRITE_PROBES[-1]
-    )
+    return next((t for t in _WRITE_PROBES if not is_read(t, reads)), _WRITE_PROBES[-1])

@@ -218,7 +218,9 @@ class Restarter:
     # end fullaccess fixes
 
     def request(
-        self, request_id: str, message_id: str | None = None  # fullaccess fixes
+        self,
+        request_id: str,
+        message_id: str | None = None,  # fullaccess fixes
     ) -> dict[str, Any]:
         """Restart now when idle, else pending until idle. fullaccess
         fixes: the asking turn alone restarts once it ends; a message whose

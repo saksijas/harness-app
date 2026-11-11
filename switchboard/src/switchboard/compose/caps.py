@@ -69,8 +69,7 @@ CAP_LINE = (
     " Extend or Stop."
 )
 IDLE_LINE = (
-    "Nothing is running, armed or asked: Core asked the operator to Resume"
-    " or Stop."
+    "Nothing is running, armed or asked: Core asked the operator to Resume or Stop."
 )
 BUDGET_LINE = "The task reached its budget: Core asked the operator to Extend or Stop."
 

@@ -52,9 +52,7 @@ class ConnectorsRefused(RunRefused):
 def _servers(status: Any) -> list[dict[str, Any]]:
     servers = status.get("mcpServers") if isinstance(status, dict) else None
     if not isinstance(servers, list) or not all(isinstance(s, dict) for s in servers):
-        raise ConnectorsRefused(
-            "the CLI's MCP status could not be read", FIX
-        )
+        raise ConnectorsRefused("the CLI's MCP status could not be read", FIX)
     return servers
 
 
@@ -66,7 +64,7 @@ DISPLAY_PREFIX = "claude.ai "
 def server_id(name: str) -> str:
     """`name` in claude_server's spelling (unchanged if it is not one)."""
     if name.startswith(DISPLAY_PREFIX):
-        return claude_server(name[len(DISPLAY_PREFIX):])
+        return claude_server(name[len(DISPLAY_PREFIX) :])
     return name
 
 

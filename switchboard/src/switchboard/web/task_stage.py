@@ -44,9 +44,7 @@ _MANUAL_STAGE = {"plan": "plan", "code": "build", "review": "review"}
 _NONE = ("none", "", "")
 
 
-def task_out(
-    core: Core, task: Task, reads: StageReads | None = None
-) -> dict[str, Any]:
+def task_out(core: Core, task: Task, reads: StageReads | None = None) -> dict[str, Any]:
     """`asdict(task)` plus `stage` and `next_action`: the keyword arguments of
     every TaskOut (and its subclasses). P2e Task 5: `reads` is a preloaded
     `PreloadedReads` for a list of tasks (None: per-call reads)."""

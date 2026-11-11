@@ -342,19 +342,22 @@ class Brief:
                 " delivery and were left out._",
                 "",
             ] if self.attachments_omitted else []  # fmt: skip
-            manifest = "\n".join(
-                [
-                    "",
-                    "## Attachments",
-                    "",
-                    "The operator's files, copied into your checkout (never commit"
-                    " them unless the plan says to add one to the repository):",
-                    "",
-                    *(a.line() for a in self.attachments),
-                    "",
-                    *notes,
-                ]
-            ).rstrip() + "\n"
+            manifest = (
+                "\n".join(
+                    [
+                        "",
+                        "## Attachments",
+                        "",
+                        "The operator's files, copied into your checkout (never commit"
+                        " them unless the plan says to add one to the repository):",
+                        "",
+                        *(a.line() for a in self.attachments),
+                        "",
+                        *notes,
+                    ]
+                ).rstrip()
+                + "\n"
+            )
         # end attachments Task 4
         text = "\n".join(parts).rstrip() + "\n"
         if not manifest:  # unchanged for a brief without attachments

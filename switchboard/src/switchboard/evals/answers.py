@@ -127,9 +127,7 @@ class AnswerPolicy:
         if compose == "idle":
             return Reply("idle", {"action": "stop"}, stop="cancelled")
         if compose == "budget":
-            return Reply(
-                "cap", {"action": "stop"}, stop="cap", failure_kind=caps.CAUSE
-            )
+            return Reply("cap", {"action": "stop"}, stop="cap", failure_kind=caps.CAUSE)
         raise ValueError(f"no eval answer for a {compose!r} compose question ({q.id})")
 
     def decide_ci(self) -> Reply:

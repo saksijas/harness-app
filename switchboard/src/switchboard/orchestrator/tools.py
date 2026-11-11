@@ -1470,9 +1470,7 @@ class OrchestratorTools(ComposeTools):
         try:
             # 049 Task 7: an install's input may hold a pasted secret: the
             # event names the server and the form only.
-            if tool_name in ("install_mcp", "remove_mcp") and isinstance(
-                summary, dict
-            ):
+            if tool_name in ("install_mcp", "remove_mcp") and isinstance(summary, dict):
                 summary = _mcp_summary(summary)
             # end 049 Task 7
             if not isinstance(summary, str):

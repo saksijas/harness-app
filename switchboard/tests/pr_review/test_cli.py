@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -437,3 +438,66 @@ def test_doctor_command_exit_code_and_output(
     names = {c["name"]: c["level"] for c in json.loads(capsys.readouterr().out)}
     assert code == cli.EXIT_FAILED
     assert names["slack bot token"] == "fail" and names["claude binary"] == "fail"
+
+
+# -- 077 T10 fix: the CLI's row is never left for the daemon ----------------------
+
+
+def test_a_keyboard_interrupt_leaves_the_row_finished(
+    config_dir: Path, core: Core, config: Config
+) -> None:
+    def interrupted(**kw: Any) -> Any:
+        raise KeyboardInterrupt
+
+    gh = FakeGh()
+    with pytest.raises(KeyboardInterrupt):
+        do_run(config_dir, core, config, gh, interrupted, "--dry-run")  # type: ignore[arg-type]
+    store = PrReviewStore(core)
+    (row,) = store.list_requests(state=None, limit=5)
+    assert row["state"] == "failed"
+    assert store.request(row["request_id"]).dry_run is True  # type: ignore[union-attr]
+    assert gh.posts == []
+
+
+def test_an_error_in_the_review_fails_the_row(
+    config_dir: Path, core: Core, config: Config
+) -> None:
+    def broken(**kw: Any) -> Any:
+        raise RuntimeError("boom")
+
+    do_run(config_dir, core, config, FakeGh(), broken)  # type: ignore[arg-type]
+    (row,) = PrReviewStore(core).list_requests(state=None, limit=5)
+    assert row["state"] == "failed" and "boom" in row["detail"]
+
+
+def test_the_lease_is_renewed_while_a_review_runs(
+    config_dir: Path,
+    core: Core,
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    renewals: list[str] = []
+    real = PrReviewStore.renew_lease
+
+    def counting(self: PrReviewStore, request_id: str, owner: str, **kw: Any) -> bool:
+        renewals.append(request_id)
+        return real(self, request_id, owner, **kw)
+
+    monkeypatch.setattr(PrReviewStore, "renew_lease", counting)
+
+    def slow(**kw: Any) -> Any:
+        time.sleep(0.5)
+        return ready(kw)
+
+    args = parse(config_dir, "run", f"{REPO}#7", "--dry-run")
+    code = cli.run(
+        args,
+        config,
+        core=core,
+        github=GhGitHub(FakeGh(), sleep=lambda _s: None),
+        review=slow,
+        sessions=lambda profile: _no_sessions,
+        renew_every=0.05,
+    )
+    assert code == 0
+    assert len(renewals) >= 3

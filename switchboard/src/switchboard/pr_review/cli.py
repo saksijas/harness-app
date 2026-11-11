@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import socket
@@ -51,7 +52,6 @@ from switchboard.pr_review.worker import (
     ProfileUnknown,
     choose_profile,
     drain_effects,
-    record_internal_error,
     record_outcome,
     ref_of,
     requester_label,
@@ -190,7 +190,21 @@ class LoopThread:
 
         return asyncio.run_coroutine_threadsafe(run(), self.loop).result(timeout)
 
+    def every(self, seconds: float, fn: Callable[[], object]) -> None:
+        """Call ``fn`` on the loop every ``seconds`` until :meth:`stop`."""
+
+        async def tick() -> None:
+            while True:
+                await asyncio.sleep(seconds)
+                with contextlib.suppress(Exception):
+                    fn()
+
+        self._ticker = asyncio.run_coroutine_threadsafe(tick(), self.loop)
+
     def stop(self) -> None:
+        ticker = getattr(self, "_ticker", None)
+        if ticker is not None:
+            ticker.cancel()
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._thread.join(5)
 
@@ -204,6 +218,7 @@ def run(
     review: Callable[..., ReviewOutcome] = run_review,
     sessions: SessionsFor | None = None,
     doctor_options: dict[str, Any] | None = None,
+    renew_every: float | None = None,
 ) -> int:
     """Dispatch one ``pr-review`` command. ``core``, ``github``, ``review``,
     ``sessions`` and ``doctor_options`` are seams tests replace."""
@@ -280,6 +295,7 @@ def run(
             github=github,
             review=review,
             sessions=sessions,
+            renew_every=renew_every,
         )
         checkpoint_passive(core.conn)
         return code
@@ -440,6 +456,7 @@ def _run(
     github: GhGitHub | None,
     review: Callable[..., ReviewOutcome],
     sessions: SessionsFor | None,
+    renew_every: float | None = None,
 ) -> int:
     as_json = bool(args.json)
     try:
@@ -482,12 +499,13 @@ def _run(
         )
         return EXIT_CONFIG
 
-    # Inserted already claimed: a daemon worker must never pick up a --dry-run
-    # request and post it. The lease lets the daemon requeue it if this
-    # process dies.
+    # Inserted already claimed and flagged: a daemon worker must never take a
+    # CLI request, and a dry run is dry whoever ends up recording it.
     lease = timedelta(minutes=cfg.limits.lease_minutes)
     owner = _owner()
-    request_id, _ = store.insert_request(
+    request = store.insert_claimed(
+        owner,
+        lease,
         source="cli",
         requester=f"cli:{login}",
         requester_name=f"@{login}",
@@ -497,23 +515,15 @@ def _run(
         context_paths=tuple(args.context),
         force=args.force,
         scope="full" if args.full else "auto",
-        state="reviewing",
+        dry_run=args.dry_run,
     )
-    now = store.clock()
-    with core.tx() as connection:
-        connection.execute(
-            "UPDATE pr_review_requests SET attempts = 1, lease_owner = ?, "
-            "lease_expires_at = ? WHERE request_id = ?",
-            (
-                owner,
-                (now + lease).astimezone(UTC).isoformat(timespec="seconds"),
-                request_id,
-            ),
-        )
-    request = store.request(request_id)
-    assert request is not None
+    request_id = request.request_id
 
     loop = LoopThread()
+    loop.every(
+        renew_every or lease.total_seconds() / 3,
+        lambda: store.renew_lease(request_id, owner, lease=lease),
+    )
     try:
         fleet = LoopFleet(loop.call(lambda: CoreFleet(core)), loop.loop)
         build = (
@@ -565,7 +575,11 @@ def _run(
                     ),
                 )
             except Exception as error:
-                record_internal_error(store, cfg, request, error)
+                store.abandon_claim(
+                    request_id,
+                    owner,
+                    f"internal error: {type(error).__name__}: {str(error)[:300]}",
+                )
                 break
             state = record_outcome(
                 store,
@@ -584,6 +598,9 @@ def _run(
             request = claimed
     finally:
         loop.stop()
+        # Whatever ended the review (an error, Ctrl-C), the row is never
+        # left for the daemon: finished as failed unless already finished.
+        store.abandon_claim(request_id, owner, "interrupted before it finished")
 
     if not args.dry_run:
         poster = Poster(github, cfg)

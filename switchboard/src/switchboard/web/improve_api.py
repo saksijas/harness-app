@@ -227,7 +227,8 @@ def _offer_out(r: sqlite3.Row) -> IdeaOfferOut | None:
 
 # 032 Task 4
 def _proposal_out(
-    r: sqlite3.Row, rates: dict[str, rerank.Rate] | None = None  # 033 Task 4
+    r: sqlite3.Row,
+    rates: dict[str, rerank.Rate] | None = None,  # 033 Task 4
 ) -> ProposalOut | None:
     """The proposal Core stored on a study's finding, re-cleaned."""
     try:
@@ -313,9 +314,7 @@ def improve_router(manager: RunManager) -> APIRouter:
             raise HTTPException(422, f"the bucket list is over {MAX_BYTES} bytes")
         with bucket.locked(path):
             if bucket.etag(bucket.read(path)) != body.etag:
-                raise HTTPException(
-                    409, "the bucket list changed since you opened it"
-                )
+                raise HTTPException(409, "the bucket list changed since you opened it")
             bucket.write(path, body.text)
 
     @router.put("/bucket", response_model=BucketOut)
@@ -338,7 +337,8 @@ def improve_router(manager: RunManager) -> APIRouter:
     engine = manager.workflow_guard
 
     def finding_out(
-        r: sqlite3.Row, rates: dict[str, rerank.Rate] | None = None  # 033
+        r: sqlite3.Row,
+        rates: dict[str, rerank.Rate] | None = None,  # 033
     ) -> FindingOut:
         kind = r["kind"]
         unmeasured = kind in proposals.UNMEASURED

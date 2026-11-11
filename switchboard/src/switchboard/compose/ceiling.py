@@ -126,9 +126,7 @@ def _start_from(
     return tip
 
 
-async def resolve_start(
-    core: Core, config: Config, task: Task, ref: str | None
-) -> str:
+async def resolve_start(core: Core, config: Config, task: Task, ref: str | None) -> str:
     """`_start_from` with Core read on the event loop and git in a thread:
     what `spawn` stores as the agent's `checkout_ref` (a given SHA is checked
     to be a commit of the repo too)."""

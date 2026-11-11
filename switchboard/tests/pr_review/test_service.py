@@ -800,3 +800,49 @@ def test_failed_start_one_notice_daemon_starts(config, tmp_path, monkeypatch) ->
         "/s/pr-review."
     ]
     assert started == ["start", "stop"]  # stopped once, at the failed start
+
+
+# -- 077 T10 fix: a dry-run request is never posted ------------------------------
+
+
+async def test_a_dry_run_request_claimed_by_a_worker_posts_nothing(world) -> None:
+    """A CLI --dry-run row that went back to ``received`` (an error, an
+    expired lease) and is claimed by the daemon's worker is still a dry run."""
+
+    w = world()
+    store = w.service.store
+    request_id, _ = store.insert_request(
+        source="cli", requester="cli:x", repo=REPO, pr_number=7, dry_run=True
+    )
+    await settle(w)
+    assert w.gh.posts == [] and w.gh.reviews == []
+    request = store.request(request_id)
+    assert request is not None and request.state == "dry_run"
+    assert store.pending_effects() == []
+    assert w.review.models == 1
+
+
+async def test_the_outbox_refuses_a_github_review_of_a_dry_run_request(world) -> None:
+    w = world()
+    store = w.service.store
+    request_id, _ = store.insert_request(
+        source="cli", requester="cli:x", repo=REPO, pr_number=7, dry_run=True
+    )
+    store.enqueue(
+        request_id,
+        "post",
+        "github_review",
+        {
+            "repo": REPO,
+            "pr": 7,
+            "commit_id": SHA,
+            "release": REL,
+            "body": "b",
+            "body_without_inline": "b",
+            "comments": [],
+            "event": "COMMENT",
+        },
+    )
+    assert await w.service.drain_effects() == 0
+    assert w.gh.posts == []
+    assert store.pending_effects() == []
