@@ -268,7 +268,8 @@ async def workspace_tree(
     core, config = manager.core, manager.config
     now = core.clock()
     quiet_after = config.settings.silent_minutes()
-    rows = await worktree_rows(manager, clock=clock)
+    # the tree shows no sizes: never wait on (or start) a disk walk
+    rows = await worktree_rows(manager, clock=clock, with_disk=False)
     pairs = list(dict.fromkeys((r.repo, r.branch) for r in rows if r.branch))
     counts = await asyncio.to_thread(_ahead_behind, manager, pairs, clock)
     repos: list[TreeRepoOut] = []
