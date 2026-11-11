@@ -43,7 +43,7 @@
 
 /* Pair Task 25: the phone's bottom bar (Home, Feed, Chat, More) and the More sheet */
 .tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 2px; min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--text-2); font: inherit;
+  gap: var(--s1); min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--text-2); font: inherit;
   font-size: var(--fs-xs); cursor: pointer; }
 .tabbar button.active { color: var(--text); }
 .nav-rail nav { gap: var(--s1); }
@@ -53,3 +53,7 @@
 .more-link[aria-current="page"] { background: var(--surface-3); font-weight: 600; }
 /* end Pair Task 25 */
 
+/* 083 T4: the StatCard board, the rank badge on a Needs you card */
+.home-sections > [role="group"] { min-width: 0; }
+.board-kind { display: inline-flex; margin-bottom: var(--s1); }
+/* end 083 T4 */

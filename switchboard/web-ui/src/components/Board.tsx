@@ -9,6 +9,9 @@ import type { Board as BoardData, BoardColumn, Card } from "../api/types";
 import { useHotkeys } from "../lib/hotkeys";
 import { useIsDesktop } from "./AppShell";
 import { TaskCard } from "./TaskCard";
+import { Badge } from "./ui"; // 083 T4
+import { EmptyState } from "./EmptyState"; // 083 T4
+import { NEEDS_LABEL, needsKind, rankNeedsYou } from "../lib/needsYouRank"; // 083 T4
 
 export const COLUMN_NAMES: Record<BoardColumn, string> = {
   needs_you: "Needs you",
@@ -66,7 +69,9 @@ export function Board({
   const root = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const shown: BoardColumn[] = showIdle ? ["needs_you", "working", "done", "idle"] : ["needs_you", "working", "done"];
-  const order: Card[] = shown.flatMap((c) => data.columns[c]);
+  // 083 T4: Needs you is ranked (gates, questions, failed checks, PRs, the rest)
+  const columns = { ...data.columns, needs_you: rankNeedsYou(data.columns.needs_you) };
+  const order: Card[] = shown.flatMap((c) => columns[c]);
   // The selection is a task id: when its card leaves, nothing is selected.
   if (selected !== null && !order.some((c) => c.task_id === selected)) setSelected(null);
 
@@ -102,7 +107,7 @@ export function Board({
   return (
     <div className="board" ref={root} data-layout={desktop ? "columns" : "stacked"} data-idle={showIdle || undefined}>
       {shown.map((col) => {
-        const cards = data.columns[col];
+        const cards = columns[col];
         const count = data.counts[col];
         return (
           <section key={col} aria-label={COLUMN_NAMES[col]} className="board-column" data-column={col}>
@@ -110,11 +115,17 @@ export function Board({
               {COLUMN_NAMES[col]}
               <span className="home-count">{` · ${count}`}</span>
             </h2>
-            {count === 0 && <p className="muted small">{EMPTY[col]}</p>}
+            {count === 0 && col === "needs_you" && <EmptyState title={EMPTY[col]} body="New questions and plans to approve land here." />}{/* 083 T4 */}
+            {count === 0 && col !== "needs_you" && <p className="muted small">{EMPTY[col]}</p>}
             {cards.length > 0 && (
               <ul className="board-cards">
                 {cards.map((card) => (
                   <li key={card.task_id} data-task={card.task_id}>
+                    {col === "needs_you" && ( // 083 T4: why it is in this place in the list
+                      <span className="board-kind">
+                        <Badge tone={needsKind(card) === "failed" ? "danger" : "attention"}>{NEEDS_LABEL[needsKind(card)]}</Badge>
+                      </span>
+                    )}
                     <TaskCard
                       card={card}
                       variant="board"
