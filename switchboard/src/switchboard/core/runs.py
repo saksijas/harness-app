@@ -1760,6 +1760,7 @@ class RunManager:
                     first = prompt_for(
                         self.core, agent, push=push,
                         notes=self._repo_agent_notes(agent),  # 063
+                        prefs=self.config.settings.improve.prefs_enabled,  # 033
                     )  # fmt: skip
                     text = f"{first}\n\n{text}"
                 # end 031 Task 6
@@ -2497,6 +2498,7 @@ class RunManager:
             text = core_text = prompt_for(
                 self.core, agent, push=self.agent_pushes(agent),  # agents push
                 notes=self._repo_agent_notes(agent),  # 063
+                prefs=self.config.settings.improve.prefs_enabled,  # 033 Task 3
             )
             # 030: the first run after a context hand-off gets its text
             if (handoff := self._pending_handoff(task.id, run.id)) is not None:

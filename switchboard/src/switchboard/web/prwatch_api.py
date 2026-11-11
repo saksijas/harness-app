@@ -13,8 +13,12 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from switchboard.core.service import Core
-from switchboard.prwatch import actions, poller, store
-from switchboard.web.models import PrStackRowOut, PrWatchLineOut  # stacked PRs
+from switchboard.prwatch import actions, merge_lane, poller, store  # 071
+from switchboard.web.models import (
+    MergeOut,  # 071
+    PrStackRowOut,  # stacked PRs
+    PrWatchLineOut,
+)
 
 if TYPE_CHECKING:
     from switchboard.web.stage_reads import StageReads  # P2e Task 5 fix round 1
@@ -40,11 +44,25 @@ class PrWatchOut(BaseModel):
     checks_failing: int = 0
     checks_total: int = 0
     # end P2e Task 4
+    # 071: the merge lane (the head the operator presses, the latest press)
+    head_sha: str | None = None
+    merge_allowed: bool = False
+    merge: MergeOut | None = None
+    # end 071
 
 
 class NewPrWatchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     url: str = Field(max_length=300)
+
+
+# 071
+class MergeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    head_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+
+# end 071
 
 
 class FixedOut(BaseModel):
@@ -69,8 +87,10 @@ def check_counts(w: store.WatchRow) -> dict[str, int]:
     }
 
 
-def _out(core: Core, w: store.WatchRow) -> "PrWatchOut":
-    return PrWatchOut(**actions.row(core, w), **check_counts(w))
+def _out(core: Core, w: store.WatchRow, settings=None) -> "PrWatchOut":
+    # 071: the merge fields need the live settings
+    extra = merge_lane.view(core, settings, w) if settings is not None else {}
+    return PrWatchOut(**actions.row(core, w), **check_counts(w), **extra)
 
 
 # end P2e Task 4
@@ -86,7 +106,8 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
 
     def out(watch_id: str) -> PrWatchOut:
         try:
-            return _out(core, actions.watch_or_gone(core, watch_id))  # P2e Task 4
+            w = actions.watch_or_gone(core, watch_id)
+            return _out(core, w, settings())  # P2e Task 4; 071
         except actions.ActionError as exc:
             raise _fail(exc) from exc
 
@@ -101,7 +122,7 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
             ]
         else:
             rows = store.live_watches(core.conn)
-        return [_out(core, w) for w in rows]  # P2e Task 4
+        return [_out(core, w, settings()) for w in rows]  # P2e Task 4; 071
 
     @router.post(
         "/pr-watches",
@@ -118,7 +139,7 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
             raise _fail(exc) from exc
         if not new:
             response.status_code = 200
-        return _out(core, watch)  # P2e Task 4
+        return _out(core, watch, settings())  # P2e Task 4; 071
 
     @router.post("/pr-watches/{watch_id}/stop")
     async def stop(watch_id: str) -> PrWatchOut:
@@ -152,6 +173,31 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
             raise HTTPException(409, str(exc)) from exc
         return out(watch_id)
 
+    # 071: the operator's Merge press (Core carries it in) and its cancel
+    @router.post(
+        "/pr-watches/{watch_id}/merge",
+        status_code=201,
+        responses={200: {"description": "the same press, already under way"}},
+    )
+    async def merge(watch_id: str, body: MergeIn, response: Response) -> PrWatchOut:
+        try:
+            _, new = merge_lane.press(core, settings(), watch_id, body.head_sha)
+        except actions.ActionError as exc:
+            raise _fail(exc) from exc
+        if not new:
+            response.status_code = 200
+        return out(watch_id)
+
+    @router.post("/pr-watches/{watch_id}/merge/cancel")
+    async def merge_cancel(watch_id: str) -> PrWatchOut:
+        try:
+            merge_lane.cancel(core, watch_id)
+        except actions.ActionError as exc:
+            raise _fail(exc) from exc
+        return out(watch_id)
+
+    # end 071
+
     @router.post("/pr-watches/{watch_id}/fix")
     async def fix(watch_id: str) -> FixedOut:
         """Send the open comments (and failed checks) to a builder."""
@@ -167,7 +213,10 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
 
 
 def watch_line(
-    core: Core, task_id: str, reads: "StageReads | None" = None
+    core: Core,
+    task_id: str,
+    reads: "StageReads | None" = None,
+    settings=None,  # 071: the live PrWatchSettings (None: no merge fields)
 ) -> PrWatchLineOut | None:
     """The task card's one-line watch (None when the task has none). P2e Task 5
     fix round 1: `reads` is a preloaded StageReads for a list of tasks."""
@@ -191,6 +240,8 @@ def watch_line(
         pr_state=w.pr_state,
         **check_counts(w),
         # end P2e Task 4
+        # 071
+        **(merge_lane.view(core, settings, w) if settings is not None else {}),
     )
 
 

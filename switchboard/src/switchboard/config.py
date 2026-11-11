@@ -1211,6 +1211,12 @@ class PrWatchSettings(BaseModel):
     delta_quiet_minutes: int = 30
     delta_fix_margin_lines: int = 12
     merge_next_enabled: bool = True
+    # 071: the merge lane (the operator's Merge press; nothing merges without
+    # it), "Merge blocked" after this long, one merge call's lease
+    merge_lane: bool = True
+    merge_blocked_minutes: int = Field(default=10, ge=1, le=1440)
+    merge_lease_minutes: int = Field(default=6, ge=2, le=60)
+    # end 071
 
 
 # end P2 Task 2
@@ -1363,6 +1369,23 @@ class ImproveSettings(BaseModel):
         max_length=10,
     )
     # end 032 Task 1
+    # 033 Task 1: the operator's preferences memory (sb/improve/prefs.py),
+    # capped across its sections; auto-start of an earned category (the
+    # ladder, sb/improve/ladder.py), off by default.
+    prefs_enabled: bool = True
+    prefs_max_chars: int = Field(default=6000, ge=500, le=20000)
+    auto_start: bool = False
+    auto_start_window: int = Field(default=10, ge=3, le=50)
+    auto_start_needed: int = Field(default=9, ge=1, le=50)
+    auto_start_per_week: int = Field(default=2, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def _auto_start_window(self) -> Self:
+        if self.auto_start_needed > self.auto_start_window:
+            raise ValueError("improve.auto_start_needed is over auto_start_window")
+        return self
+
+    # end 033 Task 1
 
 
 # end P5a Task 1
@@ -1512,6 +1535,11 @@ class ReviewSettings(BaseModel):
     # event listed on the task card with Reopen (compose/review_guard.py)
     loop_guard: bool = False
     # end 069 Task 2
+    # 002a reviewer-fix (spec 2026-11-10-071 D11): a review's small `fix`
+    # diff becomes a labelled commit for the idle builder
+    # (compose/reviewer_fix.py). Off until 008 judges it.
+    reviewer_fix: bool = False
+    # end 002a
 
 
 # end 055 Task 1

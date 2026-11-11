@@ -15,6 +15,10 @@ Three jobs check often and run a helper only when its `*_every_days` is due:
   Research Scout. Every tick: collect a finished study, the week's sources
   (discovery, follow-ups) once, Friday's Upgrade digest, then a study start
   Monday to Thursday behind the same gate.
+- 033 Task 3: `improve_prefs`: the signals, the preferences memory's Core
+  lines (unless `improve.prefs_enabled` is off), proposed prompt and
+  checklist changes, and the auto-start of an earned category (only with
+  `improve.auto_start` on). Code only: no model is called.
 
 Every model step goes through one gate, `may_spend`: false outside the
 spare-quota window, while a delivery waits, or when it would cross the weekly
@@ -48,6 +52,7 @@ from switchboard.improve import (  # asks Task 2: asks
     bucket,
     label,
     miner,
+    prefs,  # 033 Task 3
     proposals,
     scout,
     spare,
@@ -180,6 +185,7 @@ class ImproveJobs:
         if self.settings.study_enabled:
             jobs.append(("improve_study", SCOUT_EVERY, self.run_study))
         # end 032 Task 3
+        jobs.append(("improve_prefs", CHECK_EVERY, self.run_prefs))  # 033 Task 3
         for name, every, run in jobs:
             runner.register(Job(name, every, self._guarded(name, run)))
 
@@ -294,6 +300,13 @@ class ImproveJobs:
         )  # fmt: skip
 
     # end 032 Task 3
+
+    # 033 Task 3: what Switchboard learned, then earned (sb/improve/prefs.py)
+
+    async def run_prefs(self, core: Core, now: datetime) -> None:
+        await prefs.run(core, self.engine, self.config, now)
+
+    # end 033 Task 3
 
     # --- UX ------------------------------------------------------------------
 
