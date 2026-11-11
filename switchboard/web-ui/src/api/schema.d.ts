@@ -1792,6 +1792,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pr-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reviews */
+        get: operations["list_reviews_api_pr_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-reviews/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One Review */
+        get: operations["one_review_api_pr_reviews__request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pr-watches": {
         parameters: {
             query?: never;
@@ -6209,6 +6243,98 @@ export interface components {
             number: number;
             /** Url */
             url: string;
+        };
+        /** PrReviewDetailOut */
+        PrReviewDetailOut: {
+            /** Accounts */
+            accounts: string[];
+            /** Blocking */
+            blocking: number;
+            /** Created At */
+            created_at: string;
+            /** Detail */
+            detail: string | null;
+            /** Findings */
+            findings: number;
+            /** Id */
+            id: string;
+            /** Pr Number */
+            pr_number: number;
+            /** Profile Id */
+            profile_id: string | null;
+            /** Repo */
+            repo: string;
+            /** Requester Name */
+            requester_name: string | null;
+            /** Review Url */
+            review_url: string | null;
+            /** Runs */
+            runs: components["schemas"]["PrReviewRunOut"][];
+            /** State */
+            state: string;
+            /** Status */
+            status: string | null;
+        };
+        /** PrReviewOut */
+        PrReviewOut: {
+            /** Accounts */
+            accounts: string[];
+            /** Blocking */
+            blocking: number;
+            /** Created At */
+            created_at: string;
+            /** Detail */
+            detail: string | null;
+            /** Findings */
+            findings: number;
+            /** Id */
+            id: string;
+            /** Pr Number */
+            pr_number: number;
+            /** Profile Id */
+            profile_id: string | null;
+            /** Repo */
+            repo: string;
+            /** Requester Name */
+            requester_name: string | null;
+            /** Review Url */
+            review_url: string | null;
+            /** State */
+            state: string;
+            /** Status */
+            status: string | null;
+        };
+        /** PrReviewRunOut */
+        PrReviewRunOut: {
+            /** Accounts */
+            accounts: string[];
+            /** Blocking */
+            blocking: number;
+            /** Error */
+            error: string | null;
+            /** Findings */
+            findings: number;
+            /** Finished At */
+            finished_at: string;
+            /** Head Sha */
+            head_sha: string;
+            /** Outcome */
+            outcome: string;
+            /** Review Url */
+            review_url: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status: string | null;
+        };
+        /** PrReviewsOut */
+        PrReviewsOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Items */
+            items: components["schemas"]["PrReviewOut"][];
         };
         /** PrStackRowOut */
         PrStackRowOut: {
@@ -12368,6 +12494,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_reviews_api_pr_reviews_get: {
+        parameters: {
+            query?: {
+                state?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrReviewsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    one_review_api_pr_reviews__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrReviewDetailOut"];
                 };
             };
             /** @description Validation Error */

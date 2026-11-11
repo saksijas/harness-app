@@ -3965,3 +3965,16 @@ main { overflow-wrap: anywhere; }
 .plan-task {
   overflow-wrap: anywhere;
 }
+
+/* 077 Task 11: Agents → PR reviews */
+.pr-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pr-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.pr-review-pr { font-weight: 600; }
+.pr-review-state { font-size: var(--fs-sm); padding: 1px 8px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid currentColor; color: var(--text-2); }
+.pr-review-state[data-state="posted"] { color: var(--success); }
+.pr-review-state[data-state="reviewing"], .pr-review-state[data-state="received"] { color: var(--working); }
+.pr-review-state[data-state="blocked"], .pr-review-state[data-state="dry_run"] { color: var(--attention); }
+.pr-review-state[data-state="failed"], .pr-review-state[data-state="refused"] { color: var(--danger); }
+.pr-review-accounts { display: inline-flex; gap: 4px; }
+.pr-review-account { padding: 0 6px; border-radius: var(--r-sm); border: 1px solid var(--text-2); color: var(--text-2); }
+.pr-review-detail { flex-basis: 100%; }
