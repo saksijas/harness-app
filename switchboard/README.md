@@ -1713,7 +1713,8 @@ an invisible or control character, a change that would add, drop or repeat a com
 key of `accounts.yaml` or `repos.yaml`, and the keys it never changes from chat (Core's
 deny set, `config_changes.DENIED`; you edit them by hand): executables and CLI paths
 (`claude_cli`, `worker_cli`, `codex_cli`, `codex_worker_cli`, `gh_cli`,
-`delivery.check_worker_cli`, `mockups.browser`), credential and config dirs
+`delivery.check_worker_cli`, `mockups.browser`, `code_graph.server`,
+`code_graph.builder`), credential and config dirs
 (`gh_config_dir`, `linear_config_dir`, `telegram_token_file`, `home_read_allow`), worker
 isolation (`worker_user`, `codex_worker_user`, `worker_group`, `home_confinement`),
 `hooks`, `plugin_dir`, the state, worktree and repo roots (`db_path`, `worktree_root`,

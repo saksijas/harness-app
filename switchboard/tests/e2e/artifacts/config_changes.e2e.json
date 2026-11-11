@@ -189,6 +189,8 @@
           "crew.bin",
           "crew.home",
           "crew.protocol_eval_sets",
+          "code_graph.server",
+          "code_graph.builder",
           "mockups.browser",
           "bind_socket",
           "telegram_token_file",
@@ -265,6 +267,14 @@
             [
               "delivery.check_worker_cli",
               "delivery.check_worker_cli: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "code_graph.server",
+              "code_graph.server: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "code_graph.builder",
+              "code_graph.builder: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
             ]
           ],
           "hooks": [

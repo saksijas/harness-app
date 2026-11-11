@@ -422,6 +422,8 @@ DENIED_CASES = {
         "codex_worker_cli": "/tmp/evil/codex-worker-cli",
         "gh_cli": "/tmp/evil/gh",
         "delivery.check_worker_cli": "/tmp/evil/check",
+        "code_graph.server": "/tmp/evil/graphify-mcp",
+        "code_graph.builder": "/tmp/evil/graphify",
     },
     "a credential, token or config dir": {
         "gh_config_dir": "/tmp/evil/gh-config",
