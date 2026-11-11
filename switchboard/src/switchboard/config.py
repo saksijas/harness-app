@@ -1482,6 +1482,11 @@ class ReviewSettings(BaseModel):
     # judges it.
     pipeline: bool = False
     # end CC4 Task 3
+    # 069 Task 2 (spec 2026-11-10-069): a re-review's non-blocking findings on
+    # code unchanged since the first reviewed head are declined, each an
+    # event listed on the task card with Reopen (compose/review_guard.py)
+    loop_guard: bool = False
+    # end 069 Task 2
 
 
 # end 055 Task 1

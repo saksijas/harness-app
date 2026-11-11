@@ -81,7 +81,7 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | --- | --- | --- | --- | --- |
 | [CC4](#cc4--review-pipeline-in-code) | Review pipeline in code (built fresh from main; `cc4/s1` never existed) | built, off by default (`review.pipeline`) | M | 015 (shipped) |
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
-| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | idea | S–M | none |
+| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | built, off by default (`review.loop_guard`) | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
 | 058 | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | ready | M | infra#1 |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | ready | S–M | none |
@@ -346,7 +346,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | ready | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | idea | L | CC4, 015 |
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | idea | M | none |
-| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | idea | S–M | none |
+| [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard: decline late findings on code the reviewer already saw | built, off by default | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | idea | S | none |
 | [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Merge lane: one Merge press, then Core carries it in | idea | M–L | 002a (replaces its merge half) |
 | [072](#072--e2e-proof-stage-with-annotated-screenshots) | E2E proof stage with annotated screenshots | idea | L | 058 |
@@ -371,7 +371,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 
 ### 069 — Review loop guard: decline late findings on code the reviewer already saw
 
-**Status:** idea. **Size:** S–M. **Added:** 2026-11-10. **Source:** control-center `server/factory/review-loop.ts` (§4.3a). Their research on 35 PRs: 26 of 167 re-review rounds held only findings on code unchanged since the reviewer's first review.
+**Status:** built, off by default (`review.loop_guard`) ([spec](../specs/2026-11-10-069-review-loop-guard-design.md), [plan](../specs/2026-11-10-069-review-loop-guard-plan.md)). **Follow-up 069b:** a reopened finding as a 055 GitHub finding. **Size:** S–M. **Added:** 2026-11-10. **Source:** control-center `server/factory/review-loop.ts` (§4.3a). Their research on 35 PRs: 26 of 167 re-review rounds held only findings on code unchanged since the reviewer's first review.
 
 **Take:** before a re-review brief reaches the builder, judge each non-blocking finding against `git diff -U0 -M F1 H` (F1 = the reviewer's first reviewed head). Unchanged code, no changed caller, not a repeat → Core declines it with a reason ("unchanged since your first review at F1"). Never declined: blocking findings, security or authorization, data loss or migration, money/pricing/sizing, a failing test/build/typecheck. Each decline is an event, and the task card lists them with a Reopen button. Fits CC4 and CC9 delta re-review.
 
