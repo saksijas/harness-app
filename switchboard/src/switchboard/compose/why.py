@@ -5,6 +5,8 @@ exist; nothing is stored. First match wins:
 
 1. `needs_you` ("⚠ Needs your call"): a question of the task is pending (a
    workflow question or a CI push question), or its workflow is paused.
+1a. 073: `waits` ("⏳ Waits: QA <names>"): an open Human QA ask
+   (compose/qa.py): finish(pr) ran and only its testers can move it.
 2. working (None): a build agent is queued, running or waiting, or Core's
    plan graph runs.
 3. `loop` ("⚠ Loop"): LOOP_TURNS counted turns since the last progress (a
@@ -55,7 +57,7 @@ _ASKED = {
 @dataclass(frozen=True)
 class Why:
     kind: Kind
-    who: str | None  # one of WHO for `waits`; else None
+    who: str | None  # one of WHO, or "QA <names>" (073), for `waits`; else None
     label: str
     evidence: tuple[str, ...]
 
@@ -140,6 +142,18 @@ def classify(core: Core, task_id: str) -> Why | None:
         return None
     if (why := _needs_you(core, c)) is not None:
         return why
+    # 073 Human QA: an open ask of the repo's tester; only they can move it
+    # (before working and loop: finish(pr) ran; the tester holds it)
+    from switchboard.compose import qa
+
+    ask = qa.latest(core, task_id)
+    if ask is not None and ask.state == "asked":
+        return _waits(
+            f"QA {ask.who}",
+            f"Human QA asked on PR #{ask.number} at {ask.heads[0][:7]} since"
+            f" {ask.asked_at}; the answer is a /qa pass or /qa fail comment",
+        )
+    # end 073
     live = records.agents(core, task_id, live_only=True)
     busy = [a for a in live if a.state in BUSY_STATES]
     if any(a.capability == "build" for a in busy) or plan_graph.active(core, task_id):

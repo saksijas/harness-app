@@ -441,6 +441,12 @@ def _record(
             store.mark_seen_tx(core, slug, number, key)
             if it.kind == "review" and not it.body.strip():
                 continue
+            # 073 Human QA: a tester's `/qa` answer is compose/qa.py's
+            from switchboard.compose import qa
+
+            if it.kind == "issue_comment" and qa.answer(it.body) is not None:
+                continue
+            # end 073
             if text.is_core(it.body):
                 m = _FINDING_MARK.search(it.body)
                 if it.kind == "review_comment" and it.in_reply_to is None and m:
