@@ -1,0 +1,7 @@
+[
+  {
+    "data": "schema-1+demo-loans-1",
+    "seeded_remote": true,
+    "step": "8 a moved local main does not change the seeded commit"
+  }
+]
