@@ -42,6 +42,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -232,6 +233,18 @@ class RunResult:
 Runner = Callable[..., RunResult]
 
 
+#: Process groups of the model CLIs running now (each runs in its own
+#: session, so it would outlive the daemon's exec): the PR review service
+#: ends them when it stops (:func:`live_process_groups`).
+_LIVE_GROUPS: dict[int, None] = {}
+_LIVE_LOCK = threading.Lock()
+
+
+def live_process_groups() -> list[int]:
+    with _LIVE_LOCK:
+        return list(_LIVE_GROUPS)
+
+
 def run_process(
     argv: Sequence[str],
     *,
@@ -252,6 +265,8 @@ def run_process(
         text=True,
         start_new_session=True,
     )
+    with _LIVE_LOCK:
+        _LIVE_GROUPS[process.pid] = None
     try:
         stdout, stderr = process.communicate(stdin, timeout=timeout_s)
     except subprocess.TimeoutExpired:
@@ -259,6 +274,9 @@ def run_process(
             os.killpg(process.pid, signal.SIGKILL)
         stdout, stderr = process.communicate()
         return RunResult(None, stdout or "", stderr or "", timed_out=True)
+    finally:
+        with _LIVE_LOCK:
+            _LIVE_GROUPS.pop(process.pid, None)
     return RunResult(process.returncode, stdout or "", stderr or "")
 
 

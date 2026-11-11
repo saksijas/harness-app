@@ -12,6 +12,7 @@ import os
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -97,6 +98,9 @@ class ReviewOutcome:
     #: Every reviewer login was at its usage limit: Slack hears only that
     #: reviews are unavailable, ``detail`` keeps which logins and until when.
     unavailable: bool = False
+    #: ``unavailable``: the soonest a held login frees itself
+    #: (``AllLoginsHeld.earliest_reset``), or None when none will.
+    available_at: datetime | None = None
 
     @property
     def head_sha(self) -> str | None:
@@ -435,6 +439,7 @@ def run_review(
                 merge_base=checkout.merge_base,
                 calls=error.calls,
                 unavailable=error.unavailable,
+                available_at=getattr(error.__cause__, "earliest_reset", None),
                 **base,
             )
         findings = list(result.findings)

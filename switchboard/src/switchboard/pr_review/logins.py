@@ -184,7 +184,7 @@ class Candidate:
 
 
 @dataclass(frozen=True)
-class CallRecord:
+class LoginAttempt:
     """One attempt: ``outcome`` is ``ok``, ``skipped`` (held, or no
     review token), ``usage_limited``, ``credential_problem`` or ``failed``
     (the call's own error, raised)."""
@@ -245,7 +245,7 @@ class FailoverSession:
     role: str
     candidates: Sequence[Candidate]
     core: Core | Fleet
-    calls: list[CallRecord] = field(default_factory=list, init=False)
+    calls: list[LoginAttempt] = field(default_factory=list, init=False)
     provider: str = field(init=False)
     account: str | None = field(init=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
@@ -256,7 +256,7 @@ class FailoverSession:
         self.provider = first.provider if first else ""
         self.account = first.account if first else None
 
-    def _record(self, record: CallRecord) -> None:
+    def _record(self, record: LoginAttempt) -> None:
         with self._lock:
             self.calls.append(record)
 
@@ -270,7 +270,7 @@ class FailoverSession:
             c: Candidate, outcome: str, why: str, usage: Usage | None, took: float
         ) -> None:
             self._record(
-                CallRecord(c.provider, c.account, c.model, outcome, usage, took, why)
+                LoginAttempt(c.provider, c.account, c.model, outcome, usage, took, why)
             )
             skipped.append((c.provider, c.account, c.model, why))
             detail.append(f"{c.account} {why}")
@@ -279,7 +279,7 @@ class FailoverSession:
             c: Candidate, error: Exception, usage: Usage | None, took: float
         ) -> None:
             self._record(
-                CallRecord(
+                LoginAttempt(
                     c.provider,
                     c.account,
                     c.model,
@@ -336,7 +336,7 @@ class FailoverSession:
                 continue
             except Exception as error:
                 self._record(
-                    CallRecord(
+                    LoginAttempt(
                         c.provider,
                         c.account,
                         c.model,
@@ -348,7 +348,7 @@ class FailoverSession:
                 )
                 raise
             self._record(
-                CallRecord(
+                LoginAttempt(
                     c.provider,
                     c.account,
                     c.model,
