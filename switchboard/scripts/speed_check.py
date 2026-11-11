@@ -52,8 +52,11 @@ def timed_get(
     start = time.perf_counter()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read()
             status = resp.status
+            if "text/event-stream" in resp.headers.get("Content-Type", ""):
+                body = b""  # a stream never ends: time the headers only
+            else:
+                body = resp.read()
     except urllib.error.HTTPError as err:
         body, status = err.read(), err.code
     except (urllib.error.URLError, OSError):
