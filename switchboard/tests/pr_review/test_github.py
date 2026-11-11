@@ -239,3 +239,38 @@ def test_error_text_without_a_body_is_a_fixed_phrase() -> None:
     with pytest.raises(GitHubError) as raised:
         client(script).pull(REF)
     assert "ghp_secret" not in str(raised.value) and "exit 1" in str(raised.value)
+
+
+# -- 077 F13: the head marker survives hygiene and the 422 body-only fallback -------
+
+
+def test_the_marker_survives_hygiene_and_the_body_only_fallback() -> None:
+    from switchboard.pr_review.github import head_marker
+    from switchboard.pr_review.markers import finding_marker
+    from switchboard.workflow.plain_text import hygiene
+
+    release = "0123456789abcdef"
+    # typographic characters hygiene rewrites, around the markers
+    body = (
+        "🤖 **Switchboard PR review** — a review; it’s fine…\n\n"  # noqa: RUF001
+        f"{finding_marker('f1')}\n**Finding** – details\n\n"  # noqa: RUF001
+        f"{marker_line(SHA, release)}"
+    )
+    assert head_marker(hygiene(body)) == (SHA, release)
+    assert finding_marker("f1") in hygiene(body)
+    script = Script(
+        ok([]),  # no review of this head yet
+        GhResult(1, json.dumps({"message": "Line could not be resolved"}), "HTTP 422"),
+        ok({"id": 9, "html_url": "u/9"}),
+    )
+    review_id, _, inline = client(script).post_review(
+        REF, commit_id=SHA, release=release, body=body,
+        body_without_inline=body + "\n\n- finding moved into the body",
+        comments=[{"path": "a.ts", "line": 1, "body": "F1"}],
+    )  # fmt: skip
+    assert (review_id, inline) == (9, False)
+    posted = [json.loads(s) for s in script.stdins if s]
+    assert len(posted) == 2
+    for payload in posted:
+        assert head_marker(payload["body"]) == (SHA, release)
+    assert posted[1]["comments"] == []
