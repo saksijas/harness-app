@@ -294,7 +294,7 @@ def _not_confirmed(w: ComposeWorld, wid: str, pg: FakePostgres) -> tuple[str, st
     return proof, base[0].task_id
 
 
-@pytest.mark.parametrize("found", ["not_reproduced", "reproduced"])
+@pytest.mark.parametrize("found", ["not_reproduced", "reproduced", "blocked"])
 def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, found):
     w = world(tmp_path, monkeypatch, baseline=True)
     try:
@@ -311,13 +311,16 @@ def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, fou
         db = w.call(app_db.info, w.core, w.config, base)
         assert db is not None and db.template_label == "v1_4_0"
         assert pg.dbs[db.db_name]["data"] == "release-1.4"
-        write_walk(
-            w, base,
-            {"verdict": found, "summary": "tried it on the release",
-             "shots": [{"file": "01-release.png", "caption": "release"}],
-             "pii_masked": True},
-            {"01-release.png": PNG},
-        )  # fmt: skip
+        if found == "blocked":  # review finding 1: the proof's evidence still goes
+            write_walk(w, base, {"verdict": "blocked", "reason": "no Redis here"}, {})
+        else:
+            write_walk(
+                w, base,
+                {"verdict": found, "summary": "tried it on the release",
+                 "shots": [{"file": "01-release.png", "caption": "release"}],
+                 "pii_masked": True},
+                {"01-release.png": PNG},
+            )  # fmt: skip
         end_turn(w, base)
         c = card(w, wid)
         fixes = [
@@ -333,11 +336,17 @@ def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, fou
             assert fixes == [c["fix_task_id"]]
             goal = w.call(records.get, w.core, fixes[0]).goal
             assert "<<<DATA proof_evidence" in goal
-            assert "Submit does nothing" in goal and "not reproduced" in goal
-            # the proof's screenshots: the evidence commit before the baseline's
-            tip = w.remote_sha(EVIDENCE)
-            proof_commit = git("--git-dir", str(w.bare), "rev-parse", f"{tip}^",
-                               cwd=w.tmp)  # fmt: skip
+            assert "Submit does nothing" in goal and "1. open /login" in goal
+            assert "the form does not submit" in goal  # the proof's summary
+            if found == "blocked":
+                assert "blocked: the agent says: no Redis here" in goal
+                proof_commit = w.remote_sha(EVIDENCE)  # a blocked baseline adds none
+            else:
+                assert "not reproduced" in goal
+                # the proof's screenshots: the evidence commit before the baseline's
+                tip = w.remote_sha(EVIDENCE)
+                proof_commit = git("--git-dir", str(w.bare), "rev-parse", f"{tip}^",
+                                   cwd=w.tmp)  # fmt: skip
             assert f"/blob/{proof_commit}/pr-{pr['number']}/{proof}/01-form.png" in goal
         assert comments(w) == [], "a defect is never commented as confirmed"
         for task_id in (proof, base):
@@ -347,6 +356,73 @@ def test_a_defect_is_checked_on_the_baseline_slot(tmp_path, monkeypatch, pg, fou
         write_world_artifact(w, ARTIFACT, f"baseline_{found}")
     finally:
         w.stop()
+
+
+def test_a_baseline_that_cannot_start_sends_the_defect_to_a_builder(
+    tmp_path, monkeypatch, pg
+):
+    """Review finding 2: the failed baseline start records no `blocked`, so
+    the fallback's not_confirmed (with its fix task) is the outcome."""
+    w = world(tmp_path, monkeypatch, baseline=True)
+    try:
+        _t, _pr, wid = reviewed_pr(w)
+        templates(w, tmp_path, baseline=True)
+        git("--git-dir", str(w.bare), "branch", "production", "main", cwd=w.tmp)
+        real = w.manager.start_task
+
+        async def start_task(task_id: str, **kw: Any) -> Any:
+            if w.core.get_task(task_id).title.startswith("E2E baseline"):
+                raise RuntimeError("no account for the baseline")
+            return await real(task_id, **kw)
+
+        monkeypatch.setattr(w.manager, "start_task", start_task)
+        proof = press(w, wid).json()["task_id"]
+        write_walk(
+            w, proof,
+            {"verdict": "not_confirmed", "summary": "the form does not submit",
+             "shots": [{"file": "01-form.png", "caption": "stuck"}],
+             "defect": {"summary": "Submit does nothing", "steps": "1. open /login"},
+             "pii_masked": True},
+            {"01-form.png": PNG},
+        )  # fmt: skip
+        end_turn(w, proof)
+        [base] = [r for r in e2e_proof._runs(w.core, wid) if r.of == proof]
+        assert w.task(base.task_id)["status"] == "cancelled"
+        c = card(w, wid)
+        assert c["state"] == "not_confirmed" and c["fix_task_id"], c
+        outcomes = w.events(kind=e2e_proof.OUTCOME_EVENT)
+        assert [o["outcome"] for o in outcomes] == ["not_confirmed"]
+        goal = w.call(records.get, w.core, c["fix_task_id"]).goal
+        assert "Submit does nothing" in goal
+        assert "the baseline run could not start" in goal
+        w.record("baseline start failed: sent to a builder", state=c["state"])
+        write_world_artifact(w, ARTIFACT, "baseline_start_failed")
+    finally:
+        w.stop()
+
+
+def test_evidence_never_lands_on_the_default_branch(tmp_path):
+    """Review finding 3: config refuses it, and the upload refuses it again
+    before any git runs."""
+    from pydantic import ValidationError
+
+    from switchboard.config import RepoConfig
+
+    base = {"alias": "app", "path": tmp_path, "app_db": {"admin_url": ADMIN}}
+    for e2e in (
+        {"evidence_branch": "main"},
+        {"evidence_branch": "production", "baseline_branch": "production",
+         "baseline_label": "v1_4_0"},
+    ):  # fmt: skip
+        with pytest.raises(ValidationError, match="evidence_branch"):
+            RepoConfig(**base, e2e=e2e)
+    repo = RepoConfig(**base, e2e={})
+    assert repo.e2e is not None and repo.e2e.evidence_branch == EVIDENCE
+    run = e2e_proof.E2eRun("t_x", "pw_x", SLUG, 1, "proof", "a" * 40, "b" * 40,
+                           None, None)  # fmt: skip
+    v = e2e_proof.Verdict("confirmed", "", "", (), "", None)
+    with pytest.raises(e2e_proof.worktrees.WorktreeError, match="refusing"):
+        e2e_proof._publish(None, repo, "main", run, v, {})  # type: ignore[arg-type]
 
 
 def _shots_gap() -> tuple[dict, dict[str, bytes]]:

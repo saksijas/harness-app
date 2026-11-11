@@ -1026,6 +1026,16 @@ class RepoConfig(BaseModel):
     def _e2e_needs_app_db(self) -> Self:
         if self.e2e is not None and self.app_db is None:
             raise ValueError("e2e needs app_db (the E2E run's fresh database)")
+        # D8: the evidence branch is Core's own, never the default or the
+        # release branch (its commits would land on them fast-forward)
+        if self.e2e is not None and self.e2e.evidence_branch in (
+            self.default_branch,
+            self.e2e.baseline_branch,
+        ):
+            raise ValueError(
+                "e2e.evidence_branch must be its own branch, not the default or"
+                " the baseline branch (e.g. e2e-evidence)"
+            )
         return self
 
     # end 072

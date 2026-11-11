@@ -1,5 +1,11 @@
 {
   "worlds": {
+    "baseline_blocked": [
+      {
+        "fix": true,
+        "step": "blocked: not_confirmed"
+      }
+    ],
     "baseline_not_reproduced": [
       {
         "fix": true,
@@ -10,6 +16,12 @@
       {
         "fix": false,
         "step": "reproduced: pre_existing"
+      }
+    ],
+    "baseline_start_failed": [
+      {
+        "state": "not_confirmed",
+        "step": "baseline start failed: sent to a builder"
       }
     ],
     "blocked_a_gap": [

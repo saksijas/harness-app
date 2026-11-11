@@ -392,8 +392,10 @@ async def _launch(
     except Exception as exc:
         log.warning("E2E task %s could not start: %s", run.task_id, exc)
         await _close(b, run.task_id, "cancelled")
-        proof = run.of or run.task_id
-        _record_outcome(core, watch.id, proof, "blocked", "the E2E run could not start")
+        if run.role == "proof":  # a baseline's caller sends it to the builder
+            _record_outcome(
+                core, watch.id, run.task_id, "blocked", "the E2E run could not start"
+            )
         raise E2eRefused(f"the E2E run could not start: {str(exc)[:200]}") from None
     return run.task_id
 
@@ -590,6 +592,8 @@ def _publish(
 ) -> tuple[str, str]:  # fmt: skip
     """(commit, folder) on the evidence branch; fast-forward only, one retry
     after a lost race (blocking). WorktreeError when it did not land."""
+    if branch in (repo.default_branch, "main", "master"):  # D8, before any git
+        raise worktrees.WorktreeError(f"refusing evidence on {branch}")
     folder = f"pr-{run.number}/{run.task_id}"
     files = {**images, "README.md": _readme(run, v)}
     message = f"E2E {run.role} of PR #{run.number} at {run.head_sha[:12]}: {v.verdict}"
@@ -727,8 +731,10 @@ async def _settle(core: Core, b: _Binding, run: E2eRun) -> None:
             or publish_error
             or (f"the agent says: {v.reason}" if v.reason else "the agent was blocked")
         )
-        if run.role == "baseline":
-            await _to_builder(core, b, watch, proof, _baseline_note(f"blocked: {why}"))
+        if run.role == "baseline":  # the proof's evidence, then the baseline's why
+            evidence = _evidence_from(_verdict_event(core, proof) or {}, run)
+            note = _baseline_note(f"blocked: {why}")
+            await _to_builder(core, b, watch, proof, f"{evidence}\n\n{note}")
             return
         _record_outcome(core, run.watch_id, proof, "blocked", why)
         return
