@@ -78,7 +78,10 @@ switchboard = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["live: talks to real agent runtimes (opt-in: -m live)"]
+markers = [
+    "live: talks to real agent runtimes (opt-in: -m live)",
+    "real_tools: may run the real gh, claude, codex or security (077 F1 guard off)",
+]
 addopts = "-m 'not live'"
 
 [tool.ruff]

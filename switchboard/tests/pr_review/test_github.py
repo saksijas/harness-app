@@ -190,6 +190,7 @@ def test_an_already_posted_review_is_replayed_not_reposted() -> None:
     assert (rid, url) == (4, "u4") and len(script.calls) == 1
 
 
+@pytest.mark.real_tools  # the real make_runner over a replaced subprocess.run
 def test_runner_uses_the_daemon_gh_login(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:

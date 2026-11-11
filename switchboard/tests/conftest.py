@@ -178,3 +178,121 @@ def _restore_intake_sources():
 
 
 # end M4b controller fix
+
+
+# 077 F1: no test reaches the real gh, claude, codex or `security` (the
+# Keychain). The pr_review seams (github.GH_RUNNER and make_runner, so
+# configure_gh installs a failing runner; secrets._run; sessions._security)
+# refuse, and so does any process whose executable is one of those tools
+# outside the test's temp dirs (a fake CLI under tmp_path still runs). A
+# refusal raises RealToolCalled and fails the test at teardown even when the
+# code under test swallowed it. Opt out with @pytest.mark.real_tools (or a
+# `live` test).
+GUARDED_TOOLS = frozenset({"gh", "claude", "codex", "security"})
+SANDBOX_WRAPPERS = frozenset({"sandbox-exec", "bwrap"})
+
+
+class RealToolCalled(RuntimeError):
+    pass
+
+
+class RealToolGuard:
+    def __init__(self, allowed_roots: tuple[Path, ...]) -> None:
+        self.allowed_roots = allowed_roots
+        self.calls: list[str] = []
+
+    def refuse(self, what: str) -> None:
+        self.calls.append(what)
+        raise RealToolCalled(
+            f"a test reached the real {what}: replace the seam, or mark the "
+            "test real_tools"
+        )
+
+    def _real(self, exe: str, env) -> str | None:
+        import shutil
+
+        name = Path(exe).name
+        if name not in GUARDED_TOOLS:
+            return None
+        if "/" in exe:
+            found = exe
+        else:
+            path = (env or {}).get("PATH") if env is not None else None
+            found = shutil.which(exe, path=path or os.environ.get("PATH"))
+            if found is None:
+                return None  # nothing to run: it fails on its own
+        real = Path(os.path.realpath(found))
+        if any(real.is_relative_to(root) for root in self.allowed_roots):
+            return None
+        return name
+
+    def check_argv(self, args, env) -> None:
+        if isinstance(args, (str, bytes, os.PathLike)):
+            argv = [os.fsdecode(args)]
+        else:
+            argv = [os.fsdecode(a) for a in args]
+        if not argv:
+            return
+        candidates = [argv[0]]
+        if Path(argv[0]).name in SANDBOX_WRAPPERS:
+            candidates += argv[1:]
+        for exe in candidates:
+            name = self._real(exe, env)
+            if name is not None:
+                self.refuse(f"{name} ({exe})")
+
+    def check(self) -> None:
+        if self.calls:
+            pytest.fail(
+                "a test reached the real "
+                + ", ".join(dict.fromkeys(self.calls))
+                + " (077 F1 guard): replace the seam, or mark it real_tools",
+                pytrace=False,
+            )
+
+
+@pytest.fixture(autouse=True)
+def real_tool_guard(request: pytest.FixtureRequest, monkeypatch):
+    import subprocess
+    import tempfile
+
+    if request.node.get_closest_marker("real_tools") or request.node.get_closest_marker(
+        "live"
+    ):
+        yield None
+        return
+    from switchboard.pr_review import github, secrets, sessions
+
+    roots = {Path(tempfile.gettempdir()), Path(__file__).resolve().parent}
+    for env_name in (WORLD_ENV, "PYTEST_DEBUG_TEMPROOT"):
+        if os.environ.get(env_name):
+            roots.add(Path(os.environ[env_name]))
+    roots |= {Path("/tmp"), Path("/private/tmp"), Path("/private/var/folders")}
+    guard = RealToolGuard(tuple(Path(os.path.realpath(r)) for r in roots))
+
+    def gh_runner(argv, stdin=None):
+        guard.refuse("gh (pr_review.github.GH_RUNNER: " + " ".join(argv[:2]) + ")")
+
+    monkeypatch.setattr(github, "GH_RUNNER", gh_runner)
+    monkeypatch.setattr(github, "make_runner", lambda auth: gh_runner)
+    monkeypatch.setattr(
+        secrets, "_run", lambda argv: guard.refuse("security (secrets._run)")
+    )
+    monkeypatch.setattr(
+        sessions,
+        "_security",
+        lambda argv, stdin=None: guard.refuse("security (sessions._security)"),
+    )
+    real_popen = subprocess.Popen
+
+    class GuardedPopen(real_popen):  # type: ignore[misc, valid-type]
+        def __init__(self, args, *a, **kw):
+            guard.check_argv(args, kw.get("env"))
+            super().__init__(args, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", GuardedPopen)
+    yield guard
+    guard.check()
+
+
+# end 077 F1
