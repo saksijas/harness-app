@@ -72,7 +72,8 @@
                 "orchestrator_note",
                 "repo",
                 "review_checklist",
-                "target_document"
+                "target_document",
+                "operator_preferences_untrusted"
               ]
             },
             "repo": "app",
@@ -102,7 +103,8 @@
                 "orchestrator_note",
                 "repo",
                 "review_checklist",
-                "target_document"
+                "target_document",
+                "operator_preferences_untrusted"
               ]
             },
             "repo": "app",
@@ -127,7 +129,8 @@
                 "orchestrator_note",
                 "repo",
                 "review_checklist",
-                "target_document"
+                "target_document",
+                "operator_preferences_untrusted"
               ]
             },
             "repo": "app",
@@ -155,7 +158,8 @@
                 "orchestrator_note",
                 "repo",
                 "review_checklist",
-                "target_document"
+                "target_document",
+                "operator_preferences_untrusted"
               ]
             },
             "repo": "app",

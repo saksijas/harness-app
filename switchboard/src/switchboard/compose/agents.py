@@ -426,12 +426,28 @@ NOTES_HEAD = "Repo notes from the operator (standing instructions for this repo)
 # end 063
 
 
+# 033 Task 3
+PREFS_CAPABILITIES = ("build", "review")
+
+
+def _prefs_parts(core: Any, agent: Agent) -> list[str]:
+    from switchboard.improve import prefs_store
+
+    if agent.capability not in PREFS_CAPABILITIES:
+        return []
+    return prefs_store.prompt_parts(core.conn, fence)
+
+
+# end 033 Task 3
+
+
 def prompt_for(
     core: Core,
     agent: Agent,
     gh: str | None = None,
     push: bool = False,
     notes: str | None = None,  # 063: the repo's agent_notes
+    prefs: bool = False,  # 033 Task 3: improve.prefs_enabled
 ) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
@@ -448,6 +464,10 @@ def prompt_for(
         # 063 agent notes: the operator's, so outside the brief's fence
         *([f"{NOTES_HEAD}\n{notes.strip()}"] if notes and notes.strip() else []),
         # end 063
+        # 033 Task 3: the operator's preferences, for the agents that plan
+        # (build) and review; an agent's or a PR's words only inside a fence
+        *(_prefs_parts(core, agent) if prefs else []),
+        # end 033 Task 3
         fence(BRIEF_LABEL, child.body or ""),
         *_docs_parts(core, agent),  # 015: the review documents, fenced
     ]

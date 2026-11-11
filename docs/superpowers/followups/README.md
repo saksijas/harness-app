@@ -335,7 +335,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [029](#029--a-pass-that-admits-a-failure-is-not-a-pass) | A pass that admits a failure is not a pass | shipped (#176 stack) | S | none |
 | [031](#031--the-supervisor-composes-workflows-design-b) | The supervisor composes workflows (design B) | shipped (replaced Deliver, 031 Task 14) | L | shared blocks build |
 | [032](#032--research-scout-weekly-study-of-similar-projects-rated-proposals-friday-upgrade-digest) | Research Scout: weekly project studies, rated proposals, Friday upgrade digest | shipped (#210) | L | 031, Pair |
-| [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | idea | L | 032, CC7, 003 |
+| [033](#033--learn-the-operators-preferences-then-earn-autonomy) | Learn the operator's preferences, then earn autonomy | built, PR pending | L | 032, CC7, 003 |
 | [034](#034--prove-it-live-a-week-of-real-pair-use-the-eval-baseline-attention-metrics) | Prove it live: real Pair use, eval baseline, attention metrics | code shipped (#165); live checks pending the operator | M | Pair build |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite: parallel, tiers, no known flakes | shipped (#203) | S–M | none |
 | [036](#036--pay-down-the-laptop-accepted-risks-a-per-task-scoped-github-token-pair-on-servers) | Per-task scoped GitHub token, Pair on servers | idea | L | Pair |
@@ -617,7 +617,7 @@ Brainstorm after Pair lands.
 
 ### 033 — Learn the operator's preferences, then earn autonomy
 
-**Status:** idea (operator, 2026-10-19). **Effort:** L. **Order:** after 032. **Builds on:** CC7 (capped operator memory), 003 (self-improvement), 032 (Research Scout), and the Phase 3 evals.
+**Status:** built, PR pending (operator, 2026-10-19; spec `docs/superpowers/specs/2026-11-11-033-preferences-autonomy-design.md`, plan `docs/superpowers/plans/2026-11-11-033-preferences-autonomy.md`). Named follow-ups: **033a** follow-up fixes after a merge commit or fast-forward (only squash merges are read), **033b** folding the Inbox by a model (eval-judged), **033c** the e2e scenario. **Effort:** L. **Order:** after 032. **Builds on:** CC7 (capped operator memory), 003 (self-improvement), 032 (Research Scout), and the Phase 3 evals.
 
 **Problem.** Proposals are reviewed by hand for now. Over time Switchboard should learn from what the operator actually did, so that it proposes, ranks and finally acts the way the operator would.
 

@@ -4,7 +4,7 @@ delivery, and `prompt`/`instructions` findings need a second confirmation."""
 
 import json  # P5a final
 import logging
-from typing import Any
+from typing import Any, Literal  # 033 Task 3: Literal
 
 from switchboard.compose import admit  # 031 Task 13
 from switchboard.core.service import Core
@@ -166,7 +166,14 @@ def _release(core: Core, finding_id: str, to: str, task_id: str | None = None) -
 
 
 async def start_finding(
-    core: Core, engine: Any, finding_id: str, *, confirm_unmeasured: bool = False
+    core: Core,
+    engine: Any,
+    finding_id: str,
+    *,
+    confirm_unmeasured: bool = False,
+    # 033 Task 3: "core" is rung 4's auto-start (improve/prefs.auto_start),
+    # the same claim, task and plan gate, with `started_by='core'`
+    by: Literal["operator", "core"] = "operator",
 ) -> str:
     """Start a composed task for a `new` finding (or a `started` one whose
     task died). Returns the task id. The finding is claimed (`starting`)
@@ -195,10 +202,10 @@ async def start_finding(
         wf = _delivery(core, row)
         if wf is not None and wf.status == "draft" and wf.kind == "composed":
             task_id = row["task_id"]
-            admit.start_draft(engine, task_id, by="operator", via="improve")
+            admit.start_draft(engine, task_id, by=by, via="improve")  # 033
         else:
             got = await admit.admit_intake(
-                engine, _brief(core, engine, row), started_by="operator",
+                engine, _brief(core, engine, row), started_by=by,  # 033 Task 3
                 origin="improve", via="improve",
             )  # fmt: skip
             task_id = got.task.id
@@ -319,6 +326,11 @@ def upgrade_digest(core: Core, now: Any = None) -> str | None:
     rows = store.proposals(core.conn, state="new")
     if not rows:
         return None
+    # 033 Task 3: ranked for the operator (the stars adjusted per kind)
+    from switchboard.improve import rerank, signals
+
+    rows = rerank.ranked(rows, rerank.kind_rates(signals.collect(core.conn, now)))
+    # end 033 Task 3
     lines = [f"Upgrade day: {len(rows)} proposals from the Research Scout."]
     for i, r in enumerate(rows[:UPGRADE_TOP], 1):
         ev = json.loads(r["evidence_json"] or "{}")

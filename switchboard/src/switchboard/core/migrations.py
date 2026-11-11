@@ -1266,6 +1266,48 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 071
+    # 033 Task 1: `prefs` (sb/improve/prefs.py, rung 3) joins
+    # improve_findings.source, rebuilt as migration 26 did; the operator's
+    # preferences memory (sb/improve/prefs_store.py), one row per line with
+    # its provenance and source events; `key` marks Core's own lines.
+    (
+        47,
+        (
+            "CREATE TABLE improve_findings_new(id TEXT PRIMARY KEY,"
+            " source TEXT NOT NULL"
+            " CHECK(source IN ('scout','miner','ux','bucket','paste','agent',"
+            "'asks','prefs')),"
+            " kind TEXT NOT NULL CHECK(kind IN ('script','doc','ui','copy',"
+            "'rule','prompt','instructions','idea')),"
+            " fingerprint TEXT NOT NULL UNIQUE, title TEXT NOT NULL,"
+            " summary TEXT NOT NULL, detail_md TEXT NOT NULL,"
+            " evidence_json TEXT NOT NULL DEFAULT '{}', est_usd_saved REAL,"
+            " est_minutes_saved REAL,"
+            " state TEXT NOT NULL CHECK(state IN ('new','starting','started',"
+            "'dismissed','done')),"
+            " task_id TEXT REFERENCES tasks(id),"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "INSERT INTO improve_findings_new (id, source, kind, fingerprint,"
+            " title, summary, detail_md, evidence_json, est_usd_saved,"
+            " est_minutes_saved, state, task_id, created_at, updated_at)"
+            " SELECT id, source, kind, fingerprint, title, summary, detail_md,"
+            " evidence_json, est_usd_saved, est_minutes_saved, state, task_id,"
+            " created_at, updated_at FROM improve_findings",
+            "DROP TABLE improve_findings",
+            "ALTER TABLE improve_findings_new RENAME TO improve_findings",
+            "CREATE INDEX improve_findings_state"
+            " ON improve_findings(state, created_at)",
+            "CREATE TABLE operator_prefs(id TEXT PRIMARY KEY,"
+            " section TEXT NOT NULL"
+            " CHECK(section IN ('rules','facts','patterns','inbox')),"
+            " text TEXT NOT NULL,"
+            " provenance TEXT NOT NULL"
+            " CHECK(provenance IN ('operator','core','untrusted')),"
+            " sources_json TEXT NOT NULL DEFAULT '[]', key TEXT UNIQUE,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        ),
+    ),
+    # end 033 Task 1
 ]
 
 
