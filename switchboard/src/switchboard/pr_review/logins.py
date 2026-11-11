@@ -105,19 +105,28 @@ def limit_of(error: UsageLimited, now: datetime) -> cooldowns.Limit:
 @dataclass
 class CoreFleet:
     """The fleet on ``core`` directly: for code already on Core's thread
-    (the event loop, a CLI, tests)."""
+    (the event loop, a CLI, tests). It is bound to the thread that built
+    it; a call from any other thread raises instead of touching Core."""
 
     core: Core
+    _thread: int = field(default_factory=threading.get_ident, init=False)
+
+    def _check(self) -> None:
+        if threading.get_ident() != self._thread:
+            raise RuntimeError("CoreFleet used off its thread; wrap it in LoopFleet")
 
     def hold(self, alias: str) -> Hold | None:
+        self._check()
         return capacity.review_hold(self.core, alias)
 
     def record_limit(self, alias: str, error: UsageLimited) -> datetime:
+        self._check()
         return cooldowns.apply_limit(
             self.core, alias, limit_of(error, self.core.clock())
         )
 
     def record_login_problem(self, alias: str, detail: str) -> None:
+        self._check()
         st.record_health(self.core, alias, "auth", detail)
 
 
@@ -266,11 +275,30 @@ class FailoverSession:
             skipped.append((c.provider, c.account, c.model, why))
             detail.append(f"{c.account} {why}")
 
+        def fleet_failed(
+            c: Candidate, error: Exception, usage: Usage | None, took: float
+        ) -> None:
+            self._record(
+                CallRecord(
+                    c.provider,
+                    c.account,
+                    c.model,
+                    "failed",
+                    usage,
+                    took,
+                    f"account state unavailable: {type(error).__name__}: {error}"[:300],
+                )
+            )
+
         for c in self.candidates:
             if c.session is None:
                 pass_over(c, "skipped", c.skip or "cannot run", None, 0.0)
                 continue
-            hold = self.fleet.hold(c.account)
+            try:
+                hold = self.fleet.hold(c.account)
+            except Exception as error:  # a LoopFleet timeout, a thread misuse
+                fleet_failed(c, error, None, 0.0)
+                raise
             if hold is not None:
                 if hold.until is not None:
                     resets.append(hold.until)
@@ -281,7 +309,11 @@ class FailoverSession:
                 output = c.session(replace(request, model=c.model, effort=c.effort))
             except UsageLimited as error:
                 took = time.monotonic() - started
-                until = self.fleet.record_limit(c.account, error)
+                try:
+                    until = self.fleet.record_limit(c.account, error)
+                except Exception as fleet_error:
+                    fleet_failed(c, fleet_error, error.usage, took)
+                    raise
                 resets.append(until)
                 last_usage = error.usage or last_usage
                 why = f"hit its usage limit (held until {until.isoformat()})"
@@ -290,8 +322,15 @@ class FailoverSession:
             except CredentialProblem as error:
                 took = time.monotonic() - started
                 text = str(error)[:200]
+                # Claude's credential here is the review token, never the
+                # account's own login (and a missing token is skipped before
+                # this), so only Codex marks the fleet's health.
                 if c.provider == "codex":
-                    self.fleet.record_login_problem(c.account, text)
+                    try:
+                        self.fleet.record_login_problem(c.account, text)
+                    except Exception as fleet_error:
+                        fleet_failed(c, fleet_error, error.usage, took)
+                        raise
                 last_usage = error.usage or last_usage
                 pass_over(c, "credential_problem", text, error.usage, took)
                 continue
@@ -450,7 +489,9 @@ def session_factory(
             for alias, account in provider_accounts(cfg, config, provider)
         ]
         if fallback == "none":
-            candidates = candidates[:1]
+            # No failover: the role's first login that can run a review at
+            # all (a token-less or unknown alias is not that login).
+            candidates = [c for c in candidates if c.session is not None][:1]
         return FailoverSession(role, candidates, fleet)
 
     return build

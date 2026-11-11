@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -188,6 +189,22 @@ def test_fallback_none_uses_only_own_provider(core, config):
         token_for=lambda a: "tok",
     )
     assert _order(same("reviewer")) == ["claude-a", "claude-b", "claude-c"]
+
+
+def test_fallback_none_picks_first_usable_login(core, config, tmp_path):
+    build = session_factory(
+        BUILTIN_PROFILES["claude"],
+        _cfg(fallback="none"),
+        config,
+        core,
+        token_for=lambda a: None if a == "claude-a" else "tok",
+    )
+    session = build("reviewer")
+    assert _order(session) == ["claude-b"]
+    fake = Fake("claude", "claude-b")
+    only = session.candidates[0]
+    session.candidates = [replace(only, session=fake)]
+    assert session(_request(tmp_path)).account == "claude-b"
 
 
 def test_claude_without_review_token_skipped(core, config, tmp_path):
@@ -391,7 +408,11 @@ def test_loop_fleet_runs_core_writes_on_the_loop(core, tmp_path):
     loop_thread = threading.Thread(target=loop.run_forever, daemon=True)
     loop_thread.start()
     seen: list[threading.Thread] = []
-    inner = CoreFleet(core)
+
+    async def on_loop() -> CoreFleet:
+        return CoreFleet(core)  # bound to the loop's thread, like the daemon's
+
+    inner = asyncio.run_coroutine_threadsafe(on_loop(), loop).result(5)
     real = inner.record_limit
 
     def spy(alias: str, error: UsageLimited) -> datetime:
@@ -422,3 +443,36 @@ def test_loop_fleet_runs_core_writes_on_the_loop(core, tmp_path):
 
 def test_module_has_no_private_limit_book():
     assert not hasattr(logins, "LimitBook")
+
+
+def test_core_fleet_refuses_another_thread(core):
+    fleet = CoreFleet(core)
+    caught: list[BaseException] = []
+
+    def worker() -> None:
+        try:
+            fleet.hold("claude-a")
+        except BaseException as error:
+            caught.append(error)
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join(5)
+    assert len(caught) == 1 and isinstance(caught[0], RuntimeError)
+    assert "wrap it in LoopFleet" in str(caught[0])
+    assert fleet.hold("claude-a") is None  # its own thread still works
+
+
+def test_fleet_timeout_records_failed_call(core, tmp_path):
+    class Stuck(CoreFleet):
+        def record_limit(self, alias: str, error: UsageLimited) -> datetime:
+            raise TimeoutError
+
+    codex = Fake("codex", "codex-a", UsageLimited("limit"))
+    session = FailoverSession(
+        "verifier", [_cand(codex), _cand(Fake("claude", "claude-a"))], Stuck(core)
+    )
+    with pytest.raises(TimeoutError):
+        session(_request(tmp_path))
+    assert [(c.account, c.outcome) for c in session.calls] == [("codex-a", "failed")]
+    assert "account state unavailable" in session.calls[0].detail
