@@ -335,7 +335,8 @@ class SelfUpdate:
         ):
             why += (
                 "; the web UI sources changed: rebuild it with "
-                f"`cd {self.package_dir}/web-ui && pnpm run build`"
+                f"`cd {self.package_dir}/web-ui && pnpm install --frozen-lockfile"
+                " && pnpm run build`"  # 087 final fix: new deps (mermaid)
             )
         return why
 

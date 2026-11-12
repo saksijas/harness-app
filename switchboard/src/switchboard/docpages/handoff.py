@@ -132,7 +132,9 @@ SKIP_CAP = "the version's cap"  # R33: T7's reason for a cap skip
 def requeueable(row: DocPage) -> bool:
     """A page `make` puts back: `failed`, or `skipped` by the version's cap.
     Never a "newer version" skip (R35), "no outside questions", or a
-    `withheld` page (only a new doc version clears it, R30)."""
+    `withheld` page (only a new doc version clears it, R30). A cap skip comes
+    back only once `doc_pages.per_version_usd` is raised past the version's
+    spend: `make` answers 429 until then (usd never goes down)."""
     if row.state == "failed":
         return True
     return row.state == "skipped" and "cap" in (row.reason or "").casefold()

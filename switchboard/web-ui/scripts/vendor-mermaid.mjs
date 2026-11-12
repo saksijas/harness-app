@@ -15,7 +15,18 @@ export const VERSION = "11.4.1";
 const arg = process.argv[2];
 const dist = arg ? new URL(`file://${arg.replace(/\/?$/, "/")}`) : new URL("../dist/", import.meta.url);
 const pkg = new URL("../node_modules/mermaid/", import.meta.url);
-const installed = JSON.parse(readFileSync(new URL("package.json", pkg), "utf8")).version;
+// 087 final fix: a checkout that has not run `pnpm install` since mermaid was
+// added says so, instead of an ENOENT stack trace
+let installed;
+try {
+  installed = JSON.parse(readFileSync(new URL("package.json", pkg), "utf8")).version;
+} catch (err) {
+  if (err?.code !== "ENOENT") throw err;
+  console.error(
+    "vendor-mermaid: the mermaid package is not installed (node_modules/mermaid is missing); run pnpm install",
+  );
+  process.exit(1);
+}
 if (installed !== VERSION) {
   console.error(`vendor-mermaid: node_modules has mermaid ${installed}, not the pinned ${VERSION}`);
   process.exit(1);

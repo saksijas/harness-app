@@ -31,6 +31,7 @@ import {
   REFUSED_FINDINGS,
   docList,
   jamDocList,
+  capSpentList,
   makeableList,
 } from "../test/docPagesFixtures";
 import { docHref } from "../api/docPages";
@@ -152,6 +153,19 @@ describe("the docs page", () => {
     openDoc(DP_DOC, docList());
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByRole("button", { name: "Make pages" })).toBeNull();
+  });
+
+  it("a spent version cap says so and to raise the setting, with no Make pages", async () => {
+    openDoc(DP_DOC_V1, capSpentList());
+    expect(await screen.findByText("This version's cap is spent")).toBeInTheDocument();
+    expect(screen.getByText("doc_pages.per_version_usd")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make pages" })).toBeNull();
+  });
+
+  it("no cap notice while the cap has room", async () => {
+    openDoc(DP_DOC_V1, makeableList());
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText("This version's cap is spent")).toBeNull();
   });
 
   it("no Make pages for a repo that is off, even with a cap skip", async () => {

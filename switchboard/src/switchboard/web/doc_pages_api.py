@@ -40,7 +40,11 @@ from switchboard.config import Config, repo_doc_pages
 from switchboard.core import plan_keep
 from switchboard.core.service import Core
 from switchboard.docpages import handoff, leak_scan, render, store
-from switchboard.docpages.job import PAUSED_KEY, version_label  # 087 T9
+from switchboard.docpages.job import (  # 087 T9
+    PAUSED_KEY,
+    day_spend,
+    version_label,
+)
 from switchboard.docpages.store import DocPage
 from switchboard.web.auth import check_same_origin
 from switchboard.web.mockups_api import CSP as MOCKUP_CSP
@@ -98,6 +102,9 @@ class DocOut(BaseModel):
     makeable: bool = False
     label: str = ""  # "plan v2", "spec v3": the notice's words
     # end 087 T9
+    # 087 final fix: the version's spend reached `doc_pages.per_version_usd`;
+    # `make` cannot put a page back until the operator raises it
+    cap_spent: bool = False
 
 
 class DocPagesOut(BaseModel):
@@ -173,8 +180,10 @@ def _banner(row: DocPage) -> str | None:
     return leak_scan.banner(found) if found else None
 
 
-def _makeable(g: list[DocPage], latest: bool) -> bool:
-    if not latest or any(p.state in ("ready", "running") for p in g):
+def _makeable(g: list[DocPage], latest: bool, cap_spent: bool) -> bool:
+    # 087 final fix: a spent version cap answers make with 429, so the
+    # button would only fail (usd never goes down)
+    if not latest or cap_spent or any(p.state in ("ready", "running") for p in g):
         return False
     return any(handoff.requeueable(p) for p in g)
 
@@ -182,7 +191,9 @@ def _makeable(g: list[DocPage], latest: bool) -> bool:
 # end 087 T9
 
 
-def docs_out(conn: sqlite3.Connection, rows: list[DocPage]) -> DocPagesOut:
+def docs_out(
+    conn: sqlite3.Connection, rows: list[DocPage], per_version_usd: float
+) -> DocPagesOut:
     groups: dict[str, list[DocPage]] = {}
     for r in rows:
         groups.setdefault(r.doc_id, []).append(r)
@@ -194,6 +205,8 @@ def docs_out(conn: sqlite3.Connection, rows: list[DocPage]) -> DocPagesOut:
     docs = []
     for n, g in enumerate(ordered):
         first = g[0]
+        usd = store.version_usd(conn, first)
+        cap_spent = usd >= per_version_usd  # 087 final fix
         docs.append(
             DocOut(
                 doc_id=first.doc_id,
@@ -205,12 +218,13 @@ def docs_out(conn: sqlite3.Connection, rows: list[DocPage]) -> DocPagesOut:
                 title=first.title,
                 created_at=min(p.created_at for p in g),
                 latest=n == 0,
-                usd=round(store.version_usd(conn, first), 6),
+                usd=round(usd, 6),
                 pages=[
                     page_out(p)
                     for p in sorted(g, key=lambda p: store.PAGES.index(p.page))
                 ],
-                makeable=_makeable(g, n == 0),  # 087 T9
+                makeable=_makeable(g, n == 0, cap_spent),  # 087 T9
+                cap_spent=cap_spent,  # 087 final fix
             )
         )
     return DocPagesOut(docs=docs)
@@ -283,7 +297,7 @@ def doc_pages_router(
                 )
             )
             # end 087 T9
-        out = docs_out(conn, rows)
+        out = docs_out(conn, rows, config().settings.doc_pages.per_version_usd)
         # 087 T9
         for d in out.docs:
             first = next(r for r in rows if r.doc_id == d.doc_id)
@@ -380,7 +394,8 @@ def doc_pages_router(
             if newest.version != body.version:
                 raise HTTPException(409, "a newer version of this doc has pages")
         now = core.clock()
-        if store.day_usd(conn, now) >= cfg.settings.doc_pages.daily_usd:
+        # M1: the job's day spend, unmetered estimates included
+        if day_spend(core, now) >= cfg.settings.doc_pages.daily_usd:
             raise HTTPException(
                 429,
                 "today's doc pages cap is spent; pages wait until midnight UTC",

@@ -12,8 +12,9 @@ The ways this fails, written before the code:
 2. a waiting page (no account, the day's cap) reads as stuck, or its reason
    is dropped;
 3. "Make pages" is offered where `make` refuses it (a page ready or running,
-   an older version, nothing to put back), or not offered for a cap skip or
-   a failed page;
+   an older version, nothing to put back, the version's cap spent: its usd
+   never goes down), or not offered for a cap skip once the cap is raised,
+   or for a failed page;
 4. a soft-flagged brief has no banner, or the banner carries matched text;
    a withheld brief shows more than the kind and the place;
 5. the task page or a jam shows a "Make pages" button for a repo that is not
@@ -119,8 +120,9 @@ def _scenario(w: ComposeWorld) -> None:
     assert pages["review"]["reason"] == "waiting: today's cap"
     w.record("states", body=shape(one))
 
-    # 3. a version with nothing ready: a cap skip and a failure are put back
-    # by make; a withheld brief shows its kind and place only
+    # 3. a version with nothing ready: a cap skip and a failure; the cap
+    # skip means the version spent its cap (its usd reached
+    # per_version_usd), so make answers 429 and the list does not offer it
     v2 = v1 + "-2"
     write_doc(
         w, task.id, v2,
@@ -128,20 +130,34 @@ def _scenario(w: ComposeWorld) -> None:
          "questions": "withheld"},
         findings={"questions": HARD},
         reasons={"spec": handoff.SKIP_CAP, "review": handoff.SKIP_CAP},
+        usd={"briefing": 0.9, "questions": 0.6},
     )  # fmt: skip
     two = listed(w, f"doc_id=plan:{task.id}:{v2}")
     latest, older = two["docs"]
-    assert latest["version"] == v2 and latest["latest"] and latest["makeable"]
+    assert latest["usd"] == 1.5  # the default per_version_usd
+    assert latest["version"] == v2 and latest["latest"]
+    assert latest["cap_spent"] and not latest["makeable"]
     assert older["version"] == v1 and not older["latest"] and not older["makeable"]
+    assert not older["cap_spent"]
     brief = {p["page"]: p for p in latest["pages"]}["questions"]
     assert brief["findings"] == [{"kind": "secret", "location": "Q2 example"}]
     assert brief["banner"] is None and brief["url"] is None
-    made = w.api(
-        "POST", "/api/doc-pages/make",
-        json={"source_kind": "plan", "source_id": task.id, "version": v2},
+    body = {"source_kind": "plan", "source_id": task.id, "version": v2}
+    refused = w.api("POST", "/api/doc-pages/make", json=body)
+    assert refused.status_code == 429, refused.text  # not makeable: make refuses
+    w.record(
+        "cap spent", body=shape(two), cap_spent=latest["cap_spent"],
+        make=refused.status_code,
     )  # fmt: skip
+
+    # the operator raises the cap: the cap skips and the failure go back
+    w.edit_settings(doc_pages={"enabled": True, "per_version_usd": 3.0})
+    w.restart()
+    raised = listed(w, f"doc_id=plan:{task.id}:{v2}")
+    assert raised["docs"][0]["makeable"] and not raised["docs"][0]["cap_spent"]
+    made = w.api("POST", "/api/doc-pages/make", json=body)
     assert made.status_code == 202, made.text  # makeable is what make takes
-    w.record("makeable", body=shape(two), make=made.status_code)
+    w.record("makeable", body=shape(raised), make=made.status_code)
 
     # 4. the job paused: the list says why
     w.call(w.core.set_kv, job.PAUSED_KEY, job.PAUSED_ARCHIVED)

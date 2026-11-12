@@ -1616,6 +1616,20 @@ doc_pages:
   deny_terms: [Zephyrline]        # never in a brief
 ```
 
+Before you switch `enabled` on:
+
+1. Rebuild the dashboard with its new dependency, the vendored Mermaid build the daemon draws
+   figures with: `cd switchboard/web-ui && pnpm install --frozen-lockfile && pnpm run build`.
+2. Have Google Chrome or Chromium on the host (`mockups.browser` names another one). Without a
+   browser, or without the Mermaid build, each figure is shown as its source.
+3. Run the live check once from `switchboard/`:
+   `uv run pytest -m live tests/live/test_087_doc_pages_live.py`, with
+   `SWITCHBOARD_LIVE_CLAUDE_CONFIG_DIR` set to a logged-in Claude config dir (one real call per
+   page kind, about four Sonnet calls; skipped without it).
+
+A version that has spent `per_version_usd` keeps its skipped pages until you raise it: the docs
+page says so, and Make pages then puts them back.
+
 The pages are on the dashboard at `/app/docs/<doc id>` (linked from the task page, the jam's
 outputs and the one Telegram notice). `switchboard doc-pages export PAGE_ID --out ~/Desktop`
 re-checks a ready page and writes it; then ask Claude Code to publish the file as a claude.ai

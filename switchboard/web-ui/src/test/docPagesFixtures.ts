@@ -51,6 +51,7 @@ export function docVersion(over: Partial<DocVersion> & Pick<DocVersion, "doc_id"
     latest: true,
     usd: 0.84,
     makeable: false,
+    cap_spent: false,
     label: "plan v2",
     ...over,
   };
@@ -105,7 +106,8 @@ export function docList(over: Partial<DocPagesList> = {}): DocPagesList {
   };
 }
 
-/** The same source where v1 is the newest version (Make pages is offered). */
+/** The same source where v1 is the newest version (Make pages is offered:
+ * its $1.50 is under a raised `per_version_usd`). */
 export function makeableList(): DocPagesList {
   return {
     docs: [docVersion({ doc_id: DP_DOC_V1, version: DP_V1, pages: v1Pages(), makeable: true, label: "plan v1", usd: 1.5 })],
@@ -130,6 +132,15 @@ export function jamDocList(): DocPagesList {
         ],
       }),
     ],
+    paused: null,
+    repo_enabled: true,
+  };
+}
+
+/** v1 the newest version with its cap spent: make would answer 429. */
+export function capSpentList(): DocPagesList {
+  return {
+    docs: [docVersion({ doc_id: DP_DOC_V1, version: DP_V1, pages: v1Pages(), cap_spent: true, label: "plan v1", usd: 1.5 })],
     paused: null,
     repo_enabled: true,
   };

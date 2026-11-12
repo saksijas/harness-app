@@ -4511,6 +4511,11 @@ export interface components {
         };
         /** DocOut */
         DocOut: {
+            /**
+             * Cap Spent
+             * @default false
+             */
+            cap_spent: boolean;
             /** Created At */
             created_at: string;
             /** Doc Id */

@@ -888,6 +888,9 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **The Mermaid render takes a screenshot it does not need (T4 review M4).** `mockup_render.flags` always adds `--screenshot`; a `screenshot=False` switch would cut the work per figure, keeping the mockups' callers byte-identical.
 - **A sibling of a withheld or failed page still resolves (T8).** `/api/doc-pages/<withheld id>/briefing.html` serves the same doc's ready briefing. That is the same doc and the same rules; a reviewer may want the source row to be ready too.
 - **The spec page repeats the audience line** on each question card inside an audience group (T5). Harmless; drop it when grouped.
+- **A flag-off GET on every screen (final review M2).** With `doc_pages.enabled` off, the task page and a jam's outputs still call `GET /api/doc-pages` and get a 404 each time. Put the flag in the dashboard's settings payload and skip the call when it is off.
+- **The brief's customer label is the model's (final review M5).** `audience_customer` on a questions brief is what the Diagrammer wrote; the leak scan checks it against the repo's `customers`, but the label shown is not Core's own choice. Have Core set it from the repo's `customers` (or the task's) and refuse a reply that names another.
+- **Two orchestrator tool-order tests fail without 087 (seen on 087/build before the final fix).** `test_orchestrator_gate_tool.py::test_a_user_wake_tool` and `test_orchestrator_crew_tools.py::test_user_wake_tools_and_no_lift` expect `record_gate_result` fourth from the end of `policy.TOOL_NAMES`; `waive_plan` and `queue_study` (#185, #210) came after it. Not 087's; pin the order by name, not by index.
 
 ---
 

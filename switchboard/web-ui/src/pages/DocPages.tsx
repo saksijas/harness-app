@@ -267,6 +267,11 @@ export function DocPages() {
         }
       />
       {paused && <PausedNotice paused={paused} />}
+      {doc.latest && doc.cap_spent && (
+        <Notice tone="warning" title="This version's cap is spent">
+          Its pages cost {usd}. Raise <code>doc_pages.per_version_usd</code> in the settings to make the rest.
+        </Notice>
+      )}
       {!doc.latest && (
         <Notice tone="info">
           This is an older version. <Link to={docHref(data.docs[0]!.doc_id)}>Open the latest</Link>

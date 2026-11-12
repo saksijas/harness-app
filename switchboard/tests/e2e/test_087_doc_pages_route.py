@@ -48,7 +48,7 @@ from fastapi.testclient import TestClient
 from switchboard.cli import main as cli_main
 from switchboard.config import Settings
 from switchboard.core import plan_keep
-from switchboard.docpages import handoff, render, store
+from switchboard.docpages import handoff, job, render, store
 from switchboard.web.dashboard import dashboard_router
 from switchboard.web.doc_pages_api import CSP
 from tests.e2e.compose_harness import ComposeWorld
@@ -95,9 +95,11 @@ def write_doc(
     source_kind: str = "plan",
     findings: dict[str, list[dict[str, Any]]] | None = None,
     reasons: dict[str, str] | None = None,
+    usd: dict[str, float] | None = None,
 ) -> dict[str, str]:
     """One doc version's rows: each page in `states`; a `ready` page gets
-    its rendered file (a brief also its Markdown and kv record)."""
+    its rendered file (a brief also its Markdown and kv record); `usd` is
+    what a page has cost."""
     findings = findings or {}
     ready = tuple(p for p in store.PAGES if states.get(p) == "ready")
 
@@ -139,6 +141,7 @@ def write_doc(
                     findings=findings.get(page),
                     reason=(reasons or {}).get(page)
                     or (FAILED if state == "failed" else None),
+                    usd_add=(usd or {}).get(page, 0.0),
                 )  # fmt: skip
                 if md_sha:
                     handoff.set_brief_tx(
@@ -488,10 +491,16 @@ def _scenario(w: ComposeWorld, tmp_path: Path) -> None:
     ))  # fmt: skip
     made["past the cap"] = make("plan", task.id, v2).status_code
     w.call(lambda: w.core.conn.execute("DELETE FROM agent_sessions WHERE id = 's_cap'"))
+    # the job's day spend: an unmetered estimate (a failed or stopped call
+    # recorded no cost) counts toward the day's cap too
+    w.call(lambda: w.core.set_kv(job._unmetered_key(w.core.clock()), "3.0"))
+    made["past the cap, unmetered"] = make("plan", task.id, v2).status_code
+    w.call(lambda: w.core.set_kv(job._unmetered_key(w.core.clock()), None))
     assert made == {
         "ready": 409, "running": 409, "no such version": 404, "no such task": 404,
         "jam draft": 202, "jam repo off": 409, "jam no version": 404,
         "past the cap": 429, "older version": 409, "version cap": 429,
+        "past the cap, unmetered": 429,
     }, made  # fmt: skip
     w.record(
         "make", statuses=made, requeued=len(requeued.json()["queued"]),

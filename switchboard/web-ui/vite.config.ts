@@ -10,6 +10,11 @@ import { defineConfig } from "vitest/config";
 // Tailscale login header that `tailscale serve` adds in production.
 const daemon = process.env.SWITCHBOARD_URL ?? "http://127.0.0.1:8700";
 const devHeaders = { "Tailscale-User-Login": process.env.VITE_DEV_LOGIN ?? "" };
+// 087 final fix: `vite preview` (every Playwright config) would reuse
+// server.proxy and reach the live daemon on :8700. Preview proxies only to an
+// explicit SWITCHBOARD_URL; without one it points at the discard port, so a
+// spec that forgot a route fails instead of reading the live daemon.
+const previewDaemon = process.env.SWITCHBOARD_URL ?? "http://127.0.0.1:9";
 const { version } = JSON.parse(
   readFileSync(new URL("package.json", import.meta.url), "utf8"),
 ) as { version: string };
@@ -99,6 +104,11 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": { target: daemon, headers: devHeaders },
+    },
+  },
+  preview: {
+    proxy: {
+      "/api": { target: previewDaemon, headers: devHeaders }, // 087 final fix
     },
   },
   test: {

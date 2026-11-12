@@ -222,6 +222,7 @@
       "no such version": 404,
       "older version": 409,
       "past the cap": 429,
+      "past the cap, unmetered": 429,
       "ready": 409,
       "running": 409,
       "version cap": 429

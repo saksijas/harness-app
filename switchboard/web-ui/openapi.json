@@ -3264,6 +3264,11 @@
       },
       "DocOut": {
         "properties": {
+          "cap_spent": {
+            "default": false,
+            "title": "Cap Spent",
+            "type": "boolean"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
