@@ -1182,6 +1182,18 @@ def api_router(
 
     router.include_router(mockups_router(core, lambda: settings.mockups_dir))
     # end mockups Task 4
+    # 087 T8: doc pages (always mounted so the schema has them; every route
+    # is a 404 while `doc_pages.enabled` is false, checked per request)
+    from switchboard.web.doc_pages_api import doc_pages_router
+
+    router.include_router(
+        doc_pages_router(
+            core,
+            lambda: manager.config,
+            lambda: manager.config.settings.doc_pages_dir,
+        )
+    )
+    # end 087 T8
     # P5a Task 2: the bucket list.
     from switchboard.web.improve_api import improve_router
 
