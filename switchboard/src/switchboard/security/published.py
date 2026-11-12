@@ -138,11 +138,65 @@ def _telegram(canary: str) -> bool:
     return True
 
 
+# 087 T6 (spec R31): the questions brief's outside scan. The canary goes
+# into every string field of the contract's own example brief (the one the
+# model is shown), alone and inside a sentence, and the scan must report a
+# hard `secret` at that very field, with no finding carrying the canary.
+# This is the JSON leg; 087 T7 adds the rendered legs (Markdown and HTML).
+def _string_paths(node: object, path: tuple = ()) -> list[tuple]:
+    if isinstance(node, str):
+        return [path]
+    if isinstance(node, dict):
+        return [p for k, v in node.items() for p in _string_paths(v, (*path, k))]
+    if isinstance(node, list):
+        return [p for i, v in enumerate(node) for p in _string_paths(v, (*path, i))]
+    return []
+
+
+def _with(node: object, path: tuple, value: str) -> object:
+    if not path:
+        return value
+    head, rest = path[0], path[1:]
+    if isinstance(node, dict):
+        return {k: _with(v, rest, value) if k == head else v for k, v in node.items()}
+    assert isinstance(node, list)
+    return [_with(v, rest, value) if i == head else v for i, v in enumerate(node)]
+
+
+def _doc_pages_export(canary: str) -> bool:
+    import json
+
+    from switchboard.docpages import leak_scan, prompt
+
+    brief = json.loads(prompt.contract_examples()["questions"])
+    paths = _string_paths(brief)
+    if not paths:
+        return False
+    for path in paths:
+        for value in (canary, f"Read this out: {canary} on the call."):
+            page = _with(brief, path, value)
+            findings = leak_scan.scan_brief(
+                page, None, repo=None, hosts=set(), audience_customer=None
+            )
+            where = leak_scan.location_of(page, path)
+            if not any(
+                f.kind == "secret" and f.hard and f.location == where for f in findings
+            ):
+                return False
+            if not leak_scan.withheld(findings) or canary in repr(findings):
+                return False
+    return True
+
+
+# end 087 T6
+
+
 PROBES: dict[str, Callable[[str], bool]] = {
     "pr_body": _pr_body,
     "linear_writeback": _linear,
     "stack_export": _stack_export,
     "telegram": _telegram,
+    "doc_pages_export": _doc_pages_export,  # 087 T6
 }
 
 
