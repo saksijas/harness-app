@@ -113,3 +113,14 @@ class Page:
 class Budget:
     remaining: int | None
     reset_at: str | None  # ISO-8601 UTC
+
+
+# 082 (spec 2026-11-12-082 D3): one open issue the ticket judge may weigh
+@dataclass(frozen=True)
+class TicketCandidate:
+    summary: IssueSummary
+    description: str
+    created_at: str
+
+
+# end 082

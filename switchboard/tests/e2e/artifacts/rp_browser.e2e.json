@@ -107,9 +107,16 @@
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "HomeGH",
+        "InboxGH",
+        "ActivityGF",
+        "RunsGA",
         "TasksGT",
+        "Sessions",
+        "WorktreesGW",
+        "IssuesGI",
         "ChatGC",
+        "JamGJ",
+        "SettingsGS",
         "GeneralSettings",
         "RepositoriesSettings",
         "AgentsSettings",
@@ -252,13 +259,13 @@
     {
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " General Who you are, look and alerts\u203a",
-        " Repositories Checks and what agents may do\u203a",
-        " Agents Personas\u203a",
-        " Accounts Capacity and health\u203a",
-        " Integrations GitHub, Linear, Telegram and MCP\u203a",
-        " Improve Ideas and your bucket list\u203a",
-        " Advanced Rarely needed\u203a"
+        " GeneralWho you are, look and alerts",
+        " RepositoriesChecks and what agents may do",
+        " AgentsPersonas",
+        " AccountsCapacity and health",
+        " IntegrationsGitHub, Linear, Telegram and MCP",
+        " ImproveIdeas and your bucket list",
+        " AdvancedRarely needed"
       ],
       "project": "phone",
       "step": "settings",
@@ -291,9 +298,16 @@
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "HomeGH",
+        "InboxGH",
+        "ActivityGF",
+        "RunsGA",
         "TasksGT",
+        "Sessions",
+        "WorktreesGW",
+        "IssuesGI",
         "ChatGC",
+        "JamGJ",
+        "SettingsGS",
         "GeneralSettings",
         "RepositoriesSettings",
         "AgentsSettings",
@@ -414,7 +428,7 @@
       "path": "/app/questions/q1",
       "project": "desktop",
       "step": "question deep link",
-      "tab": "Home"
+      "tab": "Inbox"
     },
     {
       "box": {
@@ -436,10 +450,9 @@
         "docs3+3 \u22120",
         "src1+1 \u22120"
       ],
-      "group": " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
+      "group": " Read 2 files",
       "groups": [
-        " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
-        " Edited 2 files \u00b7 visited 1 page"
+        " Read 2 files"
       ],
       "lastRowClearOfTabBar": null,
       "narration": [
@@ -459,7 +472,7 @@
     {
       "detailsTapFailures": [],
       "project": "desktop",
-      "rows": 28,
+      "rows": 27,
       "step": "raw",
       "switchSize": [
         18,
@@ -479,7 +492,6 @@
         "run.created",
         "run.account_chosen",
         "run.status",
-        "run.step_prompt",
         "run.session",
         "run.message",
         "run.tool",
@@ -509,10 +521,6 @@
         [
           "pill",
           "Starting up"
-        ],
-        [
-          "hidden",
-          ""
         ],
         [
           "hidden",
@@ -675,7 +683,7 @@
       "path": "/app/questions/q1",
       "project": "phone",
       "step": "question deep link",
-      "tab": "Home"
+      "tab": "Inbox"
     },
     {
       "box": {
@@ -697,10 +705,9 @@
         "docs3+3 \u22120",
         "src1+1 \u22120"
       ],
-      "group": " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
+      "group": " Read 2 files",
       "groups": [
-        " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
-        " Edited 2 files \u00b7 visited 1 page"
+        " Read 2 files"
       ],
       "lastRowClearOfTabBar": true,
       "narration": [
@@ -720,7 +727,7 @@
     {
       "detailsTapFailures": [],
       "project": "phone",
-      "rows": 28,
+      "rows": 27,
       "step": "raw",
       "switchSize": [
         18,
@@ -740,7 +747,6 @@
         "run.created",
         "run.account_chosen",
         "run.status",
-        "run.step_prompt",
         "run.session",
         "run.message",
         "run.tool",
@@ -770,10 +776,6 @@
         [
           "pill",
           "Starting up"
-        ],
-        [
-          "hidden",
-          ""
         ],
         [
           "hidden",

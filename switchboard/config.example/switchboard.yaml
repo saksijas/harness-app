@@ -62,6 +62,9 @@ web_base_url: https://box.your-tailnet.ts.net
 #   allowed_emails:
 #     - you@example.com
 #   session_days: 30
+# 086 T9: web push as a pointer ("N need you", opens the inbox), off unless
+# this block and SWITCHBOARD_VAPID_PRIVATE_KEY (its private key) are both set.
+# How to make the key pair: HOW-IT-WORKS.md, "Operator UX (086)".
 # push:
 #   vapid_public_key: <base64url P-256 public key>
 #   subject: mailto:you@example.com
@@ -71,6 +74,10 @@ web_base_url: https://box.your-tailnet.ts.net
 # holding only the token; never from this file itself.
 telegram_chat_id: 123456789
 # telegram_token_file: /home/you/.config/switchboard/telegram.token
+# 086 T9: Telegram button behaviour, both off by default.
+# telegram:
+#   merge_button: false        # Merge on a composed task's PR-ready notice (needs pr_watch.merge_lane)
+#   always_behind_more: false  # approval cards: Deny, Allow once, More… (Always only after More)
 orchestrator_model: claude-opus-5-5
 orchestrator_account: claude-a
 # Worker isolation (Linux host): agent CLIs run as worker_user through
@@ -336,6 +343,13 @@ sandbox:
 #   # that move with a reason (doctor's `linear mapping` names it).
 #   started_state: In Progress
 #   review_state: In Review
+#   # 082: before a pasted or chat task starts, reuse the open ticket of the
+#   # repo's team a tool-less judge says IS the task (confidence >= 0.7), or
+#   # create one. Candidates are open issues created in the last
+#   # ticket_judge_days. Off by default.
+#   ticket_judge: false
+#   ticket_judge_days: 60
+#   ticket_judge_model: claude-haiku-5-5
 
 # --- GitHub issues intake (Phase 2b) ------------------------------------------
 # Labelled GitHub issues become deliveries (the M4 pipeline above), like
@@ -499,6 +513,11 @@ sandbox:
 #   # the findings, a post-filter (confidence < 0.5 dropped, an unproven
 #   # Critical recorded as Important) and a forced third pass. Off until judged.
 #   pipeline: false
+#   # 080: with pipeline on, the post-filter also drops nits ("Nit: ...") and
+#   # duplicate findings, anchors a path-less finding whose text starts with
+#   # file:line, and a code change with no findings gets the third pass, which
+#   # asks for the 3 most likely defects. Off until judged.
+#   postfilter: false
 #   # 069: on a re-review, a non-blocking finding on code unchanged since the
 #   # first reviewed head (git diff -U0 -M F1 H; no changed caller, not a
 #   # repeat) is declined with a reason, listed on the task card with Reopen.
@@ -606,6 +625,28 @@ sandbox:
 #   builder: /Users/you/.local/bin/graphify      # default
 #   build_timeout_s: 120
 #   rebuild_debounce_s: 30   # a crew knob (054), 10..300
+#
+# --- Reviewer wiki (079) ----------------------------------------------------------
+# A composed build agent's first prompt gets the committed wiki pages its brief
+# names (switchboard wiki init|commit; <state>/pr-review/data/wiki), fenced as
+# data. The 077 reviewer's own flag is pr-review.yaml `wiki`. Off until judged.
+# wiki:
+#   builder: false
+#
+# --- Tool gateway (012) ----------------------------------------------------------
+# Agents call `sb-tool list | search | call` in Bash; Core runs the call on the
+# host with its own credentials, writes the result under .switchboard/tools/
+# and records it on the task's timeline. Claude runs only. Every tool starts
+# disabled: list the tools each role may call (persona roles plan, build,
+# review, review_stack, qa; composed agents build, review, read, research).
+# tool_gateway:
+#   enabled: false
+#   roles:
+#     build: [linear.issue, gh.pr.view]
+#     plan: [linear.issue, gh.pr.view, docs.search]
+#   rate_per_minute: 20          # per run
+#   max_output_bytes: 262144     # 1 KiB .. 1 MiB
+#   docs_paths: []               # absolute dirs docs.search reads
 #
 # --- Self-update (060) ------------------------------------------------------------
 # The daemon restarts itself (graceful shutdown, then exec of the same argv)

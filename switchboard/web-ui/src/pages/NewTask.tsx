@@ -7,9 +7,25 @@ import { keys, usePersonas, useRepoSetup, useRepos } from "../api/queries";
 import { linearOn, useDeliverLinear, useLinearStatus } from "../api/queries"; // M4L Task 12
 import { githubIssuesOn, useDeliverGitHubIssue, useGitHubIssuesStatus } from "../api/queries"; // P2b Task 10
 import type { CreatedTask } from "../api/types";
+import type { components } from "../api/schema"; // 082
 import { StackRequestForm } from "../components/StackRequestForm"; // M4b Task 16
+import { EMPTY_DRAFT, type NewTaskDraft } from "../lib/newTaskDraft"; // 083 F1/T1
 import { MODES, type Mode, READ_ONLY_MODES, modeRole, personasForMode } from "../lib/modes";
 import { ErrorNotice, plainError } from "../components/Notice";
+import { Button } from "../components/ui"; // 082 fix round 1
+
+// 082: the ticket judge's preview (spec 2026-11-12-082 D7)
+type TicketPreview = components["schemas"]["TicketPreviewOut"];
+
+/** One line: which Linear ticket the task will get. */
+export function ticketLine(p: TicketPreview): string {
+  if (p.state === "off") return "The ticket judge is off.";
+  if (p.choice === "new") return `Creates a new Linear ticket: ${p.reason}`;
+  if (p.choice === "none") return `No Linear ticket: ${p.reason}`;
+  const sure = p.confidence == null ? "" : ` (${p.confidence})`;
+  return `Reuses ${p.choice}${sure}: ${p.reason}`;
+}
+// end 082
 
 /** Exactly one of these is sent: start and queue are never both true. */
 type Then = "start" | "queue" | "draft";
@@ -39,14 +55,9 @@ function skillHint(
 
 // repolish Task 6: the form's fields can live in the sheet's provider, so a
 // closed sheet keeps the half-written task.
-export interface NewTaskDraft {
-  title: string;
-  repo: string;
-  body: string;
-  mode: Mode | null; // null: the ?mode= link, else Deliver (P2e Task 5)
-  personaId: string;
-  draftId?: string; // repolish Task 24: an orchestrator draft this task replaces
-}
+// 083 F1/T1: NewTaskDraft and EMPTY_DRAFT live in lib/newTaskDraft.ts (the sheet in the shell must not load this page)
+export type { NewTaskDraft };
+export { EMPTY_DRAFT };
 // P2e Task 5: what each mode is called in the form (UI review §3.2).
 export const MODE_CHOICES: { value: Mode; label: string }[] = [
   { value: "deliver", label: "Plan, build and open a PR" },
@@ -57,7 +68,6 @@ export const MODE_CHOICES: { value: Mode; label: string }[] = [
 ];
 // end P2e Task 5
 
-export const EMPTY_DRAFT: NewTaskDraft = { title: "", repo: "", body: "", mode: null, personaId: "" };
 // end repolish Task 6
 
 export function NewTask({
@@ -112,6 +122,22 @@ export function NewTask({
   const stack = mode === "review_stack"; // M4b Task 16
   const [refused, setRefused] = useState<CreatedTask | null>(null);
   // end M4 Task 19
+  // 082: Check Linear previews the ticket; Start sends that choice while
+  // the repo, title and text are unchanged
+  const linearStatus = useLinearStatus();
+  const checkKey = `${repoAlias}\n${title.trim()}\n${body}`;
+  const [ticketCheck, setTicketCheck] = useState<{ key: string; out: TicketPreview } | null>(null);
+  const ticketPreview = ticketCheck?.key === checkKey ? ticketCheck.out : null;
+  const checkTicket = useMutation({
+    mutationFn: (_key: string) =>
+      unwrap(
+        api.POST("/api/tasks/ticket-preview", {
+          body: { repo: repoAlias, title: title.trim(), body },
+        }),
+      ),
+    onSuccess: (out, key) => setTicketCheck({ key, out }),
+  });
+  // end 082
   // repolish Task 24
   const keptNote = useRef<string | null>(null);
   const [draftNote, setDraftNote] = useState<{ text: string; taskId: string } | null>(null);
@@ -131,6 +157,7 @@ export function NewTask({
             ...(!deliver && chosen ? { persona_id: chosen.id } : {}),
             start: then === "start",
             queue: !deliver && then === "queue",
+            ...(deliver && ticketPreview ? { ticket: ticketPreview.choice } : {}), // 082
           },
         }),
       );
@@ -333,6 +360,21 @@ export function NewTask({
             maxLength={32000}
             value={body} onChange={(event) => setBody(event.target.value)} />
         </label>
+        {/* 082: which Linear ticket a Deliver task gets, before Start */}
+        {deliver && linearOn(linearStatus.data) && linearStatus.data?.ticket_judge && (
+          <p className="muted small">
+            <Button
+              disabled={!ready}
+              loading={checkTicket.isPending}
+              onClick={() => checkTicket.mutate(checkKey)}
+            >
+              Check Linear
+            </Button>{" "}
+            {ticketPreview && <span role="status">{ticketLine(ticketPreview)}</span>}
+            {checkTicket.error && <span role="alert">{plainError(checkTicket.error)}</span>}
+          </p>
+        )}
+        {/* end 082 */}
         <div className="actions">
           <button type="submit" className="primary" disabled={!ready || create.isPending}>
             Start now

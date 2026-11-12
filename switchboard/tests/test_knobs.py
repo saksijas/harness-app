@@ -64,7 +64,8 @@ def test_the_054_knobs_and_their_bounds(config):
      "repo_guard.x", "mcp.servers", "crew.enabled", "budget.max_task_cost_usd",
      "worker_user", "codex_worker_user", "tailscale_login", "gh_config_dir",
      "linear_config_dir", "pr_watch.token_cap", "x.secret_name", "x.allow_list",
-     "x.deny", "x.auth_mode", "x.trusted", "x.password", "x.api_key"],
+     "x.deny", "x.auth_mode", "x.trusted", "x.password", "x.api_key",
+     "tool_gateway.rate_per_minute", "tool_gateway.max_output_bytes"],
 )  # fmt: skip
 def test_security_keys_are_never_knobs(key):
     assert knobs.denied(key)

@@ -1,0 +1,116 @@
+/* repolish Task 19: the one action-card frame (spec §13.3) */
+.action-card {
+  border: 1px solid var(--attention-edge);
+  border-radius: var(--r-md);
+  padding: var(--s3) var(--s4);
+  background: var(--surface-1);
+  min-width: 0;
+}
+.action-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.action-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-round);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.action-avatar::before { content: attr(data-initial); }
+.action-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.action-body { margin-top: var(--s2); min-width: 0; overflow-wrap: anywhere; }
+.action-body > :first-child { margin-top: 0; }
+.action-body .input { margin: 0 0 var(--s2); }
+.action-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.action-choices button {
+  min-height: var(--tap);
+  flex: 0 1 auto;
+  justify-content: center;
+  border-radius: var(--r-md);
+}
+.action-choices button.danger {
+  background: transparent;
+  border-color: var(--control-border);
+  color: var(--text);
+}
+.action-choices button.primary {
+  background: var(--accent-bubble);
+  border-color: var(--accent-bubble);
+  color: var(--text);
+}
+.action-more {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s3);
+  margin-top: var(--s2);
+  font-size: var(--fs-sm);
+}
+.action-more a, .action-more button { min-height: var(--tap); display: inline-flex; align-items: center; }
+.action-card.resolved { padding: var(--s2) var(--s4); border-color: var(--border); }
+.action-card.resolved .action-head { gap: var(--s2); }
+.action-resolved { margin: var(--s1) 0 0; }
+.approval-wrap > p[role], .question-wrap > p[role] { margin: var(--s2) 0 0; }
+/* end repolish Task 19 */
+
+/* 086 T2: the permission prompt (PermissionPrompt.tsx): Core's exact command
+   in a mono block that scrolls inside itself, the note field, Deny then Allow
+   once, and the "More options" disclosure. */
+.permission-prompt { min-width: 0; }
+.permission-heading { margin: 0 0 var(--s1); }
+.permission-command {
+  margin: var(--s2) 0;
+  padding: var(--s2) var(--s3);
+  max-height: 20em;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-family: var(--mono);
+  font-size: var(--fs-13);
+  white-space: pre;
+}
+.permission-note { margin: var(--s3) 0 0; }
+.permission-note > span { display: block; margin-bottom: var(--s1); font-size: var(--fs-sm); }
+.permission-actions { margin-top: var(--s3); }
+.permission-choices,
+.permission-disclosure {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.permission-choices .ui-btn,
+.permission-disclosure .ui-btn { min-height: var(--tap); }
+.permission-disclosure { margin-top: var(--s2); }
+.permission-more {
+  flex-basis: 100%;
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+.permission-more > p { margin: 0 0 var(--s2); }
+.permission-offer { font-weight: 600; }
+/* end 086 T2 */

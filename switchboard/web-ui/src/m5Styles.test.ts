@@ -10,10 +10,10 @@
  * 4. An M5 edit to the stylesheet is not fenced (`/* M5 Task 11 ... end M5
  *    Task 11 *\/`), so the merge is not mechanical.
  */
-import { readFileSync } from "node:fs";
+import { allCss } from "./styles/readCss"; // 083 C1
 import { expect, test } from "vitest";
 
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const css = allCss(); // 083 C1
 const START = "/* M5 Task 11:";
 const END = "/* end M5 Task 11 */";
 const block = css.slice(css.indexOf(START), css.indexOf(END));

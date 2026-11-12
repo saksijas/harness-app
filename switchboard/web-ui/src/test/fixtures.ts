@@ -38,6 +38,7 @@ export function approvalCard(overrides: Partial<ApprovalCardData> = {}): Approva
     group: '["read","planner","app","claude",["read","bash_read"]]',
     note: "",
     grant_id: null,
+    destructive: false, // 086 T2
     ...overrides,
   };
 }
@@ -359,6 +360,7 @@ export function linearStatus(overrides: Partial<LinearStatus> = {}): LinearStatu
     on: true, // M4L final fixes (9)
     waiting: 0, // M4L final fixes (17)
     next_poll_at: null, // M4L final fixes (18)
+    ticket_judge: false, // 082
     configured: true,
     signed_in: true,
     viewer: "Mustafa",

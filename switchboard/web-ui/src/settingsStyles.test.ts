@@ -14,10 +14,10 @@
  * 5. On desktop the Accounts card is the narrow column (3fr / 2fr).
  * 6. The edit is not fenced, so a merge is not mechanical.
  */
-import { readFileSync } from "node:fs";
+import { allCss } from "./styles/readCss"; // 083 C1
 import { expect, test } from "vitest";
 
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const css = allCss(); // 083 C1
 const START = "/* Fix: Settings cards fit";
 const END = "/* end Fix: Settings cards fit */";
 const block = css.slice(css.indexOf(START), css.indexOf(END));

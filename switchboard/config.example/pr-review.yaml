@@ -91,6 +91,16 @@ default_profile: auto
 # Reviews post as your gh login, so an approval counts as yours.
 review_event: comment
 
+# 080: before the verifiers, drop findings titled as nits ("Nit: ..."),
+# drop duplicates (the blocking one kept), and anchor a path-less finding
+# at its first evidence step's file:line. Off until judged.
+postfilter: false
+
+# 079: up to 5 committed reviewer-wiki pages (switchboard wiki init|commit;
+# <state>/pr-review/data/wiki) picked for the PR by paths, keywords and
+# named entities go into the reviewer's prompt, fenced. Off until judged.
+wiki: false
+
 # More profiles (or overrides of the built-in "claude" and "mixed"):
 # profiles:
 #   opus-sonnet:

@@ -63,6 +63,9 @@ async function checkPage(page: Page, name: string, checks: Record<string, unknow
   expect(await injected(page), `${name} rendered issue or agent HTML`).toEqual(CLEAN);
   for (const scheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
+    // 083 T8: tiles fade between themes (background-color transition); axe reads the colour
+    // mid-fade (#797a79) unless the page has settled first.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
     const { violations } = await new AxeBuilder({ page }).analyze();
     const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
     expect(
@@ -105,7 +108,7 @@ test("P2b: a teammate's GitHub issue -> Start -> the task names the issue", asyn
   });
 
   // 2. Alice labels an issue; a poll puts it under Needs you, live.
-  await nav.getByRole("link", { name: /^Home/ }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // 086 T4
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await control(request, "/_test/github/issue", {
     number,
@@ -142,7 +145,7 @@ test("P2b: a teammate's GitHub issue -> Start -> the task names the issue", asyn
   const badgeText = await badge.locator("> p").first().innerText();
   await shot(page, "task", project);
   await closeDetails(page);
-  await nav.getByRole("link", { name: /^Home/ }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // 086 T4
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await expect(fromGitHub).toHaveCount(0); // started: the issue left the list
   await checkPage(page, "home after Start", pages);

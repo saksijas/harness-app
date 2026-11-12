@@ -168,14 +168,29 @@ def _failed_checks(watch: WatchRow) -> list[str]:
     ]
 
 
-def review_text(items: list[_Item], failed: list[str] | None, cap: int) -> str:
+def review_text(
+    items: list[_Item],
+    failed: list[str] | None,
+    cap: int,
+    logs: list[str] | None = None,  # 081
+) -> str:
     """The fenced part of the brief: the comments (threads together), then
-    the failing checks (at most a quarter of `cap`); at most `cap` characters
-    in all, with how many comments were left out."""
+    the failing checks (at most a quarter of `cap`) and, 081, their saved
+    logs' last lines (up to a third of `cap` with the names); at most `cap`
+    characters in all, with how many comments were left out."""
     tail: list[str] = []
     if failed is not None:
         names = ", ".join(failed) if failed else "(names not known)"
         tail.append(_flat(f"Failing checks: {names}")[: cap // 4])
+        # 081: the CI watcher's saved logs (already redacted and capped)
+        room = cap // 3 - len(tail[0]) - 1
+        for line in logs or []:
+            line = _flat(line)[:300]
+            if len(line) + 1 > room:
+                break
+            tail.append(line)
+            room -= len(line) + 1
+        # end 081
     cap -= sum(len(t) + 1 for t in tail)
     texts = [_line(it) for it in _threads(items)]
     if sum(len(t) + 1 for t in texts) - 1 > cap:
@@ -317,9 +332,16 @@ async def _start(
             f"watched head {watch.head_sha[:12]}; wait for the next poll",
         )
     cap = engine.config.settings.pr_watch.brief_cap_chars
-    fenced = prompting.fence(prompting.PR_REVIEW_LABEL, review_text(items, failed, cap))
+    # 081: the CI watcher's saved logs of the failing checks
+    from switchboard.prwatch import ci_watch
+
+    logs = ci_watch.fix_logs(core, watch) if failed is not None else []
+    fenced = prompting.fence(
+        prompting.PR_REVIEW_LABEL, review_text(items, failed, cap, logs)
+    )
+    # end 081
     # 072: an E2E run's evidence, fenced (an agent wrote it)
-    goal = fix_goal(watch, branch, items, failed)
+    goal = fix_goal(watch, branch, items, failed, logs)  # 081: logs
     if evidence is not None:
         fenced = e2e_text(evidence, cap)
         goal = e2e_goal(watch, branch, evidence)
@@ -340,7 +362,7 @@ async def _start(
     )
     got = await admit.admit_brief(
         engine, brief, started_by="operator", origin="workflow", via=via,
-        start=True, target=target, goal=goal,  # 072
+        start=True, target=target, goal=goal,  # 072 (081: its logs)
         wake_line=f"Fix PR #{watch.number}: compose it from the goal.",
     )  # fmt: skip
     # end 031 Task 14
@@ -360,6 +382,10 @@ async def _start(
             checks_failed=failed is not None,
             head_sha=watch.head_sha,
         )
+    # 081: a fix started on red checks: the CI state is ci_fixing
+    if failed is not None:
+        ci_watch.mark_fixing(core, watch_id)
+    # end 081
     return task_id
 
 
@@ -422,6 +448,7 @@ def fix_goal(
     branch: str,
     items: list[_Item],
     failed: list[str] | None,
+    logs: list[str] | None = None,  # 081
 ) -> str:
     """Core's line about the PR, then the comments and failed checks in one
     PR_REVIEW_LABEL fence, cut to fit `admit.GOAL_MAX_CHARS` (the closing
@@ -441,7 +468,7 @@ def fix_goal(
     room = admit.GOAL_MAX_CHARS - len(head) - 2
     room -= len(prompting.fence(prompting.PR_REVIEW_LABEL, ""))
     text = prompting.fence(
-        prompting.PR_REVIEW_LABEL, review_text(items, failed, max(room, 0))
+        prompting.PR_REVIEW_LABEL, review_text(items, failed, max(room, 0), logs)
     )
     return f"{head}\n\n{text}"
 

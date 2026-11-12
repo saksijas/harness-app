@@ -1,0 +1,20 @@
+/* P2e Task 9: Settings groups (desktop side nav; on a phone a grouped list and a back link) */
+.settings-layout { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.settings-desktop { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: var(--s5); }
+.settings-side { display: flex; flex-direction: column; gap: var(--s1); }
+.settings-side a {
+  display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3);
+  color: var(--text-2); text-decoration: none; font-size: var(--fs-sm); border-radius: var(--r-sm);
+}
+.settings-side a:hover { background: var(--surface-2); color: var(--text); }
+.settings-side a[aria-current="page"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.settings-back {
+  display: inline-flex; align-items: center; min-height: var(--tap); width: fit-content;
+  color: var(--text-2); text-decoration: none; font-size: var(--fs-sm);
+}
+.settings-page { min-width: 0; }
+.settings-page > h1 { font-size: var(--fs-lg); margin: 0 0 var(--s3); }
+.theme-choice { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.theme-option { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3); border: 1px solid var(--border); border-radius: var(--r-sm); }
+.advanced-fold > summary { min-height: var(--tap); display: flex; align-items: center; color: var(--text-2); cursor: pointer; }
+/* end P2e Task 9: Settings groups */

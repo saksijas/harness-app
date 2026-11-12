@@ -178,6 +178,22 @@ class TelegramApi:
             },
         )
 
+    # 086 T5: swap a message's inline keyboard (an approval card's More /
+    # Back); the text stays as it is.
+    async def edit_message_reply_markup(
+        self, chat_id: int, message_id: int, buttons: Buttons
+    ) -> None:
+        await self.call(
+            "editMessageReplyMarkup",
+            {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "reply_markup": {"inline_keyboard": buttons},
+            },
+        )
+
+    # end 086 T5
+
     async def answer_callback_query(
         self, callback_query_id: str, text: str = ""
     ) -> None:

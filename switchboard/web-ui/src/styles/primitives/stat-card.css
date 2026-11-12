@@ -1,0 +1,22 @@
+/* 083 T3: StatCard, a Tile holding a label, one big number and a hint. */
+.ui-stat { display: flex; flex-direction: column; gap: var(--s1); }
+.ui-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+.ui-stat-icon { display: inline-flex; flex: none; }
+.ui-stat[data-tone="working"] .ui-stat-icon { color: var(--working); }
+.ui-stat[data-tone="attention"] .ui-stat-icon { color: var(--attention); }
+.ui-stat[data-tone="success"] .ui-stat-icon { color: var(--success); }
+.ui-stat[data-tone="danger"] .ui-stat-icon { color: var(--danger); }
+.ui-stat[data-tone="info"] .ui-stat-icon { color: var(--info); }
+.ui-stat-value {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+}
+.ui-stat-hint { font-size: var(--fs-xs); color: var(--text-3); }

@@ -191,6 +191,7 @@
           "crew.protocol_eval_sets",
           "code_graph.server",
           "code_graph.builder",
+          "tool_gateway.docs_paths",
           "mockups.browser",
           "bind_socket",
           "telegram_token_file",

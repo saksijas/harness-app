@@ -1,6 +1,6 @@
 # 058 App databases per worktree
 
-**Date:** 2026-11-11. **Roadmap:** 058 (072 builds on it). **Operator:** build it, no approval round; the 2026-11-04 decisions and infra#1 were not available, so this spec makes them (see [Assumptions](#assumptions)). **Data source, decided by the operator on 2026-11-11 (PR #218): seeded test data.** The template is built from the repo's own migrations and seed scripts, never from a prod or staging dump, so no real customer data reaches agents or 072's screenshots (D9, D12). **Migration:** 50 (47 to 49 went to 033, 075d and 077).
+**Date:** 2026-11-11. **Roadmap:** 058 (072 builds on it). **Operator:** build it, no approval round; the 2026-11-04 decisions and infra#1 were not available, so this spec makes them (see [Assumptions](#assumptions)). **Data source, decided by the operator on 2026-11-11 (PR #218): seeded test data.** The template is built from the repo's own migrations and seed scripts, never from a prod or staging dump, so no real customer data reaches agents or 072's screenshots (D9, D12). **Migration:** 53 (47 to 49 went to 033, 075d and 077; 50 and 51 to 081 and 086; 52 is 087's).
 
 ## Problem
 
@@ -45,7 +45,7 @@ app_db:
 - A template is `sbt_<alias>_<label>`, with the alias cut so the name fits 63. `label` is `[a-z0-9_]{1,24}`: given (a pinned baseline such as `v1_4_0`), or `s<YYYYMMDDHHMMSS>` (UTC) for a snapshot of the current seeds.
 - A composed task's build agents each have their own task id, so each build worktree gets its own DB.
 
-**D4. Durable state** (migration 50). Postgres alone cannot say which DB belongs to which task (the alias may be cut in a slug, and other DBs live on the server), so the linkage is stored:
+**D4. Durable state** (migration 53). Postgres alone cannot say which DB belongs to which task (the alias may be cut in a slug, and other DBs live on the server), so the linkage is stored:
 - `app_db_templates(id, repo, label, db_name UNIQUE, pinned, current, state ∈ restoring|ready|dropping, source ∈ seed|dump, source_name (the default branch, or the dump's file name), source_ref (the seeded commit, or the dump's sha256), created_at, updated_at)`, `UNIQUE(repo, label)`, at most one `current = 1` per repo (partial unique index).
 - `app_dbs(task_id PK, repo, db_name UNIQUE, template_id → app_db_templates, state ∈ creating|ready|dropping, created_at, updated_at)`.
 

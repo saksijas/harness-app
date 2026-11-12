@@ -21,7 +21,7 @@
    - Artifact `switchboard/tests/e2e/artifacts/058_app_databases.e2e.json`.
 2. `switchboard/tests/test_058_app_db_pg.py`: the real tools on a throwaway `initdb` cluster; skip when it cannot start.
 3. `config.py`: `AppDbConfig` (`admin_url`, `bin_dir`, `create_on_start`, `seed`: argv steps), `RepoConfig.app_db`; refuse a password and a non-local host. Fenced `# 058 Task 1`.
-4. `core/migrations.py`: migration 50, `app_db_templates` and `app_dbs`.
+4. `core/migrations.py`: migration 53, `app_db_templates` and `app_dbs`.
 5. `core/app_db.py`: the interface of the spec, `PgClient` (argv-only subprocesses), the row brackets.
 6. Lifecycle, fenced `# 058 Task 1`: `core/runs.py` (create after a manual task's or a build agent's new worktree; drop in `close_task`), `core/workspace_sweep.py` (closed tasks with a row).
 7. `app_db_cli.py` + `cli.py` (`switchboard appdb ...`).
@@ -35,7 +35,7 @@ Tests: the new E2E and unit file, then `uv run sb-test touched`.
 - **Where the seeds run** (made by the agent, undoable): a detached checkout of the default branch's commit in the state dir, not the operator's clone, so an uncommitted edit, an untracked `.env` (jo-loans' `dotenv -e .env.local`) or an agent's branch never decides the data. Precedent: `worktrees.add_detached` for plan, check and review workspaces. Cost: the steps must install what they need (`pnpm install` as a first step).
 - **Seed environment** (review I1, 2026-11-11): an allowlist (`seed_env`): `PATH`, `HOME`, `LANG`, the `TMPDIR` family, and the template's `DATABASE_URL`, `SB_APP_DB_URL`, `SB_DB_NAME`, `PGCONNECT_TIMEOUT`. A first version used a denylist of URL-shaped names, which missed `PGUSER`/`PGPASSWORD`/`PGPORT` and names like `POSTGRES_PRISMA_URL`.
 - **Seed base from GitHub** (review C1, 2026-11-11): the seeded commit is fetched with `gitops.fetch_target` (the `_pair_base` precedent), never read from `refs/heads/<default>`, which a sandboxed agent can move; seeding needs the repo's `github:` and the daemon's GitHub login.
-- **Migration renumbered 48 → 50** at the merge of `main` (033, 075d and 077 took 47 to 49); the template columns `dump_name`/`dump_sha256` became `source`/`source_name`/`source_ref`. The migration had never shipped, so it was edited, not added to.
+- **Migration renumbered 48 → 50 → 53** at the merges of `main` (033, 075d and 077 took 47 to 49; 081 and 086 took 50 and 51; 087 takes 52; 2026-11-12, the controller); the template columns `dump_name`/`dump_sha256` became `source`/`source_name`/`source_ref`. The migration had never shipped, so it was edited, not added to.
 - **`after_restore` follow-up dropped:** the seed steps are the migrations.
 
 ## Risks

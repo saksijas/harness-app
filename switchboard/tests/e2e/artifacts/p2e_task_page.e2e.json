@@ -10,10 +10,11 @@
       "sentence": "Builder is fixing review notes (round 2 of 3).",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:current",
         "check:done",
-        "review:failed",
-        "pr:waiting"
+        "review:todo",
+        "pr:todo"
       ]
     },
     "cancelled": {
@@ -23,11 +24,12 @@
       "pill": "Cancelled",
       "sentence": "This task was cancelled.",
       "steps": [
-        "plan:skipped",
-        "build:skipped",
-        "check:skipped",
-        "review:skipped",
-        "pr:skipped"
+        "plan:stopped",
+        "approve:todo",
+        "build:todo",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "capacity_blocked": {
@@ -40,10 +42,11 @@
       "sentence": "Waiting for a free account to plan.",
       "steps": [
         "plan:current",
-        "build:waiting",
-        "check:waiting",
-        "review:waiting",
-        "pr:waiting"
+        "approve:todo",
+        "build:todo",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "checks_failed": {
@@ -56,10 +59,11 @@
       "sentence": "Builder is fixing failed checks (round 1 of 3).",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:current",
-        "check:failed",
-        "review:waiting",
-        "pr:waiting"
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "draft": {
@@ -71,11 +75,12 @@
       "pill": "Draft",
       "sentence": "Not started yet.",
       "steps": [
-        "plan:waiting",
-        "build:waiting",
-        "check:waiting",
-        "review:waiting",
-        "pr:waiting"
+        "plan:todo",
+        "approve:todo",
+        "build:todo",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "merged": {
@@ -88,6 +93,7 @@
       "sentence": "PR #42 was merged.",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:done",
         "check:done",
         "review:done",
@@ -103,11 +109,12 @@
       "pill": "Needs you",
       "sentence": "Waiting for you to approve the plan.",
       "steps": [
-        "plan:current",
-        "build:waiting",
-        "check:waiting",
-        "review:waiting",
-        "pr:waiting"
+        "plan:done",
+        "approve:blocked",
+        "build:todo",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "pr_failing_checks": {
@@ -120,10 +127,11 @@
       "sentence": "PR #41 is open, but its checks are failing.",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:done",
         "check:done",
         "review:done",
-        "pr:failed"
+        "pr:blocked"
       ]
     },
     "review_changes": {
@@ -136,10 +144,11 @@
       "sentence": "Builder is fixing review notes (round 1 of 3).",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:current",
         "check:done",
-        "review:failed",
-        "pr:waiting"
+        "review:todo",
+        "pr:todo"
       ]
     },
     "stuck": {
@@ -152,10 +161,11 @@
       "sentence": "Builder stopped making progress. Retry it or take over.",
       "steps": [
         "plan:done",
-        "build:failed",
-        "check:waiting",
-        "review:waiting",
-        "pr:waiting"
+        "approve:done",
+        "build:blocked",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     }
   },
@@ -174,10 +184,11 @@
       "sentence": "Builder is fixing review notes (round 2 of 3).",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:current",
         "check:done",
-        "review:failed",
-        "pr:waiting"
+        "review:todo",
+        "pr:todo"
       ]
     },
     "cancelled": {
@@ -191,11 +202,12 @@
       "pill": "Cancelled",
       "sentence": "This task was cancelled.",
       "steps": [
-        "plan:skipped",
-        "build:skipped",
-        "check:skipped",
-        "review:skipped",
-        "pr:skipped"
+        "plan:stopped",
+        "approve:todo",
+        "build:todo",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "capacity_blocked": {
@@ -212,10 +224,11 @@
       "sentence": "Waiting for a free account to plan.",
       "steps": [
         "plan:current",
-        "build:waiting",
-        "check:waiting",
-        "review:waiting",
-        "pr:waiting"
+        "approve:todo",
+        "build:todo",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "checks_failed": {
@@ -232,10 +245,11 @@
       "sentence": "Builder is fixing failed checks (round 1 of 3).",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:current",
-        "check:failed",
-        "review:waiting",
-        "pr:waiting"
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "draft": {
@@ -251,11 +265,12 @@
       "pill": "Draft",
       "sentence": "Not started yet.",
       "steps": [
-        "plan:waiting",
-        "build:waiting",
-        "check:waiting",
-        "review:waiting",
-        "pr:waiting"
+        "plan:todo",
+        "approve:todo",
+        "build:todo",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "merged": {
@@ -272,6 +287,7 @@
       "sentence": "PR #42 was merged.",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:done",
         "check:done",
         "review:done",
@@ -291,11 +307,12 @@
       "pill": "Needs you",
       "sentence": "Waiting for you to approve the plan.",
       "steps": [
-        "plan:current",
-        "build:waiting",
-        "check:waiting",
-        "review:waiting",
-        "pr:waiting"
+        "plan:done",
+        "approve:blocked",
+        "build:todo",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     },
     "pr_failing_checks": {
@@ -312,10 +329,11 @@
       "sentence": "PR #41 is open, but its checks are failing.",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:done",
         "check:done",
         "review:done",
-        "pr:failed"
+        "pr:blocked"
       ]
     },
     "review_changes": {
@@ -332,10 +350,11 @@
       "sentence": "Builder is fixing review notes (round 1 of 3).",
       "steps": [
         "plan:done",
+        "approve:done",
         "build:current",
         "check:done",
-        "review:failed",
-        "pr:waiting"
+        "review:todo",
+        "pr:todo"
       ]
     },
     "stuck": {
@@ -352,10 +371,11 @@
       "sentence": "Builder stopped making progress. Retry it or take over.",
       "steps": [
         "plan:done",
-        "build:failed",
-        "check:waiting",
-        "review:waiting",
-        "pr:waiting"
+        "approve:done",
+        "build:blocked",
+        "check:todo",
+        "review:todo",
+        "pr:todo"
       ]
     }
   }

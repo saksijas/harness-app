@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from switchboard.gateway.registry import is_line as is_sb_tool_line  # 012
 from switchboard.runtimes import connectors as connector_rules  # Connectors T5
 from switchboard.runtimes.pair_context import PairContext  # Pair Task 1
 from switchboard.runtimes.tool_profiles import WEB_TOOLS  # M4S Task 5
@@ -337,6 +338,10 @@ AGENTS_NEVER_PUBLISH = (
 # the runtime hands it to Core (RuntimeCallbacks.agent_push), never runs it
 AGENT_PUSH = "agent:push"
 # end agents push
+# 012: Decision.reason of an `sb-tool` line of a run with RunSpec.sb_tool:
+# the runtime hands it to Core (RuntimeCallbacks.sb_tool), never runs it
+SB_TOOL = "gateway:sb_tool"
+# end 012
 # fullaccess: the reason of every allow a full-access build run gets
 FULL_ACCESS = "full_access"
 # end fullaccess
@@ -855,6 +860,7 @@ def decide(
     code_graph: Path | None = None,  # 042 Task 3: RunSpec.code_graph
     agents_push: bool = False,  # agents push: RunSpec.agents_push
     study: bool = False,  # 032 Task 3: RunSpec.study
+    sb_tool: bool = False,  # 012: RunSpec.sb_tool
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -907,6 +913,16 @@ def decide(
     if study:
         return _study_rule(tool_name, tool_input, cwd, allowed_tools)
     # end 032 Task 3
+    # 012: an `sb-tool` line is Core's to answer, whatever else it holds (it
+    # never runs: the runtime asks Core and denies the shell command)
+    if (
+        sb_tool
+        and tool_name == "Bash"
+        and isinstance(tool_input, dict)
+        and is_sb_tool_line(tool_input.get("command"))
+    ):
+        return Decision("allow", SB_TOOL)
+    # end 012
     # agents push: with the repo's agents_push, a composed build agent's
     # plain push of HEAD is Core's to perform (the runtime asks Core, which
     # runs push_composed's checks and scan); every other push stays denied

@@ -366,6 +366,14 @@ class PrReviewConfig(BaseModel):
     #: passes and the production-example check. A repository without an
     #: entry is reviewed with none of them.
     rules: dict[str, RepoRules] = Field(default_factory=dict)
+    # 080: drop nits, anchor a path-less finding from its first evidence
+    # step and de-duplicate, before the verifiers (review_postfilter.py).
+    postfilter: bool = False
+    # end 080
+    # 079: inject up to 5 committed reviewer-wiki pages, picked for the PR
+    # (switchboard/wiki/select.py), into the reviewer's prompt.
+    wiki: bool = False
+    # end 079
 
     @field_validator("repos")
     @classmethod

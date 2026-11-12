@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from typing import Any, Literal  # P2 Task 2
 from urllib.parse import urlsplit
 
+from cryptography.hazmat.primitives.asymmetric import ec
+
 from switchboard.config import PrWatchSettings  # P2 Task 2
 from switchboard.core import job_store  # 075d
 from switchboard.core.attachments import (  # attachments Task 1
@@ -1431,6 +1433,11 @@ class Core:
             raise ValueError("push endpoint must be an https URL with a host")
         if _b64url_length(p256dh) != 65 or _b64url_length(auth) != 16:
             raise ValueError("push keys must be base64url (p256dh 65, auth 16 bytes)")
+        try:
+            raw = base64.urlsafe_b64decode(p256dh + "=" * (-len(p256dh) % 4))
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
+        except ValueError:
+            raise ValueError("push p256dh is not a P-256 point") from None
         with self.tx():
             row = self.conn.execute(
                 "SELECT id FROM push_subscriptions WHERE endpoint = ?", (endpoint,)

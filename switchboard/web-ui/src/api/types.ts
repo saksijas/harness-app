@@ -120,6 +120,10 @@ export type InboxItems = Schemas["InboxItemsOut"];
 export type PrWatch = Schemas["PrWatchOut"];
 export type PrWatchLine = Schemas["PrWatchLineOut"];
 // end P2 Task 4
+// 081: the CI watcher's table
+export type CiView = Schemas["CiOut"];
+export type CiCheck = Schemas["CiCheckOut"];
+// end 081
 
 // P2c Task 7: helper agents on the task page
 export type HelperRow = Schemas["HelperOut"];

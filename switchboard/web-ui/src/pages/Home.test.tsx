@@ -185,7 +185,7 @@ describe("Home as a board (Pair Task 17)", () => {
     mockMatchMedia(true);
     const { router } = renderApp(<App />, { route: "/", boardCards: cards });
     await screen.findByRole("article", { name: "Add login" });
-    await userEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /^Home/ }));
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: /^Inbox/ }));
     await userEvent.keyboard("j{Enter}");
     await waitFor(() => expect(router.location.pathname).toBe("/tasks/t_gate/plan"));
   });

@@ -2,7 +2,10 @@
 // (`/settings` is General). Phone: `/settings` is a grouped list; a group
 // opens on its own page with a way back.
 import { Link, Outlet, useLocation } from "react-router";
+import { Suspense } from "react"; // 083 F1/T1
+import { RouteFallback } from "../../components/RouteFallback"; // 083 F1/T1
 import { useIsDesktop } from "../../components/AppShell";
+import { Board, Tile } from "../../components/ui"; // 083 T7
 import { NamedIcon, type IconName } from "../../components/icons";
 
 export const SETTINGS_PAGES: { slug: string; label: string; icon: IconName; hint: string }[] = [
@@ -28,16 +31,16 @@ export function SettingsLayout() {
         <div className="settings-page">
           <h1>Settings</h1>
           <nav aria-label="Settings">
-            <div className="settings-list">
+            <Board>
               {SETTINGS_PAGES.map((p) => (
-                <Link key={p.slug} className="settings-row" to={`/settings/${p.slug}`}>
-                  <span>
-                    <NamedIcon name={p.icon} /> {p.label} <span className="muted small">{p.hint}</span>
+                <Tile key={p.slug} to={`/settings/${p.slug}`} className="settings-tile">
+                  <span className="settings-tile-title">
+                    <NamedIcon name={p.icon} /> {p.label}
                   </span>
-                  <span aria-hidden="true">›</span>
-                </Link>
+                  <span className="muted small">{p.hint}</span>
+                </Tile>
               ))}
-            </div>
+            </Board>
           </nav>
         </div>
       </div>
@@ -61,7 +64,9 @@ export function SettingsLayout() {
       )}
       <div className="settings-page">
         {page && <h1>{page.label}</h1>}
-        <Outlet />
+        <Suspense fallback={<RouteFallback />}>
+          <Outlet />
+        </Suspense>
       </div>
     </div>
   );

@@ -26,7 +26,7 @@ export function FileView({ taskId, path, line }: { taskId: string; path: string;
     if (got.data && typeof current.current?.scrollIntoView === "function")
       current.current.scrollIntoView({ block: "center" });
   }, [got.data]);
-  if (got.isError) return <ErrorNotice error={got.error} title={`Could not show ${path}`} />;
+  if (got.isError) return <ErrorNotice error={got.error} title={`Could not show ${path}`} onRetry={() => void got.refetch() /* 083 T6 */} />;
   if (!got.data) return <ListSkeleton rows={6} label="Loading the file" />;
   const f = got.data;
   const lines = f.text === "" ? [] : f.text.split("\n");

@@ -1395,11 +1395,64 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 077 Task 1
-    # 058 Task 1: app databases (core/app_db.py, spec 2026-11-11-058 D4): the
-    # templates built from the repo's migrations and seeds (or a dump the
-    # operator passes), and which task owns which copy.
+    # 081: the CI watcher (prwatch/ci_watch.py): one row per check of a
+    # watched PR at a head, with its saved failure log; one row per CircleCI
+    # approval decision (at most one approved per watch, head and hold); the
+    # watch's CI state (its own table: pr_watches rows stay as they were).
     (
         50,
+        (
+            "CREATE TABLE ci_checks(watch_id TEXT NOT NULL REFERENCES pr_watches(id),"
+            " head_sha TEXT NOT NULL, name TEXT NOT NULL, base TEXT NOT NULL,"
+            " bucket TEXT NOT NULL, state TEXT, kind TEXT NOT NULL,"
+            " link TEXT, ignored INTEGER NOT NULL DEFAULT 0,"
+            " hold INTEGER NOT NULL DEFAULT 0, approved INTEGER NOT NULL DEFAULT 0,"
+            " started_at TEXT, completed_at TEXT,"
+            " flips INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0,"
+            " log_path TEXT, log_bytes INTEGER, log_step TEXT, log_note TEXT,"
+            " log_tests TEXT, log_key TEXT, log_tries INTEGER NOT NULL DEFAULT 0,"
+            " first_seen_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+            " PRIMARY KEY(watch_id, head_sha, name))",
+            "CREATE TABLE ci_approvals(id TEXT PRIMARY KEY,"
+            " watch_id TEXT NOT NULL REFERENCES pr_watches(id),"
+            " head_sha TEXT NOT NULL, name TEXT NOT NULL, workflow_id TEXT,"
+            " ok INTEGER NOT NULL CHECK (ok IN (0, 1)), status TEXT NOT NULL,"
+            " error TEXT, at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX ci_approvals_once"
+            " ON ci_approvals(watch_id, head_sha, workflow_id, name) WHERE ok = 1",
+            "CREATE TABLE ci_watches(watch_id TEXT PRIMARY KEY"
+            " REFERENCES pr_watches(id), head_sha TEXT NOT NULL,"
+            " state TEXT NOT NULL CHECK"
+            " (state IN ('ci_watching', 'ci_fixing', 'ci_green')),"
+            " polled_at TEXT NOT NULL, note TEXT, updated_at TEXT NOT NULL)",
+        ),
+    ),
+    # end 081
+    # 086 T7: the notification monitor (core/notify_watch.py). What became of
+    # an item Telegram was meant to carry: sent, rejected (Telegram refused
+    # it), withheld (the exfil notice went instead) or dropped (send_loop
+    # raised; sent_at stays NULL, so a restart re-sends it). NULL for older
+    # rows. The index serves the unsent check (interrupts never sent, open).
+    # Partial, by time: a plain (decision, ...) index won the Feed's
+    # `unread_tasks` read (decision = 'unread') over attention_items_unread
+    # and scanned every closed unread item; only a query that says
+    # `sent_at IS NULL` can use this one.
+    (
+        51,
+        (
+            "ALTER TABLE attention_items ADD COLUMN outcome TEXT",
+            "CREATE INDEX attention_items_unsent ON attention_items(created_at)"
+            " WHERE decision = 'interrupt' AND sent_at IS NULL"
+            " AND closed_at IS NULL",
+        ),
+    ),
+    # end 086 T7
+    # 058 Task 1: app databases (core/app_db.py, spec 2026-11-11-058 D4): the
+    # templates built from the repo's migrations and seeds (or a dump the
+    # operator passes), and which task owns which copy. 53: main took 50-51
+    # (081, 086) and 087 takes 52.
+    (
+        53,
         (
             "CREATE TABLE app_db_templates(id INTEGER PRIMARY KEY,"
             " repo TEXT NOT NULL, label TEXT NOT NULL,"

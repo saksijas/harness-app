@@ -24,7 +24,7 @@ test("All agents and an agent with an ask thread", async ({ page, request }, inf
     // 1, 2. the list
     await page.goto("/app/agents");
     await expect(page.getByRole("heading", { level: 1, name: "All agents" })).toBeVisible();
-    const tabs = page.getByRole("navigation", { name: "Agents sections" });
+    const tabs = page.getByRole("navigation", { name: "Runs sections" }) // 086 T4;
     await expect(tabs.getByRole("link", { name: "All agents" })).toHaveAttribute("aria-current", "page");
     const row = page.getByRole("list", { name: "Agents" }).getByRole("link", { name: new RegExp(s.title) });
     await expect(row).toBeVisible();

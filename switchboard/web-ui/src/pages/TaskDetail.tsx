@@ -27,7 +27,6 @@ import { NextActionButton, PageHeader } from "../components/PageHeader";
 import { ACCOUNTS_HREF } from "../components/TaskRow"; // P2e Task 5
 import { QuestionCard } from "../components/QuestionCard";
 import { Fold, StageCard } from "../components/StageCard";
-import { StageStepper } from "../components/StageStepper";
 import { Timeline } from "../components/Timeline";
 import { HelperOfLine, HelpersList } from "../components/HelpersList"; // P2c Task 7
 import { NotebookPanel } from "../components/NotebookPanel"; // 031 Task 10
@@ -39,6 +38,13 @@ import { useAckOnOpen, useTaskCard } from "../api/queries";
 import { TaskCard, type CardHandlers } from "../components/TaskCard";
 // end Pair Task 16
 import { SituationCard } from "../components/situation/SituationCard"; // 050 Task 3
+// 083 T6: a StatCard row, the Plan → PR stepper and the one live line
+import { Board, Button, EmptyState, StatCard, Stepper } from "../components/ui";
+import { LiveLine } from "../components/LiveLine";
+import { pipelineSteps } from "../lib/pipeline";
+import { plainError } from "../components/Notice";
+// end 083 T6
+import { changesLinkText, useChanges } from "../api/changes"; /* 086 T3 */
 
 /** A task: a header that says where it is and what to do next (one sentence,
  * one action), its pipeline as a stepper and one card per stage (the current
@@ -123,7 +129,18 @@ export function TaskDetail() {
 
   if (task.isPending) return <CardSkeleton />;
   // P2e final fix: a failed refetch keeps the task on screen with a notice above it
-  if (!task.data) return <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />;
+  // 083 T6: a task that never loaded says so, with one next action
+  if (!task.data)
+    return (
+      <div role="alert" /* 083 T6 fix: the error is announced, as the notice was */>
+        <EmptyState
+          size="page"
+          title="Couldn't load this task"
+          body={plainError(task.error)}
+          action={<Button onClick={() => void task.refetch()}>Retry</Button>}
+        />
+      </div>
+    );
   const t = task.data;
   const open = t.status !== "done" && t.status !== "cancelled";
   const busy = queue.isPending || close.isPending || startDelivery.isPending || closing;
@@ -187,6 +204,7 @@ export function TaskDetail() {
           action={primary}
           tools={!desktop && <DetailsButton onClick={() => setDetailsOpen(true)} />}
         />
+        <TaskStats task={t} cost={card.data?.cost_usd ?? null} /* 083 T6 */ />
         {header /* Pair Task 16 */}
         <SituationCard taskId={t.id} /* 050 Task 3 */ />
         {task.isError && <ErrorNotice error={task.error} onRetry={() => void task.refetch()} />}
@@ -196,7 +214,12 @@ export function TaskDetail() {
         {error && <ErrorNotice error={error} />}
         {/* M4 Task 19: an admission refusal shows its reason and its fix. */}
         {startDelivery.error && <ErrorNotice error={startDelivery.error} />}
-        {stage && <StageStepper stage={stage} />}
+        {/* 083 T6: Plan → Approve → Build → Check → Review → PR, then the newest tool call */}
+        {stage && <Stepper steps={pipelineSteps(stage)} label="Stages" />}
+        <TaskLiveLine task={t} />
+        {/* 086 T3: the task's changes against the approved plan */}
+        {t.branch && <ChangesLink taskId={t.id} />}
+        {/* end 086 T3 */}
         {pending.map((q) => (
           <QuestionCard key={q.id} question={q} showRunLink />
         ))}
@@ -479,18 +502,64 @@ function StackStages({ task, stage }: { task: Task; stage: Stage }) {
   );
 }
 
+/** The run whose activity the page shows: the newest run (a stack task: its
+ * running review, polled), and whether it is working now. */
+function useShownRun(task: Task): { runId: string | undefined; live: boolean } {
+  const review = useStackReview(task.stack_review_id ?? "", undefined, pollMs);
+  const runId = (task.stack_review_id ? review.data?.snapshot?.run_id : task.runs[0]?.id) ?? undefined;
+  const run = task.runs.find((r) => r.id === runId);
+  return { runId, live: !!run && statusOf(run) === "working" };
+}
+
+/* 086 T3: "Changes · 12 files · 2 outside the plan" (R24); nothing until it loads */
+function ChangesLink({ taskId }: { taskId: string }) {
+  const changes = useChanges(taskId);
+  if (!changes.data || changes.data.total === 0) return null;
+  return (
+    <p className="chg-link">
+      <Link to={`/tasks/${taskId}/changes`}>{changesLinkText(changes.data)} ›</Link>
+    </p>
+  );
+}
+/* end 086 T3 */
+
+// 083 T6: the newest tool call of that run, under the stepper
+function TaskLiveLine({ task }: { task: Task }) {
+  const { runId, live } = useShownRun(task);
+  return runId ? <RunLiveLine runId={runId} live={live} /> : null;
+}
+function RunLiveLine({ runId, live }: { runId: string; live: boolean }) {
+  const activity = useActivity(runId);
+  return activity.data ? <LiveLine events={activity.data.events} live={live} /> : null;
+}
+
+// 083 T6: state, cost, age and PR as one StatCard row
+function TaskStats({ task, cost }: { task: Task; cost: number | null }) {
+  const pill = statusOfTask(task);
+  const pr = task.delivery?.pr?.number ?? [...(task.pr_stack ?? [])].reverse().find((p) => p.number != null)?.number ?? null;
+  return (
+    <div className="task-stats">
+      <Board min={2}>
+        <StatCard label="State" value={pill.word} tone={pill.tone} icon={pill.icon} />
+        <StatCard label="Cost" value={cost == null ? "—" : `$${cost.toFixed(2)}`} hint={cost == null ? "not counted yet" : undefined} />
+        <StatCard label="Age" value={<span title={fullStamp(task.created_at)}>{relativeTime(task.created_at)}</span>} />
+        <StatCard label="PR" value={pr == null ? "—" : `#${pr}`} hint={pr == null ? "not opened yet" : undefined} />
+      </Board>
+    </div>
+  );
+}
+// end 083 T6
+
 /** The newest run's activity, grouped (a stack task: its running review, polled). */
 function Activity({ task }: { task: Task }) {
-  const review = useStackReview(task.stack_review_id ?? "", undefined, pollMs);
-  const runId = task.stack_review_id ? review.data?.snapshot?.run_id : task.runs[0]?.id;
-  const live = task.runs.find((r) => r.id === runId);
+  const { runId, live } = useShownRun(task);
   return (
     <section className="activity" aria-labelledby="activity-heading">
       <h2 id="activity-heading">Activity</h2>
       {runId ? (
-        <RunActivity runId={runId} live={!!live && statusOf(live) === "working"} />
+        <RunActivity runId={runId} live={live} />
       ) : (
-        <p className="muted">Nothing has run yet.</p>
+        <EmptyState title="Nothing has run yet." body="The activity shows here once an agent starts." /* 083 T6 */ />
       )}
     </section>
   );
@@ -504,7 +573,17 @@ function RunActivity({ runId, live }: { runId: string; live: boolean }) {
         <Link to={`/runs/${runId}`}>Open run ›</Link>
       </p>
       {activity.isPending && <ListSkeleton rows={3} />}
-      {activity.isError && <ErrorNotice error={activity.error} onRetry={() => void activity.refetch()} />}
+      {/* 083 T6: a feed that never loaded is an empty state with Retry; a failed refetch keeps the lines */}
+      {activity.isError && !activity.data && (
+        <div role="alert" /* 083 T6 fix: the error is announced, as the notice was */>
+          <EmptyState
+            title="Couldn't load the activity"
+            body={plainError(activity.error)}
+            action={<Button onClick={() => void activity.refetch()}>Retry</Button>}
+          />
+        </div>
+      )}
+      {activity.isError && activity.data && <ErrorNotice error={activity.error} onRetry={() => void activity.refetch()} />}
       {activity.data && <Timeline events={activity.data.events} live={live} label="Activity" />}
     </>
   );

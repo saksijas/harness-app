@@ -72,6 +72,23 @@ const STATES: Record<string, [string, string, string | null]> = {
   capacity_blocked: ["Waiting", "Waiting for a free account to plan.", "See accounts"], // P2e Task 5 (R6)
 };
 
+// 083 T6: the stepper reads Plan → Approve → Build → Check → Review → PR
+// (lib/pipeline.ts); a stage waiting on someone is blocked, not current.
+const STEPS: Record<string, string> = {
+  draft: "plan:todo approve:todo build:todo check:todo review:todo pr:todo",
+  plan_gate: "plan:done approve:blocked build:todo check:todo review:todo pr:todo",
+  // fix 1: a failed stage behind the current one is redone, not blocked
+  build_round_2: "plan:done approve:done build:current check:done review:todo pr:todo",
+  checks_failed: "plan:done approve:done build:current check:todo review:todo pr:todo",
+  review_changes: "plan:done approve:done build:current check:done review:todo pr:todo",
+  pr_failing_checks: "plan:done approve:done build:done check:done review:done pr:blocked",
+  merged: "plan:done approve:done build:done check:done review:done pr:done",
+  // fix 1: the stage it halted on reads stopped
+  cancelled: "plan:stopped approve:todo build:todo check:todo review:todo pr:todo",
+  stuck: "plan:done approve:done build:blocked check:todo review:todo pr:todo",
+  capacity_blocked: "plan:current approve:todo build:todo check:todo review:todo pr:todo",
+};
+
 describe("every state of Review Focus 2", () => {
   beforeEach(() => mockMatchMedia(true));
   for (const [name, [word, sentence, action]] of Object.entries(STATES)) {
@@ -85,11 +102,11 @@ describe("every state of Review Focus 2", () => {
       const actions = header.querySelectorAll(".page-action a, .page-action button");
       expect(actions).toHaveLength(action ? 1 : 0);
       if (action) expect(actions[0]).toHaveTextContent(action);
-      // the stepper marks the server's current stage (none for a closed one)
+      // the stepper marks the server's current stage (none for a closed or blocked one); 083 T6: six steps
       const stage = world(name).stage;
       const stepper = screen.getByRole("list", { name: "Stages" });
-      const current = stepper.querySelector("[aria-current=step]");
-      expect(current?.getAttribute("data-stage") ?? null).toBe(stage.states[stage.current ?? ""] === "current" ? stage.current : null);
+      const steps = [...stepper.querySelectorAll("li")].map((li) => `${li.getAttribute("data-stage")}:${li.getAttribute("data-state")}`);
+      expect(steps.join(" ")).toBe(STEPS[name]);
       // the current stage's card is the one open card
       const opened = [...document.querySelectorAll(".stage-card[data-open=true]")].map((c) => c.getAttribute("data-stage"));
       expect(opened).toEqual(stage.states[stage.current ?? ""] === "skipped" ? [] : [stage.current]);

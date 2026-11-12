@@ -139,7 +139,7 @@ export function PermissionGrants() {
   if (grants.error instanceof ApiError && grants.error.status === 404) return null;
 
   return (
-    <section className="permission-grants" aria-labelledby="grants-heading">
+    <section className="card permission-grants" aria-labelledby="grants-heading">
       <h2 id="grants-heading">Permission grants</h2>
       <p className="muted small">
         Requests a grant covers run without asking you. Never covered: web tools, changed skills,

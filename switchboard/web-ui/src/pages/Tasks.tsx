@@ -14,7 +14,7 @@ import { api, closeTaskPath, postKeepalive, unwrap } from "../api/client";
 import { keys, useTaskList, useTaskShelf, type ShelfVerb } from "../api/queries";
 import type { Task, TaskRowData } from "../api/types";
 import { useIsDesktop } from "../components/AppShell";
-import { EmptyState } from "../components/EmptyState";
+import { Board, Button, EmptyState, StatCard } from "../components/ui"; // 083 T5
 import { snoozeChoices, type Choice } from "../components/InboxList";
 import { until } from "../lib/format"; // Pair Task 17: moved to lib
 import { NewTaskButton } from "../components/NewTaskButton";
@@ -24,6 +24,7 @@ import { QueueList } from "../components/QueueList";
 import type { MenuItem } from "../components/RowMenu";
 import { ListSkeleton } from "../components/Skeleton";
 import { TaskRow } from "../components/TaskRow";
+import { VirtualList } from "../components/VirtualList"; // 083 F1/T3
 import { useHotkeys, type HotkeyInfo } from "../lib/hotkeys";
 import { toast } from "sonner";
 import { plainError } from "../lib/plainError";
@@ -64,9 +65,17 @@ export function Tasks() {
   const [watching, setWatching] = useState(view === "watching");
   const [movingOpen, setMovingOpen] = useState(view === "moving");
   useEffect(() => {
-    if (view === "moving") setMovingOpen(true);
+    if (view === "moving" || view === "working") setMovingOpen(true);
     if (view === "watching") setWatching(true);
   }, [view]);
+  // 083 T5: Home's cards open /tasks?view=…: the matching section scrolls into view
+  const VIEW_SECTION: Record<string, string> = { moving: "moving", working: "moving", snoozed: "snoozed", "needs-you": "needs_you", needs_you: "needs_you", done: "done" };
+  const target = view && Object.hasOwn(VIEW_SECTION, view) ? VIEW_SECTION[view] : undefined;
+  const loaded = list.isSuccess;
+  useEffect(() => {
+    if (!target || !loaded) return;
+    document.getElementById(`tasks-${target}`)?.scrollIntoView?.({ block: "start" });
+  }, [target, loaded]);
   const own = useUndoScope(); // P2e final fix: unmounting sends this screen's Done only
   // P2e final fix: a Done in flight (its Undo window or its send) is not started twice
   const closing = useRef(new Set<string>());
@@ -220,6 +229,14 @@ export function Tasks() {
         </h1>
         {desktop && <NewTaskButton />}
       </header>
+      {list.isSuccess && rows.length > 0 && (
+        <Board min={2}>
+          <StatCard label="Needs you" tone="attention" value={rows.filter((r) => r.section === "needs_you").length} />
+          <StatCard label="Moving" tone="working" value={rows.filter((r) => r.section === "moving").length} />
+          <StatCard label="Snoozed" value={rows.filter((r) => r.section === "snoozed").length} />
+          <StatCard label="Done" tone="success" value={list.data?.done_count ?? rows.filter((r) => r.section === "done").length} />
+        </Board>
+      )}
       <div className="tasks-filters">
         <input
           ref={search}
@@ -249,10 +266,26 @@ export function Tasks() {
       {list.isPending && <ListSkeleton rows={4} />}
       {watching && <PrWatchList />}
       {list.isSuccess && rows.length === 0 && (
-        <EmptyState size="page" title="No tasks yet." body="Start one and follow it here." action={<NewTaskButton />} />
+        <EmptyState size="page" title="No tasks yet." body="Start one and follow it here." action={desktop ? <NewTaskButton /> : undefined} /> /* 086 T4: New is a phone tab */
       )}
       {list.isSuccess && rows.length > 0 && shown.length === 0 && (
-        <p className="muted">{filtered ? "No tasks match." : "No tasks."}</p>
+        <EmptyState
+          title={filtered ? "No tasks match." : "No tasks."}
+          body={filtered ? "Nothing fits these filters." : undefined}
+          action={
+            filtered ? (
+              <Button
+                onClick={() => {
+                  setFilter("");
+                  setRepo("");
+                  setWatching(false);
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : undefined
+          }
+        />
       )}
       {SECTIONS.map(({ id, label }) => {
         const inSection = shown.filter((r) => r.section === id);
@@ -267,7 +300,7 @@ export function Tasks() {
             : [];
         const others = inSection.filter((r) => !(id === "moving" && r.task.status === "queued"));
         return (
-          <section key={id} aria-label={label} className="tasks-section">
+          <section key={id} id={`tasks-${id}`} aria-label={label} className="tasks-section">
             {id === "moving" && foldable ? (
               <h2>
                 <button
@@ -285,7 +318,7 @@ export function Tasks() {
             ) : (
               <h2>{heading}</h2>
             )}
-            {open && others.length > 0 && <ul className="task-list">{others.map(rowOf)}</ul>}
+            {open && others.length > 0 && <VirtualList className="task-list" items={others} estimate={desktop ? 112 : 168} render={rowOf} />} {/* 083 F1/T3 */}
             {open && queued.length > 0 && (
               <>
                 <h3>Up next</h3>

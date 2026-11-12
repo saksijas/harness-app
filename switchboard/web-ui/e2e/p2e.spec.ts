@@ -69,7 +69,7 @@ test("delivery timeline is wider than the nav rail, in light and dark", async ({
       await expect(page.locator(".nav-rail")).toHaveCount(0);
     }
     const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(bg).toBe(scheme === "light" ? "rgb(244, 248, 251)" : "rgb(11, 11, 13)");
+    expect(bg).toBe(scheme === "light" ? "rgb(249, 250, 249)" : "rgb(21, 22, 21)");
     await checkPage(page, `delivery ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p2e-t1-delivery-${scheme}-${info.project.name}.png`, fullPage: true });
   }
@@ -81,13 +81,13 @@ test("the saved theme beats the OS setting, and system follows it", async ({ pag
   await page.evaluate(() => localStorage.setItem("sb.theme", "light"));
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(244, 248, 251)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(249, 250, 249)");
   await checkPage(page, "inbox forced light");
   await page.evaluate(() => localStorage.setItem("sb.theme", "dark"));
   await page.emulateMedia({ colorScheme: "light" });
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(11, 11, 13)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(21, 22, 21)");
 });
 
 test("controls: 44px on touch, never under 24px with a mouse", async ({ page, request }, info) => {
@@ -176,7 +176,7 @@ test("Done sent during the Undo window survives leaving the page", async ({ page
     await expect((await details(page)).getByRole("button", { name: "Done", exact: true })).toBeDisabled();
     if (info.project.name === "phone") await page.keyboard.press("Escape"); // close the sheet
     if (how === "app link") {
-      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }).first().click(); // P2e Task 5: Home
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).first().click(); // 086 T4: the Inbox tab
     } else {
       // A synthetic pagehide: a real unload drops the test world's injected Tailscale header, so the
       // server would refuse the request (production has it from tailscale serve).
@@ -376,10 +376,12 @@ async function homeWorld(request: APIRequestContext): Promise<Record<string, str
   return control(request, "/_test/home_world", {});
 }
 
-// nav reorganize: on a phone Jam and Settings are behind the bar's More button; Tasks is inside Agents
+// nav reorganize: on a phone Chat, Jam and Settings are behind the bar's More button (086 T4);
+// Tasks is inside Runs; Home is the Inbox tab
 const mainTab = (page: Page, name: string) => {
-  if (name === "Tasks") name = "Agents";
-  const behindMore = ["Jam", "Settings"].includes(name) && (page.viewportSize()?.width ?? 0) < 1024;
+  if (name === "Tasks") name = "Runs"; // 086 T4
+  if (name === "Home") name = "Inbox"; // 086 T4
+  const behindMore = ["Chat", "Jam", "Settings"].includes(name) && (page.viewportSize()?.width ?? 0) < 1024;
   return page
     .getByRole("navigation", { name: "Main" })
     .getByRole(behindMore ? "button" : "link", { name: new RegExp(`^${behindMore ? "More" : name}`) });
@@ -458,11 +460,11 @@ test("home is a board of the world's tasks", async ({ page, request }, info) => 
   if (project === "desktop") {
     await expect(page.getByRole("button", { name: "New task" }).first()).toBeVisible();
   } else {
-    // the floating New task button sits above the tab bar
-    const fab = page.locator(".new-task-fab");
-    const bar = await page.locator(".tabbar").boundingBox();
-    const box = await fab.boundingBox();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
+    // 086 T4: New is a tab in the bar (no floating button), at least 44 px each way
+    await expect(page.locator(".new-task-fab")).toHaveCount(0);
+    const tab = page.locator(".tabbar").getByRole("button", { name: "New task" });
+    const box = (await tab.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
   const { match, rendered } = await control(request, "/_test/finish_home", { project, steps });
   expect(match, rendered).toBe(true);
@@ -522,7 +524,7 @@ test("redirects: old links land in the right place", async ({ page, request }) =
   const cases: [string, RegExp, string][] = [
     ["/app/inbox", /\/app\/?$/, "Home"],
     ["/app/agents", /\/app\/agents$/, "Tasks"],
-    ["/app/feed", /\/app\/\?view=activity$/, "Home"],
+    ["/app/feed", /\/app\/\?view=activity$/, "Activity"], // 086 T4
     ["/app/questions", /\/app\/?$/, "Home"],
     ["/app/chat", /\/app\/chat$/, "Chat"],
     [`/app/runs/${runId}`, new RegExp(`/app/runs/${runId}$`), "Tasks"],
@@ -674,7 +676,7 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     const review = d.getByRole("button", { name: "Review", exact: true });
     await expect(d.getByRole("button", { name: /^(Allow|Review)$/ })).toBeVisible();
     if (await review.count()) await review.click();
-    await d.getByRole("button", { name: "Allow", exact: true }).click();
+    await d.getByRole("button", { name: /^Allow( once)?$/ }).click(); // 086 T2: the opened card's is "Allow once"
   };
   for (const scheme of ["light", "dark"] as const) {
     answered.clear();
@@ -763,12 +765,12 @@ test("the Appearance choice saves and paints before the page, with no flash", as
   await page.reload();
   expect(await page.evaluate(() => (window as unknown as { __firstPaint: { theme: string | null } }).__firstPaint.theme)).toBe("light");
   await expect(group.getByRole("radio", { name: "Light" })).toBeChecked();
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(244, 248, 251)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(249, 250, 249)");
   await group.getByRole("radio", { name: "System" }).check();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
   expect(await page.evaluate(() => localStorage.getItem("sb.theme"))).toBeNull();
   await group.getByRole("radio", { name: "Dark" }).check();
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(11, 11, 13)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(21, 22, 21)");
   await checkPage(page, "general dark");
 });
 // end P2e Task 9
@@ -790,9 +792,10 @@ test("palette finds a task by title and a PR by number, with axe in both themes"
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/app/");
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "Command palette" });
+    // 083 T8 fix round 1: the shell owns ⌘K, so one press opens it before the chunk loads
     if (phone) await page.getByRole("button", { name: "Search" }).click();
     else await page.keyboard.press("Control+k");
-    const dialog = page.getByRole("dialog", { name: "Command palette" });
     await expect(dialog).toBeVisible();
     const box = (await dialog.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);

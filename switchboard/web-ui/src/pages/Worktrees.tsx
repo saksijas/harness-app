@@ -8,11 +8,11 @@ import { toast } from "sonner";
 import { useCleanWorktree, useWorktrees } from "../api/queries";
 import type { WorktreeRow } from "../api/types";
 import { useConfirm } from "../components/ConfirmDialog";
-import { EmptyState } from "../components/EmptyState";
+import { Badge, Board, Button, EmptyState, StatCard } from "../components/ui"; // 083 T5
 import { ErrorNotice } from "../components/Notice";
 import { useNewTask } from "../components/NewTaskSheet";
 import { ListSkeleton } from "../components/Skeleton";
-import { StateDot } from "../components/TaskCard";
+import { useRowWindow } from "../lib/useRowWindow"; // 083 F1/T3
 import { ageText } from "../lib/cards";
 
 /** "12 MB"; "-" when the walk gave up or could not read it. */
@@ -57,18 +57,24 @@ export function Worktrees() {
   };
 
   const rows = list.data?.rows ?? [];
+  const dirtyCount = rows.filter((r) => r.dirty === true).length;
+  const leftover = rows.filter((r) => r.kind === "leftover").length;
+  const win = useRowWindow(rows.length, 56, 1); // 083 F1/T3: spacer row first
   return (
     <section className="worktrees-page">
       <header className="page-header">
         <div className="page-title-row">
           <h1>Worktrees</h1>
         </div>
-        {list.data && rows.length > 0 && (
-          <p className="muted">
-            {rows.length} {rows.length === 1 ? "worktree" : "worktrees"} · {bytesText(list.data.total_bytes)} on disk
-          </p>
-        )}
       </header>
+      {list.data && rows.length > 0 && (
+        <Board min={2}>
+          <StatCard label="Worktrees" value={rows.length} />
+          <StatCard label="On disk" value={bytesText(list.data.total_bytes)} />
+          <StatCard label="Dirty" tone={dirtyCount > 0 ? "attention" : "neutral"} value={dirtyCount} hint="uncommitted changes" />
+          <StatCard label="Leftover" tone={leftover > 0 ? "attention" : "neutral"} value={leftover} hint="task closed" />
+        </Board>
+      )}
       {list.isError && <ErrorNotice error={list.error} title="Could not load the worktrees" onRetry={() => void list.refetch()} />}
       {clean.isError && <ErrorNotice error={clean.error} title="Could not clean up" />}
       {list.isPending && <ListSkeleton />}
@@ -88,8 +94,9 @@ export function Worktrees() {
               ))}
             </tr>
           </thead>
-          <tbody role="rowgroup">
-            {rows.map((row) => (
+          <tbody role="rowgroup" ref={win.ref as React.RefObject<HTMLTableSectionElement>}>
+            {win.virtual && <tr aria-hidden="true" style={{ height: win.before }} />}
+            {win.indexes.map((at) => rows[at]!).map((row) => (
               <tr role="row" key={row.path} data-kind={row.kind}>
                 <td role="cell" data-label="Repo">
                   {row.repo}
@@ -103,10 +110,7 @@ export function Worktrees() {
                   {row.kind === "leftover" && <span className="muted small"> · leftover</span>}
                 </td>
                 <td role="cell" data-label="Agent">
-                  <span className="worktree-state">
-                    <StateDot dot={row.dot} label={row.state} />
-                    {row.state}
-                  </span>
+                  <Badge tone={row.dot}>{row.state}</Badge>
                 </td>
                 <td role="cell" data-label="Age" className="nowrap">
                   {ageText(row.age_seconds)}
@@ -124,16 +128,15 @@ export function Worktrees() {
                     </Link>
                   )}
                   {row.can_clean && row.kind !== "workspace" && (
-                    <button type="button" className="danger" disabled={clean.isPending} onClick={() => void cleanUp(row)}>
+                    <Button disabled={clean.isPending} onClick={() => void cleanUp(row)}>
                       Clean up
-                    </button>
+                    </Button>
                   )}
-                  <button type="button" onClick={() => newTask.open({ repo: row.repo })}>
-                    New task here
-                  </button>
+                  <Button onClick={() => newTask.open({ repo: row.repo })}>New task here</Button>
                 </td>
               </tr>
             ))}
+            {win.virtual && <tr aria-hidden="true" style={{ height: win.after }} />}
           </tbody>
         </table>
       )}

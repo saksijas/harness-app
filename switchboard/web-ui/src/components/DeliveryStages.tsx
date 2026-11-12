@@ -14,6 +14,7 @@ import type { Candidate, Delivery, Stage, TaskDetail, Validation, Verdict } from
 import { fullStamp, relativeTime } from "../lib/chatTime";
 import { roleName } from "../lib/status";
 import { PrRow, checksText, prStateOf } from "./PrRow";
+import { CiTable } from "./CiTable"; // 081
 import { StageCard } from "./StageCard";
 import { FailedCommand, location } from "./WorkflowTimeline";
 
@@ -289,7 +290,10 @@ function PrCard({ task, delivery, state, open }: { task: TaskDetail; delivery: D
   return (
     <StageCard key={`pr-${open}`} stage="pr" state={state} summary={summary} open={open}>
       {pr ? (
-        <PrRow number={pr.number} url={pr.url} title={task.title} slug={delivery.repo_slug} draft={pr.draft} watch={watch} />
+        <>
+          <PrRow number={pr.number} url={pr.url} title={task.title} slug={delivery.repo_slug} draft={pr.draft} watch={watch} />
+          {watch && <CiTable watchId={watch.id} />}
+        </>
       ) : (
         <p className="muted">Not opened yet.</p>
       )}

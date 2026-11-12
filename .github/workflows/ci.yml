@@ -119,7 +119,9 @@ jobs:
         # (look runs ~10 specs at two widths).
         include:
           - group: 1
-            configs: playwright.look.config.ts playwright.p2.config.ts
+            configs: >-
+              playwright.look.config.ts playwright.p2.config.ts
+              playwright.shoot.config.ts playwright.ux.config.ts
           - group: 2
             configs: >-
               playwright.p2e.config.ts playwright.m4l.config.ts
@@ -128,6 +130,7 @@ jobs:
             configs: >-
               playwright.rp.config.ts
               playwright.m4b.config.ts playwright.p5a.config.ts
+              playwright.virtual.config.ts playwright.jo.config.ts
           - group: 4
             configs: >-
               playwright.config.ts playwright.m4r.config.ts

@@ -98,7 +98,13 @@ function ChatSessions({ rows, selected, onPicked }: { rows: ChatSession[]; selec
           >
             {make.isPending ? "Finishing the current reply…" : "New session"}
           </button>
-          {make.isError && <ErrorNotice error={make.error} title="No new session" />}
+          {make.isError && (
+            <ErrorNotice
+              error={make.error}
+              title="No new session"
+              onRetry={() => make.mutate(undefined, { onSuccess: () => { onPicked?.(); navigate(chatPath()); } }) /* 083 T6 */}
+            />
+          )}
         </>
       }
       group={(query) => {

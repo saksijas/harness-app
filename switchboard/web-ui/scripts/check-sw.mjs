@@ -1,9 +1,13 @@
 // Run after `vite build` (part of `pnpm run build`). The end-to-end test blocks
 // the service worker, so its rules are checked here, on the built files:
+// - 083 F1 fix: every JS and CSS chunk of the build is in the precache list
+//   (route chunks must load offline);
 // - dist/sw.js never answers /api or /auth (no runtime caching; the one
 //   navigation fallback is limited to /app/ and denies /api/ and /auth/), so
 //   API data, the SSE stream and errors always come from the network;
-// - it loads no extra scripts and handles no push (no Web Push: user decision);
+// - 086 T8 (R41): it imports exactly one script, push-sw.js, and handles no
+//   push itself; push-sw.js adds only `push` and `notificationclick`
+//   listeners: no fetch handler, no caching, no further imports;
 // - a new build takes over at once (skipWaiting + clientsClaim);
 // - dist/registerSW.js registers it with scope /app/;
 // - dist/manifest.webmanifest makes the app installable (start_url and scope
@@ -12,13 +16,84 @@
 //   bar compares the two).
 import { existsSync, readFileSync, readdirSync } from "node:fs"; // 075 Task 2: readdirSync
 
-const dist = new URL("../dist/", import.meta.url);
+// 083 F1 fix: `node scripts/check-sw.mjs [dist-dir] [--precache-only]` (the
+// flag runs only the offline-coverage check; the test uses it on a fixture).
+// 086 T8: `--push-only` runs only the push-script rules (also on a fixture).
+const args = process.argv.slice(2);
+const precacheOnly = args.includes("--precache-only");
+const pushOnly = args.includes("--push-only"); // 086 T8
+const dirArg = args.find((a) => !a.startsWith("--"));
+const dist = dirArg ? new URL(`file://${dirArg.replace(/\/?$/, "/")}`) : new URL("../dist/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, dist), "utf8");
 
 const sw = read("sw.js");
+const problems = [];
+
+// 086 T8 (R41): the one imported script and what it may do.
+function pushRules() {
+  const literal = [...sw.matchAll(/importScripts\(([^)]*)\)/g)].map((m) => m[1].trim()).filter((a) => /^["'`]/.test(a));
+  if (literal.length !== 1 || !/^["'`]push-sw\.js["'`]$/.test(literal[0])) {
+    problems.push(`sw.js must import exactly push-sw.js, found ${literal.length ? literal.join(", ") : "none"}`);
+  }
+  if (/addEventListener\(\s*["'](push|notificationclick)["']/.test(sw)) {
+    problems.push("sw.js must not handle push itself (push-sw.js does)");
+  }
+  if (!existsSync(new URL("push-sw.js", dist))) {
+    problems.push("push-sw.js is missing");
+    return;
+  }
+  // the code, not its comments (a comment may name what the script must not do)
+  const push = read("push-sw.js").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const events = [...push.matchAll(/addEventListener\(\s*["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
+  const extra = events.filter((e) => e !== "push" && e !== "notificationclick");
+  if (extra.length) problems.push(`push-sw.js may only handle push and notificationclick, found ${extra.join(", ")}`);
+  if (!events.includes("push") || !events.includes("notificationclick")) {
+    problems.push("push-sw.js must handle push and notificationclick");
+  }
+  for (const [pattern, what] of [
+    [/\bonfetch\b|respondWith\s*\(/, "a fetch handler"],
+    [/\bon(push|notificationclick|message|install|activate)\s*=/, "an on* handler"],
+    [/\bcaches\b|\bCache(Storage)?\b|registerRoute|workbox/, "caching"],
+    [/importScripts\s*\(|\bimport\s*\(|\bfetch\s*\(/, "a script import or a request"],
+  ]) {
+    if (pattern.test(push)) problems.push(`push-sw.js must not have ${what}`);
+  }
+}
+if (pushOnly) {
+  pushRules();
+  if (problems.length) {
+    console.error(`dist/sw.js: ${problems.join("; ")}`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+// end 086 T8
+
+// 083 F1 fix: every route is its own chunk, so the page works offline only if
+// every JS and CSS file in the build is in the precache list. Vite's manifest
+// (build.manifest) names them; dist/assets is checked too.
+{
+  const files = new Set();
+  const addAll = (list) => list?.forEach((f) => /\.(js|css)$/.test(f) && files.add(f));
+  if (existsSync(new URL(".vite/manifest.json", dist))) {
+    for (const c of Object.values(JSON.parse(read(".vite/manifest.json")))) {
+      addAll([c.file, ...(c.css ?? [])]);
+    }
+  }
+  if (existsSync(new URL("assets/", dist))) addAll(readdirSync(new URL("assets/", dist)).map((f) => `assets/${f}`));
+  const missing = [...files].filter((f) => !sw.includes(`"${f}"`));
+  if (files.size === 0) problems.push("no JS or CSS files found to check against the precache");
+  if (missing.length) problems.push(`not in the precache (offline would break): ${missing.join(", ")}`);
+}
+if (precacheOnly) {
+  if (problems.length) {
+    console.error(`dist/sw.js: ${problems.join("; ")}`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 const register = read("registerSW.js");
 const manifest = JSON.parse(read("manifest.webmanifest"));
-const problems = [];
 
 const routes = sw.match(/registerRoute\(/g) ?? [];
 if (routes.length !== 1 || !sw.includes("NavigationRoute")) {
@@ -33,12 +108,9 @@ if (!sw.includes("allowlist:[/^\\/app\\//]")) {
 if (!sw.includes("denylist:[/^\\/api\\//,/^\\/auth\\//]")) {
   problems.push("navigation fallback must deny /api/ and /auth/");
 }
-// The workbox loader calls importScripts(variable) for its own chunk; a
-// literal argument would be an extra handler script (the brief's push-sw.js).
-if (/importScripts\(\s*["'`]/.test(sw)) problems.push("sw.js must not import other scripts");
-if (/addEventListener\(\s*["'](push|notificationclick)["']/.test(sw)) {
-  problems.push("sw.js must not handle push notifications");
-}
+// The workbox loader calls importScripts(variable) for its own chunk; the
+// one literal argument is push-sw.js (086 T8, R41).
+pushRules();
 if (!sw.includes("skipWaiting()") || !sw.includes("clientsClaim()")) {
   problems.push("a new service worker must take over at once (skipWaiting, clientsClaim)");
 }
@@ -74,5 +146,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  "dist/sw.js: shell-only precache, /api and /auth untouched, scope /app/; manifest installable",
+  "dist/sw.js: every JS and CSS chunk precached, /api and /auth untouched, scope /app/; push-sw.js push only; manifest installable",
 );

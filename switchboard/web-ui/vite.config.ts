@@ -34,12 +34,24 @@ function buildId(): Plugin {
 
 export default defineConfig({
   base: "/app/",
+  build: {
+    manifest: true, // 083 F1/T2: scripts/check-bundle.mjs reads dist/.vite/manifest.json
+    rolldownOptions: {
+      output: {
+        // 083 F1/T1: React changes rarely; apart from the entry it stays cached across deploys
+        codeSplitting: { groups: [{ name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] },
+      },
+    },
+  },
   define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     react(),
     buildId(), // 075 Task 2
-    // Installable app shell. No Web Push (user decision): the service worker
-    // only precaches the build; scripts/check-sw.mjs verifies the output.
+    // Installable app shell. The service worker precaches the build and
+    // (086 T8) imports one script, public/push-sw.js: a push and a tap on its
+    // notification, nothing else (no fetch handler, no caching). Push stays
+    // off unless the daemon's config has it; scripts/check-sw.mjs verifies
+    // the output.
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: "script-defer",
@@ -64,7 +76,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Precache the app shell only. No runtime caching: requests to /api
+        // Precache the whole build (shell and every route chunk; check-sw.mjs
+        // fails when one is missing). No runtime caching: requests to /api
         // (data and the SSE stream) and /auth are never answered by the
         // service worker (network only).
         globPatterns: ["**/*.{js,css,html,png,webmanifest}"],
@@ -72,9 +85,11 @@ export default defineConfig({
         navigateFallbackAllowlist: [/^\/app\//],
         navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
         runtimeCaching: [],
+        importScripts: ["push-sw.js"], // 086 T8: R41, exactly this one
         cleanupOutdatedCaches: true,
-        // A new build takes over at once (the shell is one bundle, so an open
-        // page keeps working); the next navigation loads the new shell.
+        // A new build takes over at once and drops the old precache. An open tab
+        // that then asks for an old lazy chunk fails; ChunkErrorBoundary (routes,
+        // New task, More) shows Reload, the palette and key map just stay shut.
         skipWaiting: true,
         clientsClaim: true,
       },

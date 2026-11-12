@@ -561,6 +561,20 @@ switchboard review learn --config ... [--week 2026-W45] [--out docs/protocol/lea
 Nothing rewrites review instructions: changes still come only as crew rule proposals you
 approve.
 <!-- end review-outcome learning -->
+<!-- 079 -->
+**Reviewer wiki (079, off by default).** Dated fact pages with sources, in their own git
+repository under `<state>/pr-review/data/wiki`. Edit pages there, then commit through the
+gate; a change that fails a check is set aside in `git stash`, never committed. With
+`pr-review.yaml` `wiki: true` (the 077 reviewer) or `wiki.builder: true` (composed build
+agents), up to 5 committed pages picked for the PR or brief go into the prompt, fenced:
+
+```bash
+switchboard wiki init --config ...
+switchboard wiki check --config ...
+switchboard wiki commit -m "what changed" --config ...
+switchboard wiki select --repo platform --path src/pricing/fee.ts --text "fee floor" --config ...
+```
+<!-- end 079 -->
 
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
@@ -1552,6 +1566,37 @@ Switchboard registers `docs/protocol/protocol.yaml` with crew, so crew's learner
 edits to those rule files. Its PRs (label `crew:proposal`) are labelled `protocol` and get one
 eval comment. Switchboard never merges them. It needs crew 0.1.2 or later. See HOW-IT-WORKS §5h.
 
+<!-- 086 T9 -->
+086 (operator UX) adds two button flags under `telegram:` in `switchboard.yaml`, both
+`false` by default:
+
+- `telegram.merge_button`: a composed task's single-PR "PR ready" notice gets a **Merge**
+  button (with `pr_watch.merge_lane` on too). Its data is `mg:<task>:<head>`; a tap
+  from your private chat presses the merge lane at that head, so a moved head, an
+  unwatched PR, a repeat tap or a tap from anywhere else writes nothing new. Once the flag
+  is off, an old button answers "That button is no longer valid."
+- `telegram.always_behind_more`: an approval card shows **Deny** and **Allow once**,
+  then **More…**, which edits that card's buttons to **Always allow <offer>** and
+  **Back**. A batch has no Always row. Always grants exactly Core's offer.
+
+The **notification monitor** (`GET /api/notify/health`, a `notify_watch` job every
+minute) checks that Telegram is configured, its replies are read, its sends go out,
+no interrupt waits unsent for over 10 minutes, every question reached the notifier, and
+how many messages Telegram refused today. A failure shows as a banner on every dashboard
+page ("Notifications are not going out: … Check them"); Settings › Integrations ›
+Telegram lists each check and has **Send a test** (one a minute). One Telegram notice
+goes out when the health turns to failing, only while sending works, at most one an hour.
+
+**Web push** (off unless configured): a `push:` block (`vapid_public_key`, `subject`)
+plus the private key in `SWITCHBOARD_VAPID_PRIVATE_KEY` (raw base64url or DER; removed
+from the environment at start). Then Settings › General › **Notify this device**
+subscribes a browser (on iOS only from the Home Screen app). A push says only "N need
+you" and opens the inbox, at most one per 2 minutes, never while a dashboard is open.
+Only `https` endpoints of the browsers' push services are accepted, at most 20 devices.
+There is no key generator command; HOW-IT-WORKS "Operator UX (086)" has a by-hand
+recipe. A key that does not match `vapid_public_key` refuses startup.
+<!-- end 086 T9 -->
+
 ## PR review from Slack
 
 Someone mentions the bot with a PR link in your review channel. Switchboard reviews the PR and posts a review on GitHub under the daemon's `gh` login: a COMMENT by default, or, with `review_event: verdict`, an approval or a change request. It replaces the Harness Slack reviewer (`com.josystem.harness-pr-review`); the cutover steps are in [the 077 cutover runbook](../docs/superpowers/plans/2026-11-11-077-cutover.md). Design: [spec](../docs/superpowers/specs/2026-11-11-077-pr-reviewer-bot-design.md).
@@ -1769,8 +1814,10 @@ Nothing puts a raw id in primary text; ids live under **Details**.
   Check now, Rerun, Export, History), completed reviews under Home's *Ready*, and
   "Open stack review" on a stack task's page (see [Stack review](#stack-review-m4b)).
 - **Installable** (PWA): add it to the home screen or install it from the browser. The
-  service worker caches the app shell only and never answers `/api` requests. There is
-  no Web Push: Telegram is the notification channel.
+  service worker caches the app shell only and never answers `/api` requests. <!-- 086 T9 -->Telegram
+  is the notification channel; web push is an opt-in pointer ("N need you", opens the
+  inbox) once `push:` and `SWITCHBOARD_VAPID_PRIVATE_KEY` are set (see
+  [Telegram](#telegram)). The service worker then imports only `push-sw.js`.<!-- end 086 T9 -->
 
 A dot in the header shows whether the event stream is live (green), connecting (amber) or
 offline (red); a banner appears under the header when it is not live. Pages update without
@@ -1822,9 +1869,9 @@ carry the `Tailscale-User-Login` header equal to `tailscale_login`; `tailscale s
 adds it for you, anything else gets 403. `GET /api/me` returns the login the daemon
 saw. State-changing requests from another site are rejected (same-origin check on
 `Sec-Fetch-Site`/`Origin`), and so is the event stream. Expose the daemon only with
-`tailscale serve`, never Funnel. The `auth` and `push` sections in
-`config.example/switchboard.yaml` are unused leftovers kept commented out (no Google
-sign-in, no Web Push).
+`tailscale serve`, never Funnel. The `auth` section in
+`config.example/switchboard.yaml` is an unused leftover kept commented out (no Google
+sign-in). <!-- 086 T9 -->The `push` section turns on web push (086); see [Telegram](#telegram).<!-- end 086 T9 -->
 
 ## Run it locally
 
@@ -1926,6 +1973,10 @@ switchboard pr-review usage --config DIR [--days 7]  # tokens and shell commands
 switchboard pr-review learn --config DIR [--days 7] [--out DIR]  # what became of each finding
 switchboard pr-review doctor --config DIR [--live]  # tokens, gh, knowledge, logins, sandbox, reviewer state
 switchboard pr-review shadow --config DIR --days 14  # replay Harness's reviews, compare (cutover)
+switchboard wiki init --config DIR  # 079: start the reviewer wiki (<state>/pr-review/data/wiki)
+switchboard wiki check --config DIR  # run the gate's eight checks on the working tree
+switchboard wiki commit -m "what changed" --config DIR  # gate, then commit or stash the change
+switchboard wiki select --repo NAME [--path P ...] [--text T] --config DIR  # pages a PR would get
 switchboard account review-token ALIAS [--remove]   # the Claude token PR reviews use
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
 switchboard account list [--json]                   # status, usage and fix line; never probes

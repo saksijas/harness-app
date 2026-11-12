@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useMe } from "../../api/queries";
 import { ErrorNotice } from "../../components/Notice";
+import { PushToggle } from "../../components/PushToggle"; // 086 T8
 import { type LookChoice, readLookChoice, setLookChoice } from "../../lib/look"; // 048 Task 7
 import { readThemeChoice, setThemeChoice, type ThemeChoice } from "../../lib/theme";
 
@@ -15,7 +16,7 @@ const CHOICES: { value: ThemeChoice; label: string }[] = [
 function Appearance() {
   const [choice, setChoice] = useState<ThemeChoice>(readThemeChoice);
   return (
-    <section aria-labelledby="appearance-heading">
+    <section className="card" aria-labelledby="appearance-heading">
       <h2 id="appearance-heading">Appearance</h2>
       <div role="radiogroup" aria-labelledby="appearance-heading" className="theme-choice">
         {CHOICES.map((c) => (
@@ -48,7 +49,7 @@ const LOOKS: { value: LookChoice; label: string }[] = [
 function ChatLook() {
   const [choice, setChoice] = useState<LookChoice>(readLookChoice);
   return (
-    <section aria-labelledby="look-heading">
+    <section className="card" aria-labelledby="look-heading">
       <h2 id="look-heading">Chat look</h2>
       <div role="radiogroup" aria-labelledby="look-heading" className="theme-choice">
         {LOOKS.map((c) => (
@@ -80,7 +81,7 @@ export function General() {
   const me = useMe();
   return (
     <>
-      <section aria-labelledby="account-heading">
+      <section className="card" aria-labelledby="account-heading">
         <h2 id="account-heading">Account</h2>
         {me.isError && <ErrorNotice error={me.error} onRetry={() => void me.refetch()} />}
         {me.data && <p>You're signed in as {me.data.email} via Tailscale.</p>}
@@ -88,11 +89,14 @@ export function General() {
       </section>
       <Appearance />
       <ChatLook /> {/* 048 Task 7 */}
-      <section aria-labelledby="notifications-heading">
+      <section className="card" aria-labelledby="notifications-heading">
         <h2 id="notifications-heading">Notifications</h2>
         <p className="muted">
           If Telegram is set up in the config file, questions and approvals can also reach you there.
         </p>
+        {/* 086 T8 */}
+        <PushToggle />
+        {/* end 086 T8 */}
       </section>
     </>
   );

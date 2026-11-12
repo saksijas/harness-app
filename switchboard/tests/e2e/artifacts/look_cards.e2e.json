@@ -167,7 +167,7 @@
         ],
         "state": "done",
         "step": "merged",
-        "unread": false
+        "unread": true
       }
     ],
     "stopped": [

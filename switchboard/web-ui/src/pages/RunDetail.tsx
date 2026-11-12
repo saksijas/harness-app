@@ -19,6 +19,11 @@ import { CardSkeleton, ListSkeleton, Skeleton } from "../components/Skeleton";
 import { DecisionDock, DockedNote } from "../components/DecisionDock"; // P2e Task 6
 import { dockOf } from "../lib/decisions"; // P2e Task 6
 import { useConfirm } from "../components/ConfirmDialog";
+// 083 T6: the task's stepper and the one live line
+import { Button, EmptyState, Stepper } from "../components/ui";
+import { LiveLine } from "../components/LiveLine";
+import { pipelineSteps } from "../lib/pipeline";
+// end 083 T6
 
 /** Typing in the composer re-renders the page, never the timeline. */
 const WorkTimeline = memo(Timeline);
@@ -256,7 +261,18 @@ function RunView({ runId }: { runId: string }) {
 
   if (run.isPending) return <CardSkeleton />;
   // P2e final fix: a failed refetch keeps the run on screen with a notice above it
-  if (!run.data) return <ErrorNotice error={run.error} onRetry={() => void run.refetch()} />;
+  // 083 T6: a run that never loaded says so, with one next action
+  if (!run.data)
+    return (
+      <div role="alert" /* 083 T6 fix: the error is announced, as the notice was */>
+        <EmptyState
+          size="page"
+          title="Couldn't load this run"
+          body={plainError(run.error)}
+          action={<Button onClick={() => void run.refetch()}>Retry</Button>}
+        />
+      </div>
+    );
   const r = run.data;
   const closed = r.status === "done" || r.status === "stopped";
   const busy = send.isPending || interrupt.isPending || stop.isPending;
@@ -336,6 +352,13 @@ function RunView({ runId }: { runId: string }) {
         </details>
       </header>
 
+      {/* 083 T6: where the task is (Plan → PR) and what the agent runs now */}
+      {(task.data?.stage || activity.data) && (
+        <div className="run-progress">
+          {task.data?.stage && <Stepper steps={pipelineSteps(task.data.stage)} label="Stages" />}
+          <LiveLine events={events} live={live} />
+        </div>
+      )}
       {notice && (
         <div className="card row">
           <p role="alert">{notice}</p>

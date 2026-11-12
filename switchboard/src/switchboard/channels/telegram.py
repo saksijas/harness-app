@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re  # 086 T5
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -54,7 +55,7 @@ from switchboard.core.models import (  # P2b Final
 from switchboard.core.runs import RunClosed, RunManager
 from switchboard.core.service import AlreadyAnswered, NotFound
 from switchboard.core.snapshot import format_status, status_snapshot
-from switchboard.core.store import new_id  # Pair Task 3
+from switchboard.core.store import iso, new_id  # Pair Task 3; 086 T7: iso
 from switchboard.helpers import proposals as helper_proposals  # P2c Task 5
 from switchboard.orchestrator.agent import mark_user_message_handled
 from switchboard.text import MAX_UNITS, truncate, utf16_len  # mockups Task 5
@@ -76,6 +77,29 @@ MAX_RETRY_AFTER = 3600
 UserText = Callable[[str, str], Awaitable[None]]
 
 OFFSET_KEY = "telegram.offset"
+# 086 T7: the heartbeats the notification monitor reads (core/notify_watch.py):
+# the last good poll and the start of the current run of failed polls, the
+# last good send, the start of the current run of failed sends and its status
+# class (never Telegram's text). Written at most once per BEAT_SECONDS while
+# nothing changes, so a fast poll costs nothing.
+POLL_OK_KEY = "notify.telegram.poll_ok_at"
+POLL_ERROR_AT_KEY = "notify.telegram.poll_error_at"  # a run of failed polls began
+SEND_OK_KEY = "notify.telegram.send_ok_at"
+SEND_ERROR_AT_KEY = "notify.telegram.send_error_at"
+SEND_ERROR_KEY = "notify.telegram.send_error"
+BEAT_SECONDS = 15
+
+
+def status_class(exc: BaseException) -> str:
+    """A failed send as a class: "network", "rate limited", "HTTP 5xx"..."""
+    if isinstance(exc, TelegramError):
+        if exc.status == 429:
+            return "rate limited"
+        return f"HTTP {exc.status // 100}xx" if exc.status >= 100 else "HTTP error"
+    return "network"
+
+
+# end 086 T7
 # P1 Task 10
 LAST_OPERATOR_KEY = "telegram.last_operator_at"
 DIGEST_WINDOW = timedelta(hours=24)
@@ -94,6 +118,17 @@ ORCHESTRATOR_OFF = (
     "web page."
 )
 INVALID_BUTTON = "That button is no longer valid."
+# 086 T5: the "PR ready" notice's Merge (`mg:<task id>:<head>`, R32)
+MERGE_PREFIX = "mg"
+NOT_WATCHED = (
+    "The PR is not watched yet. Try again in a minute, or merge from the dashboard."
+)
+MERGE_PRESSED = "✓ Merge pressed: Core merges this head once GitHub allows it."
+MERGE_UNDER_WAY = "✓ This merge is already under way."
+NO_ALWAYS = "There is no Always allow for this request."
+KEYBOARD_FAILED = "Could not change the buttons. Use the web page."
+MERGE_DATA = re.compile(r"mg:(t_[0-9a-f]{12}):([0-9a-f]{40})")
+# end 086 T5
 # M4S final fix A (C1): every message leaves through `post`, and many carry
 # agent text (orchestrator replies, workers' questions, plan summaries,
 # packets). One the secret-class scan flags is withheld: Telegram gets a
@@ -181,6 +216,8 @@ class Outgoing:
     # mockups Task 5: sent first (one photo or an album), then the text
     # with a line saying how many are shown above or on the dashboard
     photos: tuple[Photo, ...] = ()
+    # 086 T7: the items whose text was withheld (the exfil notice went)
+    withheld: tuple[str, ...] = ()
 
 
 # Pair Task 3
@@ -194,6 +231,7 @@ class _Parked:
     message_id: str | None
     reply_to: int | None
     photos: tuple[Photo, ...] = ()  # mockups Task 5: held with their text
+    withheld: bool = False  # 086 T7: the exfil notice stands in for the text
 
 
 # end Pair Task 3
@@ -260,6 +298,21 @@ class TelegramChannel:
         self.renderer = renderer
         self.mockup_photos = mockup_photos
         # end mockups Task 5
+        # 086 T7: the heartbeats' last writes (BEAT_SECONDS apart at most)
+        self._poll_beat: datetime | None = None
+        self._poll_failing = False
+        self._send_beat: datetime | None = None
+        self._send_failing: str | None = None  # the class of the failing run
+        # end 086 T7
+
+    # 086 T5: telegram.merge_button / always_behind_more, read at use time
+    def _flags(self) -> Any:
+        from switchboard.config import TelegramSettings
+
+        settings = getattr(getattr(self.manager, "config", None), "settings", None)
+        return getattr(settings, "telegram", None) or TelegramSettings()
+
+    # end 086 T5
 
     # --- outgoing ------------------------------------------------------
 
@@ -288,7 +341,10 @@ class TelegramChannel:
         sent, buttons = outgoing(text, buttons, self.base_url)  # M4S final fix A
         # mockups Task 5: a withheld text takes its photos with it
         photos = photos if sent == text else ()
-        parked = _Parked(item, sent, buttons, message_id, reply_to, photos)
+        parked = _Parked(
+            item, sent, buttons, message_id, reply_to, photos,
+            withheld=sent != text,  # 086 T7
+        )  # fmt: skip
         task = item.task_id
         if task is not None and (
             push == "hold" or task in self._held or self._inflight.get(task)
@@ -336,6 +392,7 @@ class TelegramChannel:
             task_id=newest.item.task_id,
             items=tuple(p.item.id for p in parked),
             photos=photos,
+            withheld=tuple(p.item.id for p in parked if p.withheld),  # 086 T7
         )
 
     # mockups correction 1 (vd_38303e12f613/p1)
@@ -675,7 +732,10 @@ class TelegramChannel:
             return False
         ids = [c.question_id for c in members]
         bid = approvals.save_batch(self.manager, ids)
-        rendered = approval_cards.render_batch(members, bid, self.base_url)
+        rendered = approval_cards.render_batch(
+            members, bid, self.base_url,
+            always_behind_more=self._flags().always_behind_more,  # 086 T5
+        )  # fmt: skip
         # Pair Task 3: the batch message carries its newest question's item
         mid, item = self._gated(
             rendered.text,
@@ -747,7 +807,81 @@ class TelegramChannel:
                 # Pair Task 3: the operator asked for them: a reply
                 self._queue_question(self.core.get_question(i), None, reply=True)
             return f"Posted {len(pending)} requests one by one below."
+        if self._flags().always_behind_more:  # 086 T5: never one tap
+            return INVALID_BUTTON
         return await self._always(pending[0])
+
+    # 086 T5 (R35)
+    async def _more(
+        self, q: Question, token: str, message: dict[str, Any] | None
+    ) -> str:
+        """More (`m`): the tapped card's keyboard becomes the offer and Back;
+        Back (`b`): it goes back to Deny / Allow once / More. Only with
+        telegram.always_behind_more on, only while the question is pending,
+        and only on the card's own message. The note for the tap."""
+        if not self._flags().always_behind_more:
+            return INVALID_BUTTON
+        if q.status != "pending":
+            return already_answered_text(q)
+        tapped = (message or {}).get("message_id")
+        row = (
+            self.core.message_by_external_id("telegram", str(tapped))
+            if isinstance(tapped, int)
+            else None
+        )
+        if row is None or row.question_id != q.id or row.id in self._batch_rows:
+            return INVALID_BUTTON
+        assert isinstance(tapped, int)
+        card = approvals.card(self.manager, q)
+        if token == "m":
+            buttons = approval_cards.more_keyboard(card)
+        else:
+            buttons = approval_cards.card_keyboard(card)
+        if buttons is None:
+            return NO_ALWAYS
+        # the labels are Core's words, scanned as every message is
+        labels = "\n".join(b["text"] for line in buttons for b in line)
+        if outgoing(labels, None, self.base_url)[0] != labels:
+            return INVALID_BUTTON
+        try:
+            await self.api.edit_message_reply_markup(self.chat_id, tapped, buttons)
+        except TelegramError as exc:
+            # a double tap: the keyboard is already this one (Telegram's 400)
+            if "message is not modified" not in exc.description:
+                log.warning("could not swap the buttons of message %s: %r", tapped, exc)
+                return KEYBOARD_FAILED
+        except httpx.TransportError as exc:
+            log.warning("could not swap the buttons of message %s: %r", tapped, exc)
+            return KEYBOARD_FAILED
+        return ""
+
+    def _merge_button(self, data: str) -> str:
+        """The "PR ready" notice's Merge (R32, R33): with
+        telegram.merge_button on, the task's watch (resolved now: the notice
+        is posted before the watch exists) is pressed at the notice's head
+        through the merge lane, which refuses a moved head and makes a second
+        press the same request. Every refusal is the lane's own text."""
+        from switchboard.prwatch import actions, merge_lane, store
+
+        if not self._flags().merge_button:
+            return INVALID_BUTTON
+        m = MERGE_DATA.fullmatch(data)
+        if m is None:
+            return INVALID_BUTTON
+        task_id, head = m.group(1), m.group(2)
+        w = store.watch_for_task(self.core.conn, task_id)
+        if w is None:
+            return NOT_WATCHED
+        settings = self.manager.config.settings.pr_watch
+        try:
+            _, new = merge_lane.press(
+                self.core, settings, w.id, head, by="operator", via="telegram"
+            )
+        except actions.ActionError as exc:
+            return str(exc)
+        return MERGE_PRESSED if new else MERGE_UNDER_WAY
+
+    # end 086 T5
 
     async def _always(self, question_id: str) -> str:
         try:
@@ -862,7 +996,10 @@ class TelegramChannel:
             # chat approvals: a permission question is an approval card
             elif approvals.is_card(q):
                 card = approvals.card(self.manager, q)
-                rendered = approval_cards.render_card(card, self.base_url)
+                rendered = approval_cards.render_card(
+                    card, self.base_url,
+                    always_behind_more=self._flags().always_behind_more,  # 086 T5
+                )  # fmt: skip
             # end chat approvals
             else:
                 run = self.core.get_run(q.run_id)
@@ -1061,16 +1198,25 @@ class TelegramChannel:
                     log.error("Telegram rejected a message, dropping it: %s", exc)
                     # Pair Task 3: given up on, so a restart does not try
                     # it again (it would be rejected on every start)
-                    self._mark_sent(item)
+                    # 086 T7: rejected; Telegram answered, so a run of
+                    # failed sends before it is over (the rejected check
+                    # counts this one)
+                    self._mark_sent(item, "rejected")
+                    if self._send_failing is not None:
+                        self._beat_send_ok()
+                    # end 086 T7
                     return
                 log.warning("Telegram send failed, retrying: %s", exc)
+                self._beat_send_failed(exc)  # 086 T7
                 pause = retry_delay(exc.retry_after) if exc.status == 429 else delay
                 await self._sleep(max(pause, delay))
             except httpx.TransportError as exc:
                 log.warning("Telegram unreachable, retrying in %.0fs: %r", delay, exc)
+                self._beat_send_failed(exc)  # 086 T7
                 await self._sleep(delay)
             else:
                 self._last_sent = self._monotonic()
+                self._beat_send_ok()  # 086 T7
                 self._stamp(item, result)
                 self._mark_sent(item)  # Pair Task 3
                 return
@@ -1091,25 +1237,94 @@ class TelegramChannel:
             )
 
     # Pair Task 3
-    def _mark_sent(self, item: Outgoing) -> None:
+    def _mark_sent(self, item: Outgoing, outcome: str = "sent") -> None:
         """The items this message carried are sent (the burst counts from
-        here; a restart does not send them again)."""
+        here; a restart does not send them again). 086 T7: with what became
+        of each (`outcome`; an item whose text was withheld: `withheld`)."""
         now = self.core.clock()
         for item_id in item.items:
+            # 086 T7
+            withheld = outcome == "sent" and item_id in item.withheld
+            each = "withheld" if withheld else outcome
+            # end 086 T7
             try:
-                attention_store.mark_sent(self.core, item_id, now)
+                attention_store.mark_sent(self.core, item_id, now, each)
             except Exception:
                 log.exception("could not mark attention item %s sent", item_id)
 
     # end Pair Task 3
 
+    # 086 T7: the heartbeats (kv). A write fails quietly: the monitor then
+    # reads an old beat, which is what it is there to notice.
+    def _due_beat(self, last: datetime | None, now: datetime) -> bool:
+        return last is None or (now - last).total_seconds() >= BEAT_SECONDS
+
+    def _clear_beats(self, *keys: str) -> None:
+        try:
+            with self.core.tx():
+                for key in keys:
+                    self.core.set_kv_tx(key, None)
+        except Exception:
+            log.exception("could not clear the Telegram failure stamps")
+
+    def _beat_poll_ok(self) -> None:
+        now = self.core.clock()
+        if not self._poll_failing and not self._due_beat(self._poll_beat, now):
+            return
+        try:
+            self.core.set_kv(POLL_OK_KEY, iso(now))
+            self._poll_beat, self._poll_failing = now, False
+        except Exception:
+            log.exception("could not record the Telegram poll heartbeat")
+
+    def _beat_poll_failed(self) -> None:
+        """The first failed poll of a run stamps when it began (one write)."""
+        if self._poll_failing:
+            return
+        try:
+            self.core.set_kv(POLL_ERROR_AT_KEY, iso(self.core.clock()))
+            self._poll_failing = True
+        except Exception:
+            log.exception("could not record the Telegram poll failure")
+
+    def _beat_send_ok(self) -> None:
+        now = self.core.clock()
+        if self._send_failing is None and not self._due_beat(self._send_beat, now):
+            return
+        try:
+            self.core.set_kv(SEND_OK_KEY, iso(now))
+            self._send_beat, self._send_failing = now, None
+        except Exception:
+            log.exception("could not record the Telegram send heartbeat")
+
+    def _beat_send_failed(self, exc: BaseException) -> None:
+        """The first failure of a run stamps when it began; a later one
+        writes only when the class changes."""
+        cls = status_class(exc)
+        if self._send_failing == cls:
+            return
+        try:
+            with self.core.tx():
+                if self._send_failing is None:
+                    self.core.set_kv_tx(SEND_ERROR_AT_KEY, iso(self.core.clock()))
+                self.core.set_kv_tx(SEND_ERROR_KEY, cls)
+            self._send_failing = cls
+        except Exception:
+            log.exception("could not record the Telegram send failure")
+
+    # end 086 T7
+
     async def send_loop(self) -> None:
+        # 086 T7: a run of failed sends is in memory; one a stopped daemon
+        # left in kv is over (a stale stamp would keep `sending` failing)
+        self._clear_beats(SEND_ERROR_AT_KEY, SEND_ERROR_KEY)
         while True:
             item = await self._outbox.get()
             try:
                 await self.send_one(item)
             except Exception:
                 log.exception("Telegram send failed; message dropped")
+                self._mark_sent(item, "dropped")  # 086 T7: re-sent at a restart
 
     async def flush(self) -> None:
         """Send everything queued right now, in order (tests)."""
@@ -1121,6 +1336,7 @@ class TelegramChannel:
     async def poll_once(self) -> int:
         stored = self.core.get_kv(OFFSET_KEY)
         updates = await self.api.get_updates(int(stored) if stored else None)
+        self._beat_poll_ok()  # 086 T7
         for update in updates:
             try:
                 await self.handle_update(update)
@@ -1138,11 +1354,13 @@ class TelegramChannel:
 
     async def poll_loop(self) -> None:
         delay = 1.0
+        self._clear_beats(POLL_ERROR_AT_KEY)  # 086 T7: as send_loop
         while True:
             try:
                 await self.poll_once()
             except Exception as exc:
                 log.warning("Telegram poll failed, retrying in %.0fs: %r", delay, exc)
+                self._beat_poll_failed()  # 086 T7
                 await self._sleep(delay)
                 delay = min(delay * 2, MAX_BACKOFF)
             else:
@@ -1212,6 +1430,10 @@ class TelegramChannel:
         if data.startswith("pw:"):
             return await self._watch_button(data)
         # end P2 Task 4
+        # 086 T5: the "PR ready" notice's Merge (`mg:`)
+        if data.startswith(f"{MERGE_PREFIX}:"):
+            return self._merge_button(data)
+        # end 086 T5
         if grants_telegram.is_grant_button(data):
             return await grants_telegram.handle_button(self.manager, data)
         # end yolo mode
@@ -1232,6 +1454,12 @@ class TelegramChannel:
         if token == "w" and approvals.is_card(q):
             return await self._always(q.id)
         # end chat approvals
+        # 086 T5: a card's More / Back (`a:<id>:m|b`) swap its keyboard
+        if token in ("m", "b"):
+            if not approvals.is_card(q):
+                return INVALID_BUTTON
+            return await self._more(q, token, callback.get("message"))
+        # end 086 T5
         # M4b final fix 6: a workflow question's kind picks its labels
         # ("Cancel review" for a stack review).
         workflow = None
