@@ -55,7 +55,8 @@ function summary(counts: [string, number][]): string {
   return rest > 0 ? `${named} · +${rest} more` : named;
 }
 
-export function groupSteps(events: ApiEvent[], opts: { live: boolean }): { entries: Entry[]; hidden: number } {
+// 083 T6: `groups` limits which step groups merge (the transcript groups reads only)
+export function groupSteps(events: ApiEvent[], opts: { live: boolean; groups?: string[] }): { entries: Entry[]; hidden: number } {
   const entries: Entry[] = [];
   const failedIds = failedToolIds(events);
   let hidden = 0;
@@ -85,7 +86,8 @@ export function groupSteps(events: ApiEvent[], opts: { live: boolean }): { entri
   });
   visible.forEach((e, i) => {
     const last = opts.live && i === visible.length - 1;
-    if (e.step?.kind === "tool" && e.step.group && !last) run.push(e);
+    const joins = !!e.step?.group && (!opts.groups || opts.groups.includes(e.step.group)); // 083 T6
+    if (e.step?.kind === "tool" && joins && !last) run.push(e);
     else {
       flush();
       entries.push({ type: "single", event: e });

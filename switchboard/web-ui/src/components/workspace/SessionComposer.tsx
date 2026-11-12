@@ -181,6 +181,12 @@ export function SessionComposer({
   const ctl = control.data;
   const empty = text.trim() === "";
   const error = send.error ?? stop.error ?? take.error;
+  // 083 T6: Retry repeats what failed; the draft stays in the box until a send succeeds
+  const retry =
+    send.error && send.variables ? () => send.mutate(send.variables!)
+    : stop.error && stop.variables !== undefined ? () => stop.mutate(stop.variables!)
+    : take.error && take.variables !== undefined ? () => take.mutate(take.variables!)
+    : undefined;
   return (
     <div className="ws-composer" ref={bar}>
       {ctl?.paused && (
@@ -190,7 +196,7 @@ export function SessionComposer({
             : "The orchestrator paused this task. Its agents wait."}
         </p>
       )}
-      {error && <ErrorNotice error={error} />}
+      {error && <ErrorNotice error={error} onRetry={retry /* 083 T6 */} />}
       <div className="ws-compose-row">
         {/* 048 Task 8: the terminal look's prompt glyph */}
         <span className="term-prompt" aria-hidden="true">

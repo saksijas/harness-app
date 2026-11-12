@@ -7,6 +7,7 @@
 .composer-attach {
   flex: none; align-self: flex-end; width: var(--tap); height: var(--tap); padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin-left: -8px; border: 0; border-radius: var(--r-pill);
   background: transparent; color: var(--text-2);
 }

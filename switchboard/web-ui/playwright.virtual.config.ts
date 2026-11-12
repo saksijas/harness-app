@@ -20,7 +20,7 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_VIRTUAL_PORT);
 // (e2e/virtual-lists.spec.ts). `pnpm run e2e:virtual` builds first.
 export default defineConfig({
   testDir: "e2e",
-  testMatch: ["virtual-lists.spec.ts", "gallery.spec.ts"], // 083 T3: gallery.spec.ts
+  testMatch: ["virtual-lists.spec.ts", "gallery.spec.ts", "run-follow.spec.ts"], // 083 T3: gallery.spec.ts; 083 T6: run-follow.spec.ts
   outputDir: "test-results/virtual",
   timeout: 90_000,
   workers: 1,

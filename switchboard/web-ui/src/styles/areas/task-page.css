@@ -49,7 +49,7 @@
 .fold-toggle .icon { flex: none; color: var(--text-2); transition: transform var(--dur-fast) var(--ease); }
 .fold-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .fold-summary { font-weight: 400; color: var(--text-2); font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
-.fold-body { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s1) var(--s1) var(--s2) calc(var(--s5) + var(--s1)); min-width: 0; overflow-wrap: anywhere; }
+.fold-body { display: flex; flex-direction: column; gap: var(--s2); --fold-indent: calc(var(--s5) + var(--s1)); padding: var(--s1) var(--s1) var(--s2) var(--fold-indent); min-width: 0; overflow-wrap: anywhere; }
 .fold-body > * { margin: 0; }
 .stage-cards { display: flex; flex-direction: column; gap: var(--s2); }
 .stage-card.step-current { border-color: var(--working-edge); }
@@ -89,7 +89,7 @@
 /* The decision bar sits above the phone's tab bar (it was covered: T2 note). */
 .shell-phone .sticky-bar { bottom: calc(var(--tabbar-h) + var(--safe-b) + 1px); /* + the tab bar's top border */
   padding-bottom: var(--s2); z-index: var(--z-tabbar); }
-.task-page.with-bar { padding-bottom: 72px; }
+.task-page.with-bar { --bar-room: calc(var(--tap) + var(--s5) + var(--s1)); padding-bottom: var(--bar-room); }
 /* end P2e Task 4 */
 
 /* P2e Task 6: the decision dock above the composer or steer box */
@@ -152,3 +152,45 @@
 .improve-refused { display: block; }
 /* end P5a Task 8 */
 
+
+/* 083 T6: Task and Run detail. A StatCard row under the header, the stepper
+   with one live line, and the transcript's tool calls as one mono row each
+   (what, target, duration, status), opened on tap. Layout only on the shared
+   components (DESIGN §6). Not a terminal-look surface: these rows are mono in
+   every look, and the terminal block (agents.css) is untouched. */
+.task-stats { min-width: 0; }
+.run-progress { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.live-line {
+  margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: var(--fs-13); color: var(--text-2);
+}
+.live-line code { font: inherit; color: var(--text); }
+.live-line[data-open="true"] .live-line-verb { color: var(--working); }
+.tl-call { flex-direction: column; gap: 0; min-width: 0; }
+.tl .tl-call-head {
+  display: flex; align-items: center; gap: var(--s2); width: 100%; min-width: 0; min-height: var(--tap);
+  padding: 0 var(--s1); border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; text-align: left;
+  font-family: var(--mono); font-size: var(--fs-13); color: var(--text-2);
+}
+.tl .tl-call-head:hover { background: var(--surface-3); }
+.tl .tl-call-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tl-call-text { flex: none; color: var(--text); }
+.tl-call-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
+.tl-call-dur { flex: none; font-variant-numeric: tabular-nums; }
+.tl-call-status { flex: none; display: inline-flex; align-items: center; gap: var(--s1); margin-left: auto; }
+.tl-call-status.status-word-failed { color: var(--danger); }
+.tl-call-status.status-word-running { color: var(--working); }
+.tl-call-status.status-word-done, .tl-call-status.status-word-no-result { color: var(--text-3); }
+.tl-call-body { display: flex; flex-direction: column; gap: var(--s1); padding: 0 var(--s1) var(--s2) var(--s6); min-width: 0; }
+.tl-call-body p { margin: 0; }
+.tl-call-full { font-family: var(--mono); font-size: var(--fs-13); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tl-end { height: 1px; }
+/* floats above the page (and the phone's tab bar), so it takes the overlay shadow */
+.tl-jump {
+  --tl-jump-b: calc(var(--s4) + var(--safe-b));
+  position: fixed; left: 50%; bottom: var(--tl-jump-b); z-index: var(--z-tabbar); transform: translateX(-50%);
+  border-radius: var(--r-pill); box-shadow: var(--shadow-overlay);
+}
+.shell-phone .tl-jump { --tl-jump-b: calc(var(--tabbar-h) + var(--s4) + var(--safe-b)); }
+.tl-jump .icon { transform: rotate(90deg); }
+/* end 083 T6 */

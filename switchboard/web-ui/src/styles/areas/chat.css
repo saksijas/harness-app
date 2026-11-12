@@ -32,13 +32,13 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px 12px 8px;
+  padding: var(--s2) var(--s3) var(--s2);
   scroll-padding-top: 48px;
 }
 
 .chat-scroll > button {
   display: flex;
-  margin: 8px auto;
+  margin: var(--s2) auto;
   min-height: 44px;
 }
 
@@ -51,6 +51,7 @@
 }
 
 .messages li {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin: 2px 0;
   min-width: 0;
 }
@@ -61,8 +62,9 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 12px 0 4px;
+  gap: var(--s3);
+  margin: var(--s3) 0 var(--s1);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding: 6px 0;
   background: var(--surface-1);
 }
@@ -76,7 +78,7 @@
 
 .messages li.day button {
   min-height: 28px;
-  padding: 0 4px;
+  padding: 0 var(--s1);
   border: 0;
   background: transparent;
   font-size: var(--fs-xs);
@@ -92,8 +94,8 @@
 .messages li.unread-divider {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 12px 0;
+  gap: var(--s2);
+  margin: var(--s3) 0;
   color: var(--success);
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -107,13 +109,13 @@
 }
 
 .messages li.msg {
-  padding: 8px 12px;
+  padding: var(--s2) var(--s3);
   border-radius: var(--r-md);
   border: 1px solid transparent;
 }
 
 .messages li.msg.first {
-  margin-top: 12px;
+  margin-top: var(--s3);
 }
 
 /* CLI Chat Task 4: the mine bubble, the time under it, the avatar and the
@@ -152,7 +154,7 @@
 button.ghost {
   min-height: 28px;
   min-width: 28px;
-  padding: 4px;
+  padding: var(--s1);
   justify-content: center;
   border-color: transparent;
   background: transparent;
@@ -199,7 +201,7 @@ button.ghost:hover {
 }
 
 .msg-text .markdown p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--s2);
 }
 
 .msg-text .markdown a {
@@ -208,6 +210,7 @@ button.ghost:hover {
 }
 
 .msg-text .markdown :not(pre) > code {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding: 1px 6px;
   border-radius: var(--r-sm);
   background: var(--surface-2);
@@ -218,19 +221,20 @@ button.ghost:hover {
 
 .msg-text.folded {
   max-height: calc(14 * 1.45em);
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(black 75%, transparent);
-  mask-image: linear-gradient(black 75%, transparent);
+  overflow: hidden; /* 083 T6: flat, no fade mask; the end cue is the hairline below */
 }
+/* 083 T6: a folded message ends on a hairline with "Show more" right under it */
+.msg-text.folded { border-bottom: 1px solid var(--border); }
+/* end 083 T6 */
 
 .msg-fold {
   min-height: 44px;
-  margin-top: 4px;
+  margin-top: var(--s1);
   font-size: var(--fs-sm);
 }
 
 .msg-state {
-  margin: 4px 0 0;
+  margin: var(--s1) 0 0;
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
@@ -240,7 +244,7 @@ button.ghost:hover {
 }
 
 .msg-state .actions {
-  margin: 4px 0 0;
+  margin: var(--s1) 0 0;
 }
 
 .msg-state button {
@@ -255,7 +259,7 @@ mark {
 
 .jump-wrap {
   position: absolute;
-  inset: auto 0 12px;
+  inset: auto 0 var(--s3);
   z-index: 2;
   display: flex;
   justify-content: center;
@@ -270,10 +274,11 @@ mark {
   min-height: 36px;
   padding: 0;
   justify-content: center;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   border-radius: 50%;
   border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
   background: var(--surface-2);
-  box-shadow: 0 2px 10px var(--scrim);
+  box-shadow: var(--shadow-overlay); /* 083 T6: floats over the thread */
   pointer-events: auto;
 }
 
@@ -282,6 +287,7 @@ mark {
   top: -6px;
   right: -6px;
   min-width: 20px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding: 0 5px;
   border-radius: var(--r-pill);
   background: var(--accent-bubble);
@@ -292,7 +298,7 @@ mark {
 }
 
 .chat-search {
-  padding: 8px 12px;
+  padding: var(--s2) var(--s3);
   border-bottom: 1px solid var(--border);
 }
 
@@ -303,6 +309,7 @@ mark {
 .chat-search ul {
   max-height: 14em;
   overflow-y: auto;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin-top: 6px;
 }
 
@@ -323,13 +330,14 @@ mark {
 }
 
 .chat-status p {
-  margin: 4px 0;
+  margin: var(--s1) 0;
 }
 
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: var(--s2);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding: 6px 6px 6px 18px;
   border: 1px solid var(--control-border);
   border-radius: var(--r-md);
@@ -337,8 +345,10 @@ mark {
 }
 
 .composer:focus-within {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   border-color: color-mix(in srgb, var(--text) 24%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+  outline: 2px solid var(--accent); /* 083 T6: the focus ring, not an in-flow shadow */
+  outline-offset: 2px;
 }
 
 .composer textarea {
@@ -346,6 +356,7 @@ mark {
   resize: none;
   border: 0;
   background: transparent;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding: 10px 0;
   font-size: var(--fs-md);
   line-height: 1.45;
@@ -371,6 +382,7 @@ mark {
   padding: 0;
   justify-content: center;
   border: 0;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
@@ -396,7 +408,7 @@ mark {
 
 /* Approval cards in the thread: outlined cards with 48 px buttons. */
 .messages li.approval-item {
-  margin: 8px 0;
+  margin: var(--s2) 0;
 }
 
 .approval-item .card {
@@ -406,14 +418,16 @@ mark {
 .approval-item .approval {
   border: 1px solid var(--attention-edge);
   border-radius: var(--r-md);
-  padding: 14px 16px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: 14px var(--s4);
   background: var(--surface-1);
 }
 
 .approval-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--s3);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin-bottom: 10px;
 }
 
@@ -424,6 +438,7 @@ mark {
   justify-content: center;
   width: 30px;
   height: 30px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   border-radius: 50%;
   background: var(--attention-surface);
   color: var(--attention);
@@ -437,6 +452,7 @@ mark {
 }
 
 .approval-sub {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin: 2px 0 0;
   font-size: var(--fs-xs);
   color: var(--text-2);
@@ -445,6 +461,7 @@ mark {
 
 .pill {
   flex: none;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding: 2px 10px;
   border-radius: var(--r-pill);
   font-size: var(--fs-xs);
@@ -458,22 +475,25 @@ mark {
 }
 
 .approval-heading {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin: 0 0 10px;
 }
 
 /* final review I3: a group member's file, in full (never cut) */
 .approval-target {
-  margin: 4px 0;
+  margin: var(--s1) 0;
   font-family: var(--mono);
   overflow-wrap: anywhere;
 }
 
 .approval .input {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin: 0 0 10px;
 }
 
 /* The path chip: filename first, the parent path cut in the middle. */
 .path-chip {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin-bottom: 10px;
   border: 0.5px solid var(--border);
   border-radius: var(--r-sm);
@@ -485,8 +505,9 @@ mark {
 .path-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 10px;
+  gap: var(--s2);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--s1) var(--s1) var(--s1) 10px;
 }
 
 .path-file {
@@ -499,6 +520,7 @@ mark {
   flex: 1;
   min-width: 0;
   display: flex;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   gap: 10px;
   overflow: hidden;
   white-space: nowrap;
@@ -530,8 +552,9 @@ mark {
 .path-full {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 6px 4px 6px 10px;
+  gap: var(--s2);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: 6px var(--s1) 6px 10px;
   border-top: 0.5px solid var(--border);
 }
 
@@ -543,6 +566,7 @@ mark {
 }
 
 .keycap {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   margin-left: 2px;
   font-family: inherit;
   font-size: var(--fs-xs);
@@ -570,13 +594,15 @@ mark {
 .tile.round {
   width: 40px;
   height: 40px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   border-radius: 50%;
 }
 
 /* Status chips: tinted, on the right of a card. */
 .chip {
   flex: none;
-  padding: 2px 12px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: 2px var(--s3);
   border-radius: var(--r-pill);
   font-size: var(--fs-sm);
 }
@@ -599,7 +625,9 @@ mark {
 .approval.collapsed {
   display: flex;
   align-items: center;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   gap: 10px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
@@ -647,7 +675,7 @@ mark {
 }
 
 .approval-item.notice {
-  padding: 8px 12px;
+  padding: var(--s2) var(--s3);
   border-radius: var(--r-md);
   background: var(--attention-surface);
 }

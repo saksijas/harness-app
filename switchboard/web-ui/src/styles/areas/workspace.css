@@ -23,7 +23,9 @@
 .shell-phone .ws-repo-row { position: sticky; top: 0; z-index: 1; background: var(--bg); min-height: var(--tap); }
 .ws-worktree-row { padding-left: var(--s3); }
 .shell-phone .ws-worktree-row { min-height: 56px; }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-tree [aria-level="3"] > .ws-row, .ws-tree a[aria-level="3"] { padding-left: calc(var(--s3) + 22px); }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-tree a[aria-level="4"] { padding-left: calc(var(--s3) + 38px); }
 .shell-phone .ws-session-row, .shell-phone .ws-earlier-row { min-height: var(--tap); }
 .ws-chevron { flex: none; display: inline-flex; width: 14px; transition: transform var(--dur-fast, 0ms); }
@@ -35,6 +37,7 @@
 .ws-session-line { font-size: var(--fs-xs); color: var(--text-2, var(--text-3)); }
 .ws-age { flex: none; }
 
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-dot { flex: none; position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
   background: var(--dot-tone, var(--text-3)); color: var(--bg); font: 700 10px/1 var(--mono); }
 .ws-dot.dot-attention { --dot-tone: var(--attention); }
@@ -54,6 +57,7 @@
 .ws-head-text { display: grid; min-width: 0; flex: 1; }
 .ws-back { flex: none; display: inline-grid; place-items: center; min-width: var(--tap); min-height: var(--tap); color: var(--text); }
 .ws-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-chip { padding: 2px var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-xs); }
 .ws-last-line, .ws-path { margin: 0; overflow-wrap: anywhere; }
 .ws-links { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
@@ -118,6 +122,7 @@
    the keyboard (--kb-inset, from visualViewport); the box grows to six
    lines, then scrolls. Send is a 44px target on touch. The chips that ask
    nobody (skips, full access) are tinted. */
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-composer { flex: none; display: grid; gap: var(--s1); padding: var(--s2) 0 max(env(safe-area-inset-bottom), var(--kb-inset, 0px));
   border-top: 1px solid var(--border); background: var(--bg); }
 .ws-composer > p { margin: 0; }
@@ -152,6 +157,7 @@
 .shell-phone .ws-tabs [role="tab"] { min-height: var(--tap); }
 .ws-tab-count { color: var(--text-3); }
 .ws-tabpanel { min-width: 0; }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-files, .ws-commits, .ws-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .ws-file { display: flex; justify-content: space-between; gap: var(--s2); width: 100%; min-height: 32px; text-align: left;
   border: 0; background: none; color: var(--text); font-family: var(--mono); font-size: var(--fs-xs); padding: var(--s1) var(--s2); border-radius: var(--r-sm); }
@@ -163,6 +169,7 @@
 .ws-minus { color: var(--danger); }
 .ws-commits li { display: grid; padding: var(--s1) var(--s2); min-width: 0; }
 .ws-commit-subject { overflow-wrap: anywhere; }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-checks li { display: flex; gap: var(--s2); padding: 2px var(--s2); min-width: 0; }
 .ws-check-state { flex: none; width: 7ch; font-size: var(--fs-xs); }
 .ws-checks li[data-state="fail"] .ws-check-state, .ws-checks li[data-state="cancel"] .ws-check-state, .ws-failing { color: var(--danger); }
@@ -183,11 +190,14 @@
    Worktree switch sits under it (44px targets); the worktree view scrolls
    inside the session screen, which keeps the screen's height. */
 .shell-phone .ws-session-head { position: sticky; top: 0; z-index: 2; min-height: var(--tap);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding-top: env(safe-area-inset-top); background: var(--bg); }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border: 1px solid var(--border);
   border-radius: var(--r-pill); background: var(--surface-1); }
 .ws-segmented [role="tab"] { min-height: var(--tap); border: 0; border-radius: var(--r-pill); background: none; color: var(--text-2); }
 .ws-segmented [role="tab"][aria-selected="true"] { background: var(--surface-3); color: var(--text); }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .ws-phone-worktree { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
 /* end workspace Task 10 */
 /* workspace Task 10 review fix: the session body keeps the screen's flex

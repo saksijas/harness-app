@@ -160,8 +160,10 @@
 .tl { display: flex; align-items: flex-start; gap: var(--s2); color: var(--text-2); font-size: var(--fs-sm); }
 .tl-group { flex-direction: column; }
 .tl-group ol { padding-left: var(--s5); }
-.tl-group button { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); background: none; border: 0; color: var(--text-2); font: inherit; cursor: pointer; text-align: left; }
-.tl-group button[aria-expanded="true"] .icon { transform: rotate(90deg); }
+/* 083 T6: the group's own toggle only (not the tool rows nested in it) */
+.tl-group > button { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); background: none; border: 0; color: var(--text-2); font: inherit; cursor: pointer; text-align: left; }
+.tl-group > button[aria-expanded="true"] .icon { transform: rotate(90deg); }
+/* end 083 T6 */
 .tl-narration strong { font-weight: 600; color: var(--text); }
 .tl-pill span { padding: var(--s1) var(--s3); border-radius: var(--r-pill); background: var(--surface-2); font-size: var(--fs-xs); }
 .tl-error { color: var(--danger); }
