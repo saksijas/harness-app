@@ -48,6 +48,9 @@ FIGURES_MAX = 40
 TABLE_COLUMNS_MAX = 12
 TABLE_ROWS_MAX = 200
 REASONS_MAX = 40
+NESTING_MAX = 64
+CANDIDATES_MAX = 8
+RESCANS = 8
 
 DECISION_ID = re.compile(r"D\d{1,4}")
 # Q1, or an audience-prefixed variant (T1, PQ2); never a lone C, D, E or P.
@@ -57,12 +60,11 @@ ITEM_ID = re.compile(r"C\d{1,4}")
 ANCHOR = re.compile(r"§\d{1,3}(?:\.\d{1,3})*")
 _ANCHOR_IN_TEXT = re.compile(r"§\s?\d{1,3}(?:\.\d{1,3})*")
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_FENCED = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.S)
 
 # R12: what a Mermaid source may not hold. `click` and `href` anywhere as a
 # word; `call` only in its callback form (`call fn(`), since `click` is
 # refused anyway and "call" is an ordinary word in a label; any directive
-# (`%%{`), markup, a script scheme or a URL.
+# (`%%{`), markup, a script scheme, a URL, an entity code or front matter.
 _MERMAID_REFUSED = (
     (re.compile(r"\bclick\b", re.I), "click"),
     (re.compile(r"\bhref\b", re.I), "href"),
@@ -71,6 +73,11 @@ _MERMAID_REFUSED = (
     (re.compile(r"<"), "<"),
     (re.compile(r"javascript:", re.I), "javascript:"),
     (re.compile(r"://"), "a URL"),
+    # Mermaid decodes `#60;` and `#lt;` in labels into the characters.
+    (re.compile(r"#\d+;"), "an entity code (#60;)"),
+    (re.compile(r"#[A-Za-z]+;"), "an entity name (#lt;)"),
+    # A `---` YAML front-matter block is a config directive by another name.
+    (re.compile(r"\A\s*---"), "a front-matter block"),
 )
 
 
@@ -312,7 +319,7 @@ class BriefQuestion(_Strict):
     recommendation: Line
     assumed_answer: Line
     ref: str
-    if_different: Text | None = None
+    if_different: Line
 
 
 class Topic(_Strict):
@@ -382,7 +389,8 @@ def anchors_of(markdown: str) -> frozenset[str]:
 
 
 def stamp(page: Any, doc: DocFacts, *, owner: str | None = None) -> Any:
-    """The page with Core's meta in place of the model's."""
+    """The page with Core's meta in place of the model's, and Core's base sha
+    and doc path in a briefing's sources (check() proved the sha equal)."""
     meta = Meta(
         base_sha=doc.base_sha,
         doc_path=doc.doc_path,
@@ -390,45 +398,127 @@ def stamp(page: Any, doc: DocFacts, *, owner: str | None = None) -> Any:
         made_at=doc.made_at,
         owner=owner,
     )
-    return page.model_copy(update={"meta": meta})
+    update: dict[str, Any] = {"meta": meta}
+    if isinstance(page, Briefing):
+        fra = page.for_reviewing_agents
+        sources = fra.sources.model_copy(
+            update={"base_sha": doc.base_sha, "doc_path": doc.doc_path}
+        )
+        update["for_reviewing_agents"] = fra.model_copy(update={"sources": sources})
+    return page.model_copy(update=update)
 
 
 # --- reading a reply ---------------------------------------------------------------
 
 
-def _candidates(text: str) -> list[str]:
-    """JSON object texts in `text`, the most likely last: fenced blocks, else
-    every balanced `{...}` (the jam distil way)."""
-    fenced = _FENCED.findall(text)
-    if fenced:
-        return fenced
-    found: list[str] = []
-    decoder = json.JSONDecoder()
-    i = text.find("{")
+def _fence_regions(text: str) -> list[tuple[int, int]]:
+    """(start, end) of each ``` fenced block's body, paired in order with
+    str.find (linear; no regex backtracking)."""
+    regions: list[tuple[int, int]] = []
+    i = text.find("```")
     while i != -1:
-        try:
-            _, end = decoder.raw_decode(text, i)
-        except ValueError:
-            i = text.find("{", i + 1)
-            continue
-        found.append(text[i:end])
-        i = text.find("{", end)
-    return found
+        close = text.find("```", i + 3)
+        if close == -1:
+            break
+        regions.append((i + 3, close))
+        i = text.find("```", close + 3)
+    return regions
 
 
-def _outer_complete(text: str) -> bool:
-    """Whether the first `{` (inside a ```json fence when there is one)
-    opens an object that closes: a reply cut at max_tokens does not, even when
-    the objects nested in it do."""
-    fenced = _FENCED.findall(text)
-    if fenced:
-        return True
-    start = text.find("{")
+def _scan(text: str, start: int) -> tuple[list[tuple[int, int]], int | None]:
+    """One linear, string-aware pass from `start`: the (start, end) spans of
+    the top-level `{...}` objects, and where an object that never closes
+    begins (None when every object closes). ValueError past NESTING_MAX."""
+    spans: list[tuple[int, int]] = []
+    depth = 0
+    open_at = 0
+    in_str = escape = False
+    find = text.find
+    i = find("{", start)
+    if i == -1:
+        return spans, None
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if depth == 0:
+            if ch == "{":
+                depth, open_at = 1, i
+            else:
+                j = find("{", i)
+                if j == -1:
+                    break
+                i = j
+                continue
+        elif in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "{[":
+            depth += 1
+            if depth > NESTING_MAX:
+                raise ValueError(f"the reply nests deeper than {NESTING_MAX} levels")
+        elif ch in "}]":
+            depth -= 1
+            if depth == 0:
+                spans.append((open_at, i + 1))
+        i += 1
+    return spans, (open_at if depth else None)
+
+
+def _candidates(text: str) -> tuple[list[str], bool]:
+    """(JSON object texts in `text`, the most likely last; whether the reply
+    was cut short). Objects inside ``` fences win when there are any. One
+    linear scan; an object that never closes (a stray `{` in prose, or a
+    reply cut at max_tokens) is skipped and the scan resumes after it, at
+    most RESCANS times. The reply counts as cut short when an object that
+    never closes begins before every candidate (the objects nested in a cut
+    page are not the page)."""
+    spans: list[tuple[int, int]] = []
+    first_unclosed: int | None = None
+    pos = 0
+    for _ in range(RESCANS):
+        found, unclosed = _scan(text, pos)
+        spans.extend(found)
+        if unclosed is None:
+            break
+        if first_unclosed is None:
+            first_unclosed = unclosed
+        pos = unclosed + 1
+    regions = _fence_regions(text)
+    fenced = [sp for sp in spans if any(a <= sp[0] and sp[1] <= b for a, b in regions)]
+    chosen = (fenced or spans)[-CANDIDATES_MAX:]
+    cut = first_unclosed is not None and all(a > first_unclosed for a, _ in chosen)
+    return [text[a:b] for a, b in chosen], cut
+
+
+def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError(f"the key {k[:40]!r} appears twice")
+        out[k] = v
+    return out
+
+
+def _load(raw: str) -> Any:
+    """json.loads with duplicate keys refused and the text proven UTF-8.
+    ValueError, one line."""
     try:
-        json.JSONDecoder().raw_decode(text, start)
-    except ValueError:
-        return False
-    return True
+        data = json.loads(raw, object_pairs_hook=_no_duplicates)
+    except RecursionError:
+        raise ValueError("the reply nests too deeply") from None
+    except ValueError as exc:
+        raise ValueError(f"not valid JSON ({str(exc).splitlines()[0][:120]})") from None
+    try:
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except (UnicodeEncodeError, RecursionError):
+        raise ValueError("the reply holds text that is not UTF-8") from None
+    return data
 
 
 def _one_line(exc: ValidationError) -> str:
@@ -444,24 +534,27 @@ def _one_line(exc: ValidationError) -> str:
 
 def parse(text: str) -> Any:
     """The last valid `switchboard.doc_page/1` object in the reply.
-    ValueError, one line, when there is none."""
-    if len(text.encode("utf-8")) > REPLY_MAX:
+    ValueError, one line, when there is none. Bounded: one linear scan, at
+    most CANDIDATES_MAX json.loads, nesting at most NESTING_MAX."""
+    if len(text.encode("utf-8", "surrogatepass")) > REPLY_MAX:
         raise ValueError("the reply is over 400 KB")
-    candidates = _candidates(text)
-    if not candidates and "{" not in text:
+    if "{" not in text:
         raise ValueError("no switchboard.doc_page/1 object in the reply")
+    candidates, cut = _candidates(text)
     last = ""
     for raw in reversed(candidates):
         try:
-            data = json.loads(raw)
+            data = _load(raw)
         except ValueError as exc:
-            last = f"not valid JSON ({str(exc).splitlines()[0][:120]})"
+            last = str(exc)
             continue
         try:
             return _PAGE.validate_python(data)
         except ValidationError as exc:
             last = _one_line(exc)
-    if not candidates or not _outer_complete(text):
+        except RecursionError:
+            last = "the reply nests too deeply"
+    if not candidates or cut:
         raise ValueError(
             "no complete switchboard.doc_page/1 object: the reply was cut "
             "short or is not valid JSON"
@@ -471,12 +564,18 @@ def parse(text: str) -> Any:
 
 def read(text: str, doc: DocFacts) -> tuple[Any | None, list[str]]:
     """(page, []) when the reply is a good page; (None, reasons) when not.
-    The job's one call: a refusal's reasons go to :func:`prompt.retry_text`."""
+    The job's one call: a refusal's reasons go to :func:`prompt.retry_text`.
+    It never raises on a reply: any surprise becomes a reason."""
     try:
         page = parse(text)
     except ValueError as exc:
         return None, [str(exc)]
-    found = check(page, doc)
+    except RecursionError:
+        return None, ["the reply nests too deeply"]
+    try:
+        found = check(page, doc)
+    except (ValueError, RecursionError) as exc:
+        return None, [f"the page could not be checked ({type(exc).__name__})"]
     if found:
         return None, found
     return page, []
@@ -705,6 +804,9 @@ class _Checker:
             where = f"{field} {s.key}"
             if s.spec_ref is not None:
                 self.anchor(s.spec_ref, where)
+            self.anchors_in(s.title, f"{where} title")
+            for sub in s.subsections:
+                self.anchors_in(sub.title, f"{where} subsection title")
             if not (
                 s.blocks or s.subsections or s.items or s.decisions
                 or s.questions or s.behaviours
@@ -748,6 +850,10 @@ class _Checker:
             )
         for a in src.anchors:
             self.anchor(a, "for_reviewing_agents.sources.anchors")
+        for i, line in enumerate(src.relied_on):
+            self.anchors_in(line, f"for_reviewing_agents.sources.relied_on.{i}")
+        for i, line in enumerate(p.for_reviewing_agents.claims):
+            self.anchors_in(line, f"for_reviewing_agents.claims.{i}")
         self.cross_refs(p.sections)
 
     def spec(self, p: SpecPage) -> None:

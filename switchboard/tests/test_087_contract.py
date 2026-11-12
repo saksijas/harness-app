@@ -25,11 +25,15 @@ Failure modes, written before the code (AGENTS.md):
     cites a spec question that the other pages never asked;
 11. the model's meta values (a sha, a path) reach the page instead of Core's;
 12. untrusted doc text closes the prompt's fence, or the persona's edit drops
-    Core's contract from the system prompt; a retry quotes unbounded text.
+    Core's contract from the system prompt; a retry quotes unbounded text;
+13. a hostile reply under the 400 KB cap crashes the reader (deep nesting, a
+    lone surrogate) or takes super-linear time (unclosed braces and strings,
+    many fences), or a duplicate key quietly picks one of two values.
 """
 
 import copy
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -627,7 +631,7 @@ def test_table_row_wrong_width():
 
 def test_brief_has_no_code():
     data = raw("questions")
-    data["topics"][0]["questions"][0]["context"] = "The `loan_id` field"
+    data["topics"][0]["questions"][0]["context"] = "The `report_id` field"
     refused(data, "backtick")
 
 
@@ -647,7 +651,9 @@ def test_brief_part_missing(field):
     refused(data, field)
 
 
-@pytest.mark.parametrize("field", ["example", "backup", "ref", "assumed_answer"])
+@pytest.mark.parametrize(
+    "field", ["example", "backup", "ref", "assumed_answer", "if_different"]
+)
 def test_brief_question_part_missing(field):
     data = raw("questions")
     del data["topics"][0]["questions"][0][field]
@@ -756,3 +762,121 @@ def test_retry_text_is_bounded():
     assert "switchboard.doc_page/1" in text
     assert len(text) < 6000
     assert "reason 0" in text and "reason 49" not in text
+
+
+# --- 13: hostile replies are refused fast, never raised -------------------------
+
+WALL_CLOCK_S = 1.0
+
+
+def _good() -> str:
+    return json.dumps(raw("briefing"))
+
+
+HOSTILE = {
+    "deep_array": "[" * 200_000,
+    "deep_object": '{"a":' * 60_000,
+    "deep_closed": '{"a":' + "[" * 3000 + "]" * 3000 + "}",
+    "fence_deep": "```json\n{" + '"a":' + "[" * 5000 + "]" * 5000 + "}\n```",
+    "many_fences": "```{" * 100_000,
+    "unclosed_strings": '{"a":"' * 60_000,
+    "braces": "{" * 400_000,
+    "brace_quote": '{"' * 200_000,
+    "unclosed_string_tail": '{"a": "' + "x" * 399_000,
+    "stray_braces_in_prose": "use { and { " * 30_000,
+    "lone_surrogate": _good().replace('"lead": "', '"lead": "\\ud800', 1),
+    "big_int": _good()[:-1] + ', "x": ' + "1" * 5000 + "}",
+    "duplicate_key": _good()[:-1] + ', "page": "review"}',
+}
+
+
+@pytest.mark.parametrize("name", sorted(HOSTILE))
+def test_hostile_reply_is_a_reason_not_a_crash(name):
+    text = HOSTILE[name]
+    assert len(text.encode("utf-8", "surrogatepass")) <= contract.REPLY_MAX
+    t0 = time.monotonic()
+    page, found = contract.read(text, doc())
+    took = time.monotonic() - t0
+    assert page is None and found, name
+    assert all("\n" not in r for r in found)
+    assert took < WALL_CLOCK_S, f"{name} took {took:.2f}s"
+
+
+def test_hostile_reasons_say_why():
+    assert "nests deeper than 64" in reasons_text(HOSTILE["deep_object"])
+    assert "not UTF-8" in reasons_text(HOSTILE["lone_surrogate"])
+    assert "appears twice" in reasons_text(HOSTILE["duplicate_key"])
+    assert "cut short" in reasons_text(HOSTILE["unclosed_string_tail"])
+
+
+def reasons_text(text: str) -> str:
+    return " ".join(contract.read(text, doc())[1])
+
+
+def test_good_reply_after_stray_braces_and_before_trailing_prose():
+    text = "Use {braces here.\n" + _good() + "\n\nHope that helps! {not json}"
+    t0 = time.monotonic()
+    page, found = contract.read(text, doc())
+    assert found == [] and page is not None
+    assert time.monotonic() - t0 < WALL_CLOCK_S
+
+
+def test_a_fence_inside_a_string_does_not_cut_the_object():
+    data = raw("briefing")
+    data["lead"] = "It closes } ``` here and goes on."
+    text = "```json\n" + json.dumps(data) + "\n```"
+    assert contract.parse(text).lead == data["lead"]
+
+
+def test_stamp_puts_core_s_sha_and_path_in_the_sources():
+    data = raw("briefing")
+    data["for_reviewing_agents"]["sources"]["doc_path"] = "elsewhere.md"
+    page = contract.stamp(contract.parse(json.dumps(data)), doc())
+    src = page.for_reviewing_agents.sources
+    assert (src.base_sha, src.doc_path) == (doc().base_sha, doc().doc_path)
+
+
+@pytest.mark.parametrize("where", ["title", "subtitle", "claims", "relied_on"])
+def test_anchors_in_titles_claims_and_relied_on_are_checked(where):
+    data = raw("briefing")
+    fra = data["for_reviewing_agents"]
+    if where == "title":
+        data["sections"][0]["title"] = "The problem (§66)"
+    elif where == "subtitle":
+        section(data, "how")["subsections"][0]["title"] = "Pass 1, §66"
+    elif where == "claims":
+        fra["claims"].append("§66 says so.")
+    else:
+        fra["sources"]["relied_on"].append("§ 66")
+    refused(data, "§66")
+
+
+@pytest.mark.parametrize(
+    "line, what",
+    [
+        ("  A[#60;b#62;] --> B", "entity code"),
+        ("  A[#lt;b#gt;] --> B", "entity name"),
+    ],
+)
+def test_mermaid_entity_forms(line, what):
+    data = raw("review")
+    fig = next(
+        b
+        for b in section(data, "engineering_figures")["blocks"]
+        if b["type"] == "figure"
+    )
+    fig["kind"] = "flowchart"
+    fig["source"] = "flowchart LR\n" + line
+    refused(data, what)
+
+
+def test_mermaid_front_matter_refused():
+    data = raw("review")
+    fig = next(
+        b
+        for b in section(data, "engineering_figures")["blocks"]
+        if b["type"] == "figure"
+    )
+    fig["kind"] = "flowchart"
+    fig["source"] = "---\nconfig:\n  securityLevel: loose\n---\nflowchart LR\n  A --> B"
+    refused(data, "front-matter")

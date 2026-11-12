@@ -96,7 +96,8 @@
           ],
           "recommendation": "Each reader's own",
           "assumed_answer": "Each reader's own time zone.",
-          "ref": "Q2"
+          "ref": "Q2",
+          "if_different": "The send hour follows the account setting instead."
         }
       ]
     }
