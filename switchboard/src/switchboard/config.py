@@ -1581,6 +1581,11 @@ class ReviewSettings(BaseModel):
     # (compose/reviewer_fix.py). Off until 008 judges it.
     reviewer_fix: bool = False
     # end 002a
+    # 080 (spec 2026-11-12-080): with `pipeline`, the post-filter also drops
+    # nits and duplicates and anchors path-less findings, and a code change
+    # with no findings gets the forced third pass (compose/review_pipeline.py)
+    postfilter: bool = False
+    # end 080
 
 
 # end 055 Task 1

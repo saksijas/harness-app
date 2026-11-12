@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from switchboard import review_postfilter  # 080
 from switchboard.pr_review.config import (
     ExecutionProfile,
     LimitsConfig,
@@ -163,6 +164,59 @@ def gate_findings(t: Triage) -> list[Finding]:
     return out
 
 
+# 080 (spec 2026-11-12-080): control-center's post-filter rules 077 lacked.
+def _filter_drop(f: Finding, reason: str) -> dict[str, str]:
+    return {
+        "id": f.id,
+        "title": f.title,
+        "reason": reason,
+        "source": "post-filter",
+        "category": f.category,
+        "severity": f.severity,
+    }
+
+
+def pre_filter(
+    findings: tuple[Finding, ...], changed: frozenset[str]
+) -> tuple[tuple[Finding, ...], list[dict[str, str]]]:
+    """(kept, dropped): a non-blocking finding titled as a nit dropped; a
+    path-less finding anchored at its first evidence step's ``file:line``
+    when that file is one the PR changed. Never adds or rewrites text."""
+
+    dropped: list[dict[str, str]] = []
+    kept: list[Finding] = []
+    for f in findings:
+        if review_postfilter.is_nit(f.title, severe=f.severity == "blocking"):
+            dropped.append(_filter_drop(f, "nit"))
+            continue
+        if f.path is None and f.evidence:
+            at = review_postfilter.anchor_of(f.evidence[0], changed)
+            if at is not None:
+                f = replace(f, path=at[0], line=at[1])
+        kept.append(f)
+    return tuple(kept), dropped
+
+
+def dedupe_findings(
+    findings: tuple[Finding, ...],
+) -> tuple[tuple[Finding, ...], list[dict[str, str]]]:
+    """(kept, dropped): duplicates dropped, the blocking one (then the one
+    with a ``prior_id``) kept. Runs after the repository rules, so a twin a
+    rule would drop never outlives the one it would keep."""
+
+    kept, removed = review_postfilter.dedupe(
+        findings,
+        title=lambda f: f.title,
+        where=lambda f: f"{f.path}:{f.line or ''}" if f.path else None,
+        rank=lambda f: (-severity_rank(f.severity), f.prior_id is not None),
+    )
+    dropped = [_filter_drop(t, f"duplicate of {s.id}") for t, s in removed]
+    return tuple(kept), dropped
+
+
+# end 080
+
+
 def _by_id(identifier: str) -> tuple[str, int]:
     head = identifier.rstrip("0123456789")
     tail = identifier[len(head) :]
@@ -205,6 +259,7 @@ def run_pipeline(
     rules: RepoRules | None = None,
     clock: Callable[[], float] = time.monotonic,
     prior: PriorReview | None = None,
+    postfilter: bool = False,  # 080
 ) -> PipelineResult:
     """``sessions(role)`` returns the session for ``reviewer``/``verifier``.
     ``rules`` is the repository's configured review rules (domain passes and
@@ -294,7 +349,15 @@ def run_pipeline(
         f if f.prior_id in known_prior else replace(f, prior_id=None)
         for f in candidates.findings
     )
+    filtered: list[dict[str, str]] = []  # 080
+    if postfilter:
+        changed = frozenset(f.path for f in t.files)
+        linked, filtered = pre_filter(linked, changed)
     rules_result = apply_repo_rules(lender, linked)
+    if postfilter:  # 080: dedupe what the rules kept, before the verifiers
+        deduped, twins = dedupe_findings(rules_result.kept)
+        rules_result = replace(rules_result, kept=deduped)
+        filtered = sorted([*filtered, *twins], key=lambda item: _by_id(item["id"]))
     carried: list[Finding] = []
     fresh: list[Finding] = []
     for finding in rules_result.kept:
@@ -449,6 +512,7 @@ def run_pipeline(
         escalations=candidates.escalations,
         findings=[*gate_findings(t), *verified],
         dropped=[
+            *filtered,  # 080
             *({**item, "source": "repo-rule"} for item in rules_result.dropped),
             *verifier_dropped,
         ],
