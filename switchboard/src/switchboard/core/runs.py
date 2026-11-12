@@ -1116,6 +1116,12 @@ class RunManager:
             if repo.workspace.copy:
                 await self._copy_for_manual_run(task.id, repo, path, fresh)
             # end 059 agents unblock
+            # 058 Task 1: its app DB (never blocks the run)
+            if repo.app_db is not None:
+                from switchboard.core import app_db
+
+                await app_db.on_start(self.core, self.config, task.id)
+            # end 058 Task 1
         else:
             path, branch = root / repo.alias / task.id, ""
             if not path.exists():
@@ -2478,6 +2484,12 @@ class RunManager:
                     await self._copy_for_manual_run(task.id, repo, path, fresh)
                 # end P1 Task 3
                 self.core.set_task_worktree(task.id, str(path), branch)
+                # 058 Task 1: its app DB (never blocks the run)
+                if repo.app_db is not None:
+                    from switchboard.core import app_db
+
+                    await app_db.on_start(self.core, self.config, task.id)
+                # end 058 Task 1
             # end M4 Task 8
             eff = await self._effective_setup_bounded(snap, path, repo)
             # Plan docs PR: a manual plan-mode run is told where its design
@@ -5825,6 +5837,13 @@ class RunManager:
                     )
                 # end P1 Task 2
             # end M3c Task 9 fixes
+        # 058 Task 1: after before_remove, its app DB goes; a failure leaves
+        # the row for the workspace sweep and never keeps the task open.
+        from switchboard.core import app_db
+
+        if app_db.has_db(self.core, task_id):
+            await app_db.on_close(self.core, self.config, task_id)
+        # end 058 Task 1
         # P1 Task 2: after before_remove, the port block is free again.
         if not kept_workspace:
             with self.core.tx():

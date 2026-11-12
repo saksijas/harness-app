@@ -83,11 +83,21 @@ Outside signals for these live in [../research/](../research/README.md) (the res
 | [068](#068--why-is-it-waiting-stuck-classification-one-nudge-per-task-cost-cap) | Why is it waiting: stuck classification, one nudge, per-task cost cap | shipped (#202) | M | none |
 | [069](#069--review-loop-guard-decline-late-findings-on-code-the-reviewer-already-saw) | Review loop guard | shipped (#213) | S–M | none |
 | [070](#070--process-demands-never-block) | Process demands never block | shipped (#204) | S | none |
-| 058 | App databases per worktree (staging dump → template DB; decisions recorded 2026-11-04) | ready | M | infra#1 |
+| [058](#058--app-databases-per-worktree) | App databases per worktree (seeded template DB → a copy per task; seeded test data, decided 2026-11-11) | built (on per repo with `app_db`) | M | infra#1 |
 | [035](#035--a-fast-test-suite-parallel-runs-tiers-no-known-flakes) | A fast test suite (saved agent af8bbb25e949bb97c) | shipped (#203) | S–M | none |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) / [071](#071--merge-lane-one-merge-press-then-core-carries-it-in) | Auto-merge and reviewer-fix; 071 is its merge half | built (071 merge lane; reviewer-fix off by default) | L | CC4, 035 |
 
 Shipped from the 2026-11-03 queue: 056 (#171), 055 (#173), 052 (#167), 054, then 057 (#175), 038 with CC8, 029, 042, review-outcome learning and 013 (#176 stack), 015 (#182). Their sections below stay until the next roadmap cleanup.
+
+### 058 — App databases per worktree
+
+**Status:** built (2026-11-11; on for a repo with `app_db` in `repos.yaml`). **Size:** M. **Added:** 2026-11-04 (decisions that day were not written down; the 2026-11-11 spec records its own as Assumptions). **Spec and plan:** [design](../specs/2026-11-11-058-app-databases-design.md), [plan](../specs/2026-11-11-058-app-databases-plan.md).
+
+**Problem.** A builder that runs the app (jo-loans: Postgres) needs a database with realistic data. Each task has a database name (`SB_DB_NAME`, 018), but nothing makes the database, and hooks and checks run offline, so `createdb -T` against the host Postgres is out of their reach.
+
+**Take.** A template DB on the local Postgres is built from the repo's own migrations and seed scripts (`switchboard appdb refresh <alias>`, the `app_db.seed` steps in `repos.yaml`, run in a fresh checkout of the default branch). Seeded test data only, never a prod or staging copy (operator, 2026-11-11); `--dump FILE` stays as an opt-in. Each build worktree then gets `CREATE DATABASE "<SB_DB_NAME>" TEMPLATE ...` from the daemon (outside the sandbox) at its start, dropped when the task closes and by the workspace sweep after a crash. `core/app_db.py` gives create / reset / drop / info and pinned baseline templates, the interface 072 uses.
+
+**Follow-ups (named, not built):** doctor checks for `app_db` (tools on PATH, server reachable); the real-Postgres test (`tests/test_058_app_db_pg.py`) run where a cluster can start.
 
 ### 056 — Token spend: who burns what, with caps and a budget mode
 

@@ -1,0 +1,7 @@
+[
+  {
+    "reason": "seed step 2: exit 1",
+    "retried": "schema-1+demo-loans-1",
+    "step": "7 a failing seed step: no template, no row, the output only in the log"
+  }
+]
