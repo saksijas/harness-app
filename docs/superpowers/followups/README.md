@@ -343,6 +343,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | shipped (#176) | S | Pair |
 | [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | shipped (#176 stack) | S | 041 (shipped) |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | shipped (#176 stack) | L | 007 (018 shipped) |
+| [087](#087--doc-pages-diagrams-briefings-and-question-briefs) | Doc pages: diagrams, briefings and question briefs | spec and plan (PR pending) | L | mockups, 047, 031, 082 (`model_call`) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | shipped (#217); 016s-a open | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | reviewer-fix and the merge built with 071; the bot built as 077 (#223 stack) | L | CC4, 015 |
 | [077](../specs/2026-11-11-077-pr-reviewer-bot-design.md) | PR reviewer bot: Slack mention, review on GitHub, replaces the Harness job ([cutover](../plans/2026-11-11-077-cutover.md)) | built (#223 stack); cutover pending | L | 002a, CC4 |
@@ -869,6 +870,15 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **The destructive check on the other grant routes (086 T2 review).** Settings grants, `grants_telegram`, the orchestrator's grant tools and improve asks call `apply_grants` without `destructive_covered`, so a grant made there can auto-allow a waiting `rm -rf`. Route them through the same check as Always.
 - **`e2e/m4r.spec.ts` reads the old health bars.** Its `health()` reads `.bar-row > p` and `.fill`, which 086 T6 replaced with `SpendBar` (`.ui-spend-line`, `.ui-spend-fill`, `data-state`). m4r already fails on main (the phone cap card); move the locators when it is fixed, and regenerate its artifact.
 - **The destructive scan reads only the first and last 10k characters of a command (086 final review).** A destructive part deeper in a command over 20k characters is not marked, and an Always grant is not refused for it. Suggested fix: scan the whole command, or refuse Always for any command over the cap.
+
+
+### 087 — Doc pages: diagrams, briefings and question briefs
+
+**Status:** spec and plan written, not built. **Size:** L (9 tasks, 4 waves). **Added:** 2026-11-12, by the operator ("where produced plans specs ideas and jamming will create diagrams … if we can create a skill or persona for this that will be triggered that would be delightful"; "if we have questions for prod people or customer we should have article for that"). **Spec:** [087 spec](../specs/2026-11-12-087-doc-pages-design.md). **Plan:** [087 plan](../plans/2026-11-12-087-doc-pages.md).
+
+**What.** When a composed plan is asked, or a jam spec, note or roadmap item is published or sent, a seeded **Diagrammer** persona (one tool-less call per page) produces standalone pages for that doc version, once. The pages are a **briefing**, a **tabbed spec page**, an **engineering review** with diagrams, and a **questions brief** for product people or customers (HTML plus Markdown, in the call-prep layout). Core renders them from validated JSON, pre-renders Mermaid to SVG in the fenced headless Chrome, sanitises them, and serves them read-only with the mockups CSP (no script). They are linked from the task page, the jam outputs and one Telegram notice. Every question carries the answer we build on, every decision carries who and when, and the briefing ends with "For reviewing agents". The questions brief passes a scan for secrets, personal data, internal hosts, other customers and code terms. Sharing is the operator asking Claude Code to publish an exported page, and Switchboard never publishes outward. It is off by default, opt-in per repo, and capped by day and by version.
+
+**Needs the operator** (defaults in force): pre-rendered Mermaid (a host without a browser shows the source); pages before plan approval; a soft-flagged brief served to the operator with a banner; Sonnet with $3.00 a day and $1.50 a version; Inter instead of the examples' fonts.
 
 ---
 
