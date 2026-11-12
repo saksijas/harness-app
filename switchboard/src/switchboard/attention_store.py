@@ -248,10 +248,29 @@ def item_for_message(core: Core, message_id: str) -> Item | None:
     return _item(row) if row else None
 
 
-def mark_sent(core: Core, item_id: str, at: datetime) -> None:
+def mark_sent(
+    core: Core,
+    item_id: str,
+    at: datetime,
+    outcome: str = "sent",  # 086 T7: sent, rejected, withheld or dropped
+) -> None:
+    # 086 T7: a dropped message (send_loop raised) is only stamped: it stays
+    # unsent, so a restart re-sends it (and the monitor counts it as unsent)
+    if outcome not in OUTCOMES:
+        raise ValueError(f"unknown outcome {outcome!r}")
+    if outcome == "dropped":
+        with core.tx():
+            core.conn.execute(
+                "UPDATE attention_items SET outcome = 'dropped'"
+                " WHERE id = ? AND sent_at IS NULL",
+                (item_id,),
+            )
+        return
+    # end 086 T7
     with core.tx():
         core.conn.execute(
-            "UPDATE attention_items SET sent_at = ? WHERE id = ?", (iso(at), item_id)
+            "UPDATE attention_items SET sent_at = ?, outcome = ? WHERE id = ?",
+            (iso(at), outcome, item_id),  # 086 T7: the outcome
         )
         # Pair Task 4: a reply to the operator's own message or tap, and
         # the notice of an ended PR, are done once Telegram has them; so is
@@ -298,6 +317,10 @@ OPEN_AFTER_DONE = frozenset({"pr.ready", "review.ready"} | DONE_EXEMPT)
 # closes it sooner). Nothing else would ever close them.
 WATCH_ITEMS = OPEN_AFTER_DONE
 # end Pair Task 21
+# 086 T7: a test message is done once Telegram has it (never an Inbox item)
+CLOSED_WHEN_SENT = CLOSED_WHEN_SENT | {"notify.test"}
+OUTCOMES = frozenset({"sent", "rejected", "withheld", "dropped"})
+# end 086 T7
 
 
 def question_key(q: Question) -> str:
@@ -531,3 +554,19 @@ def unsent_interrupts(core: Core) -> list[Item]:
 
 # end Pair Task 3
 
+
+# 086 T7: the notification monitor's reads (core/notify_watch.py)
+def unsent_older_than(core: Core, at: datetime) -> list[Item]:
+    """Interrupts decided live, still open and never sent, made before `at`
+    (the index `attention_items_unsent` serves it). A dropped message is
+    among them; a seeded one (shown, never pushed) is not."""
+    rows = core.conn.execute(
+        "SELECT * FROM attention_items WHERE decision = 'interrupt'"
+        " AND sent_at IS NULL AND closed_at IS NULL AND seeded = 0"
+        " AND created_at < ? ORDER BY created_at, rowid",
+        (iso(at),),
+    )
+    return [_item(r) for r in rows]
+
+
+# end 086 T7

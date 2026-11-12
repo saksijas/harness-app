@@ -17,6 +17,7 @@ import { Toaster } from "sonner"; // repolish Task 15
 import { useResolvedTheme } from "../lib/theme"; // P2e Task 1
 import { useFocusReporting } from "../lib/focus"; // Pair Task 17
 import { NewerBuildBar } from "../lib/newerBuild"; // 075 Task 2
+import { NotifyBanner } from "./NotifyBanner"; // 086 T7
 
 /* 086 T4: one `Tab` table for the phone bar and the desktop rail (R25, R26).
    Phone: Inbox, Runs, New, Activity, More (Chat, Jam, Settings). Rail (1024 px
@@ -270,6 +271,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         {banner && status !== "live" && ( // repolish final fix (T4)
           <StaleBanner>{BANNER[status]}</StaleBanner> /* 083 T4 */
         )}
+        {/* 086 T7 */}
+        <NotifyBanner />
+        {/* end 086 T7 */}
         <NewerBuildBar /> {/* 075 Task 2: a newer web build is deployed */}
         <main>{children}</main>
       </div>

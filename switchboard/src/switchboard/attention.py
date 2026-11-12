@@ -142,6 +142,10 @@ UNREAD_KINDS = UNREAD_KINDS | {"question.auto_answered"}
 # (a quiet Feed line, never a push)
 UNREAD_KINDS = UNREAD_KINDS | {"orchestrator.limit_recovered"}
 # end 078
+# 086 T7: the operator's "Send a test" (core/notify_watch.py): a task-less
+# interrupt through the real gate and outbox
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"notify.test"}
+# end 086 T7
 # 075 Task 1: no new pr.merged item is an interrupt; kept for the old rows
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})

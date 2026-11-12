@@ -1428,6 +1428,20 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 081
+    # 086 T7: the notification monitor (core/notify_watch.py). What became of
+    # an item Telegram was meant to carry: sent, rejected (Telegram refused
+    # it), withheld (the exfil notice went instead) or dropped (send_loop
+    # raised; sent_at stays NULL, so a restart re-sends it). NULL for older
+    # rows. The index serves the unsent check (interrupts never sent, open).
+    (
+        51,
+        (
+            "ALTER TABLE attention_items ADD COLUMN outcome TEXT",
+            "CREATE INDEX attention_items_unsent"
+            " ON attention_items(decision, sent_at, closed_at)",
+        ),
+    ),
+    # end 086 T7
 ]
 
 

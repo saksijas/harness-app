@@ -1187,6 +1187,14 @@ def api_router(
 
     router.include_router(improve_router(manager))
     # end P5a Task 2
+    # 086 T7: the notification monitor (GET /notify/health, POST /notify/test)
+    from switchboard.web.notify_api import notify_router
+
+    def telegram_on() -> bool:
+        return bool(getattr(manager, "telegram_configured", False))
+
+    router.include_router(notify_router(core, telegram_on))
+    # end 086 T7
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)
