@@ -1,0 +1,78 @@
+{
+  "chrome": {
+    "beacon_requests": 0,
+    "cache_hit_browser_starts": 1,
+    "control_without_the_fence": [
+      "/control"
+    ],
+    "hostile_script_ran_and_loaded_nothing": true,
+    "hostile_sources": {
+      "click_call": "inert",
+      "click_href": "refused",
+      "html_label": "inert",
+      "init_loose": "refused",
+      "seq_link": "refused"
+    },
+    "kinds_drawn": [
+      "erDiagram",
+      "flowchart",
+      "sequenceDiagram",
+      "stateDiagram"
+    ],
+    "slow_page": {
+      "result": null,
+      "within_timeout": true
+    }
+  },
+  "fence": {
+    "cache": {
+      "corrupt_entry_drawn_again": true,
+      "reused_without_a_browser": true
+    },
+    "csp_one_script_by_hash": true,
+    "env": [
+      "HOME",
+      "PATH",
+      "TMPDIR"
+    ],
+    "fence_flags": true,
+    "full_dump_then_exit_2_is_used": true,
+    "hang": {
+      "group_killed": true,
+      "result": null,
+      "within_timeout": true
+    },
+    "modes": {
+      "cache": "0o700",
+      "doc_pages_dir": "0o700",
+      "entry": "0o600"
+    },
+    "refused": {
+      "cut": true,
+      "empty": true,
+      "error": true,
+      "fail": true,
+      "foreign_object": true,
+      "none": true,
+      "not_svg": true,
+      "script": true,
+      "source_over_cap": true,
+      "too_big": true,
+      "unknown_kind": true,
+      "wrong": true
+    },
+    "temp_dir_removed": true
+  },
+  "vendored": {
+    "changed": true,
+    "doctor": {
+      "both_pass": true,
+      "no_browser_warns": true,
+      "no_build_warns": true,
+      "off": []
+    },
+    "for_settings_without_a_browser": null,
+    "for_settings_without_a_verified_build": null,
+    "missing": true
+  }
+}
