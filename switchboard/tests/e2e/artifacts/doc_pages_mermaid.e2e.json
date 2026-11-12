@@ -1,0 +1,90 @@
+{
+  "chrome": {
+    "beacon_requests": 0,
+    "cache_hit_browser_starts": 1,
+    "control_without_the_fence": [
+      "/control"
+    ],
+    "hostile_script_ran_and_loaded_nothing": true,
+    "hostile_sources": {
+      "class_def": "refused",
+      "click_call": "inert",
+      "click_href": "refused",
+      "html_label": "inert",
+      "seq_link": "refused",
+      "style": "refused"
+    },
+    "init_directives": {
+      "font_family": "drawn_without_it",
+      "html_labels": "drawn_without_it",
+      "theme_css": "drawn_without_it",
+      "theme_variables": "drawn_without_it"
+    },
+    "kinds_drawn": [
+      "erDiagram",
+      "flowchart",
+      "sequenceDiagram",
+      "stateDiagram"
+    ],
+    "slow_page": {
+      "result": null,
+      "within_timeout": true
+    }
+  },
+  "fence": {
+    "cache": {
+      "corrupt_entry_drawn_again": true,
+      "reused_without_a_browser": true
+    },
+    "csp_one_script_by_hash": true,
+    "env": [
+      "HOME",
+      "PATH",
+      "TMPDIR"
+    ],
+    "fence_flags": true,
+    "full_dump_then_exit_2_is_used": true,
+    "hang": {
+      "group_killed": true,
+      "result": null,
+      "within_timeout": true
+    },
+    "modes": {
+      "cache": "0o700",
+      "doc_pages_dir": "0o700",
+      "entry": "0o600"
+    },
+    "refused": {
+      "cut": true,
+      "directive": true,
+      "empty": true,
+      "error": true,
+      "fail": true,
+      "figure_number_bool": true,
+      "figure_number_zero": true,
+      "foreign_object": true,
+      "nested_svg": true,
+      "none": true,
+      "not_svg": true,
+      "script": true,
+      "source_over_cap": true,
+      "too_big": true,
+      "two_roots": true,
+      "unknown_kind": true,
+      "wrong": true
+    },
+    "temp_dir_removed": true
+  },
+  "vendored": {
+    "changed": true,
+    "doctor": {
+      "both_pass": true,
+      "no_browser_warns": true,
+      "no_build_warns": true,
+      "off": []
+    },
+    "for_settings_without_a_browser": null,
+    "for_settings_without_a_verified_build": null,
+    "missing": true
+  }
+}

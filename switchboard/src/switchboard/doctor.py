@@ -450,6 +450,46 @@ def _mockup_renderer(config: Config) -> Check:
 # end mockups Task 5
 
 
+# 087 T4
+def _doc_pages_mermaid(config: Config) -> list[Check]:
+    """The browser and the vendored Mermaid build that draw doc-page figures
+    (docpages/mermaid.py). Only with `doc_pages.enabled`; without either the
+    figures are shown as their Mermaid source, so it WARNs, never FAILs."""
+    from switchboard.docpages import mermaid
+
+    s = config.settings
+    # Settings.doc_pages is 087 T1's: absent means off.
+    if not getattr(getattr(s, "doc_pages", None), "enabled", False):
+        return []
+    name = "doc page figures"
+    browser, js = mermaid.status(s)
+    missing = []
+    if browser is None:
+        missing.append(
+            f"mockups.browser {s.mockups.browser} is not an executable file"
+            if s.mockups.browser is not None
+            else "no Chrome or Chromium found"
+        )
+    if js is None:
+        missing.append(
+            f"no verified Mermaid {mermaid.MERMAID_VERSION} at"
+            f" {mermaid.vendored_path(s.dashboard_path)} (run pnpm build in web-ui)"
+        )
+    if not missing:
+        return [Check(name, True, f"{browser} with Mermaid {mermaid.MERMAID_VERSION}")]
+    return [
+        Check(
+            name,
+            True,
+            "; ".join(missing) + ": doc pages show each figure as its Mermaid source",
+            warn=True,
+        )
+    ]
+
+
+# end 087 T4
+
+
 def _sandbox(config: Config) -> Check:
     """The effective worker sandbox, as ClaudeRuntime builds it for each account.
 
@@ -3749,6 +3789,7 @@ def run_checks(
         _telegram(config, environ),
         _dashboard(config),
         _mockup_renderer(config),  # mockups Task 5
+        *_doc_pages_mermaid(config),  # 087 T4
         crew_check(config.settings.crew),  # 052 Task 1
         code_graph_check(config),  # 042 Task 4
         *_repo_setups(config),
