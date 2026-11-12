@@ -1,6 +1,7 @@
 // 081: the CI watcher's table under a task's PR row: each check with an icon
 // and a word, the failing step's saved log (last lines, and the full file),
-// the CI state, and Poll now / Re-watch. Shown only while the watcher is on
+// the CI state, and Poll now / Re-watch (only while the PR is watched: not
+// once merged, closed, paused or stopped). Shown only while the watcher is on
 // (`pr_watch.ci.enabled`). Every text is Core's or CI's, escaped by React.
 import { useCi, useCiAction } from "../api/queries";
 import type { CiCheck, CiView } from "../api/types";
@@ -68,22 +69,25 @@ export function CiTableView({
   busy: "poll" | "rewatch" | null;
   onAction: (verb: "poll" | "rewatch") => void;
 }) {
-  const state = view.state ? STATES[view.state] : null;
+  const state = view.watching && view.state ? STATES[view.state] : null;
   const flaky = (c: CiCheck) => c.flips >= 2 && !c.gone;
   return (
     <section className="ci-table" aria-label="CI checks">
       <div className="ci-table-head">
         <h3>CI</h3>
         {state && <Badge tone={state.tone}>{state.word}</Badge>}
-        <div className="ci-table-actions">
-          <Button loading={busy === "poll"} disabled={busy !== null && busy !== "poll"} onClick={() => onAction("poll")}>
-            Poll now
-          </Button>
-          <Button loading={busy === "rewatch"} disabled={busy !== null && busy !== "rewatch"} onClick={() => onAction("rewatch")}>
-            Re-watch
-          </Button>
-        </div>
+        {view.watching && (
+          <div className="ci-table-actions">
+            <Button loading={busy === "poll"} disabled={busy !== null && busy !== "poll"} onClick={() => onAction("poll")}>
+              Poll now
+            </Button>
+            <Button loading={busy === "rewatch"} disabled={busy !== null && busy !== "rewatch"} onClick={() => onAction("rewatch")}>
+              Re-watch
+            </Button>
+          </div>
+        )}
       </div>
+      {view.note && <p className="muted">{view.note}</p>}
       {view.rows.length === 0 ? (
         <p className="muted">No checks reported yet.</p>
       ) : (
@@ -131,25 +135,57 @@ export function CiTableView({
       )}
       {view.approvals.length > 0 && (
         <ul className="ci-approvals">
-          {view.approvals.map((a) => (
-            <li key={`${a.name}-${a.at}`}>
-              <Badge tone={a.ok ? "success" : "attention"}>{a.ok ? "Approved" : "Not approved"}</Badge> {a.name}
-              {!a.ok && <span className="muted"> · {APPROVAL_WORDS[a.status] ?? a.status}</span>}
-            </li>
-          ))}
+          {view.approvals.map((a) => {
+            const badge = approvalBadge(a);
+            return (
+              <li key={`${a.workflow_id ?? ""}-${a.name}-${a.at}`}>
+                <Badge tone={badge.tone}>{badge.word}</Badge> {a.name}
+                {!a.ok && <span className="muted"> · {approvalWhy(a)}</span>}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
   );
 }
 
+type Approval = CiView["approvals"][number];
+
 const APPROVAL_WORDS: Record<string, string> = {
   head_moved: "the PR moved on; approved only for the head CI ran on",
   not_on_hold: "it was not on hold any more",
   no_workflow_link: "the check has no CircleCI workflow link",
-  error: "CircleCI did not answer; trying again",
-  failed: "CircleCI did not answer three times",
+  likely_approved: "the approve's reply was lost, and the hold is no longer waiting",
+  sending: "the approve was sent; its reply has not come back",
 };
+
+// why an approve failed (ci_approvals.error): fixed phrases, never CI's text
+const ERROR_WORDS: Record<string, string> = {
+  auth: "CircleCI refused the token",
+  no_token: "no CircleCI token is set",
+  down: "CircleCI did not answer",
+  timeout: "CircleCI timed out",
+  junk: "CircleCI's answer was not as expected",
+  not_found: "CircleCI does not know the workflow",
+  github: "GitHub could not be read",
+  reply_lost: "the approve was sent but its reply was lost",
+};
+
+export function approvalBadge(a: Approval): { word: string; tone: Tone } {
+  if (a.ok) return { word: "Approved", tone: "success" };
+  if (a.status === "likely_approved") return { word: "Likely approved", tone: "success" };
+  return { word: "Not approved", tone: "attention" };
+}
+
+export function approvalWhy(a: Approval): string {
+  if (a.status === "error" || a.status === "failed") {
+    const why = ERROR_WORDS[a.error ?? ""] ?? "CircleCI did not answer";
+    if (a.status === "error") return `${why}; trying again`;
+    return a.error === "auth" || a.error === "no_token" ? `${why}; fix it, then Re-watch` : `${why}; gave up after three tries`;
+  }
+  return APPROVAL_WORDS[a.status] ?? a.status;
+}
 
 export function CiTable({ watchId }: { watchId: string }) {
   const ci = useCi(watchId);

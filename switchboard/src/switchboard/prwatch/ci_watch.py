@@ -15,17 +15,26 @@ successful pass (`poller._poll`, under the watcher's lock) `after_pass`:
    GitHub Action -> `gh run view --log-failed`; a rollup -> its first failed
    job. The text is cut to its tail (`log_cap_bytes`), redacted
    (`activity.redact`, and the CircleCI token itself) and saved as
-   `ci/<sha7>-<check>.log` under the task's state dir;
+   `ci/<sha7>-<check>-<hash6>.log` under the task's state dir;
 4. approves the repo's listed CircleCI approval holds (`ci.approve_holds`,
    opt-in), each guarded three ways: the hold is from this pass's read at
    the head, the workflow's pipeline revision is the head, and a fresh
-   `pr view` still reads the head just before the POST.
+   `pr view` still reads the head just before the POST. Approvals are
+   keyed on (workflow id, hold name): two workflows' holds of one name are
+   two holds.
 
 CircleCI never touches the watch's error count or parking. Its failures are
 a fixed phrase on the row (`circleci.PHRASES`); a log fetch is tried at most
 LOG_TRIES times per run, an approve APPROVE_TRIES times per head.
+
+The step runs under the watcher's lock, so it is bounded (`run_step`): after
+CircleCI's first timeout or outage in a pass the rest of that pass makes no
+CircleCI call (a skipped log or approve is not a try), and the whole step
+ends after STEP_SECONDS (the CI state is left as it was, `ci_watches.note`
+says so, the next pass tries again).
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -53,11 +62,19 @@ log = logging.getLogger(__name__)
 LOG_TRIES = 3
 APPROVE_TRIES = 3
 TESTS_MAX = 10
+STEP_SECONDS = 60.0
+STEP_TIMEOUT = "The CI step took longer than a minute; the next pass tries again"
 FINAL_APPROVALS = (
     "approved", "no_workflow_link", "not_on_hold", "head_moved", "failed",
+    "likely_approved",
 )  # fmt: skip
+# an approve's error kinds (ci_approvals.error): CircleCI's, "github" (a read
+# of the PR failed), "reply_lost" (the POST timed out or CircleCI was down:
+# the approve may have landed)
+_APPROVE_FINAL_ERRORS = ("auth", "no_token")
 _RED_JOB = ("failed", "infrastructure_fail", "timedout")
 _FINAL_LOG = ("auth", "not_found", "no_token", "big")
+GH_LOG_BIG = "The log is too large to read here; open it on GitHub"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _PASSISH = {"pass": "pass", "skipping": "pass", "fail": "fail", "cancel": "fail"}
 
@@ -90,23 +107,39 @@ def repo_ci(core: "Core", slug: str) -> "RepoCiConfig | None":
 # --- 017's verdict without the ignored checks ---------------------------------
 
 
-def drop_ignored(core: "Core", slug: str, read: ChecksRead) -> ChecksRead:
-    """`read` without the repo's `ci.ignore_checks` (CI on; else unchanged)."""
-    if settings(core) is None:
-        return read
-    rc = repo_ci(core, slug)
-    if rc is None or not rc.ignore_checks:
-        return read
-    keep = [c for c in read.all if not ci_checks.listed(c.name, rc.ignore_checks)]
-    req = [c for c in read.required if not ci_checks.listed(c.name, rc.ignore_checks)]
+def without_ignored(
+    read: ChecksRead, ignore: "list[str] | tuple[str, ...]"
+) -> tuple[ChecksRead, bool]:
+    """`read` without the checks `ignore` lists, and whether every check read
+    was ignored (then 017 calls it passed, with a note, not "No CI").
+
+    Every required check ignored: `required` is empty, so 017 judges the
+    remaining non-ignored checks (`all` minus the ignored), never the ignored
+    ones. Every check ignored: an empty read and True."""
+    if not ignore:
+        return read, False
+    keep = [c for c in read.all if not ci_checks.listed(c.name, ignore)]
+    req = [c for c in read.required if not ci_checks.listed(c.name, ignore)]
     if len(keep) == len(read.all) and len(req) == len(read.required):
-        return read
+        return read, False
+    only_ignored = bool(read.all) and not keep and not req
     kind = read.kind
-    if kind == "pending" and not any(c.bucket == "pending" for c in keep):
+    if kind == "pending" and not any(c.bucket == "pending" for c in (*keep, *req)):
         kind = "read"  # only an ignored check was still running
-    if kind != "none" and not keep and not req:
+    if not keep and not req:
         kind = "none"
-    return ChecksRead(kind, tuple(req), tuple(keep))
+    return ChecksRead(kind, tuple(req), tuple(keep)), only_ignored
+
+
+def drop_ignored(core: "Core", slug: str, read: ChecksRead) -> tuple[ChecksRead, bool]:
+    """`without_ignored` with the repo's `ci.ignore_checks` (CI on; else
+    `read` unchanged and False)."""
+    if settings(core) is None:
+        return read, False
+    rc = repo_ci(core, slug)
+    if rc is None:
+        return read, False
+    return without_ignored(read, rc.ignore_checks)
 
 
 # --- the step -----------------------------------------------------------------
@@ -124,6 +157,33 @@ def ci_dir(core: "Core", w: WatchRow) -> Path | None:
 
 def _event(core: "Core", w: WatchRow, kind: str, **data: Any) -> None:
     store._event(core.conn, core.clock(), w.id, kind, **data)
+
+
+async def run_step(
+    core: "Core",
+    watch_id: str,
+    *,
+    auth: GitHubAuth,
+    runner: Runner = run_cmd,
+    now: datetime,
+) -> None:
+    """`after_pass` within STEP_SECONDS (it runs under the watcher's lock).
+    Past it the step stops where it is: the rows and state stay as written,
+    the note says so, the next pass tries again."""
+    try:
+        async with asyncio.timeout(STEP_SECONDS):
+            await after_pass(core, watch_id, auth=auth, runner=runner, now=now)
+    except TimeoutError:
+        log.info("the CI step of watch %s took over %ss", watch_id, STEP_SECONDS)
+        with core.tx():
+            core.conn.execute(
+                "UPDATE ci_watches SET note = ? WHERE watch_id = ?",
+                (STEP_TIMEOUT, watch_id),
+            )
+            store._event(
+                core.conn, core.clock(), watch_id, "pr_watch.ci_step_timeout",
+                note=STEP_TIMEOUT,
+            )  # fmt: skip
 
 
 async def after_pass(
@@ -162,6 +222,11 @@ async def after_pass(
     finally:
         if client and client[0] is not None:
             await client[0].aclose()
+    with core.tx():  # the step finished: a timeout's note is old news
+        core.conn.execute(
+            "UPDATE ci_watches SET note = NULL WHERE watch_id = ? AND note IS NOT NULL",
+            (w.id,),
+        )
 
 
 def _write_rows(
@@ -169,10 +234,10 @@ def _write_rows(
 ) -> bool:
     stamp = iso(now)
     approved = {
-        r["name"]
+        (r["workflow_id"], r["name"])
         for r in core.conn.execute(
-            "SELECT name FROM ci_approvals WHERE watch_id = ? AND head_sha = ?"
-            " AND ok = 1",
+            "SELECT workflow_id, name FROM ci_approvals WHERE watch_id = ?"
+            " AND head_sha = ? AND ok = 1",
             (w.id, head),
         )
     }
@@ -205,7 +270,10 @@ def _write_rows(
                 (
                     w.id, head, r.name, r.base, r.bucket, r.state, r.kind, r.link,
                     int(r.ignored), int(r.hold),
-                    int(r.approved or (r.hold and r.base in approved)),
+                    int(r.approved or (
+                        r.hold
+                        and (ci_checks.workflow_id_of(r.link), r.base) in approved
+                    )),
                     r.started_at, r.completed_at, flips, stamp, stamp,
                 ),
             )  # fmt: skip
@@ -302,7 +370,11 @@ async def _logs(
         try:
             step, code, text, note = await _fetch(w, r, auth, runner, s, box)
         except circleci.CircleError as exc:
+            if exc.skipped:
+                continue  # CircleCI did not answer earlier in this pass: not a try
             note, final = exc.phrase(), exc.kind in _FINAL_LOG
+        except gh_reads.LogTooBig:
+            note, final = GH_LOG_BIG, True
         except RateLimited:
             note = "GitHub asked to slow down; the log is read later"
         except ReadError as exc:
@@ -351,7 +423,9 @@ async def _fetch(
     """(step, exit code, raw text, note) of a red check's failing step."""
     run = ci_checks.gh_run_of(r.link)
     if run is not None:
-        text = await gh_reads.run_failed_log(auth, w.slug, run, runner=runner)
+        text = await gh_reads.run_failed_log(
+            auth, w.slug, run, max_bytes=s.log_max_bytes, runner=runner
+        )
         return f"GitHub Actions run {run}", None, text, None
     project = f"gh/{w.slug}"
     job = ci_checks.job_of(r.link)
@@ -423,28 +497,52 @@ def _approval(
     core: "Core",
     w: WatchRow,
     head: str,
-    name: str,
+    r: Row,
     wid: str | None,
     ok: bool,
     status: str,
-) -> None:
+    error: str | None = None,
+    *,
+    row_id: str | None = None,
+) -> str:
+    """Record (or, with `row_id`, settle) one approve decision for the hold
+    `r` of workflow `wid`; its row id. "sending" is written just before the
+    POST: a pass cut off mid-POST leaves it, and the next pass reads it as a
+    reply that was lost."""
+    stamp = iso(core.clock())
     with core.tx():
-        core.conn.execute(
-            "INSERT OR IGNORE INTO ci_approvals"
-            " (id, watch_id, head_sha, name, workflow_id, ok, status, at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (new_id("ca"), w.id, head, name, wid, int(ok), status, iso(core.clock())),
-        )
+        if row_id is None:
+            row_id = new_id("ca")
+            core.conn.execute(
+                "INSERT OR IGNORE INTO ci_approvals (id, watch_id, head_sha, name,"
+                " workflow_id, ok, status, error, at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (row_id, w.id, head, r.base, wid, int(ok), status, error, stamp),
+            )
+        else:
+            core.conn.execute(
+                "UPDATE ci_approvals SET ok = ?, status = ?, error = ?, at = ?"
+                " WHERE id = ?",
+                (int(ok), status, error, stamp, row_id),
+            )
         if ok:
             core.conn.execute(
                 "UPDATE ci_checks SET approved = 1 WHERE watch_id = ? AND"
-                " head_sha = ? AND base = ? AND hold = 1",
-                (w.id, head, name),
+                " head_sha = ? AND name = ? AND hold = 1",
+                (w.id, head, r.name),
             )
-        _event(
-            core, w, "pr_watch.ci_approved" if ok else "pr_watch.ci_approve_refused",
-            name=name, head_sha=head, status=status,
-        )  # fmt: skip
+        if status != "sending":
+            _event(
+                core, w,
+                "pr_watch.ci_approved" if ok else "pr_watch.ci_approve_refused",
+                name=r.base, workflow_id=wid, head_sha=head, status=status,
+                error=error,
+            )  # fmt: skip
+    return row_id
+
+
+def _error_kind(exc: Exception) -> str:
+    return exc.kind if isinstance(exc, circleci.CircleError) else "github"
 
 
 async def _holds(
@@ -461,19 +559,21 @@ async def _holds(
     for r in rows:
         if not r.hold or r.approved or r.bucket != "pending":
             continue
+        wid = ci_checks.workflow_id_of(r.link)
         done = core.conn.execute(
-            "SELECT status FROM ci_approvals WHERE watch_id = ? AND head_sha = ?"
-            " AND name = ?",
-            (w.id, head, r.base),
+            "SELECT status, error FROM ci_approvals WHERE watch_id = ?"
+            " AND head_sha = ? AND name = ? AND workflow_id IS ?",
+            (w.id, head, r.base, wid),
         ).fetchall()
         statuses = [d["status"] for d in done]
         if any(st in FINAL_APPROVALS for st in statuses):
             continue
-        errors = statuses.count("error")
-        wid = ci_checks.workflow_id_of(r.link)
+        errors = sum(st in ("error", "sending") for st in statuses)
+        lost = any(d["status"] == "sending" or d["error"] == "reply_lost" for d in done)
         if wid is None:
-            _approval(core, w, head, r.base, None, False, "no_workflow_link")
+            _approval(core, w, head, r, None, False, "no_workflow_link")
             continue
+        sending: str | None = None
         try:
             c = await _client(s, box)
             job = next(
@@ -484,11 +584,14 @@ async def _holds(
             if job is not None and job.status == "blocked":
                 continue  # its upstream jobs run: ask again next pass
             if job is None or job.status != "on_hold" or not job.approval_request_id:
-                _approval(core, w, head, r.base, wid, False, "not_on_hold")
+                # after an approve whose reply was lost, "not on hold" most
+                # likely means that approve landed
+                status = "likely_approved" if lost else "not_on_hold"
+                _approval(core, w, head, r, wid, False, status)
                 continue
             # the head guards: CircleCI's pipeline and GitHub's PR, both now
             if await c.workflow_revision(wid) != head:
-                _approval(core, w, head, r.base, wid, False, "head_moved")
+                _approval(core, w, head, r, wid, False, "head_moved")
                 continue
             fresh = await gh_reads.pr_state(auth, w.slug, w.number, runner=runner)
             live = store.get_watch(core.conn, w.id)
@@ -499,16 +602,24 @@ async def _holds(
                 or live.state != "watching"
                 or live.head_sha != head
             ):
-                _approval(core, w, head, r.base, wid, False, "head_moved")
+                _approval(core, w, head, r, wid, False, "head_moved")
                 continue
+            sending = _approval(core, w, head, r, wid, False, "sending", "reply_lost")
             await c.approve(wid, job.approval_request_id)
         except (circleci.CircleError, ReadError, RateLimited) as exc:
-            why = exc.phrase() if isinstance(exc, circleci.CircleError) else "github"
-            log.info("approving hold %s of watch %s: %s", r.base, w.id, why)
-            status = "failed" if errors + 1 >= APPROVE_TRIES else "error"
-            _approval(core, w, head, r.base, wid, False, status)
+            if isinstance(exc, circleci.CircleError) and exc.skipped:
+                continue  # CircleCI did not answer earlier in this pass: not a try
+            kind = _error_kind(exc)
+            if sending is not None and kind in ("timeout", "down"):
+                kind = "reply_lost"  # the POST may have landed
+            log.info("approving hold %s of watch %s: %s", r.base, w.id, kind)
+            final = kind in _APPROVE_FINAL_ERRORS or errors + 1 >= APPROVE_TRIES
+            _approval(
+                core, w, head, r, wid, False, "failed" if final else "error", kind,
+                row_id=sending,
+            )  # fmt: skip
             continue
-        _approval(core, w, head, r.base, wid, True, "approved")
+        _approval(core, w, head, r, wid, True, "approved", row_id=sending)
 
 
 # --- operator actions and reads -----------------------------------------------
@@ -545,15 +656,20 @@ def reset(core: "Core", watch_id: str) -> bool:
                 " updated_at = ? WHERE watch_id = ? AND head_sha = ?",
                 (iso(now), watch_id, w.head_sha),
             )
+            # a lost reply is kept: it tells a later "not on hold" apart
             core.conn.execute(
                 "DELETE FROM ci_approvals WHERE watch_id = ? AND head_sha = ?"
-                " AND ok = 0",
+                " AND ok = 0 AND status != 'sending'"
+                " AND (error IS NULL OR error != 'reply_lost')",
                 (watch_id, w.head_sha),
             )
             core.conn.execute(
                 "UPDATE ci_watches SET state = 'ci_watching', updated_at = ?"
                 " WHERE watch_id = ? AND state != 'ci_green'",
                 (iso(now), watch_id),
+            )
+            core.conn.execute(
+                "UPDATE ci_watches SET note = NULL WHERE watch_id = ?", (watch_id,)
             )
         if w.state == "parked":
             store.rewatch_tx(core.conn, watch_id, now)
@@ -594,19 +710,23 @@ def view(core: "Core", watch_id: str) -> dict[str, Any]:
     with its log's last lines, and the head's approvals."""
     s = settings(core)
     out: dict[str, Any] = {
-        "enabled": s is not None, "state": None, "head_sha": None,
-        "polled_at": None, "rows": [], "approvals": [],
+        "enabled": s is not None, "watching": False, "state": None,
+        "head_sha": None, "polled_at": None, "note": None, "rows": [],
+        "approvals": [],
     }  # fmt: skip
     w = store.get_watch(core.conn, watch_id)
     if w is None:
         return out
+    out["watching"] = w.state == "watching"
     cw = core.conn.execute(
         "SELECT * FROM ci_watches WHERE watch_id = ?", (watch_id,)
     ).fetchone()
     if cw is None:
         return out
     head = cw["head_sha"]
-    out.update(state=cw["state"], head_sha=head, polled_at=cw["polled_at"])
+    out.update(
+        state=cw["state"], head_sha=head, polled_at=cw["polled_at"], note=cw["note"]
+    )
     lines = s.log_tail_lines if s is not None else 40
     rows = core.conn.execute(
         "SELECT * FROM ci_checks WHERE watch_id = ? AND head_sha = ?",
@@ -633,9 +753,11 @@ def view(core: "Core", watch_id: str) -> dict[str, Any]:
             }
         )  # fmt: skip
     out["approvals"] = [
-        {"name": a["name"], "ok": bool(a["ok"]), "status": a["status"], "at": a["at"]}
+        {k: a[k] for k in ("name", "workflow_id", "status", "error", "at")}
+        | {"ok": bool(a["ok"])}
         for a in core.conn.execute(
-            "SELECT name, ok, status, at FROM ci_approvals WHERE watch_id = ?"
+            "SELECT name, workflow_id, ok, status, error, at FROM ci_approvals"
+            " WHERE watch_id = ?"
             " AND head_sha = ? ORDER BY at, rowid",
             (watch_id, head),
         )

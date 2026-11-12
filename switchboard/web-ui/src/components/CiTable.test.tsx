@@ -3,7 +3,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { json, mockApi, renderPage } from "../test/utils";
-import { CiTable, checkStatus } from "./CiTable";
+import { CiTable, approvalBadge, approvalWhy, checkStatus } from "./CiTable";
 
 const row = (over: Record<string, unknown> = {}) => ({
   name: "ci/circleci: test",
@@ -22,6 +22,8 @@ const row = (over: Record<string, unknown> = {}) => ({
 
 const view = {
   enabled: true,
+  watching: true,
+  note: null,
   state: "ci_watching",
   head_sha: "c".repeat(40),
   polled_at: "2026-11-12T10:00:00+00:00",
@@ -34,7 +36,7 @@ const view = {
     row({ name: "ci/circleci: P/Approve Preview", base: "Approve Preview", bucket: "pending", kind: "hold", hold: true, approved: true, link: "javascript:alert(1)" }),
     row({ name: "preview", bucket: "pending", ignored: true, link: null }),
   ],
-  approvals: [{ name: "Approve Preview", ok: true, status: "approved", at: "2026-11-12T10:00:00+00:00" }],
+  approvals: [{ name: "Approve Preview", workflow_id: null, ok: true, status: "approved", error: null, at: "2026-11-12T10:00:00+00:00" }],
 };
 
 test("off: nothing is shown", async () => {
@@ -87,4 +89,24 @@ test("checkStatus never leaves a state without a word", () => {
   }
   expect(checkStatus(row({ gone: true }) as never).word).toBe("No longer reported");
   expect(checkStatus(row({ bucket: "pending", hold: true }) as never).word).toBe("On hold");
+});
+
+test("not watching (merged, paused, stopped): no badge, no Poll now or Re-watch", async () => {
+  mockApi({ "GET /api/pr-watches/pw_1/ci": () => json({ ...view, watching: false, note: "The CI step took longer than a minute; the next pass tries again" }) });
+  renderPage(<CiTable watchId="pw_1" />);
+  await screen.findByRole("table", { name: "Checks" });
+  expect(screen.queryByText("Watching CI")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Poll now" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Re-watch" })).toBeNull();
+  expect(screen.getByText(/took longer than a minute/)).toBeInTheDocument();
+});
+
+test("approval phrases follow the error kind; a lost reply reads Likely approved", () => {
+  const a = (status: string, error: string | null = null) => ({ name: "Approve", workflow_id: "w", ok: false, status, error, at: "" });
+  expect(approvalWhy(a("failed", "auth"))).toBe("CircleCI refused the token; fix it, then Re-watch");
+  expect(approvalWhy(a("error", "down"))).toBe("CircleCI did not answer; trying again");
+  expect(approvalWhy(a("error", "github"))).toBe("GitHub could not be read; trying again");
+  expect(approvalWhy(a("failed", "timeout"))).toBe("CircleCI timed out; gave up after three tries");
+  expect(approvalBadge(a("likely_approved")).word).toBe("Likely approved");
+  expect(approvalBadge(a("not_on_hold")).word).toBe("Not approved");
 });

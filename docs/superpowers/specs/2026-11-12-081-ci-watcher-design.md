@@ -1,6 +1,6 @@
 # 081 CI watcher: per-check buckets, saved failure logs, CircleCI holds
 
-**Date:** 2026-11-12. **Roadmap:** [081](../followups/README.md#081--ci-watcher-with-saved-failure-logs-and-circleci-holds). **Base:** `main` at `c12f18ae` (080 #236 in). **Operator:** asleep, no approval round (rulings in the PR). **Migration:** 53 (50 to 52 are held by open PRs, 58's #218 and items 080/082): tables `ci_checks`, `ci_approvals`, `ci_watches`.
+**Date:** 2026-11-12. **Roadmap:** [081](../followups/README.md#081--ci-watcher-with-saved-failure-logs-and-circleci-holds). **Base:** `main` at `c12f18ae` (080 #236 in). **Operator:** asleep, no approval round (rulings in the PR). **Migration:** 50 (controller ruling: 081 takes 50; #218 and #221 renumber above it): tables `ci_checks`, `ci_approvals`, `ci_watches`.
 
 **Source:** control-center `app/src/server/ci/watcher.ts`, `ci/checks.ts`, `ci/links.ts`, `server/circleci.ts` (read only; no code, secret or customer data copied).
 

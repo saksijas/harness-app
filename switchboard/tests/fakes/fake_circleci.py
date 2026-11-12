@@ -16,12 +16,16 @@ State (plain dicts, set by the test):
 
 ``fail(op, kind, times=1, match="")``: op is ``build``, ``output``, ``jobs``,
 ``workflow``, ``pipeline`` or ``approve``; kind ``401``, ``404``, ``500``,
-``timeout``. Recorded: ``calls`` (method and path), ``approved`` (workflow,
-request id), ``token_leaks`` (a token sent anywhere but circleci.com/api).
+``timeout``, or (approve only) ``lost``: the approve lands, then its reply
+times out. ``blackhole = True``: every request hangs until the caller gives
+up (a CircleCI that accepts connections and never answers). Recorded:
+``calls`` (method and path), ``approved`` (workflow, request id),
+``token_leaks`` (a token sent anywhere but circleci.com/api).
 An approve sets that job's status to ``success``. ``after_pipeline``: a
 callable run once after the next pipeline read (a push mid-approve).
 """
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -63,13 +67,20 @@ class FakeCircleCI:
         self.unknown: list[str] = []
         # called once after a pipeline read (a push landing mid-approve)
         self.after_pipeline: Callable[[], None] | None = None
+        self.blackhole = False
 
     def fail(self, op: str, kind: str, times: int = 1, match: str = "") -> None:
         """The next `times` `op` requests whose URL holds `match` fail."""
         self.faults.setdefault(op, []).extend([(kind, match)] * times)
 
     def transport(self) -> httpx.MockTransport:
-        return httpx.MockTransport(self._handle)
+        return httpx.MockTransport(self._handle_async)
+
+    async def _handle_async(self, request: httpx.Request) -> httpx.Response:
+        if self.blackhole:
+            self.calls.append(f"HANG {request.method} {request.url}")
+            await asyncio.Event().wait()  # never set: only a cancel ends it
+        return self._handle(request)
 
     def _fault(self, op: str, request: httpx.Request) -> httpx.Response | None:
         queue = self.faults.get(op) or []
@@ -135,7 +146,11 @@ class FakeCircleCI:
             and len(parts) == 5
             and parts[3] == "approve"
         ):
-            if (r := self._fault("approve", request)) is not None:
+            queue = self.faults.get("approve") or []
+            lost = bool(queue) and queue[0][0] == "lost" and queue[0][1] in url
+            if lost:
+                queue.pop(0)
+            elif (r := self._fault("approve", request)) is not None:
                 return r
             wf = self.workflows.get(parts[2])
             job = next(
@@ -147,6 +162,8 @@ class FakeCircleCI:
                 return httpx.Response(400, json={"message": "not on hold"})
             job["status"] = "success"
             self.approved.append((parts[2], parts[4]))
+            if lost:
+                raise httpx.ReadTimeout("fake lost reply CANARY", request=request)
             return httpx.Response(202, json={"message": "Accepted."})
         self.unknown.append(f"{request.method} {url}")
         return httpx.Response(418, text="fake circleci: unknown request")

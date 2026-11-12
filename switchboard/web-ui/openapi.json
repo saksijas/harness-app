@@ -1873,6 +1873,17 @@
             "title": "At",
             "type": "string"
           },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1884,12 +1895,25 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
           }
         },
         "required": [
           "name",
+          "workflow_id",
           "ok",
           "status",
+          "error",
           "at"
         ],
         "title": "CiApprovalOut",
@@ -2060,6 +2084,17 @@
             ],
             "title": "Head Sha"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "polled_at": {
             "anyOf": [
               {
@@ -2088,13 +2123,19 @@
               }
             ],
             "title": "State"
+          },
+          "watching": {
+            "title": "Watching",
+            "type": "boolean"
           }
         },
         "required": [
           "enabled",
+          "watching",
           "state",
           "head_sha",
           "polled_at",
+          "note",
           "rows",
           "approvals"
         ],

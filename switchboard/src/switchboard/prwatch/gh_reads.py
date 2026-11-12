@@ -771,15 +771,31 @@ async def pr_check_details(
     return parse_check_details(res.out)
 
 
+class LogTooBig(Exception):
+    """A failed log over the caller's `max_bytes` (or over what run_cmd keeps):
+    not returned, never read whole."""
+
+
 async def run_failed_log(
-    auth: GitHubAuth, slug: str, run_id: int, *, runner: Runner = run_cmd
+    auth: GitHubAuth,
+    slug: str,
+    run_id: int,
+    *,
+    max_bytes: int,
+    runner: Runner = run_cmd,
 ) -> str:
     """`gh run view <run> --log-failed`: the failed steps' log of a GitHub
-    Actions run (raw text; the caller redacts and caps it)."""
+    Actions run (raw text; the caller redacts and caps it). run_cmd reads at
+    most its own cap of stdout; a log over that or over `max_bytes` raises
+    LogTooBig."""
     if isinstance(run_id, bool) or not isinstance(run_id, int) or run_id < 1:
         raise ValueError("bad run id")
     args = ["run", "view", str(run_id), "--repo", _slug(slug), "--log-failed"]
     res = await _gh(auth, args, runner)
+    if getattr(res, "out_truncated", False) or len(res.out) > max_bytes:
+        raise LogTooBig()
+    if len(res.out.encode("utf-8", "replace")) > max_bytes:
+        raise LogTooBig()
     return res.out
 
 

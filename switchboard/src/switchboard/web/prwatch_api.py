@@ -85,16 +85,20 @@ class CiCheckOut(BaseModel):
 
 class CiApprovalOut(BaseModel):
     name: str
+    workflow_id: str | None
     ok: bool
     status: str
+    error: str | None
     at: str
 
 
 class CiOut(BaseModel):
     enabled: bool
+    watching: bool  # false: merged, closed, parked or stopped
     state: str | None
     head_sha: str | None
     polled_at: str | None
+    note: str | None
     rows: list[CiCheckOut]
     approvals: list[CiApprovalOut]
 

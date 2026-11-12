@@ -14,16 +14,24 @@ The ways this fails, written before the code (each world pins some):
 7. a hold is approved twice, or a hold the repo did not list is approved;
 8. a secret (a GitHub token, the CircleCI token) is saved in a log;
 9. the watcher does any of this while `pr_watch.ci.enabled` is off;
-10. an ignored never-finishing check keeps 017's verdict pending forever.
+10. an ignored never-finishing check keeps 017's verdict pending forever;
+11. (fix round 1) a CircleCI that never answers holds the watcher's lock
+    for a whole pass, one timeout per check, and the other watches wait;
+12. a GitHub Action's failed log is read whole however large;
+13. an approve whose reply was lost later reads "Not approved"; a refused
+    token reads like an outage; two workflows' holds of one name are one;
+14. every check ignored reads "No CI reported"; the CI table offers Poll
+    now and Re-watch on a merged PR.
 """
 
 import hashlib
 import os
 import stat
+import time
 from pathlib import Path
 from typing import Any
 
-from switchboard.prwatch import circleci
+from switchboard.prwatch import ci_watch, circleci
 from tests.e2e.m4_harness import write_world_artifact
 from tests.e2e.p2_harness import P2World
 from tests.fakes.fake_circleci import FakeCircleCI
@@ -434,9 +442,11 @@ def test_off_reads_nothing_and_ignore_turns_the_verdict_green(tmp_path, monkeypa
         assert w.watch(watch)["checks"] == "pending"
         assert ci(w, watch) == {
             "enabled": False,
+            "watching": True,
             "state": None,
             "head_sha": None,
             "polled_at": None,
+            "note": None,
             "rows": [],
             "approvals": [],
         }
@@ -556,5 +566,193 @@ def test_log_endpoint_reads_only_the_rows_file(tmp_path, monkeypatch):
         r = w.api("GET", f"/api/pr-watches/{watch}/ci/log?name=../../../etc/passwd")
         assert r.status_code == 404
         assert ci(w, watch)["rows"][0]["log"]["saved"] is False
+    finally:
+        w.stop()
+
+
+# --- fix round 1 ---------------------------------------------------------------
+
+
+def action_link(run: int) -> str:
+    return f"https://github.com/octo/app/actions/runs/{run}/job/1"
+
+
+def test_a_circleci_outage_is_bounded_and_other_watches_still_poll(
+    tmp_path, monkeypatch
+):
+    w, fake = world(tmp_path, monkeypatch)
+    try:
+        for n in (101, 102, 103):
+            fake.job("gh/octo/app", n, log=f"FAILED tests/test_{n}.py::t\n")
+        red = [
+            check(f"ci/circleci: t{n}", "fail", job_link(n)) for n in (101, 102, 103)
+        ]
+        set_checks(w, 7, red)
+        set_checks(w, 8, red)
+        w.set_gh(ci_runs={"555": "error: build failed\n"})
+        set_checks(w, 9, [check("unit", "fail", action_link(555))])
+        a, b, c = (w.watch_manual(n) for n in (7, 8, 9))
+        # CircleCI times out: one call per watch per pass, not one per check
+        fake.fail("build", "timeout", times=100)
+        w.poll()
+        assert builds(fake) == 2
+        notes = [r["log"] and r["log"]["note"] for r in ci(w, a)["rows"]]
+        assert notes == ["CircleCI timed out", None, None]  # the others: not a try
+        assert row(ci(w, c), "unit")["log"]["saved"]
+        w.record(
+            "1 CircleCI times out: one call per watch per pass, the rest skipped",
+            builds=builds(fake),
+            table=table(ci(w, a)),
+        )
+
+        # CircleCI accepts and never answers: the step ends at its bound
+        monkeypatch.setattr(ci_watch, "STEP_SECONDS", 0.5)
+        fake.faults["build"] = []
+        fake.blackhole = True
+        fake.calls.clear()
+        w.set_gh(ci_runs={"556": "error: second failure\n"})
+        set_checks(
+            w,
+            9,
+            [check("unit", "fail", action_link(556), startedAt="2026-11-12T11:00:00Z")],
+        )
+        w.advance(6)
+        start = time.monotonic()
+        polled = w.poll()
+        took = time.monotonic() - start
+        assert sorted(polled) == sorted([a, b, c])
+        assert took < 10, took  # two bounded steps, not a hang
+        assert [x.startswith("HANG ") for x in fake.calls] == [True, True]
+        for watch in (a, b):
+            view = ci(w, watch)
+            assert view["note"] == ci_watch.STEP_TIMEOUT
+            assert view["state"] == "ci_watching"  # left as it was
+            assert watch_health(w, watch) == ["watching", 0, None]
+        assert "error: second failure" in row(ci(w, c), "unit")["log"]["tail"]
+        assert ci(w, c)["note"] is None
+        w.record(
+            "2 CircleCI hangs: each step stops at its bound, the note says so,"
+            " the Actions watch still gets its log",
+            notes=[ci(w, x)["note"] for x in (a, b, c)],
+        )
+
+        # CircleCI is back: the next pass saves the logs, the note is gone
+        fake.blackhole = False
+        poll(w)
+        view = ci(w, a)
+        assert view["note"] is None
+        assert all(r["log"]["saved"] for r in view["rows"])
+        w.record("3 CircleCI back: logs saved, the note cleared", table=table(view))
+        write_world_artifact(w, ARTIFACT, "outage")
+    finally:
+        w.stop()
+
+
+def test_a_huge_actions_log_is_refused_not_read_whole(tmp_path, monkeypatch):
+    w, _fake = world(tmp_path, monkeypatch)
+    try:
+        w.set_gh(ci_runs={"777": "x" * 70_000 + "\nthe end\n"})  # over 64 KiB
+        set_checks(w, 7, [check("unit", "fail", action_link(777))])
+        watch = w.watch_manual(7)
+        w.poll()
+        poll(w)
+        unit = row(ci(w, watch), "unit")
+        assert unit["log"]["saved"] is False
+        assert unit["log"]["note"] == ci_watch.GH_LOG_BIG
+        runs = [c for c in w.gh_state()["calls"] if c[:2] == ["run", "view"]]
+        assert len(runs) == 1  # too large is final for that run
+        assert not (w.state / "pr-watches" / watch / "ci").exists()
+        w.record(
+            "1 a huge Actions log: refused, not saved, not retried",
+            table=table(ci(w, watch)),
+        )
+        write_world_artifact(w, ARTIFACT, "huge_action")
+    finally:
+        w.stop()
+
+
+def on_hold(name: str, wf: str) -> dict:
+    return check(
+        name,
+        "pending",
+        f"https://circleci.com/workflow-run/{wf}",
+        description="This workflow is on hold",
+    )
+
+
+def test_approval_errors_lost_replies_and_two_workflows(tmp_path, monkeypatch):
+    w, fake = world(tmp_path, monkeypatch, repo_ci={"approve_holds": ["Approve"]})
+    try:
+        plat = "ci/circleci: Preview (Platform)/Approve"
+        web = "ci/circleci: Preview (Web)/Approve"
+        fake.hold(WF, name="Approve", revision=HEAD, request_id=REQ)
+        fake.hold(WF2, name="Approve", revision=HEAD, request_id=REQ2)
+        set_checks(w, 7, [on_hold(plat, WF), on_hold(web, WF2)])
+        # the first approve lands but its reply is lost
+        fake.fail("approve", "lost", match=WF)
+        watch = w.watch_manual(7)
+        w.poll()
+        assert fake.approved == [(WF, REQ)]
+        view = ci(w, watch)
+        got = [(a["workflow_id"], a["status"], a["error"]) for a in view["approvals"]]
+        # the lost reply is a CircleCI timeout: the rest of the pass skips it
+        assert got == [(WF, "error", "reply_lost")]
+        poll(w)
+        assert fake.approved == [(WF, REQ), (WF2, REQ2)]  # two holds, one name
+        view = ci(w, watch)
+        got = [(a["workflow_id"], a["status"], a["error"]) for a in view["approvals"]]
+        assert (WF, "likely_approved", None) in got
+        assert (WF2, "approved", None) in got
+        assert all(s != "not_on_hold" for _, s, _ in got)
+        assert row(view, web)["approved"] and not row(view, plat)["approved"]
+        w.record(
+            "1 two workflows' holds of one name both approved; a lost reply then"
+            " 'not on hold' reads Likely approved",
+            approvals=view["approvals"],
+        )
+
+        # a refused token is final at once, and says so
+        fake.hold(WF3, name="Approve", revision=HEAD2, request_id=REQ)
+        set_checks(w, 7, [on_hold(plat, WF3)], head=HEAD2)
+        monkeypatch.setattr(circleci, "RESOLVE", lambda ref: "wrong-token")
+        poll(w)
+        poll(w)
+        view = ci(w, watch)
+        assert [(a["status"], a["error"]) for a in view["approvals"]] == [
+            ("failed", "auth")
+        ]
+        w.record(
+            "2 a refused token: failed at once, kind auth", approvals=view["approvals"]
+        )
+        write_world_artifact(w, ARTIFACT, "approval_errors")
+    finally:
+        w.stop()
+
+
+def test_every_check_ignored_passes_and_a_merged_pr_stops_watching(
+    tmp_path, monkeypatch
+):
+    w, _fake = world(tmp_path, monkeypatch, repo_ci={"ignore_checks": ["preview"]})
+    try:
+        set_checks(w, 7, [check("ci/circleci: preview", "pending")])
+        watch = w.watch_manual(7)
+        w.poll()
+        assert w.watch(watch)["checks"] == "passed"
+        passed = [n for n in w.notices() if "Checks passed" in n]
+        assert len(passed) == 1 and "Only ignored checks ran" in passed[0]
+        assert not any("No CI reported" in n for n in w.notices())
+        view = ci(w, watch)
+        assert view["state"] == "ci_green" and view["watching"] is True
+        w.record(
+            "1 every check ignored: Checks passed with a note, CI green",
+            checks=w.watch(watch)["checks"],
+            state=view["state"],
+        )
+
+        w.pr_read(7, state="MERGED")
+        poll(w)
+        assert ci(w, watch)["watching"] is False
+        w.record("2 merged: the CI table is no longer watching", watching=False)
+        write_world_artifact(w, ARTIFACT, "all_ignored")
     finally:
         w.stop()

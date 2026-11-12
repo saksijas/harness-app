@@ -35,6 +35,61 @@
         ]
       }
     ],
+    "all_ignored": [
+      {
+        "checks": "passed",
+        "state": "ci_green",
+        "step": "1 every check ignored: Checks passed with a note, CI green"
+      },
+      {
+        "step": "2 merged: the CI table is no longer watching",
+        "watching": false
+      }
+    ],
+    "approval_errors": [
+      {
+        "approvals": [
+          {
+            "at": "2026-10-05T09:00:00+00:00",
+            "error": "reply_lost",
+            "name": "Approve",
+            "ok": false,
+            "status": "error",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-444455556666"
+          },
+          {
+            "at": "2026-10-05T09:06:00+00:00",
+            "error": null,
+            "name": "Approve",
+            "ok": false,
+            "status": "likely_approved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-444455556666"
+          },
+          {
+            "at": "2026-10-05T09:06:00+00:00",
+            "error": null,
+            "name": "Approve",
+            "ok": true,
+            "status": "approved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-777788889999"
+          }
+        ],
+        "step": "1 two workflows' holds of one name both approved; a lost reply then 'not on hold' reads Likely approved"
+      },
+      {
+        "approvals": [
+          {
+            "at": "2026-10-05T09:12:00+00:00",
+            "error": "auth",
+            "name": "Approve",
+            "ok": false,
+            "status": "failed",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-aaaabbbbcccc"
+          }
+        ],
+        "step": "2 a refused token: failed at once, kind auth"
+      }
+    ],
     "circleci_failures": [
       {
         "builds": 4,
@@ -157,9 +212,11 @@
         "approvals": [
           {
             "at": "2026-10-05T09:00:00+00:00",
+            "error": null,
             "name": "Approve Preview",
             "ok": true,
-            "status": "approved"
+            "status": "approved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-444455556666"
           }
         ],
         "step": "1 the listed hold approved once; the unlisted one untouched",
@@ -212,9 +269,11 @@
         "approvals": [
           {
             "at": "2026-10-05T09:12:00+00:00",
+            "error": null,
             "name": "Approve Preview",
             "ok": false,
-            "status": "head_moved"
+            "status": "head_moved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-aaaabbbbcccc"
           }
         ],
         "step": "2 the workflow is an older commit's: refused head_moved"
@@ -223,12 +282,35 @@
         "approvals": [
           {
             "at": "2026-10-05T09:18:00+00:00",
+            "error": null,
             "name": "Approve Preview",
             "ok": false,
-            "status": "head_moved"
+            "status": "head_moved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-aaaabbbbcccc"
           }
         ],
         "step": "3 a push between the read and the POST: refused head_moved"
+      }
+    ],
+    "huge_action": [
+      {
+        "step": "1 a huge Actions log: refused, not saved, not retried",
+        "table": [
+          [
+            "unit",
+            "fail",
+            "action",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "The log is too large to read here; open it on GitHub",
+            []
+          ]
+        ]
       }
     ],
     "ignore": [
@@ -397,6 +479,117 @@
       {
         "checks": "pending",
         "step": "1 off: no CI read, no CircleCI call; 017 waits on the preview"
+      }
+    ],
+    "outage": [
+      {
+        "builds": 2,
+        "step": "1 CircleCI times out: one call per watch per pass, the rest skipped",
+        "table": [
+          [
+            "ci/circleci: t101",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "CircleCI timed out",
+            []
+          ],
+          [
+            "ci/circleci: t102",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ],
+          [
+            "ci/circleci: t103",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      },
+      {
+        "notes": [
+          "The CI step took longer than a minute; the next pass tries again",
+          "The CI step took longer than a minute; the next pass tries again",
+          null
+        ],
+        "step": "2 CircleCI hangs: each step stops at its bound, the note says so, the Actions watch still gets its log"
+      },
+      {
+        "step": "3 CircleCI back: logs saved, the note cleared",
+        "table": [
+          [
+            "ci/circleci: t101",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_101.py::t"
+            ]
+          ],
+          [
+            "ci/circleci: t102",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_102.py::t"
+            ]
+          ],
+          [
+            "ci/circleci: t103",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_103.py::t"
+            ]
+          ]
+        ]
       }
     ]
   }

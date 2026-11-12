@@ -153,3 +153,49 @@ def test_tail_bytes_keeps_the_end_on_a_line_and_a_character():
         kept.encode()
     )
     assert cc.tail_bytes("short", 100) == ("short", 0)
+
+
+# fix round 1: 017's verdict when the ignore list covers the required checks,
+# or every check (ci_watch.without_ignored; ruling 2's edge cases)
+def _read(kind, required, all_):
+    from switchboard.prwatch.gh_reads import Check, ChecksRead
+
+    def mk(rows):
+        return tuple(Check(n, b, "") for n, b in rows)
+
+    return ChecksRead(kind, mk(required), mk(all_))
+
+
+def test_all_required_ignored_judges_the_remaining_checks_only():
+    from switchboard.prwatch import gh_reads
+    from switchboard.prwatch.ci_watch import without_ignored
+
+    read = _read(
+        "pending",
+        [("ci/circleci: preview", "pending")],
+        [("ci/circleci: preview", "pending"), ("lint", "pass"), ("unit", "fail")],
+    )
+    got, only = without_ignored(read, ["preview"])
+    assert not only and got.required == ()
+    assert [c.name for c in got.all] == ["lint", "unit"]  # never the ignored one
+    assert gh_reads.classify_checks(got) == "failed"
+    read = _read(
+        "pending",
+        [("ci/circleci: preview", "pending")],
+        [("ci/circleci: preview", "pending"), ("lint", "pass")],
+    )
+    got, only = without_ignored(read, ["preview"])
+    assert gh_reads.classify_checks(got) == "passed" and not only
+
+
+def test_every_check_ignored_is_flagged_not_none():
+    from switchboard.prwatch.ci_watch import without_ignored
+
+    read = _read("pending", [], [("ci/circleci: preview", "pending")])
+    got, only = without_ignored(read, ["preview"])
+    assert only and got.all == () and got.kind == "none"
+    # nothing read at all is not "only ignored": 017's no-CI rules apply
+    got, only = without_ignored(_read("none", [], []), ["preview"])
+    assert not only
+    rows = cc.rows_of([C("ci/circleci: preview", "pending")], ignore=["preview"])
+    assert cc.verdict(rows) == "green"

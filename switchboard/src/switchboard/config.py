@@ -1219,7 +1219,8 @@ class CiWatchSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    log_cap_bytes: int = Field(default=262_144, ge=4096, le=4_194_304)
+    # at most activity.REDACT_CAP: redact cuts anything past it
+    log_cap_bytes: int = Field(default=262_144, ge=4096, le=262_144)
     log_max_bytes: int = Field(default=8_388_608, ge=65_536, le=268_435_456)
     log_tail_lines: int = Field(default=40, ge=5, le=400)
     circleci_token: CredentialRef = Field(

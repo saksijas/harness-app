@@ -143,8 +143,11 @@ def verdict(rows: Sequence[Row]) -> Verdict:
     """Over the rows that are not ignored: any failed or cancelled -> red;
     any pending -> pending; at least one passed -> green; else none. A hold
     that was approved but whose upstream still runs is pending like any
-    other check."""
+    other check. Rows that are all ignored are green (nothing is waited on;
+    017 says "Checks passed" with a note)."""
     judged = [r for r in rows if not r.ignored]
+    if rows and not judged:
+        return "green"
     buckets = {r.bucket for r in judged}
     if buckets & {"fail", "cancel"}:
         return "red"

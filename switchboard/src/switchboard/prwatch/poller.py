@@ -253,7 +253,7 @@ async def _poll(
         from switchboard.prwatch import ci_watch
 
         try:
-            await ci_watch.after_pass(core, w.id, auth=auth, runner=runner, now=now)
+            await ci_watch.run_step(core, w.id, auth=auth, runner=runner, now=now)
         except Exception:
             log.exception("the CI step of watch %s failed", w.id)
         # end 081
@@ -505,8 +505,10 @@ def _record(
         # 081: the repo's ci.ignore_checks are not judged (CI watcher on)
         from switchboard.prwatch import ci_watch
 
-        checks_read = ci_watch.drop_ignored(core, w.slug, r.checks)
+        checks_read, only_ignored = ci_watch.drop_ignored(core, w.slug, r.checks)
         verdict = gh_reads.classify_checks(checks_read)
+        if only_ignored:
+            verdict = "passed"  # every check is ignored: nothing to wait on
         judged = checks_read.required or checks_read.all
         # end 081
         if verdict == "none":
@@ -539,6 +541,10 @@ def _record(
             )
         elif verdict == "passed":
             line = f"Checks passed on PR #{w.number} ({title}) at {head7}."
+            # 081
+            if only_ignored:
+                line += " Only ignored checks ran (ci.ignore_checks)."
+            # end 081
             pending.append(
                 notices.notify_once_tx(
                     core, w.id, f"checks_passed:{head7}", _text(w, line), now=now

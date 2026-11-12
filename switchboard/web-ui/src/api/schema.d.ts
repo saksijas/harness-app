@@ -3916,12 +3916,16 @@ export interface components {
         CiApprovalOut: {
             /** At */
             at: string;
+            /** Error */
+            error: string | null;
             /** Name */
             name: string;
             /** Ok */
             ok: boolean;
             /** Status */
             status: string;
+            /** Workflow Id */
+            workflow_id: string | null;
         };
         /** CiCheckOut */
         CiCheckOut: {
@@ -3970,12 +3974,16 @@ export interface components {
             enabled: boolean;
             /** Head Sha */
             head_sha: string | null;
+            /** Note */
+            note: string | null;
             /** Polled At */
             polled_at: string | null;
             /** Rows */
             rows: components["schemas"]["CiCheckOut"][];
             /** State */
             state: string | null;
+            /** Watching */
+            watching: boolean;
         };
         /** CleanupIn */
         CleanupIn: {

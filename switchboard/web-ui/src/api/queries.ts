@@ -854,7 +854,8 @@ export const useCi = (id: string) =>
     queryKey: ciKeys.of(id),
     queryFn: () => unwrap(api.GET("/api/pr-watches/{watch_id}/ci", { params: { path: { watch_id: id } } })),
     placeholderData: keepPreviousData,
-    refetchInterval: 30_000,
+    // only while the watcher is on and the PR is watched: nothing else moves it
+    refetchInterval: (q) => (q.state.data?.enabled && q.state.data.watching ? 30_000 : false),
   });
 
 export const useCiAction = (id: string) => {

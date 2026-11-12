@@ -17,8 +17,15 @@ The token is a credential reference resolved per client (never stored
 elsewhere), sent only to `https://circleci.com/api/`, and never put in an
 error, a log line or a saved file. Errors are `CircleError(kind, status)`
 with a fixed phrase; CircleCI's own text is never kept.
+
+One client serves one watcher pass. After its first `timeout` or `down`, the
+client makes no more calls: each later call raises `CircleError(kind,
+skipped=True)` at once, so a CircleCI outage costs a pass one call's timeout,
+not one per check. A signed log URL's body is read within OUTPUT_SECONDS in
+all (httpx's timeout is per read, and a slow trickle never ends otherwise).
 """
 
+import asyncio
 import json
 import re
 from collections.abc import Callable
@@ -32,6 +39,7 @@ from switchboard.pr_review.config import CredentialRef
 
 API = "https://circleci.com/api"
 TIMEOUT_SECONDS = 20.0
+OUTPUT_SECONDS = 30.0
 PAGES_MAX = 5
 
 ErrorKind = Literal["auth", "not_found", "down", "timeout", "junk", "no_token", "big"]
@@ -62,9 +70,13 @@ RESOLVE: Callable[[CredentialRef], str] = _resolve
 
 
 class CircleError(Exception):
-    def __init__(self, kind: ErrorKind, status: int | None = None) -> None:
+    def __init__(
+        self, kind: ErrorKind, status: int | None = None, *, skipped: bool = False
+    ) -> None:
         self.kind: ErrorKind = kind
         self.status = status
+        # True: not tried (CircleCI did not answer earlier in this pass)
+        self.skipped = skipped
         super().__init__(self.phrase())
 
     def phrase(self) -> str:
@@ -104,6 +116,7 @@ class CircleClient:
     def __init__(self, token: str, *, max_bytes: int) -> None:
         self._token = token
         self._max = max_bytes
+        self._broken: CircleError | None = None  # the pass's first timeout/down
         self._http = httpx.AsyncClient(
             transport=TRANSPORT, timeout=TIMEOUT_SECONDS, follow_redirects=False
         )
@@ -122,7 +135,23 @@ class CircleClient:
         """For redaction only: the value to scrub out of saved text."""
         return self._token
 
+    @property
+    def broken(self) -> bool:
+        """CircleCI timed out or was down earlier in this pass."""
+        return self._broken is not None
+
+    def _check(self) -> None:
+        if self._broken is not None:
+            raise CircleError(self._broken.kind, self._broken.status, skipped=True)
+
+    def _fail(self, kind: ErrorKind, status: int | None = None) -> CircleError:
+        exc = CircleError(kind, status)
+        if kind in ("timeout", "down"):
+            self._broken = exc
+        return exc
+
     async def _call(self, method: str, path: str) -> Any:
+        self._check()
         url = f"{API}{path}"
         try:
             res = await self._http.request(
@@ -130,15 +159,15 @@ class CircleClient:
                                       "Accept": "application/json"},
             )  # fmt: skip
         except httpx.TimeoutException:
-            raise CircleError("timeout") from None
+            raise self._fail("timeout") from None
         except httpx.HTTPError:
-            raise CircleError("down") from None
+            raise self._fail("down") from None
         if res.status_code in (401, 403):
             raise CircleError("auth", res.status_code)
         if res.status_code == 404:
             raise CircleError("not_found", 404)
         if res.status_code >= 500 or res.status_code == 429:
-            raise CircleError("down", res.status_code)
+            raise self._fail("down", res.status_code)
         if res.status_code >= 300:
             raise CircleError("junk", res.status_code)
         try:
@@ -229,21 +258,23 @@ class CircleClient:
         Over `max_bytes` it is not read (CircleError big)."""
         if not isinstance(url, str) or urlsplit(url).scheme != "https":
             raise CircleError("not_found")
+        self._check()
         data = bytearray()
         try:
-            async with self._http.stream("GET", url) as res:
-                if res.status_code in (403, 404, 410):  # an expired signed URL
-                    raise CircleError("not_found", res.status_code)
-                if res.status_code >= 300:
-                    raise CircleError("down", res.status_code)
-                async for chunk in res.aiter_bytes():
-                    data += chunk
-                    if len(data) > self._max:
-                        raise CircleError("big")
-        except httpx.TimeoutException:
-            raise CircleError("timeout") from None
+            async with asyncio.timeout(OUTPUT_SECONDS):
+                async with self._http.stream("GET", url) as res:
+                    if res.status_code in (403, 404, 410):  # an expired signed URL
+                        raise CircleError("not_found", res.status_code)
+                    if res.status_code >= 300:
+                        raise self._fail("down", res.status_code)
+                    async for chunk in res.aiter_bytes():
+                        data += chunk
+                        if len(data) > self._max:
+                            raise CircleError("big")
+        except (httpx.TimeoutException, TimeoutError):
+            raise self._fail("timeout") from None
         except httpx.HTTPError:
-            raise CircleError("down") from None
+            raise self._fail("down") from None
         try:
             parts = json.loads(bytes(data))
         except ValueError:
