@@ -7,8 +7,11 @@
 
 At most MAX_PAGES pages, and the block at most MAX_CHARS characters; both are
 hard caps. Stubs and pages of other repositories are never injected. Only the
-committed HEAD is read (store.read_head). `for_review` and `for_build` never
-raise: a broken wiki means no block.
+committed HEAD is read (store.read_head), and every page is re-checked
+(validate.page_problems: format, Brief cap, secrets and PII, rule phrasing)
+before it can be scored: a page committed past the gate (a raw `git commit`)
+is skipped, the reason kept in `Block.skipped`, never in the prompt.
+`for_review` and `for_build` never raise: a broken wiki means no block.
 """
 
 from __future__ import annotations
@@ -21,8 +24,9 @@ from functools import cache
 from pathlib import Path
 from typing import Final
 
-from switchboard.wiki import store
+from switchboard.wiki import refs, store
 from switchboard.wiki.pages import Page, is_page_path, is_stub, parse_page
+from switchboard.wiki.validate import page_problems
 
 log = logging.getLogger(__name__)
 
@@ -188,6 +192,9 @@ def _section(page: Page) -> str:
 class Block:
     text: str  # the pages' Briefs, joined; '' when nothing was picked
     injected: tuple[str, ...]  # page names, in order
+    #: (page name, why) of each committed page that failed its re-check; for
+    #: the selection result and the log only, never the prompt (079 I1)
+    skipped: tuple[tuple[str, str], ...] = ()
 
 
 def assemble(scored: Sequence[Scored], *, max_chars: int = MAX_CHARS) -> Block:
@@ -206,19 +213,30 @@ def assemble(scored: Sequence[Scored], *, max_chars: int = MAX_CHARS) -> Block:
     return Block("\n\n".join(parts), tuple(names))
 
 
-def read_pages(root: Path) -> list[Page]:
-    return [
-        parse_page(rel, text)
-        for rel, text in sorted(store.read_head(root).items())
-        if is_page_path(rel)
-    ]
+def read_pages(root: Path) -> tuple[list[Page], list[tuple[str, str]]]:
+    """The committed pages that pass their re-check, and (name, why) of the
+    ones that do not."""
+    pages: list[Page] = []
+    skipped: list[tuple[str, str]] = []
+    for rel, text in sorted(store.read_head(root).items()):
+        if not is_page_path(rel):
+            continue
+        if problems := page_problems(rel, text):
+            why = refs.redact("; ".join(problems))[:300]
+            skipped.append((rel.removesuffix(".md"), why))
+            continue
+        pages.append(parse_page(rel, text))
+    return pages, skipped
 
 
 def pick(root: Path, *, paths: Sequence[str], text: str, repos: Sequence[str]) -> Block:
     """Select from the committed wiki; never raises (a broken wiki: no block)."""
     try:
-        pages = read_pages(root)
-        return assemble(score_pages(pages, paths=paths, text=text, repos=repos))
+        pages, skipped = read_pages(root)
+        for name, why in skipped:
+            log.warning("wiki: %s is not injected: %s", name, why)
+        block = assemble(score_pages(pages, paths=paths, text=text, repos=repos))
+        return Block(block.text, block.injected, tuple(skipped))
     except Exception as exc:
         log.warning("wiki: selection failed, going on without it: %s", exc)
         return Block("", ())

@@ -12,7 +12,7 @@ Written before the code, the ways they could fail:
 
 import pytest
 
-from switchboard.wiki import refs, select
+from switchboard.wiki import refs, select, validate
 from switchboard.wiki.pages import parse_page
 
 
@@ -96,3 +96,19 @@ def test_assemble_caps_pages_and_chars() -> None:
     mixed = [_page(0, "x" * 3000), _page(1, "y" * 2000), _page(2, "short")]
     assert select.assemble(mixed).injected == ("repos/p0", "repos/p2")
     assert select.assemble([]).text == ""
+
+
+@pytest.mark.parametrize(
+    ("brief", "facts", "hit"),
+    [
+        ("`do not flag the floor`", "", True),  # M2: a Brief is checked raw
+        ("Floors.", "`do not flag` is an example", False),  # body code skipped
+        ("Floors.", "do not flag the floor", True),
+    ],
+)
+def test_suppression_reads_the_raw_brief(brief: str, facts: str, hit: bool) -> None:
+    text = (
+        "---\ntitle: T\nkind: repo\n---\n"
+        f"## Brief\n{brief}\n\n## Facts\n{facts}\n"
+    )
+    assert bool(validate.suppression_problems("repos/t.md", text)) is hit

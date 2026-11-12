@@ -1,16 +1,22 @@
 """The wiki on disk: its own git repository under the state dir (079 D1, D5,
 D6). Prompts read only the committed HEAD; `commit` runs the gate and either
-commits or rolls the tree back to HEAD, keeping the rejected change in
-`git stash` (never lost).
+commits exactly the bytes it validated, or rolls the tree back to HEAD,
+keeping the rejected change as a commit under `refs/wiki/rejected/<utc ts>`
+(never lost).
 
 Ways it could fail, written before the code:
 1. a reader sees the working tree (an unvalidated edit reaches a prompt);
 2. a rollback deletes the operator's change instead of setting it aside;
 3. two commits interleave (the lock);
-4. the operator's git config or hooks run inside the wiki (hooks off, a
-   fixed identity, GIT_* variables dropped);
+4. the operator's git config or hooks run inside the wiki (hooks and
+   fsmonitor off, no global or system config or attributes, a fixed
+   identity, GIT_* variables dropped);
 5. a missing dir, no repository or no commit raises instead of reading as
-   an empty wiki.
+   an empty wiki;
+6. an edit made between the gate and the commit is committed unchecked
+   (only the validated bytes are staged);
+7. the gate raising, or the rejection ref failing, leaves the appended log
+   entry behind (restored in a finally).
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+from switchboard.wiki import refs
 from switchboard.wiki.pages import INDEX, LOG
 from switchboard.wiki.validate import Verdict, validate
 
@@ -35,13 +42,16 @@ IDENTITY: Final = (
     "-c",
     "user.email=switchboard@localhost",
 )
+# 079 fix round 1 (I2): like evals/mirror.py and core/worktrees.py, nothing in
+# the wiki's own .git/config (or the operator's) runs as the daemon's user.
 GIT_FLAGS: Final = (
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "commit.gpgsign=false",
+    *("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false"),
+    *("-c", f"core.attributesFile={os.devnull}", "-c", "core.commitGraph=false"),
+    *("-c", "submodule.recurse=false", "-c", "log.showSignature=false"),
+    *("-c", "commit.gpgsign=false", "-c", f"gpg.program={os.devnull}"),
     *IDENTITY,
 )
+REJECTED: Final = "refs/wiki/rejected/"
 MESSAGE_MAX: Final = 120
 INDEX_SEED: Final = "# Wiki index\n\nEvery page, one link each.\n"
 LOG_SEED: Final = "# Wiki log\n"
@@ -58,17 +68,23 @@ def wiki_dir(state_dir: Path) -> Path:
 
 def _env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    env["GIT_ATTR_NOSYSTEM"] = "1"  # worktrees.ATTR_ENV
     env["GIT_TERMINAL_PROMPT"] = "0"
     return env
 
 
-def _git(root: Path, *args: str, stdin: bytes | None = None) -> bytes:
+def _git(
+    root: Path,
+    *args: str,
+    stdin: bytes | None = None,
+    env: dict[str, str] | None = None,
+) -> bytes:
     done = subprocess.run(
         ["git", *GIT_FLAGS, "-C", str(root), *args],
         input=stdin,
         capture_output=True,
-        env=_env(),
+        env={**_env(), **(env or {})},
         timeout=60,
         check=False,
     )
@@ -190,7 +206,8 @@ class Result:
     verdict: Verdict | None
     changed: tuple[str, ...]
     sha: str | None = None  # the new commit
-    stash: str | None = None  # the rejected change, set aside
+    rejected: str | None = None  # the rejected change's commit (sha)
+    rejected_ref: str | None = None  # refs/wiki/rejected/<utc ts>
     note: str = ""
 
 
@@ -222,30 +239,81 @@ def check(root: Path, message: str = "check", today: str | None = None) -> Resul
     return Result(verdict.ok, verdict, tuple(changed))
 
 
+def _stage(root: Path, files: dict[str, str], changed: list[str]) -> None:
+    """Stage exactly the validated text of each changed path (a deletion when
+    it is gone), never what is on disk now (I1)."""
+    lines = []
+    for rel in changed:
+        if rel in files:
+            sha = _git(root, "hash-object", "-w", "--stdin", stdin=files[rel].encode())
+            lines.append(f"100644 {sha.decode().strip()}\t{rel}\n")
+        else:
+            lines.append(f"0 {'0' * 40}\t{rel}\n")
+    _git(root, "update-index", "--index-info", stdin="".join(lines).encode())
+
+
+def _set_aside(root: Path, message: str) -> tuple[str, str]:
+    """The working tree (untracked files too) as a commit on HEAD, kept under
+    refs/wiki/rejected/<utc ts>; (sha, ref). `git stash create` would drop
+    untracked files, so the tree is written from a scratch index."""
+    scratch = root / ".git" / "switchboard-rejected.index"
+    env = {"GIT_INDEX_FILE": str(scratch)}
+    try:
+        _git(root, "read-tree", "HEAD", env=env)
+        _git(root, "add", "-A", env=env)
+        tree = _git(root, "write-tree", env=env).decode().strip()
+    finally:
+        scratch.unlink(missing_ok=True)
+    sha = (
+        _git(root, "commit-tree", tree, "-p", "HEAD", stdin=message.encode())
+        .decode()
+        .strip()
+    )
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    for n in range(100):
+        ref = f"{REJECTED}{stamp}" + (f"-{n}" if n else "")
+        try:  # an empty old value: the ref must not exist yet
+            _git(root, "update-ref", ref, sha, "")
+        except WikiError:
+            continue
+        return sha, ref
+    raise WikiError("could not name a rejected-change ref")
+
+
 def commit(root: Path, message: str, today: str | None = None) -> Result:
-    """Append the log entry, run the gate, then commit or set the change aside."""
+    """Append the log entry, run the gate, then commit the validated bytes or
+    set the change aside under refs/wiki/rejected/."""
     if head_sha(root) is None:
         raise WikiError(f"no wiki at {root}: run `switchboard wiki init`")
     flat = _message(message)
+    log_path = root / LOG
     with _locked(root):
         if not _changed(root):
             return Result(True, None, (), note="nothing to commit")
         entry = _entry(today, "edit", flat)
         changed, files, before = _gather(root, entry)
-        (root / LOG).write_text(files[LOG])
-        verdict = validate(files=files, changed=changed, before=before)
-        if verdict.ok:
-            _git(root, "add", "-A")
-            _git(root, "commit", "-q", "-m", f"wiki: {flat}")
-            return Result(True, verdict, tuple(changed), sha=head_sha(root))
+        original = log_path.read_bytes() if log_path.is_file() else None
+        log_path.write_text(files[LOG])
+        committed = staged = False
+        try:
+            verdict = validate(files=files, changed=changed, before=before)
+            if verdict.ok:
+                staged = True
+                _stage(root, files, changed)
+                _git(root, "commit", "-q", "-m", f"wiki: {flat}")
+                committed = True
+                return Result(True, verdict, tuple(changed), sha=head_sha(root))
+        finally:
+            if not committed:  # M5: the tree as it was before the call
+                if original is None:
+                    log_path.unlink(missing_ok=True)
+                else:
+                    log_path.write_bytes(original)
+                if staged:
+                    with contextlib.suppress(WikiError):
+                        _git(root, "reset", "-q")
         reason = " ".join(verdict.reason.split())[:300]
-        _git(
-            root,
-            "stash",
-            "push",
-            "-q",
-            "--include-untracked",
-            "-m",
-            f"wiki rejected: {flat} ({reason})",
-        )
-        return Result(False, verdict, tuple(changed), stash="stash@{0}")
+        sha, ref = _set_aside(root, refs.redact(f"wiki rejected: {flat} ({reason})"))
+        _git(root, "reset", "-q", "--hard", "HEAD")
+        _git(root, "clean", "-q", "-f", "-d")
+        return Result(False, verdict, tuple(changed), rejected=sha, rejected_ref=ref)

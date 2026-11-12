@@ -2,7 +2,7 @@
 
 The wiki is `<state dir>/pr-review/data/wiki`, its own git repository.
 `commit` is the only way a change reaches a prompt: it runs the gate and
-commits, or sets the change aside in `git stash` and says why. `select`
+commits, or sets the change aside under `refs/wiki/rejected/` and says why. `select`
 prints what a PR (`--path`, `--text`) or a brief would get.
 """
 
@@ -66,18 +66,27 @@ def run(args: argparse.Namespace, config: Config) -> int:
                 print(f"committed {result.sha[:12]}")
             elif not result.ok:
                 print(
-                    "rejected: the tree is back at HEAD; the change is in "
-                    f"{result.stash} (`git -C {root} stash pop` to fix it)",
+                    "rejected: the tree is back at HEAD; the change is kept at "
+                    f"{result.rejected_ref} (`git -C {root} checkout "
+                    f"{(result.rejected or '')[:12]} -- .` to fix it)",
                     file=sys.stderr,
                 )
             return 0 if result.ok else 1
         block = select.pick(root, paths=args.path, text=args.text, repos=[args.repo])
         if args.json:
             print(
-                json.dumps({"injected": list(block.injected), "chars": len(block.text)})
+                json.dumps(
+                    {
+                        "injected": list(block.injected),
+                        "chars": len(block.text),
+                        "skipped": [list(s) for s in block.skipped],
+                    }
+                )
             )
         else:
             print("\n".join(block.injected) or "(nothing picked)")
+            for name, why in block.skipped:
+                print(f"skipped {name}: {why}", file=sys.stderr)
         return 0
     except store.WikiError as exc:
         print(f"error: {exc}", file=sys.stderr)

@@ -13,7 +13,11 @@ Pure: `store.py` gathers the inputs from git. The eight checks:
  6. citations    every fact bullet a changed page gained (Related / Wanted
                  excepted) cites a source ref
  7. secrets/pii  no secret or PII shape in a changed file
- 8. suppression  no rule phrasing in a changed page or the index
+ 8. suppression  no rule phrasing in a changed page or the index (a page's
+                 Brief is checked raw, code spans included)
+
+`page_problems` (checks 2, 7 and 8 on one page) is re-run by `select.py` on
+every committed page before it can be injected.
 """
 
 from __future__ import annotations
@@ -146,27 +150,10 @@ def validate(
     ])  # fmt: skip
 
     # 2 format
-    p: list[str] = []
-    for rel in pages:
-        text = files[rel]
-        page = parse_page(rel, text)
-        want = KIND_DIRS[rel.split("/", 1)[0]]
-        if page.fm is None:
-            p.append(f"{rel}: {page.fm_error}")
-        elif page.fm.kind != want:
-            p.append(
-                f"{rel}: kind {page.fm.kind!r} in {rel.split('/')[0]}/ (want {want})"
-            )
-        if "Brief" not in page.sections:
-            p.append(f"{rel}: no '## Brief' section")
-        elif len(page.brief) > BRIEF_CAP:
-            p.append(f"{rel}: Brief is {len(page.brief)} chars (cap {BRIEF_CAP})")
-        if len(text) > PAGE_CAP:
-            p.append(f"{rel}: page is {len(text)} chars (cap {PAGE_CAP})")
-    add(2, "format", p)
+    add(2, "format", [x for rel in pages for x in format_problems(rel, files[rel])])
 
     # 3 index
-    p = []
+    p: list[str] = []
     index = files.get(INDEX)
     if index is None:
         p.append("index.md is missing")
@@ -233,27 +220,70 @@ def validate(
     add(6, "citations", p)
 
     # 7 secrets and PII
-    p = []
-    for rel in now:
-        p += [
-            f"{rel}: secret shape {s}"
-            for s in refs.shape_hits(files[rel], refs.SECRET_SHAPES)
-        ]
-        p += [
-            f"{rel}: PII shape {s}"
-            for s in refs.shape_hits(files[rel], refs.PII_SHAPES)
-        ]
-    add(7, "secrets", p)
+    add(7, "secrets", [x for rel in now for x in secret_problems(rel, files[rel])])
 
     # 8 suppression
-    p = []
-    for rel in now:
-        if rel != INDEX and not is_page_path(rel):
-            continue
-        if (hit := refs.suppression_hit(without_code(files[rel]))) is not None:
-            p.append(
-                f"{rel}: rule phrasing {hit!r}: a rule belongs to the calibration "
-                "or the operator's preferences, never the wiki"
-            )
-    add(8, "suppression", p)
+    add(8, "suppression", [
+        x
+        for rel in now
+        if rel == INDEX or is_page_path(rel)
+        for x in suppression_problems(rel, files[rel])
+    ])  # fmt: skip
     return Verdict(tuple(checks))
+
+
+# 079 fix round 1 (I1, M2): the per-page checks, shared by the gate and by
+# selection (select.py re-runs them on every committed page it reads, so a
+# raw `git commit` past the gate still never reaches a prompt).
+def format_problems(rel: str, text: str) -> list[str]:
+    """Check 2 on one page."""
+    p: list[str] = []
+    page = parse_page(rel, text)
+    want = KIND_DIRS[rel.split("/", 1)[0]]
+    if page.fm is None:
+        p.append(f"{rel}: {page.fm_error}")
+    elif page.fm.kind != want:
+        p.append(f"{rel}: kind {page.fm.kind!r} in {rel.split('/')[0]}/ (want {want})")
+    if "Brief" not in page.sections:
+        p.append(f"{rel}: no '## Brief' section")
+    elif len(page.brief) > BRIEF_CAP:
+        p.append(f"{rel}: Brief is {len(page.brief)} chars (cap {BRIEF_CAP})")
+    if len(text) > PAGE_CAP:
+        p.append(f"{rel}: page is {len(text)} chars (cap {PAGE_CAP})")
+    return p
+
+
+def secret_problems(rel: str, text: str) -> list[str]:
+    """Check 7 on one file (shape names only, never the match)."""
+    return [
+        *(
+            f"{rel}: secret shape {s}"
+            for s in refs.shape_hits(text, refs.SECRET_SHAPES)
+        ),
+        *(f"{rel}: PII shape {s}" for s in refs.shape_hits(text, refs.PII_SHAPES)),
+    ]
+
+
+def suppression_problems(rel: str, text: str) -> list[str]:
+    """Check 8 on the index or one page. Code is skipped in the page body,
+    but not in a page's Brief: the Brief is what a prompt gets, code spans
+    included (M2)."""
+    hit = refs.suppression_hit(without_code(text))
+    if hit is None and is_page_path(rel):
+        hit = refs.suppression_hit(parse_page(rel, text).brief)
+    if hit is None:
+        return []
+    return [
+        f"{rel}: rule phrasing {hit!r}: a rule belongs to the calibration "
+        "or the operator's preferences, never the wiki"
+    ]
+
+
+def page_problems(rel: str, text: str) -> list[str]:
+    """The cheap checks one committed page must pass to be injected: format
+    (Brief cap included), secrets and PII, suppression."""
+    return [
+        *format_problems(rel, text),
+        *secret_problems(rel, text),
+        *suppression_problems(rel, text),
+    ]
