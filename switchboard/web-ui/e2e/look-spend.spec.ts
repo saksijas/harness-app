@@ -25,7 +25,7 @@ test("Spend tab and Home's Spend card", async ({ page, request }, info) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto("/app/agents/spend");
       await expect(page.getByRole("heading", { level: 1, name: "Spend" })).toBeVisible();
-      const tabs = page.getByRole("navigation", { name: "Agents sections" });
+      const tabs = page.getByRole("navigation", { name: "Runs sections" }) // 086 T4;
       await expect(tabs.getByRole("link", { name: "Spend" })).toHaveAttribute("aria-current", "page");
       await expect(tabs.getByRole("link", { name: "All agents" })).not.toHaveAttribute("aria-current", "page");
       const top = page.getByRole("list", { name: "Top spenders" });

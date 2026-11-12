@@ -1,0 +1,168 @@
+{
+  "worlds": {
+    "always_behind_more": [
+      {
+        "buttons": [
+          [
+            "Allow all 2",
+            "Review each"
+          ]
+        ],
+        "forged": "That button is no longer valid.",
+        "step": "1 the batch has no Always; its forged Always is refused"
+      },
+      {
+        "buttons": [
+          [
+            "Deny",
+            "Allow once"
+          ],
+          [
+            "More\u2026"
+          ]
+        ],
+        "step": "2 a card: Deny, Allow once, More\u2026"
+      },
+      {
+        "after_back": [
+          [
+            "Deny",
+            "Allow once"
+          ],
+          [
+            "More\u2026"
+          ]
+        ],
+        "after_more": [
+          [
+            "Always allow reading code for manual on app"
+          ],
+          [
+            "Back"
+          ]
+        ],
+        "more_twice": "",
+        "step": "3 More shows the offer and Back on that message; Back restores",
+        "wrong_message": "That button is no longer valid."
+      },
+      {
+        "ack": "\u2713 Always allowing reading code (read-only tools and commands inside the worktree) for manual runs on app (grant gr1): answered 2 waiting requests. Revoke it in Settings or with /grants.",
+        "grant": {
+          "created_by": "operator",
+          "kinds": [
+            "read",
+            "bash_read"
+          ],
+          "repo": "app",
+          "roles": [
+            "manual"
+          ]
+        },
+        "offer": {
+          "kinds": [
+            "read",
+            "bash_read"
+          ],
+          "label": "Always allow reading code for manual on app",
+          "repo": "app",
+          "role": "manual"
+        },
+        "runs": [
+          "allow",
+          "allow"
+        ],
+        "step": "4 Always (after More) is Core's offer, field by field"
+      },
+      {
+        "acks": [
+          "Already answered by grant via grant.",
+          "Already answered by grant via grant."
+        ],
+        "step": "5 More / Back on an answered card: the answered text, no edit"
+      }
+    ],
+    "merge_off": [
+      {
+        "ack": "That button is no longer valid.",
+        "buttons": null,
+        "notice": "PR ready for review: Add login",
+        "requests": [],
+        "step": "1 flag off: the PR ready notice has no buttons; a Merge tap is refused"
+      }
+    ],
+    "merge_on": [
+      {
+        "buttons": [
+          [
+            "Merge"
+          ]
+        ],
+        "data": "mg:t1:sha1",
+        "data_bytes": 58,
+        "odd_heads": {
+          "a stack": [],
+          "not hex": [],
+          "sha256": []
+        },
+        "step": "1 flag on: the PR ready notice carries Merge with the full head"
+      },
+      {
+        "early": "The PR has not been read yet. Check it now, then try again.",
+        "step": "2 not read yet, not watched: the lane's words, nothing written",
+        "unwatched": "The PR is not watched yet. Try again in a minute, or merge from the dashboard."
+      },
+      {
+        "answers": {
+          "a group": null,
+          "a group, the operator in it": null,
+          "another chat": null,
+          "another sender in the chat": null,
+          "no message (inline)": null
+        },
+        "logged": [
+          "ignored a Telegram button press from chat 999",
+          "ignored a Telegram button press from chat 42",
+          "ignored a Telegram button press from chat -100",
+          "ignored a Telegram button press from chat None",
+          "ignored a Telegram button press from chat 42"
+        ],
+        "step": "3 not the operator: no answer, nothing written, chat id logged"
+      },
+      {
+        "cut": "That button is no longer valid.",
+        "forged": "The PR's branch moved since the last poll. Check it now, then try again.",
+        "moved": "The PR's branch moved since the last poll. Check it now, then try again.",
+        "step": "4 a moved or forged head: refused, nothing written"
+      },
+      {
+        "again": "\u2713 This merge is already under way.",
+        "first": "\u2713 Merge pressed: Core merges this head once GitHub allows it.",
+        "requests": [
+          {
+            "decided_head": "sha1",
+            "head": "sha1",
+            "requested_by": "operator",
+            "state": "waiting",
+            "via": "telegram",
+            "watch_id": "pw1"
+          }
+        ],
+        "step": "5 one press through the lane, via telegram; twice is one row"
+      },
+      {
+        "ack": "That button is no longer valid.",
+        "step": "6 the flag turned off: the posted Merge is refused"
+      }
+    ],
+    "plan_v1_after_v2": [
+      {
+        "ack": "Already answered by user via api.",
+        "composed": {
+          "plan_approved_at": null,
+          "plan_question_id": "q1"
+        },
+        "step": "1 v1's Approve after v2 was asked: refused, v2 still waits"
+      }
+    ]
+  }
+}

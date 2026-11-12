@@ -275,3 +275,42 @@ button.warn {
 }
 /* end M4 Task 19 */
 
+/* 086 T1 */
+/* The sentinel marks the end of the plan; the bar sits above the tab bar on a
+   phone (task-page.css). Room under the plan: .plan-page.with-bar above. */
+.plan-end {
+  height: 1px;
+}
+
+.plan-gate-problem {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.plan-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.plan-gate-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.plan-gate-form textarea {
+  width: 100%;
+  min-height: calc(var(--tap) * 2);
+}
+/* end 086 T1 */
+/* 086 T9: the gallery (?set=086) shows the plan gate bar in place, not pinned
+   (layout only; the bar's own rule is in this layer, so this sits beside it). */
+.gallery .g-frame .sticky-bar { position: static; }
+/* end 086 T9 */
+/* 086 final fix: on the rail layout (1024px and up) the pinned bar starts at
+   the rail's edge, not over the rail. */
+@media (min-width: 1024px) {
+  .sticky-bar { left: var(--rail-w); }
+}
+/* end 086 final fix */

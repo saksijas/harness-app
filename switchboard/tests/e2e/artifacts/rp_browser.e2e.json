@@ -107,9 +107,9 @@
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "HomeGH",
+        "InboxGH",
         "ActivityGF",
-        "AgentsGA",
+        "RunsGA",
         "TasksGT",
         "Sessions",
         "WorktreesGW",
@@ -298,9 +298,9 @@
       "forbidden": [],
       "jumpedTo": "/app/runs/r1",
       "labels": [
-        "HomeGH",
+        "InboxGH",
         "ActivityGF",
-        "AgentsGA",
+        "RunsGA",
         "TasksGT",
         "Sessions",
         "WorktreesGW",
@@ -428,7 +428,7 @@
       "path": "/app/questions/q1",
       "project": "desktop",
       "step": "question deep link",
-      "tab": "Home"
+      "tab": "Inbox"
     },
     {
       "box": {
@@ -683,7 +683,7 @@
       "path": "/app/questions/q1",
       "project": "phone",
       "step": "question deep link",
-      "tab": "Home"
+      "tab": "Inbox"
     },
     {
       "box": {

@@ -20,7 +20,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–083, 086 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030, CC4, 032, 035, 037, 068–071, 073–082 and 083 (UI) shipped; 016 salvage built; 072 in #221; 086 planned |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–083, 086 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030, CC4, 032, 035, 037, 068–071, 073–082 and 083 (UI) and 086 (operator UX) shipped; 016 salvage built; 072 in #221; 086 follow-ups open |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 012b, 002b | S to L | 012 shipped; CC11, 014, 012b, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -860,20 +860,15 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **More readers.** CC4 review agents and 077's verifier; an eval to measure the gain (CC5's lesson).
 
 
-### 086 — Operator UX: the behaviour half of the UI research
+### 086 follow-ups — what the operator UX left out
 
-**Status:** planned. **Size:** L. **Added:** 2026-11-11 (operator, decision U11 of [plan 083](../plans/2026-11-11-083-jo-look-plan.md); first numbered 084, renumbered because 084 and 085 are the Hetzner items). **Builds on:** 083's `src/components/ui/` kit and DESIGN.md.
+**Status:** idea. **Size:** S–M each. **Added:** 2026-11-12 (086 shipped; see Done). **Source:** the [086 spec](../specs/2026-11-12-086-operator-ux-design.md) rulings R51 and §3 "Out of scope", and the 086 task reviews.
 
-**What.**
-- **Plan gate as a document**, with a sticky Approve / Request changes bar.
-- **Permission prompts** show the exact command, with Deny and Allow once; Always sits behind a disclosure.
-- **A diff view**: a file list with +/− counts, unified on phone and split on desktop. Files outside the plan are flagged.
-- **Phone layout**: bottom tabs (Inbox, Runs, New, Activity, More), a left rail at 1024px and up, sheets, and a sticky action bar.
-- **Telegram inline buttons** for one-tap approvals. PWA push points to the inbox.
-- **Spend bars** against caps.
-- **An end-to-end monitor** of the notification pipeline.
-
-**Order.** After the operator's verdict on 083's look, so the behaviour work starts from an accepted look.
+- **Slack in the notification monitor (R51).** The monitor watches only Telegram. The 077 Slack channel's sends, refusals and a dead socket stay silent; add its checks to `core/notify_watch.py` and the panel, and web push delivery counts (404/410 deletions, other errors by status) as an info check.
+- **Per-plan-task expected sets (§3).** "Outside the plan" compares each file with the whole plan's paths. A composed task whose plan has numbered plan tasks (013) could compare each build agent's files with its own plan task's paths only.
+- **The destructive check on the other grant routes (086 T2 review).** Settings grants, `grants_telegram`, the orchestrator's grant tools and improve asks call `apply_grants` without `destructive_covered`, so a grant made there can auto-allow a waiting `rm -rf`. Route them through the same check as Always.
+- **`e2e/m4r.spec.ts` reads the old health bars.** Its `health()` reads `.bar-row > p` and `.fill`, which 086 T6 replaced with `SpendBar` (`.ui-spend-line`, `.ui-spend-fill`, `data-state`). m4r already fails on main (the phone cap card); move the locators when it is fixed, and regenerate its artifact.
+- **The destructive scan reads only the first and last 10k characters of a command (086 final review).** A destructive part deeper in a command over 20k characters is not marked, and an Always grant is not refused for it. Suggested fix: scan the whole command, or refuse Always for any command over the cap.
 
 ---
 
@@ -1600,3 +1595,4 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **079 Reviewer wiki, stage 1:** shipped (off by default; `pr-review.yaml` `wiki`, `switchboard.yaml` `wiki.builder`). Dated, sourced fact pages in `<state>/pr-review/data/wiki` (its own git repository); up to 5 pages (4,000 characters) picked per PR by paths, keywords and named entities, fenced into the 077 reviewer's and composed build agents' prompts from the committed HEAD only; `switchboard wiki commit` runs eight code checks and commits or stashes the change. [Spec](../specs/2026-11-12-079-reviewer-wiki-design.md). Upkeep, lint and the tab are 079b.
 - **082 Ticket judge and launch guard:** shipped (the 082 PR). Off by default (`linear.ticket_judge`): before a pasted or chat task starts, keyword overlap finds up to 6 open tickets of the repo's Linear team from the last 60 days and a tool-less judge decides; at confidence 0.7 or more an available ticket is reused, otherwise one is created (unassigned, unlabelled); Linear down starts the task without one. The New task form's Check Linear previews the choice. The launch guard (on) re-checks a target branch inside the admission transaction and, just before a run's row, refuses a second open task on the same branch. [Spec](../specs/2026-11-12-082-ticket-judge-design.md), [plan](../plans/2026-11-12-082-ticket-judge.md).
 - **012 Tool gateway, first version:** shipped (off by default; `tool_gateway.enabled`, every tool disabled until listed per role in `tool_gateway.roles`). Claude agents call `sb-tool list | search | call` in Bash; the run's permission callback hands the line to Core (the agents-push channel, no socket), which runs `linear.issue`, `gh.pr.view` or `docs.search` with its own credentials, writes the capped, redacted, fenced result to `.switchboard/tools/` and answers with the path. Argv only with per-tool allowlists, a per-run rate limit, structured errors, and an audit line per call on the run and the task. [Spec](../specs/2026-11-12-012-tool-gateway-design.md), [plan](../plans/2026-11-12-012-tool-gateway.md). The rest is [012b](#012b--tool-gateway-the-rest).
+- **086 Operator UX, the behaviour half of the UI research:** shipped (the 086 PR). The plan gate is a document with a sticky Approve / Request changes / Stop bar (Approve arms after the end was read); one `PermissionPrompt` from Core's card (Deny, Allow once, Always behind More options, `destructive` marking); a Changes page with unified and split diffs and files outside the approved plan flagged (`compose/plan_scope.py`); phone tabs Inbox, Runs, New, Activity, More and the same rail; spend bars against caps; a notification monitor with a dashboard banner and Send a test (migration 51); behind default-off flags, a Telegram Merge button and Always behind More…; web push as a pointer, off unless `push:` and the VAPID key are set. [Design](../specs/2026-11-12-086-operator-ux-design.md), [plan](../plans/2026-11-12-086-operator-ux.md). The follow-ups are [above](#086-follow-ups--what-the-operator-ux-left-out).

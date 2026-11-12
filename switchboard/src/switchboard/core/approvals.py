@@ -30,6 +30,7 @@ that is not a permission question (operator gates).
 """
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -76,6 +77,118 @@ MAX_GROUP = 50
 YOUR_ANSWERERS = frozenset({"user", "operator"})
 
 
+# 086 T2 (spec §2, R14): a card's `destructive` mark, from the exact command
+# of a Bash request (Claude's and Codex's both). Style only: the prompt gives
+# Allow once the danger colour and shows no "Always allow"; it never blocks a
+# request and never changes a grant, so a miss is cosmetic.
+MAX_SCAN = 10_000  # characters of the command read: bounded on hostile text
+MAX_ARGS = 64  # words read after a program's name
+_SEGMENTS = re.compile(r"[;&|\n()`]+|\$\(")
+_SQL_DROP = re.compile(
+    r"\bDROP\s+(?:TABLE|DATABASE|SCHEMA|VIEW|INDEX|COLUMN|USER|ROLE)\b", re.I
+)
+_SQL_TRUNCATE = re.compile(r"\bTRUNCATE\s+(?:TABLE\s+)?[\w.\"`]+\s*(?:;|$|[\"'])", re.I)
+_SQL_DELETE = re.compile(r"\bDELETE\s+FROM\s+[^;\"']*", re.I)
+_SQL_WHERE = re.compile(r"\bWHERE\b", re.I)
+# The patterns, as the operator reads them (the list R14 names).
+DESTRUCTIVE = (
+    "rm with -r or -f",
+    "git push with --force, -f or --force-with-lease",
+    "git reset --hard",
+    "git clean -f",
+    "git branch -D",
+    "git checkout -- over paths",
+    "SQL DROP, TRUNCATE, DELETE FROM without WHERE",
+    "mkfs",
+    "dd of=",
+    "chmod -R",
+    "chown -R",
+)
+_PROGRAMS = frozenset({"rm", "git", "mkfs", "dd", "chmod", "chown"})
+
+
+def _short(arg: str, letters: str) -> bool:
+    """A short option cluster (`-rf`, `-fu`) holding any of `letters`."""
+    return (
+        arg.startswith("-") and not arg.startswith("--")
+        and any(c in arg[1:] for c in letters)
+    )  # fmt: skip
+
+
+def _git_destructive(args: list[str]) -> bool:
+    i = 0
+    while i < len(args) and args[i].startswith("-"):  # git -C path -c k=v ...
+        i += 2 if args[i] in ("-C", "-c") else 1
+    if i >= len(args):
+        return False
+    sub, rest = args[i], args[i + 1 :]
+    if sub == "push":
+        return any(
+            a.startswith("+")  # a `+refspec` is a force push
+            or a in ("--force", "--force-with-lease")
+            or a.startswith("--force-with-lease=")
+            or _short(a, "f")
+            for a in rest
+        )
+    if sub == "reset":
+        return "--hard" in rest
+    if sub == "clean":
+        return any(a == "--force" or _short(a, "f") for a in rest)
+    if sub == "branch":
+        return any(_short(a, "D") for a in rest)
+    if sub == "checkout":
+        return "--" in rest and rest.index("--") < len(rest) - 1
+    return False
+
+
+def _program_destructive(name: str, args: list[str]) -> bool:
+    if name == "rm":
+        return any(a in ("--recursive", "--force") or _short(a, "rRf") for a in args)
+    if name == "git":
+        return _git_destructive(args)
+    if name == "mkfs" or name.startswith("mkfs."):
+        return True
+    if name == "dd":
+        return any(a.startswith("of=") for a in args)
+    if name in ("chmod", "chown"):
+        return any(a == "--recursive" or _short(a, "R") for a in args)
+    return False
+
+
+def destructive(tool: Any, data: Any) -> bool:
+    """Whether a request's exact command matches a DESTRUCTIVE pattern. Only
+    a Bash request has one (an edit's text is not a command)."""
+    if tool != "Bash" or not isinstance(data, dict):
+        return False
+    command = data.get("command")
+    if not isinstance(command, str):
+        return False
+    # the first and the last MAX_SCAN characters (086 T2 review: a long
+    # harmless prefix cannot hide a trailing `rm -rf`)
+    return _scan(command[:MAX_SCAN]) or (
+        len(command) > MAX_SCAN and _scan(command[-MAX_SCAN:])
+    )
+
+
+def _scan(text: str) -> bool:
+    if _SQL_DROP.search(text) or _SQL_TRUNCATE.search(text):
+        return True
+    if any(not _SQL_WHERE.search(m.group(0)) for m in _SQL_DELETE.finditer(text)):
+        return True
+    for segment in _SEGMENTS.split(text):
+        words = segment.split()
+        for i, word in enumerate(words):
+            name = word.strip("\"'").lstrip("\\").rsplit("/", 1)[-1]  # `\rm`
+            if name not in _PROGRAMS and not name.startswith("mkfs."):
+                continue
+            if _program_destructive(name, words[i + 1 : i + 1 + MAX_ARGS]):
+                return True
+    return False
+
+
+# end 086 T2
+
+
 class ApprovalError(ValueError):
     """A request the cards refuse; the message says why."""
 
@@ -118,6 +231,7 @@ class Card:
     group: str | None  # pending cards with the same group are one card
     note: str  # the orchestrator's own line above the card, "" when none
     grant_id: str | None = None  # the grant that auto-allowed it
+    destructive: bool = False  # 086 T2: Core's mark (R14), style only
     extra: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
@@ -223,8 +337,12 @@ def card(manager: "RunManager", q: Question) -> Card:
     group = None
     if q.status == "pending":
         offer = offer_for(manager, q, kind)
+        # 086 T2 review: a destructive card never shares a group (its
+        # "Always allow" would cover the harmless members' kind and more)
+        mark = destructive(tool, data)
         group = json.dumps(
             [kind, role, task.repo, run.runtime, list(offer.kinds) if offer else None]
+            + ([q.id] if mark else [])  # its own group key
         )
     return Card(
         question_id=q.id,
@@ -250,6 +368,7 @@ def card(manager: "RunManager", q: Question) -> Card:
         group=group,
         note=_note(manager, q.id),
         grant_id=gid,
+        destructive=destructive(tool, data),  # 086 T2
     )
 
 
@@ -368,6 +487,44 @@ def feed(manager: "RunManager") -> dict[str, Any]:
 # --- answering ---------------------------------------------------------------
 
 
+# 086 T2 review: "Always allow" never auto-allows a destructive request.
+def destructive_covered(manager: "RunManager", offer: Offer) -> list[str]:
+    """Pending destructive permission questions (this one included) that a
+    grant of `offer` would answer: the same repo and grant role, and a kind
+    of the request (policy.request_kinds, as RunManager.apply_grants reads
+    it) in the offer's kinds."""
+    from switchboard.runtimes.policy import request_kinds
+
+    out = []
+    for q in manager.core.all_pending_questions():
+        if not is_card(q):
+            continue
+        tool, data = q.body.get("tool"), q.body.get("input")
+        if not destructive(tool, data) or not isinstance(tool, str):
+            continue
+        try:
+            run = manager.core.get_run(q.run_id)  # type: ignore[arg-type]
+            if run.runtime != "claude" or not run.worktree:
+                continue  # apply_grants never answers these
+            if manager.core.get_task(run.task_id).repo != offer.repo:
+                continue
+            if manager.grant_role(run) != offer.role:
+                continue
+            read_only = manager.snapshot_of(run).capability != "build"
+            kinds = request_kinds(
+                tool, data, Path(run.worktree),
+                unsandboxed=_unsandboxed(manager), allow_git=not read_only,
+            )  # fmt: skip
+        except NotFound:
+            continue
+        if set(kinds) & set(offer.kinds):
+            out.append(q.id)
+    return out
+
+
+# end 086 T2 review
+
+
 async def answer_many(
     manager: "RunManager", question_ids: list[str], allow: bool, *, via: str
 ) -> dict[str, list[str]]:
@@ -413,6 +570,12 @@ async def always_allow(
         raise ApprovalError(
             "no grant may cover this request (web, a changed skill, outside the"
             " workspace, the network, a Codex approval): answer it here"
+        )
+    # 086 T2 review: the grant would auto-allow a waiting destructive request
+    if waiting := destructive_covered(manager, offer):
+        raise ApprovalError(
+            f"a destructive request ({', '.join(waiting)}) is waiting that this"
+            " grant would allow: answer it first, then Always allow"
         )
     g = grants.create(
         manager.core, repo=offer.repo, roles=[offer.role], kinds=list(offer.kinds),

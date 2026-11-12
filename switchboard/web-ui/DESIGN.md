@@ -75,6 +75,9 @@ Sources are tagged: [platform] `@jo/ui` AGENTS.md, [jo-loans] gui CLAUDE.md, [sb
 | A question or approval that needs the operator | `DecisionCard` |
 | A short status or label chip | `Badge` (tone, icon, word); `StatusPill` for run and task status |
 | Nothing to show / failed | `EmptyState`, one next action |
+| A permission or approval of an agent's tool call | `PermissionPrompt` (Core's card: Deny, Allow once, Always behind More options) | <!-- 086 T9 -->
+| Spend or usage against a cap | `SpendBar` (`CapacityBar` stays the account bar) | <!-- 086 T9 -->
+| A pending decision on a document (a plan) | `StickyActionBar` (the plan gate: `PlanGateBar`) | <!-- 086 T9 -->
 
 Rows before cards [research A7]: use a card only for something with its own actions or several facts. Cards inside cards are banned.
 <!-- 083 T5 -->

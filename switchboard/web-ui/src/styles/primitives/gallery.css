@@ -4,3 +4,7 @@
 .gallery h2 { margin: 0; font-size: var(--fs-md); }
 .gallery .g-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .gallery .g-note { color: var(--text-3); font-size: var(--fs-xs); margin: 0; }
+/* 086 T9: a sentinel never on screen (the gallery's in-place sticky bar: delivery-plan.css) */
+.gallery .g-frame { position: relative; }
+.gallery .g-hidden { display: none; }
+/* end 086 T9 */

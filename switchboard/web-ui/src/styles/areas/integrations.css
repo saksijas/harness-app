@@ -144,26 +144,7 @@
   font-size: var(--fs-md);
 }
 
-.bar-row p {
-  margin: var(--s2) 0 var(--s1);
-}
-
-.bar {
-  height: 8px;
-  border-radius: var(--r-sm);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-
-.bar .fill {
-  height: 100%;
-  background: var(--accent);
-}
-
-.bar.over .fill {
-  background: var(--danger);
-}
+/* 086 T9: the old .bar-row / .bar / .fill rules went with SpendBar (086 T6). */
 
 .health-list {
   padding-left: var(--s4);
@@ -345,3 +326,44 @@ table.accounts .nowrap,
 
 /* end Fix: Settings cards fit */
 
+
+/* 086 T7: the notification monitor. The shell's banner (on fail only) sits
+   under the stale banner; the Telegram card lists each check (a badge, its
+   words) and "Send a test". Check words wrap instead of widening the page. */
+.notify-banner {
+  padding: var(--s2) var(--s4) 0;
+}
+
+.notify-health h3 {
+  margin: var(--s4) 0 var(--s2);
+}
+
+.notify-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s2);
+}
+
+.notify-check {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notify-last-test {
+  margin: var(--s3) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.notify-test {
+  display: grid;
+  justify-items: start;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+/* end 086 T7 */

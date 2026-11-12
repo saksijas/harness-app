@@ -11,6 +11,7 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 //    the DOM as HTML;
 // 5. v1 missing from the versions, or shown as approved or with the actions;
 // 7. the question card has no link, or it opens "not a delivery";
+// (086 T9: the plan page's decision is the plan gate bar, not the card)
 // 8. at 390 px the page scrolls sideways (a wide table), or a tap target is
 //    under 44 px; an axe failure;
 // 9. a stale version URL crashes the page.
@@ -47,9 +48,12 @@ test("a composed task's plan: read it from the question, switch versions, approv
   // 8. no sideways scroll; the actions come after the text
   const fits = await page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth);
   expect(fits, "the page scrolls sideways").toBe(true);
-  const asked = page.getByRole("article", { name: "Plan approval question" });
-  await expect(asked.getByRole("button", { name: "Approve" })).toBeVisible();
-  await expect(asked.getByRole("link", { name: "Read the whole plan" })).toHaveCount(0);
+  // 086 T9: the decision moved from the question card after the text to the
+  // plan gate bar (086 T1): Approve arms once the end of the plan was on screen
+  const bar = page.getByRole("group", { name: "Plan decision" });
+  await expect(bar.getByRole("button", { name: /approve/i })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Plan approval question" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Read the whole plan" })).toHaveCount(0);
   await checkPage(page, "plan-v2");
   await shoot(page, "plan-v2", "dark", who);
 
@@ -71,10 +75,11 @@ test("a composed task's plan: read it from the question, switch versions, approv
   await checkPage(page, "plan-v1");
   await shoot(page, "plan-v1", "dark", who);
 
-  // Back is v2 again; Approve from the card below the plan
+  // Back is v2 again; Approve from the bar once the end of the plan was read (086 T9)
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1, name: "Plan v2" })).toBeVisible();
-  await asked.getByRole("button", { name: "Approve" }).click();
+  await page.getByTestId("plan-end").scrollIntoViewIfNeeded();
+  await bar.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(facts.getByText("Approved", { exact: true })).toBeVisible();
 
   // after a reload: Approved, both versions still listed

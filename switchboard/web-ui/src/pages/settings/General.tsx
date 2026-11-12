@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useMe } from "../../api/queries";
 import { ErrorNotice } from "../../components/Notice";
+import { PushToggle } from "../../components/PushToggle"; // 086 T8
 import { type LookChoice, readLookChoice, setLookChoice } from "../../lib/look"; // 048 Task 7
 import { readThemeChoice, setThemeChoice, type ThemeChoice } from "../../lib/theme";
 
@@ -93,6 +94,9 @@ export function General() {
         <p className="muted">
           If Telegram is set up in the config file, questions and approvals can also reach you there.
         </p>
+        {/* 086 T8 */}
+        <PushToggle />
+        {/* end 086 T8 */}
       </section>
     </>
   );

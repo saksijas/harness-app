@@ -62,6 +62,9 @@ web_base_url: https://box.your-tailnet.ts.net
 #   allowed_emails:
 #     - you@example.com
 #   session_days: 30
+# 086 T9: web push as a pointer ("N need you", opens the inbox), off unless
+# this block and SWITCHBOARD_VAPID_PRIVATE_KEY (its private key) are both set.
+# How to make the key pair: HOW-IT-WORKS.md, "Operator UX (086)".
 # push:
 #   vapid_public_key: <base64url P-256 public key>
 #   subject: mailto:you@example.com
@@ -71,6 +74,10 @@ web_base_url: https://box.your-tailnet.ts.net
 # holding only the token; never from this file itself.
 telegram_chat_id: 123456789
 # telegram_token_file: /home/you/.config/switchboard/telegram.token
+# 086 T9: Telegram button behaviour, both off by default.
+# telegram:
+#   merge_button: false        # Merge on a composed task's PR-ready notice (needs pr_watch.merge_lane)
+#   always_behind_more: false  # approval cards: Deny, Allow once, More… (Always only after More)
 orchestrator_model: claude-opus-5-5
 orchestrator_account: claude-a
 # Worker isolation (Linux host): agent CLIs run as worker_user through

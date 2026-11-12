@@ -121,7 +121,7 @@ jobs:
           - group: 1
             configs: >-
               playwright.look.config.ts playwright.p2.config.ts
-              playwright.shoot.config.ts
+              playwright.shoot.config.ts playwright.ux.config.ts
           - group: 2
             configs: >-
               playwright.p2e.config.ts playwright.m4l.config.ts

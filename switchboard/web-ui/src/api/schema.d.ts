@@ -236,6 +236,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/approvals/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Card */
+        get: operations["get_card_api_approvals__question_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/approvals/{question_id}/always": {
         parameters: {
             query?: never;
@@ -1774,6 +1791,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notify/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notify Health */
+        get: operations["notify_health_api_notify_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notify/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Notify Test */
+        post: operations["notify_test_api_notify_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/overview": {
         parameters: {
             query?: never;
@@ -2054,6 +2105,41 @@ export interface paths {
         /** Stop */
         post: operations["stop_api_pr_watches__watch_id__stop_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Push Config */
+        get: operations["push_config_api_push_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Push Subscribe */
+        post: operations["push_subscribe_api_push_subscribe_post"];
+        /** Push Unsubscribe */
+        delete: operations["push_unsubscribe_api_push_subscribe_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3830,6 +3916,8 @@ export interface components {
             created_at: string;
             /** Description */
             description: string;
+            /** Destructive */
+            destructive: boolean;
             /** Grant Id */
             grant_id: string | null;
             /** Group */
@@ -4530,6 +4618,8 @@ export interface components {
             added: number | null;
             /** Deleted */
             deleted: number | null;
+            /** Outside Plan */
+            outside_plan?: boolean | null;
             /** Path */
             path: string;
             /** Untracked */
@@ -6077,6 +6167,56 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** NotifyCheckOut */
+        NotifyCheckOut: {
+            /** Id */
+            id: string;
+            /** Since */
+            since?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "info" | "warn" | "fail";
+            /** Words */
+            words: string;
+        };
+        /** NotifyHealthOut */
+        NotifyHealthOut: {
+            /** Checks */
+            checks: components["schemas"]["NotifyCheckOut"][];
+            /** Job Last Run */
+            job_last_run?: string | null;
+            last_test?: components["schemas"]["NotifyTestOut"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "fail";
+        };
+        /** NotifyTestAcceptedOut */
+        NotifyTestAcceptedOut: {
+            /** Item Id */
+            item_id: string;
+        };
+        /** NotifyTestOut */
+        NotifyTestOut: {
+            /** At */
+            at: string;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Late
+             * @default false
+             */
+            late: boolean;
+            /** Outcome */
+            outcome?: string | null;
+            /** Seconds */
+            seconds?: number | null;
+            /** Sent At */
+            sent_at?: string | null;
+        };
         /** OfferOut */
         OfferOut: {
             /** Kinds */
@@ -6358,6 +6498,13 @@ export interface components {
             version: number;
             /** Versions */
             versions: components["schemas"]["ComposedPlanVersionOut"][];
+        };
+        /** PlanScopeOut */
+        PlanScopeOut: {
+            /** Path */
+            path: string;
+            /** Version */
+            version: number;
         };
         /** PlanStatsOut */
         PlanStatsOut: {
@@ -6800,6 +6947,36 @@ export interface components {
              * @enum {string}
              */
             status: "pushed" | "denied" | "refused";
+        };
+        /** PushConfigOut */
+        PushConfigOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Vapid Public Key */
+            vapid_public_key: string;
+        };
+        /** PushKeysIn */
+        PushKeysIn: {
+            /** Auth */
+            auth: string;
+            /** P256Dh */
+            p256dh: string;
+        };
+        /** PushSubscribeIn */
+        PushSubscribeIn: {
+            /** Endpoint */
+            endpoint: string;
+            keys: components["schemas"]["PushKeysIn"];
+        };
+        /** PushSubscribedOut */
+        PushSubscribedOut: {
+            /** Id */
+            id: string;
+        };
+        /** PushUnsubscribeIn */
+        PushUnsubscribeIn: {
+            /** Endpoint */
+            endpoint: string;
         };
         /** QuestionOut */
         QuestionOut: {
@@ -8647,6 +8824,7 @@ export interface components {
             error: string | null;
             /** Files */
             files: components["schemas"]["FileChangeOut"][];
+            plan?: components["schemas"]["PlanScopeOut"] | null;
             pr: components["schemas"]["PrDetailOut"] | null;
             /** Total */
             total: number;
@@ -9158,6 +9336,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AnswerManyOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_card_api_approvals__question_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -12752,6 +12970,82 @@ export interface operations {
             };
         };
     };
+    notify_health_api_notify_health_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyHealthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notify_test_api_notify_test_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyTestAcceptedOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     overview_api_overview_get: {
         parameters: {
             query?: never;
@@ -13397,6 +13691,124 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PrWatchOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_config_api_push_config_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushConfigOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_subscribe_api_push_subscribe_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushSubscribeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscribedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    push_unsubscribe_api_push_subscribe_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushUnsubscribeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -206,3 +206,35 @@
 .ws-session-body[hidden], .ws-phone-worktree[hidden] { display: none; }
 /* end workspace Task 10 review fix */
 
+
+/* 086 T3 (spec §3, R18, R22): the Changes page and its diff view. The diff
+   scrolls sideways inside its block, never the page; tints are the tone
+   surfaces; line numbers are tabular. */
+.chg-page { display: grid; gap: var(--s4); min-width: 0; }
+.chg-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.chg-summary .tasks-filters { margin: 0; }
+.chg-counts { margin: 0; font-variant-numeric: tabular-nums; }
+.chg-link { margin: 0; }
+.chg-files { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; min-width: 0; }
+.chg-file { min-width: 0; border-radius: var(--r-md); background: var(--surface-1); }
+.chg-file-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); width: 100%; min-height: var(--tap);
+  padding: var(--s2) var(--s3); border: 0; border-radius: var(--r-md); background: none; color: var(--text); font: inherit;
+  text-align: left; cursor: pointer; }
+.chg-file-head:hover { background: var(--surface-3); }
+.chg-file-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chg-chevron { display: inline-flex; color: var(--text-3); }
+.chg-chevron[data-open] { transform: rotate(90deg); }
+.chg-path { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-13); overflow-wrap: anywhere; }
+.chg-body { display: grid; gap: var(--s2); min-width: 0; padding: 0 var(--s3) var(--s3); }
+.diff-view { min-width: 0; max-width: 100%; overflow-x: auto; border-radius: var(--r-sm); background: var(--surface-2);
+  font-family: var(--mono); font-size: var(--fs-13); }
+.diff-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.diff-table { min-width: 100%; border-collapse: collapse; }
+.diff-no { padding: 0 var(--s2); color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; vertical-align: top;
+  white-space: nowrap; user-select: none; }
+.diff-code { padding: 0 var(--s2); white-space: pre; }
+.diff-view[data-mode="split"] .diff-code { width: 50%; }
+.diff-view tr[data-op="+"], .diff-view td[data-op="+"] { background: var(--success-surface); }
+.diff-view tr[data-op="-"], .diff-view td[data-op="-"] { background: var(--danger-surface); }
+.diff-view tr[data-op="@"] { color: var(--text-2); }
+/* end 086 T3 */

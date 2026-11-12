@@ -132,7 +132,7 @@
 .shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .shell-phone .shell-main main { padding-bottom: var(--pad-page-b); }
 .tabbar { position: fixed; inset: auto 0 0 0; z-index: var(--z-tabbar); padding-bottom: var(--safe-b);
-  background: color-mix(in srgb, var(--surface-1) 80%, transparent); backdrop-filter: blur(20px);
+  /* 086 T9 */ background: var(--surface-1); /* solid: no blur or glass (DESIGN §6) */ /* end 086 T9 */
   border-top: 1px solid var(--border); }
 .tabbar nav { display: grid; grid-template-columns: repeat(4, 1fr); height: var(--tabbar-h); }
 .tabbar a, .nav-rail a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -152,6 +152,13 @@
 /* end 075 Task 2 */
 @keyframes pulse { 50% { opacity: .35; } }
 /* end repolish Task 4 */
+/* 086 T4: the phone's five tabs (Inbox, Runs, New, Activity, More) inside the
+   safe area; each tab at least --tap wide and tall (R30). */
+.tabbar nav { grid-template-columns: repeat(5, minmax(var(--tap), 1fr)); }
+.tabbar nav > a, .tabbar nav > button { min-width: var(--tap); min-height: var(--tap); }
+.tabbar .tab-new { color: var(--accent); }
+.tabbar nav > button { gap: var(--sp-2); } /* the button tabs' labels line up with the links' */
+/* end 086 T4 */
 /* repolish Task 10 */
 .timeline { display: flex; flex-direction: column; gap: var(--s3); }
 .raw-toggle { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--text-2); min-height: var(--tap); }

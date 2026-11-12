@@ -92,6 +92,7 @@ The rules for using them are in `../DESIGN.md`.
 | `--ease-out` | `cubic-bezier(0,0,.2,1)` |
 | `--ease-in` | `cubic-bezier(.4,0,1,1)` |
 | `--tap` | `44px` |
+| `--bar-h` | `4px` |
 | `--gutter` | `var(--s4)` |
 | `--line-gap` | `var(--s1)` |
 | `--turn-gap` | `var(--s3)` |

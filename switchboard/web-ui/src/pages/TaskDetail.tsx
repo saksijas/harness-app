@@ -44,6 +44,7 @@ import { LiveLine } from "../components/LiveLine";
 import { pipelineSteps } from "../lib/pipeline";
 import { plainError } from "../components/Notice";
 // end 083 T6
+import { changesLinkText, useChanges } from "../api/changes"; /* 086 T3 */
 
 /** A task: a header that says where it is and what to do next (one sentence,
  * one action), its pipeline as a stepper and one card per stage (the current
@@ -216,6 +217,9 @@ export function TaskDetail() {
         {/* 083 T6: Plan → Approve → Build → Check → Review → PR, then the newest tool call */}
         {stage && <Stepper steps={pipelineSteps(stage)} label="Stages" />}
         <TaskLiveLine task={t} />
+        {/* 086 T3: the task's changes against the approved plan */}
+        {t.branch && <ChangesLink taskId={t.id} />}
+        {/* end 086 T3 */}
         {pending.map((q) => (
           <QuestionCard key={q.id} question={q} showRunLink />
         ))}
@@ -506,6 +510,18 @@ function useShownRun(task: Task): { runId: string | undefined; live: boolean } {
   const run = task.runs.find((r) => r.id === runId);
   return { runId, live: !!run && statusOf(run) === "working" };
 }
+
+/* 086 T3: "Changes · 12 files · 2 outside the plan" (R24); nothing until it loads */
+function ChangesLink({ taskId }: { taskId: string }) {
+  const changes = useChanges(taskId);
+  if (!changes.data || changes.data.total === 0) return null;
+  return (
+    <p className="chg-link">
+      <Link to={`/tasks/${taskId}/changes`}>{changesLinkText(changes.data)} ›</Link>
+    </p>
+  );
+}
+/* end 086 T3 */
 
 // 083 T6: the newest tool call of that run, under the stepper
 function TaskLiveLine({ task }: { task: Task }) {
