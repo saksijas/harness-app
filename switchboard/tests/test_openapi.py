@@ -22,7 +22,11 @@ def test_schema_covers_the_dashboard_api_but_not_pages() -> None:
     paths = export_schema()["paths"]
     assert "/api/overview" in paths and "/api/events/stream" in paths
     assert all(p.startswith("/api/") for p in paths), sorted(paths)
-    assert not [p for p in paths if "push" in p]
+    # 086 T8: web push is built (off unless configured); exactly its routes
+    assert sorted(p for p in paths if "push" in p) == [
+        "/api/push/config",
+        "/api/push/subscribe",
+    ]
 
 
 def test_cli_writes_the_schema(tmp_path, capsys) -> None:

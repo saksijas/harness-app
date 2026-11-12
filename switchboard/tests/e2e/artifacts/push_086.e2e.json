@@ -1,0 +1,151 @@
+{
+  "worlds": {
+    "off": [
+      {
+        "job_registered": false,
+        "routes": {
+          "config": 404,
+          "subscribe": 404,
+          "unsubscribe": 404
+        },
+        "step": "1 push off: every route 404, no push_notify job",
+        "subscriptions": 0
+      }
+    ],
+    "on": [
+      {
+        "refused": {
+          "backslash": 422,
+          "bare suffix": 422,
+          "http": 422,
+          "localhost": 422,
+          "look-alike": 422,
+          "other port": 422,
+          "private host": 422,
+          "user info": 422
+        },
+        "step": "1 push on: config has the public key; refused endpoints 422; two devices",
+        "subscribed": [
+          201,
+          201
+        ],
+        "subscriptions": 2
+      },
+      {
+        "detail": "At most 20 devices. Stop notifying one first.",
+        "refresh": 201,
+        "step": "1b 20 devices: a 21st is 422, a known one refreshes (201)",
+        "subscriptions_after": 2,
+        "twenty_first": 422
+      },
+      {
+        "headers": {
+          "content-encoding": "aes128gcm",
+          "topic": "needs-you",
+          "ttl": "3600",
+          "urgency": "high"
+        },
+        "hosts": [
+          "fcm.googleapis.com",
+          "updates.push.services.mozilla.com"
+        ],
+        "item": {
+          "blocking": 1,
+          "decision": "interrupt",
+          "seeded": 0
+        },
+        "payload": {
+          "notification": {
+            "app_badge": "1",
+            "body": "1 needs you",
+            "dir": "ltr",
+            "lang": "en",
+            "navigate": "https://box.ts.net/app/",
+            "silent": false,
+            "title": "Switchboard"
+          },
+          "web_push": 8030
+        },
+        "stale_row_posted": false,
+        "step": "2 a blocking question: one push per device, the pointer only",
+        "title_absent": true
+      },
+      {
+        "body": "4 need you",
+        "pushes_per_device": 1,
+        "step": "3 three questions in 30 s, 2 min gap: one coalesced push"
+      },
+      {
+        "next_push_hosts": [
+          "fcm.googleapis.com"
+        ],
+        "step": "4 a 410: the subscription deleted, the next push skips it",
+        "subscriptions": 1,
+        "unsubscribed": [
+          {
+            "kind": "push.unsubscribed",
+            "reason": "http 410"
+          }
+        ]
+      },
+      {
+        "pushes": 0,
+        "step": "5 a connected stream: no push, and none after it closes"
+      },
+      {
+        "events": [
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.subscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.unsubscribed",
+          "push.subscribed",
+          "push.sent",
+          "push.unsubscribed",
+          "push.sent",
+          "push.unsubscribed",
+          "push.sent",
+          "push.sent",
+          "push.unsubscribed"
+        ],
+        "step": "6 Stop notifying: 204, no row; no key or endpoint in logs or events",
+        "subscriptions": 0,
+        "unsubscribe": 204
+      }
+    ]
+  }
+}

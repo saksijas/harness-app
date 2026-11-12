@@ -1184,12 +1184,14 @@ class AuthConfig(BaseModel):
 
 
 class PushConfig(BaseModel):
-    """UNUSED: Web Push (VAPID), dropped in M2b (user decision: Telegram is
-    the notification channel).
+    """Web Push (VAPID) as a pointer (086 T8, spec §5; M2b's "no Web Push"
+    is superseded by the operator's 086 item).
 
-    Kept, not deleted. Its only runtime effect is app.build's startup check
-    that refuses a `push` block without SWITCHBOARD_VAPID_PRIVATE_KEY; no push
-    is ever sent and `switchboard vapid-keys` does not exist.
+    Off unless configured: with this block and SWITCHBOARD_VAPID_PRIVATE_KEY
+    (whose public key must be `vapid_public_key`), `app.build` binds
+    `core/web_push.Pusher`, the `/api/push/*` routes answer and the
+    `push_notify` job runs. A push says only "N need you" and links the
+    inbox. A block without the key refuses startup.
     """
 
     # base64url (no padding) of the uncompressed P-256 point: what browsers

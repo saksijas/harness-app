@@ -47,8 +47,11 @@ export default defineConfig({
   plugins: [
     react(),
     buildId(), // 075 Task 2
-    // Installable app shell. No Web Push (user decision): the service worker
-    // only precaches the build; scripts/check-sw.mjs verifies the output.
+    // Installable app shell. The service worker precaches the build and
+    // (086 T8) imports one script, public/push-sw.js: a push and a tap on its
+    // notification, nothing else (no fetch handler, no caching). Push stays
+    // off unless the daemon's config has it; scripts/check-sw.mjs verifies
+    // the output.
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: "script-defer",
@@ -82,6 +85,7 @@ export default defineConfig({
         navigateFallbackAllowlist: [/^\/app\//],
         navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
         runtimeCaching: [],
+        importScripts: ["push-sw.js"], // 086 T8: R41, exactly this one
         cleanupOutdatedCaches: true,
         // A new build takes over at once and drops the old precache. An open tab
         // that then asks for an old lazy chunk fails; ChunkErrorBoundary (routes,
