@@ -92,6 +92,32 @@
         "grants": 1,
         "status": 409,
         "step": "5 Always on an answered question is refused with nothing written"
+      },
+      {
+        "grants": 1,
+        "groups": [],
+        "kinds": [
+          "edit",
+          "edit"
+        ],
+        "pending": [
+          "pending",
+          "pending"
+        ],
+        "refused": [
+          409,
+          true
+        ],
+        "step": "6 a destructive card never groups; Always that would cover it is refused"
+      },
+      {
+        "answered": true,
+        "builder": "allow",
+        "rm": {
+          "allow": false,
+          "message": "No."
+        },
+        "step": "7 once the rm -rf is answered, Always on the harmless card works"
       }
     ]
   }

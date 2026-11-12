@@ -16,6 +16,9 @@
  *    keeps offering buttons.
  * 7. A question that is not a card (offer null, a run's approval) shows a
  *    disclosure that cannot work.
+ * 8. (review) In the chat, a destructive command gets a one-tap Allow on
+ *    its row or the dock's `a`, or a group's open "Always allow" covers a
+ *    destructive member.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -23,6 +26,8 @@ import { expect, test } from "vitest";
 import { approvalCard, question } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { QuestionCard } from "./QuestionCard";
+import { ApprovalCard, ApprovalGroup } from "./ApprovalCard";
+import { Chat } from "../pages/Chat";
 
 const CARD = "GET /api/approvals/q_1";
 const ANSWER = "POST /api/questions/q_1/answer";
@@ -163,4 +168,48 @@ test("answered elsewhere while open: the prompt collapses to Core's answered lin
   renderPage(<QuestionCard question={question()} />);
   expect(await screen.findByText("Auto-allowed by grant: reading code for Planner runs on app")).toBeInTheDocument();
   expect(screen.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("chat row: a destructive command is Review only, never a one-tap Allow", async () => {
+  mockApi({});
+  renderPage(<ApprovalCard card={pushCard({ lines: ["$ rm -rf build/"], destructive: true })} compact />);
+  expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Review" }));
+  expect(screen.getByRole("button", { name: "Allow once" })).toHaveAttribute("data-variant", "danger");
+  expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+});
+
+test("dock: a on a destructive row opens it and sends nothing", async () => {
+  const card = pushCard({ lines: ["$ rm -rf build/"], destructive: true });
+  const calls = mockApi({
+    "GET /api/conversation": () => json({ messages: [], next_before: null, orchestrator_on: true }),
+    "GET /api/approvals": () => json({ cards: [card], groups: [], notices: [] }),
+    "POST /api/questions/q_1/answer": () => json({}),
+  });
+  renderPage(<Chat />);
+  const dock = await screen.findByRole("region", { name: "Needs your answer" });
+  await within(dock).findByRole("button", { name: "Review" });
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(within(dock).getByRole("button", { name: /Queue 409/ })).toHaveAttribute("aria-expanded", "true"));
+  expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+});
+
+test("a group with a destructive member shows no Always", () => {
+  mockApi({});
+  const cards = [pushCard({ question_id: "q_1" }), pushCard({ question_id: "q_2", destructive: true })];
+  const group = {
+    key: "k",
+    title: "2 Planner requests to run a command",
+    question_ids: ["q_1", "q_2"],
+    kind: "command",
+    kind_label: "runs a command",
+    role_label: "Planner",
+    repo: "app",
+    offer: cards[0]!.offer,
+    created_at: cards[1]!.created_at,
+  };
+  renderPage(<ApprovalGroup group={group} cards={cards} />);
+  expect(screen.getByRole("button", { name: "Allow all 2" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Always allow/ })).toBeNull();
 });

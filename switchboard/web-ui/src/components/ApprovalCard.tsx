@@ -158,7 +158,9 @@ export function ApprovalCard({ card, compact = false, keys = false }: { card: Ap
     (card.lines.length ? card.lines.join("; ") : card.heading);
   // An edit or a write carries lines (the diff or the new text) that the row
   // cannot show: Review only, like a group.
-  const hidden = cut || writes || (path !== null && card.lines.length > 0);
+  // 086 T2 review: a destructive command is Review only too (no one-tap
+  // Allow on the row, and the dock's a/d only open it).
+  const hidden = cut || writes || (path !== null && card.lines.length > 0) || card.destructive;
   const safe = open || !hidden;
   const row: CompactRow | undefined = compact
     ? {
@@ -292,7 +294,10 @@ export function ApprovalGroup({
         <button type="button" onClick={() => (onExpand ? onExpand() : setOwn(true))}>
           Review each
         </button>
-        {group.offer && first && <Always questionId={first} label={group.offer.label} />}
+        {/* 086 T2 review: never a group's Always over a destructive member */}
+        {group.offer && first && !members.some((c) => c.destructive) && (
+          <Always questionId={first} label={group.offer.label} />
+        )}
       </div>
       {many.error && (
         <p role="alert" className="error">

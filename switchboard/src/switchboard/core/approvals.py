@@ -124,7 +124,8 @@ def _git_destructive(args: list[str]) -> bool:
     sub, rest = args[i], args[i + 1 :]
     if sub == "push":
         return any(
-            a in ("--force", "--force-with-lease")
+            a.startswith("+")  # a `+refspec` is a force push
+            or a in ("--force", "--force-with-lease")
             or a.startswith("--force-with-lease=")
             or _short(a, "f")
             for a in rest
@@ -162,7 +163,14 @@ def destructive(tool: Any, data: Any) -> bool:
     command = data.get("command")
     if not isinstance(command, str):
         return False
-    text = command[:MAX_SCAN]
+    # the first and the last MAX_SCAN characters (086 T2 review: a long
+    # harmless prefix cannot hide a trailing `rm -rf`)
+    return _scan(command[:MAX_SCAN]) or (
+        len(command) > MAX_SCAN and _scan(command[-MAX_SCAN:])
+    )
+
+
+def _scan(text: str) -> bool:
     if _SQL_DROP.search(text) or _SQL_TRUNCATE.search(text):
         return True
     if any(not _SQL_WHERE.search(m.group(0)) for m in _SQL_DELETE.finditer(text)):
@@ -170,7 +178,7 @@ def destructive(tool: Any, data: Any) -> bool:
     for segment in _SEGMENTS.split(text):
         words = segment.split()
         for i, word in enumerate(words):
-            name = word.strip("\"'").rsplit("/", 1)[-1]
+            name = word.strip("\"'").lstrip("\\").rsplit("/", 1)[-1]  # `\rm`
             if name not in _PROGRAMS and not name.startswith("mkfs."):
                 continue
             if _program_destructive(name, words[i + 1 : i + 1 + MAX_ARGS]):
@@ -329,8 +337,12 @@ def card(manager: "RunManager", q: Question) -> Card:
     group = None
     if q.status == "pending":
         offer = offer_for(manager, q, kind)
+        # 086 T2 review: a destructive card never shares a group (its
+        # "Always allow" would cover the harmless members' kind and more)
+        mark = destructive(tool, data)
         group = json.dumps(
             [kind, role, task.repo, run.runtime, list(offer.kinds) if offer else None]
+            + ([q.id] if mark else [])  # its own group key
         )
     return Card(
         question_id=q.id,
@@ -475,6 +487,44 @@ def feed(manager: "RunManager") -> dict[str, Any]:
 # --- answering ---------------------------------------------------------------
 
 
+# 086 T2 review: "Always allow" never auto-allows a destructive request.
+def destructive_covered(manager: "RunManager", offer: Offer) -> list[str]:
+    """Pending destructive permission questions (this one included) that a
+    grant of `offer` would answer: the same repo and grant role, and a kind
+    of the request (policy.request_kinds, as RunManager.apply_grants reads
+    it) in the offer's kinds."""
+    from switchboard.runtimes.policy import request_kinds
+
+    out = []
+    for q in manager.core.all_pending_questions():
+        if not is_card(q):
+            continue
+        tool, data = q.body.get("tool"), q.body.get("input")
+        if not destructive(tool, data) or not isinstance(tool, str):
+            continue
+        try:
+            run = manager.core.get_run(q.run_id)  # type: ignore[arg-type]
+            if run.runtime != "claude" or not run.worktree:
+                continue  # apply_grants never answers these
+            if manager.core.get_task(run.task_id).repo != offer.repo:
+                continue
+            if manager.grant_role(run) != offer.role:
+                continue
+            read_only = manager.snapshot_of(run).capability != "build"
+            kinds = request_kinds(
+                tool, data, Path(run.worktree),
+                unsandboxed=_unsandboxed(manager), allow_git=not read_only,
+            )  # fmt: skip
+        except NotFound:
+            continue
+        if set(kinds) & set(offer.kinds):
+            out.append(q.id)
+    return out
+
+
+# end 086 T2 review
+
+
 async def answer_many(
     manager: "RunManager", question_ids: list[str], allow: bool, *, via: str
 ) -> dict[str, list[str]]:
@@ -520,6 +570,12 @@ async def always_allow(
         raise ApprovalError(
             "no grant may cover this request (web, a changed skill, outside the"
             " workspace, the network, a Codex approval): answer it here"
+        )
+    # 086 T2 review: the grant would auto-allow a waiting destructive request
+    if waiting := destructive_covered(manager, offer):
+        raise ApprovalError(
+            f"a destructive request ({', '.join(waiting)}) is waiting that this"
+            " grant would allow: answer it first, then Always allow"
         )
     g = grants.create(
         manager.core, repo=offer.repo, roles=[offer.role], kinds=list(offer.kinds),

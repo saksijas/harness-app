@@ -19,6 +19,10 @@ World `prompt`, the operator's story:
    Builder's `rm -rf` still waits.
 5. "Always allow" again on the answered question is refused (409) with
    nothing written: no grant, no event.
+6. (review) A Builder's harmless `rm build/old.log` (same kind, role, repo
+   and offer as the waiting `rm -rf`): the two never group, and its Always
+   is refused while the `rm -rf` waits, since the grant would auto-allow it.
+7. Once the `rm -rf` is denied, the harmless card's Always goes through.
 
 Failure modes (written first): the read shows lines other than the feed's
 (two sources drift); `destructive` missing or wrong; a non-card read
@@ -40,6 +44,7 @@ ACCOUNTS = ("claude-a", "claude-b", "claude-c", "codex-a")
 CTX = ToolPermissionContext(tool_use_id="tu_e2e")
 READ = "cat docs/ledger.md | head -40"
 DESTROY = "rm -rf build/"
+HARMLESS = "rm build/old.log"
 VIEW = ("heading", "description", "lines", "kind_label", "status", "destructive")
 
 
@@ -119,7 +124,7 @@ def test_permission_prompt(tmp_path, monkeypatch):
         )
 
         # 3. not a card, or not found: 404
-        _, other = w.start_task("Notes 086", mode="plan", body="Pick a ledger.")
+        _, other = w.start_task("Notes 086", mode="code", runtime="claude")
         decision = w.call(
             w.core.raise_question,
             other["id"],
@@ -178,7 +183,42 @@ def test_permission_prompt(tmp_path, monkeypatch):
             card=[card["status"], card["outcome"], card["offer"]],
         )
 
-        # the Builder's rm -rf: denied by the operator (cleanup)
+        # 6. (review) a harmless request of the same kind, role and repo as
+        # the waiting rm -rf: never one group, and its Always is refused while
+        # the rm -rf waits (the grant would auto-allow it)
+        other_builder = other  # step 3's run (three accounts: three runs)
+        opts = w.claude_client(other_builder["id"]).options
+        harmless_call = w.call(
+            lambda: asyncio.ensure_future(
+                opts.can_use_tool("Bash", {"command": HARMLESS}, CTX)
+            )
+        )
+        qok = w.wait(
+            lambda: w.call(w.core.pending_question_for, other_builder["id"]),
+            "the harmless question",
+        )
+        feed = w.api("GET", "/api/approvals").json()
+        cards = {c["question_id"]: c for c in feed["cards"]}
+        assert cards[qok.id]["kind"] == cards[qrm.id]["kind"]
+        assert cards[qok.id]["offer"] == cards[qrm.id]["offer"]
+        assert cards[qok.id]["destructive"] is False
+        assert not any(qrm.id in g["question_ids"] for g in feed["groups"])
+        before, events = grant_rows(w), always_events(w)
+        refused = w.api("POST", f"/api/approvals/{qok.id}/always")
+        assert refused.status_code == 409, refused.text
+        assert grant_rows(w) == before and always_events(w) == events
+        assert w.call(w.core.get_question, qrm.id).status == "pending"
+        assert w.call(w.core.get_question, qok.id).status == "pending"
+        w.record(
+            "6 a destructive card never groups; Always that would cover it is refused",
+            kinds=[cards[qok.id]["kind"], cards[qrm.id]["kind"]],
+            groups=[g["question_ids"] for g in feed["groups"]],
+            refused=[refused.status_code, "destructive" in refused.json()["detail"]],
+            grants=len(grant_rows(w)),
+            pending=[w.call(w.core.get_question, q.id).status for q in (qrm, qok)],
+        )
+
+        # 7. the rm -rf denied, the harmless card's Always goes through
         r = w.api(
             "POST",
             f"/api/questions/{qrm.id}/answer",
@@ -186,6 +226,18 @@ def test_permission_prompt(tmp_path, monkeypatch):
         )
         assert r.status_code == 200, r.text
         w.wait(lambda: w.call(asks[DESTROY][1].done), "the Builder's denial")
+        r = w.api("POST", f"/api/approvals/{qok.id}/always")
+        assert r.status_code == 200, r.text
+        got = w.wait(
+            lambda: w.call(harmless_call.done) and w.call(harmless_call.result),
+            "the harmless Builder goes on",
+        )
+        w.record(
+            "7 once the rm -rf is answered, Always on the harmless card works",
+            answered=r.json()["answered_questions"] == [qok.id],
+            builder=verdict(got),
+            rm=w.call(w.core.get_question, qrm.id).answer,
+        )
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "prompt")
