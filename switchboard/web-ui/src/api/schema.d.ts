@@ -2719,6 +2719,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/ticket-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ticket Preview */
+        post: operations["ticket_preview_api_tasks_ticket_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}": {
         parameters: {
             query?: never;
@@ -5716,6 +5733,11 @@ export interface components {
             signed_in: boolean;
             /** Skipped */
             skipped: string[];
+            /**
+             * Ticket Judge
+             * @default false
+             */
+            ticket_judge: boolean;
             /** Truncated */
             truncated: boolean;
             /** Viewer */
@@ -6020,6 +6042,8 @@ export interface components {
              * @default false
              */
             start: boolean;
+            /** Ticket */
+            ticket?: string | null;
             /** Title */
             title: string;
         };
@@ -8308,6 +8332,59 @@ export interface components {
             configured: boolean;
             /** Last Sent At */
             last_sent_at: string | null;
+        };
+        /** TicketCandidateOut */
+        TicketCandidateOut: {
+            /** Available */
+            available: boolean;
+            /** Key */
+            key: string;
+            /** Note */
+            note?: string | null;
+            /** Score */
+            score: number;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** TicketPreviewIn */
+        TicketPreviewIn: {
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /** Repo */
+            repo: string;
+            /** Title */
+            title: string;
+        };
+        /** TicketPreviewOut */
+        TicketPreviewOut: {
+            /**
+             * Candidates
+             * @default []
+             */
+            candidates: components["schemas"]["TicketCandidateOut"][];
+            /** Choice */
+            choice: string;
+            /** Confidence */
+            confidence?: number | null;
+            /** Reason */
+            reason: string;
+            /** State */
+            state: string;
+            ticket?: components["schemas"]["TicketRefOut"] | null;
+        };
+        /** TicketRefOut */
+        TicketRefOut: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
         };
         /** TopRunOut */
         TopRunOut: {
@@ -14777,6 +14854,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatedTaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ticket_preview_api_tasks_ticket_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketPreviewOut"];
                 };
             };
             /** @description Validation Error */

@@ -8,12 +8,27 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **079 reviewer wiki, stage 1** (off by default: `pr-review.yaml` `wiki`, `wiki.builder`).
+  Dated fact pages with sources, per repository, product or entity, in their own git repository
+  under `<state>/pr-review/data/wiki`. `switchboard wiki commit` runs eight code checks (scope,
+  format, index, log, links, citations, secrets and PII, rule phrasing) and commits, or puts the
+  tree back at HEAD and keeps the change in `git stash`. Up to 5 committed pages (4,000
+  characters) picked by paths, keywords and named entities go, fenced, into the 077 reviewer's
+  and composed build agents' prompts.
 - **080 review post-filter** (off by default: `pr-review.yaml` `postfilter`, `review.postfilter`).
   control-center's post-filter rules that Switchboard lacked, on both review surfaces: a nit is
   dropped, a duplicate is dropped (the more severe kept), and a finding with no path is anchored
   at the `file:line` its evidence or text starts with. On the 077 PR reviewer this runs before the
   verifiers, so neither costs a verifier call. On CC4's task review, a code change with no findings
   gets the forced third pass, which asks for the 3 most likely defects.
+- **082 Ticket judge and launch guard.** Off by default (`linear.ticket_judge`): before a
+  pasted or chat task starts, up to 6 open tickets of the repo's Linear team from the last
+  60 days are found by keyword overlap and a tool-less judge decides; an available ticket
+  named with confidence 0.7 or more is reused, otherwise a ticket is created; Linear down
+  starts the task without one. The New task form's Check Linear previews the choice
+  (`POST /api/tasks/ticket-preview`). The launch guard (on, `compose.launch_guard`)
+  re-checks a target branch inside the admission transaction and refuses a second open
+  task's session on the same branch just before its run starts.
 - **073 Human QA hand-off** (off by default, `repos.yaml` `qa`: testers with GitHub logins,
   an optional `preview_url` template). `finish(pr)` asks the testers on the PR (one comment
   @mentioning them, with the PR and preview links) and waits. The task card shows

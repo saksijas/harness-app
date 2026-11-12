@@ -361,6 +361,13 @@ class LinearSettings(BaseModel):
     write_state: bool = True  # U14
     started_state: str = Field(default="In Progress", min_length=1, max_length=80)
     review_state: str = Field(default="In Review", min_length=1, max_length=80)
+    # 082 (spec 2026-11-12-082 D2): before a pasted or chat task starts, a
+    # tool-less judge picks an open ticket of the repo's team to reuse, or
+    # Switchboard creates one. Off by default.
+    ticket_judge: bool = False
+    ticket_judge_days: int = Field(default=60, ge=1, le=365)
+    ticket_judge_model: str = Field(default="claude-haiku-5-5", min_length=1)
+    # end 082
 
 
 # end M4L Task 1
@@ -1565,6 +1572,11 @@ class ComposeSettings(BaseModel):
     # the runtime's default. No fallback: a run on a model that is not
     # available fails as any run does. Judge a change with 008's evals.
     model_tiers: "ModelTiers" = Field(default_factory=lambda: ModelTiers())
+    # 082 (spec 2026-11-12-082 D8): just before a run's row is written, no
+    # other open task of the repo may use its branch (the create-then-launch
+    # race). On: a kill switch only.
+    launch_guard: bool = True
+    # end 082
 
 
 # 015 (W5)
@@ -1641,6 +1653,16 @@ class TurnEndSettings(BaseModel):
 
 
 # end CC8
+
+
+# 079: the reviewer wiki (spec 2026-11-12-079). `builder`: a composed build
+# agent's first prompt gets the committed pages picked for its brief. The
+# 077 reviewer's flag is pr-review.yaml `wiki`.
+class WikiSettings(BaseModel):
+    builder: bool = False
+
+
+# end 079
 
 
 # 042 Task 1: the code graph (spec 2026-11-04-042 addendum A2). graphify's
@@ -1733,6 +1755,7 @@ class Settings(BaseModel):
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
     turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
+    wiki: WikiSettings = Field(default_factory=WikiSettings)  # 079
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4

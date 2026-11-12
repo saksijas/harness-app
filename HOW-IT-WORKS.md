@@ -36,6 +36,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 069 -->[5t. The review loop guard](#5t-the-review-loop-guard)<!-- end 069 -->
   - <!-- 076 -->[5u. A PR opens only on a reviewed head](#5u-a-pr-opens-only-on-a-reviewed-head)<!-- end 076 -->
   - <!-- 080 -->[5v. The review post-filter](#5v-the-review-post-filter)<!-- end 080 -->
+  - <!-- 079 -->[5w. The reviewer wiki](#5w-the-reviewer-wiki)<!-- end 079 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -766,6 +767,59 @@ its build times (one builder at a time, an estimate) and its tokens per merged P
 Scorecard reports the day's medians as `plan_wall_min`, `plan_serial_min` and
 `plan_tokens_per_pr`.
 <!-- end 013 -->
+
+<!-- 082 -->
+### A ticket for a pasted task, and one session per branch (082)
+
+**The ticket judge** (off by default: `linear.ticket_judge: true` turns it on; it also
+needs Linear and the repo's `linear_team`). A task pasted into the New task form (mode
+Deliver) or asked for in chat (`open_task` without `issue` or `target`) gets a Linear
+ticket before it starts, so the work does not get a second ticket next to an open one
+(`linear/ticket_judge.py`):
+
+- **Candidates.** One read (`SbTicketCandidates`): the team's open issues created in the
+  last `linear.ticket_judge_days` (60), the newest 100. The ask's keywords (at least 4
+  letters, no stop words, no URLs, paths or fenced code; the longest 6) are counted in
+  each title and description. An issue with 2 or more is a candidate; the best 6 are kept.
+- **Availability** is a rule, never the judge's call: an issue assigned to someone else,
+  already started, or already a Switchboard task is shown as "not available" and is never
+  reused.
+- **The judge** is one tool-less call (the PR-watch judge's path, `core/model_call`; an
+  Agents short session of kind `ticket_judge`; model `linear.ticket_judge_model`). The ask
+  and the candidates go in as fenced data; it answers `{ticket, confidence, reason}`. Only
+  an available candidate named with confidence 0.7 or more is reused. Junk, another key, a
+  lower confidence, no account or a 60 s timeout create a ticket instead. With no available
+  candidate there is no call.
+- **Reuse** links the issue to the task as intake links one (`linear_issues`, `via:
+  ticket_judge`, `tasks.linear_id`), so the usual write-back follows. The goal stays the
+  operator's words. **Create** sends `SbIssueCreate` with an id Switchboard chose
+  (unassigned, unlabelled, so the poller never admits it on its own; the operator's text,
+  capped at 4000 characters, is the description). `ticket_judge.create_attempted` is
+  recorded before the call, and a lost answer is reconciled once by that id. Text the
+  secret scan flags is never sent.
+- **Fail open.** Linear down, rate limited or signed out, a refused create, a ticket
+  linked elsewhere meanwhile: the task starts without a ticket. Every outcome is a
+  `ticket_judge.decided` event and a notebook line ("Ticket: reused ENG-12: ...", "No
+  ticket: Linear did not answer").
+- **Preview.** `POST /api/tasks/ticket-preview {repo, title, body}` is read-only and returns
+  `{state, choice, reason, confidence, ticket, candidates}`. The New task form's **Check
+  Linear** shows that choice in one line; Start then sends it as `ticket` (a key, `new` or
+  `none`) and it is applied without a second judge call, while the title and text are
+  unchanged. A key still passes the availability rule. Chat's `open_task` result carries
+  `ticket: {choice, key, note}`.
+
+**The launch guard** (on; `compose.launch_guard: false` is a kill switch). Two open tasks
+must never work on one branch. `open_task {target}` checks the branch before its awaited
+GitHub reads, so two calls at once could both pass; `admit_composed` now checks again
+inside its own transaction and refuses the second ("another open delivery (t_...) already
+uses that branch"). And when a run starts (`RunManager._start`: before the claim and again
+just before its workspace is made, each check synchronous, so a refused launch leaves no
+worktree), `core/launch_guard.py` refuses a run whose task (or, for an agent, its
+composed task) shares its repo and branch with another open task that has a live run or
+was admitted first: `DuplicateLaunch`, a `launch.refused` event, the claim released, and a
+spawn ends the agent "could not start". One task's own agents are never compared with
+each other.
+<!-- end 082 -->
 
 ---
 
@@ -1679,6 +1733,22 @@ Where each runs:
 - **CC4 task review** (`review.postfilter: true`, with `review.pipeline`): inside the pipeline's post-filter, after the confidence drop and the Critical cap. The RESULT event lists them under `removed`; the Core line adds "N nits and N duplicates dropped". A code change (a triage bucket other than docs) with no findings left gets the forced third pass once, asking for the 3 most likely defects, each checked with a tool; its answer is recorded as it is. A docs-only change is accepted at once.
 
 <!-- end 080 -->
+<!-- 079 -->
+## 5w. The reviewer wiki
+
+Spec: `docs/superpowers/specs/2026-11-12-079-reviewer-wiki-design.md`. Stage 1: the pages, selection per PR and the commit gate. Off by default, one flag per surface.
+
+Rules (the calibration, the operator's preferences) say what to do; the wiki holds **facts**, each with where it came from.
+
+- **Where.** `<state dir>/pr-review/data/wiki/`, beside 077's operator references, as its own git repository (`switchboard wiki init`). Pages are `repos/`, `products/` or `entities/<slug>.md`: YAML frontmatter (`title`, `kind` matching the folder, `repos` (empty: every repository), `paths` globs, `keywords`, `entities`, `updated`), then `## Brief` (the only part a prompt gets), `## Facts`, `## Related`, `## Wanted`. A fact bullet cites a source: `[PR:<repo>#<n>]`, `[RUN:<id>]`, `[TASK:<id>]`, `[LIN-<KEY>-<n>]`, `[DEC:<alias>#<n>]`, `[DOC:<path>.md]`, `[COMMIT:<sha>]`. `index.md` links every page; `log.md` is append-only.
+- **The gate.** `switchboard wiki commit -m "<what>"` appends `## [day] edit | <what>` to the log and runs eight checks on the working tree against HEAD: scope (only the layout above), format (frontmatter, kind, Brief ≤ 1,200, page ≤ 12,000 characters), index (lists every page, ≤ 8,000), log (only grew, entry format), links (resolve inside the wiki), citations (every new fact bullet), secrets and PII shapes, and no rule phrasing ("do not flag", "ignore"; code spans in a Brief count). Pass: one commit of exactly the bytes the gate checked (an edit made while it ran stays uncommitted on disk), with hooks, `core.fsmonitor`, attributes and the global and system git config off. Fail: the tree goes back to HEAD and the change (untracked pages too, without the log entry) is kept as a commit under `refs/wiki/rejected/<utc time>`, its message the redacted reasons (`git -C <wiki> checkout <sha> -- .` to fix it). If the gate itself fails, `log.md` is put back as it was. `wiki check` runs the checks without writing; `wiki select --repo R --path P --text T` shows what would be picked.
+- **Selection.** In code, from the committed HEAD only (an uncommitted or rejected edit never reaches a prompt): `min(matching changed files, 3) × 3 + keywords hit + 2 × entities named` (an entity is named when the text hits an entity page's slug, title or keyword). A word can count twice: a keyword of an entity page scores 1 as a keyword and 2 more as naming that entity, so an entity page hit by its own keyword scores 3; the same holds for a page that lists the entity in `entities` and also has the word in `keywords`. Stage 1 keeps it (an entity page about the word the PR names should rank high). Every committed page is re-checked before scoring (format, Brief cap, secrets and PII, rule phrasing with the Brief read raw), so a page committed past the gate with plain git is skipped; `wiki select --json` lists it under `skipped` with the reason, the prompt never sees it. Stubs and other repositories' pages are skipped. At most 5 pages and 4,000 characters, hard caps in code. A broken wiki gives no block; the review or build goes on.
+- **077 PR reviewer** (`pr-review.yaml` `wiki: true`): selects by the PR's changed files, title, body and hunk headers; the Briefs go after `## Calibration` under `## Reviewer wiki`, inside `<reviewer-wiki>` (`<reviewer-wiki` and `<pr-authored` are neutralised in both the PR's text and the wiki's). The run's `coverage_json.wiki` lists the pages. Not part of the release id: a wiki commit does not re-review a head.
+- **Composed build agents** (`switchboard.yaml` `wiki.builder: true`): selects by the task's title, brief and the file paths the brief names, for the task's repository (alias or GitHub name); the Briefs follow the review documents in a `reviewer_wiki` DATA fence after a Core line saying they are claims, not rules. Review, read and research agents get none.
+- **Off:** nothing is read and every prompt is byte for byte what it was.
+- **Later (079b):** upkeep by a maintainer turn, the weekly lint, the Wiki tab.
+
+<!-- end 079 -->
 
 ## 6. Safety: the Rule of Two
 

@@ -359,6 +359,7 @@ export function linearStatus(overrides: Partial<LinearStatus> = {}): LinearStatu
     on: true, // M4L final fixes (9)
     waiting: 0, // M4L final fixes (17)
     next_poll_at: null, // M4L final fixes (18)
+    ticket_judge: false, // 082
     configured: true,
     signed_in: true,
     viewer: "Mustafa",

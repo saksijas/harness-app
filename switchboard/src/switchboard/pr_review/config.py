@@ -370,6 +370,10 @@ class PrReviewConfig(BaseModel):
     # step and de-duplicate, before the verifiers (review_postfilter.py).
     postfilter: bool = False
     # end 080
+    # 079: inject up to 5 committed reviewer-wiki pages, picked for the PR
+    # (switchboard/wiki/select.py), into the reviewer's prompt.
+    wiki: bool = False
+    # end 079
 
     @field_validator("repos")
     @classmethod

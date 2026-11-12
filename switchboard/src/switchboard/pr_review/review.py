@@ -58,12 +58,14 @@ from switchboard.pr_review.rereview import (
 )
 from switchboard.pr_review.sessions import Session
 from switchboard.pr_review.status import escalation_triggers, final_status
+from switchboard.pr_review.triage import parse_numstat  # 079
 from switchboard.pr_review.workspace import (
     Checkout,
     WorkspaceError,
     Workspaces,
     is_reachable_from,
 )
+from switchboard.wiki.select import Block  # 079
 
 #: ``closed``: the PR was merged or closed before its turn came: nothing is
 #: reviewed (a review of finished work only spends model quota).
@@ -279,6 +281,36 @@ def _materialize_context(
     return found, missing
 
 
+# 079
+def _wiki_block(
+    config: PrReviewConfig,
+    state_dir: Path,
+    repo_full: str,
+    pr: PullRequest,
+    checkout: Checkout,
+) -> Block | None:
+    """The reviewer-wiki pages for this PR, or None with the flag off."""
+    if not config.wiki:
+        return None
+    from switchboard.wiki import select, store
+
+    try:
+        diff = checkout.diff_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        diff = ""
+    return select.for_review(
+        store.wiki_dir(state_dir),
+        repo=repo_full,
+        files=[f.path for f in parse_numstat(checkout.numstat)],
+        title=pr.title,
+        body=pr.body,
+        diff=diff,
+    )
+
+
+# end 079
+
+
 def run_review(
     *,
     config: PrReviewConfig,
@@ -421,6 +453,9 @@ def run_review(
                     findings=prior_findings(previous.get("findings_json")),
                     delta=delta,
                 )
+        # 079: the committed wiki pages picked for this PR (flag off: none read)
+        wiki = _wiki_block(config, state_dir, repo_full, pr, checkout)
+        # end 079
         try:
             result = run_pipeline(
                 repo_name=repo_name,
@@ -431,6 +466,7 @@ def run_review(
                 sessions=sessions,
                 limits=config.limits,
                 postfilter=config.postfilter,  # 080
+                wiki=wiki.text if wiki is not None else "",  # 079
                 context_files=tuple(context_files),
                 rules=rules,
                 prior=prior,
@@ -521,6 +557,8 @@ def run_review(
             "knowledge_key": key,
             "review_scope": _scope_record(prior, result, reason),
         }
+        if wiki is not None:  # 079: only with pr-review.yaml `wiki: true`
+            coverage["wiki"] = list(wiki.injected)
         outcome = ReviewOutcome(
             "ready",
             False,

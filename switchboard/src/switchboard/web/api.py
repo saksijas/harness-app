@@ -131,6 +131,44 @@ class NewTask(BaseModel):
     # `persona_id` stands for the build persona when `build` is unset).
     personas: DeliveryPersonasIn | None = None
     # end M4 Task 17
+    # 082 (spec 2026-11-12-082 D7): a ticket preview's choice for a `deliver`
+    # task (an issue key, "new" or "none"); None: the judge runs now (when
+    # linear.ticket_judge is on)
+    ticket: str | None = Field(default=None, min_length=1, max_length=20)
+    # end 082
+
+
+# 082 (spec 2026-11-12-082 D7): the ticket preview before Start
+class TicketPreviewIn(BaseModel):
+    repo: str
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=MAX_TEXT)
+
+
+class TicketRefOut(BaseModel):
+    key: str
+    title: str
+    url: str
+
+
+class TicketCandidateOut(TicketRefOut):
+    score: int
+    available: bool
+    note: str | None = None
+
+
+class TicketPreviewOut(BaseModel):
+    # off, no_team, linear_down, no_candidates, judged
+    state: str
+    # an issue key (reuse), "new" (create) or "none" (no ticket)
+    choice: str
+    reason: str
+    confidence: float | None = None
+    ticket: TicketRefOut | None = None
+    candidates: list[TicketCandidateOut] = []
+
+
+# end 082
 
 
 class AnswerBody(BaseModel):
@@ -451,6 +489,24 @@ def api_router(
 
         if engine is None:
             raise HTTPException(409, "delivery workflows are not running")
+        # 082 (D1, D7): the task's ticket, decided before it starts
+        from switchboard.linear import ticket_judge
+
+        judged = linear() if linear is not None else None
+        text = body.body or body.title
+        # fix round 1: admission's cheap refusals first, so a refused task
+        # spends no model call and no Linear read
+        if (why := admit.precheck(core, engine.config, repo=body.repo,
+                                  goal=text)) is not None:  # fmt: skip
+            raise HTTPException(422, wapi.refusal(admit.refused(why)))
+        try:
+            ticket_plan = await ticket_judge.decide_for(
+                judged, repo=body.repo, title=body.title, body=text,
+                choice=body.ticket,
+            )  # fmt: skip
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        # end 082
         brief = intake.FormSource().capture(
             title=body.title, repo=body.repo, body=body.body or body.title,
             now=core.clock(),
@@ -462,7 +518,34 @@ def api_router(
             )  # fmt: skip
         except intake.AdmissionRefused as exc:
             raise HTTPException(422, wapi.refusal(exc)) from exc
-        return CreatedTaskOut(**task_out(core, core.get_task(admitted.task.id)))
+        note = None
+        if ticket_plan is not None:  # 082: linked or created, never refused
+            got = await ticket_judge.apply_or_note(
+                judged, admitted.task.id, ticket_plan, repo=body.repo,
+                title=body.title, body=text,
+            )  # fmt: skip
+            if got["note"] == ticket_judge.APPLY_FAILED:
+                note = got["note"]
+        return CreatedTaskOut(
+            **task_out(core, core.get_task(admitted.task.id)), note=note
+        )
+
+    # 082 (spec 2026-11-12-082 D7): read-only; nothing is created
+    @router.post("/tasks/ticket-preview")
+    async def ticket_preview(body: TicketPreviewIn) -> TicketPreviewOut:
+        from switchboard.linear import ticket_judge
+
+        try:
+            manager.config.repo(body.repo)
+        except KeyError as exc:
+            raise HTTPException(422, f"unknown repo {body.repo}") from exc
+        got = await ticket_judge.plan(
+            linear() if linear is not None else None,
+            repo=body.repo, title=body.title, body=body.body or body.title,
+        )  # fmt: skip
+        return TicketPreviewOut(**got.to_out())
+
+    # end 082
 
     # end 031 Task 14
 

@@ -7688,6 +7688,11 @@
             "title": "Skipped",
             "type": "array"
           },
+          "ticket_judge": {
+            "default": false,
+            "title": "Ticket Judge",
+            "type": "boolean"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
@@ -8648,6 +8653,19 @@
             "default": false,
             "title": "Start",
             "type": "boolean"
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket"
           },
           "title": {
             "maxLength": 200,
@@ -16035,6 +16053,151 @@
           "last_sent_at"
         ],
         "title": "TelegramOut",
+        "type": "object"
+      },
+      "TicketCandidateOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "url",
+          "score",
+          "available"
+        ],
+        "title": "TicketCandidateOut",
+        "type": "object"
+      },
+      "TicketPreviewIn": {
+        "properties": {
+          "body": {
+            "default": "",
+            "maxLength": 32000,
+            "title": "Body",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "title"
+        ],
+        "title": "TicketPreviewIn",
+        "type": "object"
+      },
+      "TicketPreviewOut": {
+        "properties": {
+          "candidates": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TicketCandidateOut"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "choice": {
+            "title": "Choice",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TicketRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "choice",
+          "reason"
+        ],
+        "title": "TicketPreviewOut",
+        "type": "object"
+      },
+      "TicketRefOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "url"
+        ],
+        "title": "TicketRefOut",
         "type": "object"
       },
       "TopRunOut": {
@@ -27069,6 +27232,62 @@
           }
         },
         "summary": "Create Task"
+      }
+    },
+    "/api/tasks/ticket-preview": {
+      "post": {
+        "operationId": "ticket_preview_api_tasks_ticket_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketPreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ticket Preview"
       }
     },
     "/api/tasks/{task_id}": {

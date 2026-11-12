@@ -143,6 +143,16 @@ class RuntimeUnavailable(Exception):
     """The task's runtime is not registered in this daemon."""
 
 
+# 082 (spec 2026-11-12-082 D8)
+class DuplicateLaunch(RuntimeUnavailable):
+    """Another open task works on this run's branch (core/launch_guard.py);
+    a RuntimeUnavailable, so every caller refuses it with this reason and
+    the claim is released."""
+
+
+# end 082
+
+
 class RuntimeLocked(RuntimeUnavailable):
     """The task's worktree belongs to another runtime (its first run's).
 
@@ -879,6 +889,24 @@ class RunManager:
             return None
 
     # end 063
+
+    # 079
+    def _agent_wiki(self, agent: Any) -> Any:
+        """The wiki scope of a composed agent's first prompt (None: wiki.builder
+        off, or the task's repository is unknown)."""
+        if not self.config.settings.wiki.builder:
+            return None
+        from switchboard.wiki import select, store
+
+        try:
+            repo = self.config.repo(self.core.get_task(agent.agent_id).repo)
+        except Exception:
+            return None
+        names = (repo.alias, *((repo.github,) if repo.github else ()))
+        root = store.wiki_dir(self.config.settings.db_path.parent)
+        return select.WikiScope(root, names)
+
+    # end 079
 
     # agents push
     def agent_pushes(self, agent: Any) -> bool:
@@ -1761,6 +1789,7 @@ class RunManager:
                         self.core, agent, push=push,
                         notes=self._repo_agent_notes(agent),  # 063
                         prefs=self.config.settings.improve.prefs_enabled,  # 033
+                        wiki=self._agent_wiki(agent),  # 079
                     )  # fmt: skip
                     text = f"{first}\n\n{text}"
                 # end 031 Task 6
@@ -2064,6 +2093,20 @@ class RunManager:
         )
         return out if isinstance(out, Run) else None
 
+    # 082 (spec 2026-11-12-082 D8)
+    def _launch_guard(self, task_id: str) -> None:
+        """DuplicateLaunch when another open task works on this run's branch
+        (`compose.launch_guard` off: never)."""
+        from switchboard.core import launch_guard
+
+        if not self.config.settings.compose.launch_guard:
+            return
+        if (why := launch_guard.conflict(self.core, task_id)) is not None:
+            self.core.record_event("task", task_id, "launch.refused", reason=why)
+            raise DuplicateLaunch(why)
+
+    # end 082
+
     # M4 Task 8
     async def start_step(self, task_id: str, launch: StepLaunch) -> Run | None:
         """Start one agent step of a delivery workflow in its own workspace,
@@ -2219,6 +2262,7 @@ class RunManager:
         # capacity, not a refusal (M3b final review P1): select_account finds
         # none below, so the task is queued and waits like any full queue.
         # Usage over the limit never makes it wait (M3c Task 5).
+        self._launch_guard(task_id)  # 082 (D8): before any claim or worktree
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)
@@ -2355,6 +2399,12 @@ class RunManager:
             except worktrees.GitConfigRefused as exc:
                 raise RuntimeUnavailable(str(exc)) from exc
             # end M4S Task 13
+            # 082 (D8; fix round 1): the last check, synchronous (no await
+            # between its reads), made before the workspace so a refused
+            # launch leaves no worktree; the awaits after it (the workspace,
+            # the setup, the crew join) are the narrow window left
+            self._launch_guard(task.id)
+            # end 082
             # M4 Task 8: a step runs in its own checkout (never
             # ensure_worktree, never repointing the task's worktree).
             if launch is not None:
@@ -2499,6 +2549,7 @@ class RunManager:
                 self.core, agent, push=self.agent_pushes(agent),  # agents push
                 notes=self._repo_agent_notes(agent),  # 063
                 prefs=self.config.settings.improve.prefs_enabled,  # 033 Task 3
+                wiki=self._agent_wiki(agent),  # 079
             )
             # 030: the first run after a context hand-off gets its text
             if (handoff := self._pending_handoff(task.id, run.id)) is not None:

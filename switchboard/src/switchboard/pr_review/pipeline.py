@@ -260,6 +260,7 @@ def run_pipeline(
     clock: Callable[[], float] = time.monotonic,
     prior: PriorReview | None = None,
     postfilter: bool = False,  # 080
+    wiki: str = "",  # 079: the picked pages' Briefs ('' = none)
 ) -> PipelineResult:
     """``sessions(role)`` returns the session for ``reviewer``/``verifier``.
     ``rules`` is the repository's configured review rules (domain passes and
@@ -291,6 +292,7 @@ def run_pipeline(
                     knowledge=knowledge,
                     context_files=context_files,
                     prior=prior,
+                    wiki=wiki,  # 079
                 ),
                 schema=CANDIDATE_SCHEMA,
                 model=profile.reviewer.model,
