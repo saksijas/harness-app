@@ -101,6 +101,8 @@ def enqueue_tx(
     """(id, created): a new `queued` row, or the existing row of the same
     (source, version, page) untouched."""
     _in_tx(conn, "enqueue_tx")
+    if source_kind not in ("plan", "jam"):
+        raise ValueError(f"unknown source_kind {source_kind!r}")
     if page not in PAGES:
         raise ValueError(f"unknown page {page!r}")
     pid = new_id("dp")
@@ -156,6 +158,8 @@ def set_state_tx(
     `reason` are replaced when given; `usd_add` accumulates; `ready_at` is set
     with `ready`."""
     _in_tx(conn, "set_state_tx")
+    if state == "ready" and now is None:
+        raise ValueError("a ready page needs `now` (ready_at)")
     if state not in STATES:
         raise ValueError(f"unknown state {state!r}")
     sets = ["state = ?", "usd = usd + ?"]
@@ -171,7 +175,7 @@ def set_state_tx(
         args.append(file_sha256)
     if state == "ready":
         sets.append("ready_at = ?")
-        args.append(iso(now) if now else None)
+        args.append(iso(now))  # type: ignore[arg-type]
     args.append(page_id)
     cur = conn.execute(f"UPDATE doc_pages SET {', '.join(sets)} WHERE id = ?", args)
     if cur.rowcount != 1:
@@ -303,11 +307,8 @@ def write_page(directory: Path, name: str, data: bytes) -> str:
                 os.fsync(fd)
             finally:
                 os.close(fd)
-            try:
-                os.link(part, name, src_dir_fd=dfd, dst_dir_fd=dfd)
-            except FileExistsError:  # a regenerated page replaces the old one
-                os.unlink(name, dir_fd=dfd)
-                os.link(part, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+            # atomic; a regenerated page replaces the old one
+            os.replace(part, name, src_dir_fd=dfd, dst_dir_fd=dfd)
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(part, dir_fd=dfd)
@@ -359,6 +360,8 @@ def read_verified(
     one link, re-hashed. Unverified otherwise (blocking)."""
     want = sha256 if name else row.file_sha256
     name = name or f"{row.page}.html"
+    if not SAFE.fullmatch(name):
+        raise Unverified("unsafe file name")
     if want is None or not re.fullmatch(r"[0-9a-f]{64}", want):
         raise Unverified("this page has no stored copy")
     directory = page_dir(conn, root, row)

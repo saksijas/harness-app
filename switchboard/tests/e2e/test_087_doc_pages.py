@@ -111,6 +111,18 @@ def test_files_are_private_verified_and_tamper_evident(
         store.read_verified(core.conn, root, row)
     with pytest.raises(ValueError):
         store.write_page(d, "../x.html", b"x")
+    for bad in ("../x", "a/b"):
+        with pytest.raises(store.Unverified, match="unsafe"):
+            store.read_verified(core.conn, root, row, bad, sha256="a" * 64)
+    with core.tx() as conn:
+        with pytest.raises(ValueError, match="ready"):
+            store.set_state_tx(conn, pid, "ready")
+        with pytest.raises(ValueError, match="source_kind"):
+            store.enqueue_tx(
+                conn, source_kind="x", source_id="s", version="1", doc_kind="spec",
+                repo="r", base_sha="a", doc_sha256="b", title="t", page="spec",
+                now=NOW,
+            )  # fmt: skip
 
 
 def test_flags_and_repo_block(tmp_path: Path) -> None:
