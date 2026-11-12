@@ -48,6 +48,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 10. [Where state lives](#10-where-state-lives)
 11. [What you use: Telegram, dashboard, CLI, doctor](#11-what-you-use-telegram-dashboard-cli-doctor)
     - [The dashboard](#the-dashboard)
+    - <!-- 086 T9 -->[Operator UX (086)](#operator-ux-086)<!-- end 086 T9 -->
 12. [What has been built](#12-what-has-been-built)
 13. [Limits and what comes next](#13-limits-and-what-comes-next)
 14. [Further reading](#further-reading)
@@ -2118,6 +2119,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
   - "PR opened" and failure notices;
   - `/watch` and `/watches` for the [PR watcher](#4a-the-pr-watcher);
   - approval cards for permission questions (Allow, Deny, Always allow) and `/grants` to revoke a permission grant.
+  - <!-- 086 T9 -->behind two flags, off by default: Always allow behind More… (`telegram.always_behind_more`) and a Merge button on a PR-ready notice (`telegram.merge_button`); see [Operator UX (086)](#operator-ux-086).<!-- end 086 T9 -->
 
   It never shows agent text that hasn't been checked.
 - **Dashboard (installable PWA):** four places, Home, Tasks, Chat and Settings, described in [The dashboard](#the-dashboard) below.
@@ -2227,6 +2229,50 @@ Other things worth knowing:
 - **A slow or failing server** shows what it had before, under a notice with Retry. It never shows a blank page.
 - **`Cmd-K`** (or the Search button on a phone) opens a palette that finds a task by title and a PR by number, and **`?`** shows the keyboard map.
 - **Checked:** every page is tested at phone and desktop size, in light and dark, for sideways scrolling, a single page title and contrast and labels (axe), by `web-ui/e2e/p2e.spec.ts`. The screenshots above come from that test.
+
+<!-- 086 T9 -->
+### Operator UX (086)
+
+086 changed what the operator does on a screen, not the look (083's Jo look stays). The [spec](docs/superpowers/specs/2026-11-12-086-operator-ux-design.md) has every ruling. The web changes carry no flag; the Telegram ones and web push are off until you turn them on.
+
+- **Tabs.** A phone's bar is now **Inbox** (`/`, the needs-you badge), **Runs** (`/agents`, the moving dot), **New** (opens the New task sheet over the page you are on), **Activity** (`/?view=activity`, the unread badge) and **More** (a sheet with Chat, Jam and Settings). The desktop rail reads the same table: Inbox, Runs, Activity, Chat, Jam, Settings, with New in the page header. The `g` shortcuts keep their keys and read "Go to Inbox", "Go to Runs" and "Go to Activity". The bar is a solid surface, 56 px tall inside the safe area, and every tab is at least 44 × 44. (This replaces the Home/Agents/Chat/More bar described above.)
+- **The plan gate is a document.** A composed task's plan page (`/tasks/<id>/plan`) ends with a bar pinned above the tab bar: **Approve**, **Request changes** and **Stop**. Approve reads "Read to the end to approve" and stays disabled until the end of the plan has been on screen. Request changes opens a sheet and sends Core's `comment`. Core is the guard: approving a version that a newer one replaced is refused, and the page says so and shows the newer one. The room under the plan follows the bar's height, so nothing hides under it. Only the latest version, while its question waits, shows the bar. The inbox card and Telegram keep their buttons.
+- **One permission prompt.** The inbox's permission question and the chat's approval card use one `PermissionPrompt`, read from Core's card (`GET /api/approvals/<question_id>`): Core's heading, the exact command lines, the agent's note, then **Deny** and **Allow once**. **Always allow** sits behind **More options** (closed by default, not in the tab order while closed, never reached by `a` or `d`) with Core's offer, the kinds it covers and where to revoke it. A command Core marks `destructive` (`rm -r`/`-f`, a forced push, `git reset --hard`, `DROP`, …) gets a danger Allow once and no Always, and Always is refused while a destructive request it would cover waits. When the card cannot be read, the prompt shows the agent's request with Deny and Allow once and says so.
+- **Changes.** A task with a branch links "Changes · 12 files · 2 outside the plan" to `/tasks/<id>/changes`: the changed files (collapsed; a file's diff is read when you open it), unified on a phone and split from 1024 px (a Unified / Split toggle, remembered in this browser). When the composed task's plan is approved, Core compares each file with the paths the plan names (`compose/plan_scope.py`: backticked repo paths, folders and globs, bounded on hostile text) and marks the others **Outside the plan**. The flag is a hint for review and blocks nothing; lockfiles, `openapi.json`, `schema.d.ts`, artifacts and screenshots are never flagged. With no approved plan it says "No approved plan to compare with".
+- **Spend bars.** The Home Spend card (today and this week against `daily_usd` and `weekly_usd`) and a composed task's health card (minutes, tokens and cost against its caps) show a bar under each number: neutral below 80 %, "Near cap" from 80 %, "Over cap" from 100 % (the bar stops at full, the number does not). A cap of 0 shows "no cap" and no bar.
+- **The notification monitor.** Core watches its own Telegram pipeline (`core/notify_watch.py`, a `notify_watch` job every 60 s; `GET /api/notify/health`). Its checks: Telegram configured, replies being read, sends going out, interrupts not sent for over 10 minutes (a task you are watching is not counted), questions that never reached the notifier, messages Telegram refused today, and the monitor itself. On a failure the dashboard shows a banner on every page, "Notifications are not going out: … Check them", which links to Settings › Integrations, where the Telegram panel lists each check and has **Send a test** (one a minute; it goes through the real gate and outbox, and the panel shows when it was sent and how long it took). One Telegram notice goes out when the health turns to failing, only while sending still works, and at most one an hour; a broken send is reported by the banner, not by Telegram. Each message's fate is recorded in `attention_items.outcome` (`sent`, `rejected`, `withheld`, `dropped`; migration 51).
+- **Telegram flags** (`telegram:` in `switchboard.yaml`, both off by default):
+  - `telegram.merge_button: true` puts **Merge** on a composed task's single-PR "PR ready" notice (it also needs `pr_watch.merge_lane`). The button carries `mg:<task>:<head>` (58 bytes); a tap from your own private chat presses the merge lane at that head, so a moved head, an unwatched PR or a second tap writes nothing new. A button posted before the flag went off answers "That button is no longer valid."
+  - `telegram.always_behind_more: true` makes an approval card show **Deny** and **Allow once**, then **More…**. More edits that card's own buttons to **Always allow <offer>** and **Back**; a batch has no Always row. Always grants exactly Core's offer, as on the web.
+- **Web push as a pointer** (off unless configured). With a `push:` block and `SWITCHBOARD_VAPID_PRIVATE_KEY`, Settings › General shows **Notify this device**; the browser is asked only on that tap, and on an iPhone only once Switchboard is on the Home Screen. A `push_notify` job (every 30 s) sends at most one push per 2 minutes when a new item blocks on you and no dashboard is open: title "Switchboard", body "N need you", and a tap opens the inbox. No task title, agent text or id is in a push. Only `https` endpoints on the browsers' push services are accepted, a dead one (404/410) is deleted, and at most 20 devices subscribe. The service worker imports one script, `push-sw.js`, which only shows the push and opens the inbox. There is no key generator command; make a P-256 pair by hand, for example:
+
+  ```bash
+  uv run python - <<'PY'
+  import base64
+  from cryptography.hazmat.primitives.asymmetric import ec
+  from cryptography.hazmat.primitives import serialization as s
+  k = ec.generate_private_key(ec.SECP256R1())
+  b64 = lambda x: base64.urlsafe_b64encode(x).rstrip(b"=").decode()
+  print("SWITCHBOARD_VAPID_PRIVATE_KEY=" + b64(k.private_numbers().private_value.to_bytes(32, "big")))
+  print("vapid_public_key: " + b64(k.public_key().public_bytes(s.Encoding.X962, s.PublicFormat.UncompressedPoint)))
+  PY
+  ```
+
+  Put the private key in the daemon's environment (raw base64url or DER), and the public key with a contact in the config:
+
+  ```yaml
+  push:
+    vapid_public_key: BG…   # base64url of the uncompressed P-256 point
+    subject: mailto:you@example.com
+  ```
+
+  A wrong or mismatched private key refuses startup, and neither key is ever logged.
+- **Checked:** `web-ui/e2e/ux-086.spec.ts` (`pnpm e2e:ux`, baselines in `web-ui/e2e/__screenshots__/086/`) shoots each of these at 390 and 1280 px, light and dark, and checks sideways scroll, axe, the new colour pairs, 44 px targets, Approve before and after the scroll and the disclosure closed by default. The states are in the gallery at `/app/_dev/gallery?set=086`. The API and Telegram behaviour is in `tests/e2e/test_086_*.py`.
+
+![The plan gate on a phone, after reading to the end](switchboard/web-ui/e2e/__screenshots__/086/plan-gate-after-light-phone.png)
+![The permission prompt, More options open](switchboard/web-ui/e2e/__screenshots__/086/permission-opened-dark-desktop.png)
+![Changes on a phone, one file outside the plan](switchboard/web-ui/e2e/__screenshots__/086/changes-dark-phone.png)
+<!-- end 086 T9 -->
 
 ---
 

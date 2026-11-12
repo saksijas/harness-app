@@ -108,7 +108,8 @@ const canaries = (page: Page) => page.evaluate(() => document.querySelectorAll("
 // Pair Task 25: on a phone Tasks and Settings are behind the bar's More button
 const mainLink = (page: Page, tab: string) => {
   // 083 T8: Tasks is under Agents now; on a phone only Settings is behind More
-  const behindMore = tab === "Settings" && (page.viewportSize()?.width ?? 0) < 1024;
+  // 086 T9: the phone's More holds Chat, Jam and Settings (086 T4)
+  const behindMore = (tab === "Settings" || tab === "Chat") && (page.viewportSize()?.width ?? 0) < 1024;
   return page
     .getByRole("navigation", { name: "Main" })
     .getByRole(behindMore ? "button" : "link", { name: new RegExp(`^${behindMore ? "More" : tab}`) });
@@ -179,8 +180,8 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   // 1. four places, each with its own tab active, no sideways scroll
   for (const [path, tab] of [
     // P2e Task 5: Home · Tasks · Chat · Settings
-    ["/app/", "Home"],
-    ["/app/tasks", "Agents"], // 083 T8: Tasks lives under Agents (nav has no Tasks tab)
+    ["/app/", "Inbox"], // 086 T9: Home is the Inbox tab (086 T4)
+    ["/app/tasks", "Runs"], // 083 T8: Tasks lives under Agents (nav has no Tasks tab); 086 T4: Agents is Runs
     ["/app/chat", "Chat"],
     ["/app/settings", "Settings"],
   ] as const) {
@@ -212,9 +213,9 @@ test("repolish shell and run story", async ({ page, request }, info) => {
     record("redirect", { from, to });
   }
   await page.goto(`/app/questions/${question_id}`);
-  await expect(mainLink(page, "Home")).toHaveAttribute("aria-current", "page"); // P2e Task 5
+  await expect(mainLink(page, "Inbox")).toHaveAttribute("aria-current", "page"); // P2e Task 5; 086 T9: Inbox
   await expect(page.getByText("Not found.")).toHaveCount(0);
-  record("question deep link", { project, path: `/app/questions/${question_id}`, tab: "Home" });
+  record("question deep link", { project, path: `/app/questions/${question_id}`, tab: "Inbox" }); // 086 T9
 
   // the New task sheet opens cold over the chat; Escape goes back to /
   await page.goto("/app/tasks/new");
@@ -256,7 +257,7 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   const sheetTaps = await tapTargets(page);
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/app\/?$/);
-  await expect(mainLink(page, "Home")).toHaveAttribute("aria-current", "page"); // P2e Task 5: the sheet opens over Home
+  await expect(mainLink(page, "Inbox")).toHaveAttribute("aria-current", "page"); // P2e Task 5: the sheet opens over Home (086 T9: Inbox)
   record("sheet", {
     project,
     coldOpen: true,
@@ -274,7 +275,7 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   await page.goto(`/app/runs/${run_id}`);
   const h1 = page.getByRole("heading", { level: 1 });
   await expect(h1).toBeVisible();
-  await expect(mainLink(page, "Agents")).toHaveAttribute("aria-current", "page"); // P2e Task 5; 083 T8: Tasks is under Agents
+  await expect(mainLink(page, "Runs")).toHaveAttribute("aria-current", "page"); // P2e Task 5; 083 T8: Tasks is under Agents; 086 T9: Runs
   const plan = page.getByRole("list", { name: "Plan" });
   await expect(plan).toBeVisible();
   const group = page.locator(".tl-group button").first();
