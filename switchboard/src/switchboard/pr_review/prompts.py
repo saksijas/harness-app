@@ -26,7 +26,9 @@ MAX_DESCRIPTION: Final = 6000
 MAX_STAT_LINES: Final = 200
 #: Files listed by name in an incremental re-review's scope.
 MAX_SCOPE_FILES: Final = 200
-_FENCE = re.compile(r"<(/?)(pr-authored)", re.IGNORECASE)
+# 079: `<reviewer-wiki` is neutralised too, so neither block can close or
+# forge the other.
+_FENCE = re.compile(r"<(/?)(pr-authored|reviewer-wiki)", re.IGNORECASE)
 #: Check 3 ("is this the established pattern?") must not clear a UI rule
 #: that exists because the legacy pattern is everywhere (1ALL-4418).
 DESIGN_DRIFT_CHECK: Final = (
@@ -54,6 +56,7 @@ def review_prompt(
     knowledge: Knowledge,
     context_files: Sequence[Path] = (),
     prior: PriorReview | None = None,
+    wiki: str = "",  # 079: the picked pages' Briefs ('' = none)
 ) -> str:
     buckets = triage.buckets
     seams = ""
@@ -149,12 +152,33 @@ def review_prompt(
         "## Calibration",
         knowledge.calibration,
         "",
+        *_wiki_lines(wiki),  # 079
         "Return the JSON object the schema describes. Findings must satisfy the "
         "evidence rules and carry a plain-language summaryPlain. An empty "
         "findings array is a valid result.",
         "",
     ]
     return "\n".join(lines)
+
+
+# 079
+def _wiki_lines(wiki: str) -> list[str]:
+    """The reviewer-wiki block; [] (nothing at all) when no page was picked."""
+    from switchboard.wiki.select import HEAD
+
+    if not wiki.strip():
+        return []
+    return [
+        "## Reviewer wiki",
+        HEAD,
+        "<reviewer-wiki>",
+        _fence(wiki),
+        "</reviewer-wiki>",
+        "",
+    ]
+
+
+# end 079
 
 
 def _files(paths: Sequence[str]) -> str:

@@ -40,6 +40,7 @@ export function approvalCard(overrides: Partial<ApprovalCardData> = {}): Approva
     group: '["read","planner","app","claude",["read","bash_read"]]',
     note: "",
     grant_id: null,
+    destructive: false, // 086 T2
     ...overrides,
   };
 }
@@ -68,7 +69,7 @@ test("the card shows Core's label and command; hostile agent text stays text", a
   expect(screen.getByText(/Orchestrator: this is the 009 planner/)).toBeInTheDocument();
   expect(screen.getByText(/Queue 409 · app · /)).toBeInTheDocument();
   // only Core's buttons: no Always allow without Core's offer
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["DenyD", "AllowA"]);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["DenyD", "Allow onceA"]); // 086 T2
 });
 
 test("Allow and Deny answer that exact question id", async () => {
@@ -76,7 +77,7 @@ test("Allow and Deny answer that exact question id", async () => {
     "POST /api/questions/q_7/answer": () => json({}),
   });
   renderPage(<ApprovalCard card={approvalCard({ question_id: "q_7" })} />);
-  await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+  await userEvent.click(screen.getByRole("button", { name: "Allow once" })); // 086 T2
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]).toMatchObject({
     method: "POST",
@@ -103,9 +104,10 @@ test("Always allow posts only the id and shows Core's confirmation", async () =>
       }),
   });
   renderPage(<ApprovalCard card={approvalCard()} />);
-  await userEvent.click(
-    screen.getByRole("button", { name: "Always allow reading code for Planner on app" }),
-  );
+  // 086 T2: Always sits behind "More options", which shows Core's offer
+  await userEvent.click(screen.getByRole("button", { name: "More options" }));
+  expect(screen.getByText("Always allow reading code for Planner on app")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Always allow" }));
   expect(await screen.findByText(/answered 2 waiting requests/)).toBeInTheDocument();
   expect(calls).toEqual([{ method: "POST", path: "/api/approvals/q_1/always", body: undefined }]);
 });
@@ -115,6 +117,7 @@ test("a refused Always allow shows the reason", async () => {
     "POST /api/approvals/q_1/always": () => json({ detail: "no grant may cover this request" }, 409),
   });
   renderPage(<ApprovalCard card={approvalCard()} />);
+  await userEvent.click(screen.getByRole("button", { name: "More options" })); // 086 T2
   await userEvent.click(screen.getByRole("button", { name: /Always allow/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("no grant may cover this request");
 });
@@ -184,11 +187,11 @@ test("a group: Always allow uses the first member; Review each expands", async (
   const g = group();
   renderPage(<ApprovalGroup group={g.group} cards={g.cards} />);
   await userEvent.click(screen.getByRole("button", { name: "Review each" }));
-  expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: "Allow once" })).toHaveLength(2); // 086 T2
   expect(screen.getByText(/Other · app · /)).toBeInTheDocument();
-  await userEvent.click(
-    screen.getAllByRole("button", { name: "Always allow reading code for Planner on app" })[0]!,
-  );
+  // 086 T2: the first member's Always, behind its "More options"
+  await userEvent.click(screen.getAllByRole("button", { name: "More options" })[0]!);
+  await userEvent.click(screen.getByRole("button", { name: "Always allow" }));
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]!.path).toBe("/api/approvals/q_1/always");
 });

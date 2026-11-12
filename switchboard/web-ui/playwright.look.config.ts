@@ -25,6 +25,9 @@ const PORT = Number(process.env.SWITCHBOARD_E2E_LOOK_PORT);
 export default defineConfig({
   testDir: "e2e",
   testMatch: ["look-*.spec.ts"],
+  // 083 T8: look-jo.spec.ts is the Jo world (playwright.jo.config.ts, its own
+  // fixtures and baselines), not this daemon world.
+  testIgnore: ["look-jo.spec.ts"],
   // one world serves both projects in order (phone, then desktop)
   fullyParallel: false,
   outputDir: "test-results/look",

@@ -11,7 +11,7 @@ export function Permissions() {
   return (
     <>
       {grants.data && (
-        <section aria-labelledby="presets-heading">
+        <section className="card" aria-labelledby="presets-heading">
           <h2 id="presets-heading">Permission presets</h2>
           {(grants.data.repos ?? []).map((r) => (
             <PresetPicker key={r} repo={r} />

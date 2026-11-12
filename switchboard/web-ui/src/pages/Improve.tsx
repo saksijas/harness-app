@@ -154,7 +154,7 @@ function BucketList() {
   const text = draft ?? bucket.data?.text ?? "";
   const dirty = draft !== null && draft !== bucket.data?.text;
   return (
-    <section aria-labelledby="bucket-heading">
+    <section className="card" aria-labelledby="bucket-heading">
       <h2 id="bucket-heading">Your bucket list</h2>
       <p className="muted small">
         Things you want improved, one per line, like <code>- [ ] Make the home page faster</code>. Add{" "}
@@ -371,7 +371,7 @@ function Ideas() {
 
   const shown = (improve.data?.findings ?? []).filter((f) => !hidden.has(f.id));
   return (
-    <section aria-labelledby="ideas-heading">
+    <section className="card" aria-labelledby="ideas-heading">
       <h2 id="ideas-heading">Ideas found</h2>
       {dialog}
       {improve.isError && <ErrorNotice error={improve.error} onRetry={() => void improve.refetch()} />}
@@ -419,7 +419,7 @@ function PasteIdeas() {
   const [text, setText] = useState("");
   const added = paste.data?.added;
   return (
-    <section aria-labelledby="paste-heading">
+    <section className="card" aria-labelledby="paste-heading">
       <h2 id="paste-heading">Paste ideas</h2>
       <p className="muted small">Paste a list from Grok or anywhere else, one idea per line. They show up above to start or dismiss.</p>
       <form
@@ -477,7 +477,7 @@ function ResearchScout() {
   const [url, setUrl] = useState("");
   const studies = improve.data?.studies ?? [];
   return (
-    <section aria-labelledby="scout-heading">
+    <section className="card" aria-labelledby="scout-heading">
       <h2 id="scout-heading">Research Scout</h2>
       <p className="muted small">
         Studies a project or page like Switchboard, Monday to Thursday on spare quota, and adds rated proposals above.
@@ -524,7 +524,7 @@ function ThisWeek() {
   const improve = useImprove();
   const data = improve.data;
   return (
-    <section aria-labelledby="week-heading">
+    <section className="card" aria-labelledby="week-heading">
       <h2 id="week-heading">This week</h2>
       {improve.isPending && <CardSkeleton label="Loading this week" />}
       {data && (
@@ -645,7 +645,7 @@ function Learned() {
   const prefs = data?.prefs ?? [];
   const ladder = data?.ladder ?? [];
   return (
-    <section aria-labelledby="learned-heading">
+    <section className="card" aria-labelledby="learned-heading">
       <h2 id="learned-heading">What Switchboard learned</h2>
       <p className="muted small">
         From what you started, dismissed, merged and wrote. Planning and review agents read these lines. A line never

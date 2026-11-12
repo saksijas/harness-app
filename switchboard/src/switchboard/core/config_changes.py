@@ -138,6 +138,9 @@ DENIED: dict[str, str] = {
     "push": "the web login or binding",
     "telegram_chat_id": "the web login or binding",
     "github_issues.operator_login": "the web login or binding",
+    # 012: which tools agents may call through Core's credentials, and the
+    # dirs docs.search serves them: the operator's own edit only
+    "tool_gateway": "the tool gateway's policy",
 }
 # Path-typed Settings fields deliberately left changeable (reviewed; none yet).
 PATH_ALLOWED: frozenset[str] = frozenset()

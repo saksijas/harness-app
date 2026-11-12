@@ -204,8 +204,16 @@ class RunSpec:
     # policy.decide checks this before any rule that could widen it.
     study: bool = False
     # end 032 Task 3
+    # 012: the run may call `sb-tool` (gateway/; policy.SB_TOOL): Core runs
+    # the call on the host. Claude only, never a helper, a study or a jam.
+    sb_tool: bool = False
+    # end 012
 
     def __post_init__(self) -> None:
+        # 012
+        if self.sb_tool and (self.helper or self.study or self.runtime != "claude"):
+            object.__setattr__(self, "sb_tool", False)
+        # end 012
         # 032 Task 3: nothing widens a study run
         if self.study:
             for name in ("skip_permissions", "full_access", "yolo", "agents_push"):
@@ -371,6 +379,18 @@ class RuntimeCallbacks(Protocol):
         return "not pushed: Core cannot push agents' branches here"
 
     # end agents push
+
+    # 012: Core answers an `sb-tool` line (gateway/service.Gateway): the text
+    # the agent is told. A callbacks object that does not override it runs
+    # no tool.
+    async def sb_tool(self, run_id: str, command: str) -> str:
+        from switchboard.gateway import registry
+
+        return registry.error_answer(
+            registry.GatewayError("unavailable", "the tool gateway is not running here")
+        )
+
+    # end 012
 
 
 class WorkerRuntime(Protocol):

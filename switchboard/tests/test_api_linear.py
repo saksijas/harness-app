@@ -210,10 +210,12 @@ async def test_rejected_key_status_says_so_without_the_key(api, linear_world, re
         "switchboard linear login",
     )
     # M4L final fixes (9, 17, 18), deliberate: + on, waiting, next_poll_at.
+    # 082 fix round 1, deliberate: + ticket_judge (a setting, no secret).
     assert set(st) == {
         "on",
         "waiting",
         "next_poll_at",
+        "ticket_judge",
         "configured",
         "signed_in",
         "viewer",

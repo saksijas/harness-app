@@ -1,0 +1,17 @@
+[
+  {
+    "step": "14 docs.search skips a hardlink, a symlink and a FIFO",
+    "text": "no lines hold all of: canary"
+  },
+  {
+    "bytes": "(search stopped at the bytes limit; use more specific words)",
+    "deadline": "(search stopped at the time limit; use more specific words)",
+    "entries": "(search stopped at the entries limit; use more specific words)",
+    "step": "13 docs.search stops at the entry, byte and time caps"
+  },
+  {
+    "step": "15 a cap inside a token: redacted before the cut",
+    "tail": "xxxxxxxxxxxxxxxxxxxxxxxxxxx *** yyyyyyyy",
+    "truncated": true
+  }
+]

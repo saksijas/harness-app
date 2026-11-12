@@ -219,6 +219,20 @@ def build(
     vapid_key = pop_secret(env, VAPID_PRIVATE_KEY_ENV)
     if settings.push is not None and vapid_key is None:
         raise RuntimeError(f"push is configured but {VAPID_PRIVATE_KEY_ENV} is empty")
+    # 086 T8: web push is on with both; a key that is not the config's
+    # public key refuses startup (the message never carries the key)
+    pusher = None
+    if settings.push is not None and vapid_key is not None:
+        from switchboard.core import web_push
+
+        try:
+            pusher = web_push.Pusher.from_settings(
+                settings.push, vapid_key, base_url=settings.base_url
+            )
+        except web_push.PushKeyError as exc:
+            raise RuntimeError(str(exc)) from None
+    del vapid_key
+    # end 086 T8
     if settings.auth is not None and google_secret is None:
         raise RuntimeError(
             f"auth is configured but {GOOGLE_CLIENT_SECRET_ENV} is empty"
@@ -300,6 +314,11 @@ def build(
     attention_store.bind_presence(core, presence)
     # end Pair Task 3
     repo_adds = RepoAdds()  # M3c Task 10
+    # 083 S2: Integrations' and Issues' snapshots, refreshed in the background
+    from switchboard.web.snapshots import Snapshots
+
+    snapshots = Snapshots()
+    # end 083 S2
     for runtime in runtimes.values():
         runtime.callbacks = manager
 
@@ -814,6 +833,11 @@ def build(
         auth=github_auth(config),
         runner=gh_runner or run_cmd,
     )
+    # 081: the CI watcher reads the live settings and the repos' ci rules
+    from switchboard.prwatch import ci_watch as prwatch_ci
+
+    prwatch_ci.bind(core, config)
+    # end 081
 
     # P2 Task 9: the merge hook drafts builds through the delivery engine.
     from switchboard.prwatch import merge_next as prwatch_merge_next
@@ -885,6 +909,43 @@ def build(
         job_runner, config, gh_runner=gh_runner or run_cmd
     )
     # end 054 Task 3
+    # 086 T7: the notification monitor, every minute; its one notice (on a
+    # change to fail while sends go out) is a Core notice to Telegram
+    from switchboard.core import notify_watch
+
+    notify_watch.mark_started(core, core.clock())  # the GET's monitor window
+
+    def post_monitor_notice(text: str) -> None:
+        with core.tx():
+            message_id = prwatch_notices.record_notice_tx(core, text)
+        prwatch_notices.post(core, message_id)
+
+    async def run_notify_watch(job_core: Any, now: Any) -> None:
+        notify_watch.run_job(
+            job_core,
+            now,
+            presence=presence,
+            configured=telegram is not None,
+            base_url=settings.base_url,
+            post=post_monitor_notice,
+        )
+
+    job_runner.register(Job(notify_watch.JOB, notify_watch.EVERY, run_notify_watch))
+    # end 086 T7
+    # 086 T8: web push as a pointer, every 30 s, only while push is on
+    if pusher is not None:
+        from switchboard.core import web_push
+
+        web_push.bind(core, pusher)
+        bound_pusher = pusher
+
+        async def run_push_notify(job_core: Any, now: Any) -> None:
+            await web_push.run_job(
+                job_core, now, presence=presence, pusher=bound_pusher
+            )
+
+        job_runner.register(Job(web_push.JOB, web_push.EVERY, run_push_notify))
+    # end 086 T8
 
     async def tick_forever() -> None:
         while True:
@@ -1152,6 +1213,10 @@ def build(
         if telegram is not None:
             background.append(asyncio.create_task(telegram.send_loop()))
             background.append(asyncio.create_task(telegram.poll_loop()))
+            # 086 T7: the monitor sees a reader task that ended
+            poll_task = app.state.telegram_poll_task = background[-1]
+            notify_watch.bind_reader(core, lambda: not poll_task.done())
+            # end 086 T7
         if orchestrator is not None:
             background.append(asyncio.create_task(orchestrator.run_forever()))
         # M4L Task 10: poll, then pump the outbox; a kick pumps sooner.
@@ -1176,6 +1241,9 @@ def build(
             except Exception:
                 log.exception("could not send the PR review notice")
         # end 077 Task 9
+        # 083 S2: the snapshots read since start, every 5 min
+        background.append(asyncio.create_task(snapshots.forever()))
+        # end 083 S2
         event_hooks.start()  # M4R Task 7
         try:
             yield
@@ -1192,6 +1260,7 @@ def build(
             await host_commands.stop()  # fullaccess: its group is killed
             for task in background:
                 await _stop(task)
+            await snapshots.stop()  # 083 S2: no fetch outlives the loop
             # Pair Task 3: no held-text timer outlives the loop
             if telegram is not None:
                 telegram.cancel_timers()
@@ -1259,6 +1328,10 @@ def build(
             engine=engine,  # M4 Task 17
             linear=lambda: getattr(app.state, "linear", None),  # M4L Task 11
             ask_client=lambda: getattr(app.state, "ask_client", None),  # 048 Task 4
+            # 083 S2
+            snapshots=snapshots,
+            issues_sources=lambda: getattr(app.state, "issues_sources", None),
+            # end 083 S2
         ),
         prefix="/api",
     )
@@ -1333,6 +1406,7 @@ def build(
     app.state.improve_jobs = improve_jobs
     # end P5a Task 9
     app.state.engine = engine  # M4 Task 11b
+    app.state.snapshots = snapshots  # 083 S2
     app.state.routine_router = routine_router  # M4 Task 13a
     app.state.linear = linear  # M4L Task 10 (None: Linear is off)
     # P2b Task 8 (None: GitHub issues are off)

@@ -62,6 +62,9 @@ class CmdResult:
     out: str
     err: str
     timed_out: bool = False
+    # 081: stdout was longer than run_cmd keeps (OUT_MAX_CHARS); `out` is its start
+    out_truncated: bool = False
+    # end 081
 
 
 Runner = Callable[[Sequence[str], Mapping[str, str], float], Awaitable[CmdResult]]
@@ -117,7 +120,10 @@ async def run_cmd(
     except OSError as exc:
         return CmdResult(127, "", str(exc))
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+        # 081: read at most OUT_MAX_BYTES / ERR_MAX_BYTES; the rest is drained
+        # and dropped, so a huge output (a CI log) never sits in memory whole
+        (out, over), (err, _) = await asyncio.wait_for(_capped_output(proc), timeout)
+        # end 081
     # M3c Task 9: a cancelled caller (an interrupted `repo add`) must not
     # leave git cloning into a directory that is being moved aside.
     except asyncio.CancelledError:
@@ -131,11 +137,51 @@ async def run_cmd(
         with contextlib.suppress(Exception):
             await asyncio.wait_for(proc.wait(), 5)
         return CmdResult(124, "", "", timed_out=True)
+    text = out.decode(errors="replace")
     return CmdResult(
         proc.returncode or 0,
-        out.decode(errors="replace")[:2_000_000],
+        text[:OUT_MAX_CHARS],
         err.decode(errors="replace")[:2000],
+        out_truncated=over or len(text) > OUT_MAX_CHARS,
     )
+
+
+# 081: run_cmd's output caps (stdout is decoded and cut to OUT_MAX_CHARS)
+OUT_MAX_CHARS = 2_000_000
+OUT_MAX_BYTES = 8_388_608
+ERR_MAX_BYTES = 65_536
+_CHUNK = 65_536
+
+
+async def _read_capped(
+    stream: asyncio.StreamReader | None, cap: int
+) -> tuple[bytes, bool]:
+    """At most `cap` bytes of `stream` (read to its end); whether more came."""
+    buf = bytearray()
+    over = False
+    if stream is None:
+        return b"", False
+    while chunk := await stream.read(_CHUNK):
+        room = cap - len(buf)
+        if len(chunk) > room:
+            over = True
+        if room > 0:
+            buf += chunk[:room]
+    return bytes(buf), over
+
+
+async def _capped_output(
+    proc: asyncio.subprocess.Process,
+) -> tuple[tuple[bytes, bool], tuple[bytes, bool]]:
+    got = await asyncio.gather(
+        _read_capped(proc.stdout, OUT_MAX_BYTES),
+        _read_capped(proc.stderr, ERR_MAX_BYTES),
+    )
+    await proc.wait()
+    return got[0], got[1]
+
+
+# end 081
 
 
 @dataclass(frozen=True)

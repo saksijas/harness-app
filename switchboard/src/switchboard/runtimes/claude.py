@@ -71,6 +71,7 @@ from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
     GH_WRITE,  # agents gh
     GRANT_ALLOWED,
     PAIR_PUSH,
+    SB_TOOL,  # 012
     Decision,
     decide,
     excluded_programs,
@@ -266,6 +267,11 @@ def _grant_gh(
 # end agents gh
 
 
+# 012: the hook always answers an sb-tool line within this, inside the
+# CLI's 60 s hook timeout
+SB_TOOL_HOOK_TIMEOUT_S = 45.0
+
+
 # M4S Task 6
 def _capability_hooks(
     spec: RunSpec,
@@ -276,6 +282,8 @@ def _capability_hooks(
     publish_refused: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     # 042 Task 3: Core makes the graph current before an allowed graph call
     graph_fresh: Callable[[], Awaitable[Any]] | None = None,
+    # 012 hardening: Core's answer to an sb-tool line, given by the hook
+    sb_tool: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -322,6 +330,7 @@ def _capability_hooks(
             code_graph=spec.code_graph,  # 042 Task 3
             agents_push=spec.agents_push,  # agents push
             study=spec.study,  # 032 Task 3
+            sb_tool=spec.sb_tool,  # 012
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -361,6 +370,40 @@ def _capability_hooks(
         if d.kind == "allow" and d.reason == AGENT_PUSH:
             d = Decision("ask", "agent push: performed by Core in can_use_tool")
         # end agents push
+        # 012: Core answers an sb-tool line. 012 hardening: here, as the
+        # hook's deny reason (the CLI shows it to the model, and the line
+        # never runs whether or not `can_use_tool` is called); a hook built
+        # without the callback still hands it to `can_use_tool`. The hook
+        # always answers deny within SB_TOOL_HOOK_TIMEOUT_S (45 s).
+        if d.kind == "allow" and d.reason == SB_TOOL:
+            if sb_tool is not None:
+                tool_input = data.get("tool_input")
+                # Bounded: past the CLI's 60 s hook timeout the CLI does not
+                # deny (and a skip-permissions run never reaches
+                # `can_use_tool`), so the line would run. Always deny.
+                try:
+                    answer = await asyncio.wait_for(
+                        sb_tool(tool_input if isinstance(tool_input, dict) else {}),
+                        SB_TOOL_HOOK_TIMEOUT_S,
+                    )
+                except Exception:  # TimeoutError too; CancelledError propagates
+                    log.exception("sb-tool hook of %s failed", spec.run_id)
+                    from switchboard.gateway import registry
+
+                    answer = registry.error_answer(
+                        registry.GatewayError(
+                            "unavailable", "the tool gateway failed; go on"
+                        )
+                    )
+                return {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": answer,
+                    }
+                }
+            d = Decision("ask", "sb-tool: answered by Core in can_use_tool")
+        # end 012
         # 042 Task 3
         if (
             graph_fresh is not None
@@ -840,24 +883,24 @@ class ClaudeRuntime:
             else _capability_hooks(spec, allow_git),
             **extra,
         )
+        # The hook's callbacks, when the run needs any (012 hardening: built
+        # once; was a rebuild per feature)
+        hook_kw: dict[str, Any] = {}
         # 031 Task 5: a composed agent's hook records its publish refusals
         # agents gh: and a gh run's (Core publishes)
         if spec.compose_child or spec.gh is not None:
-            options.hooks = _capability_hooks(
-                spec, allow_git, own,
-                publish_refused=partial(self._publish_refused, spec),
-            )  # fmt: skip
+            hook_kw["publish_refused"] = partial(self._publish_refused, spec)
         # end 031 Task 5
         # 042 Task 3: and a graph run's hook refreshes the graph first
         if graph:
-            options.hooks = _capability_hooks(
-                spec, allow_git, own,
-                publish_refused=partial(self._publish_refused, spec)
-                if spec.compose_child or spec.gh is not None
-                else None,
-                graph_fresh=partial(self._graph_fresh, spec),
-            )  # fmt: skip
+            hook_kw["graph_fresh"] = partial(self._graph_fresh, spec)
         # end 042 Task 3
+        # 012 hardening: and an sb-tool run's hook answers the line itself
+        if spec.sb_tool:
+            hook_kw["sb_tool"] = partial(self._sb_tool, spec)
+        # end 012 hardening
+        if hook_kw:
+            options.hooks = _capability_hooks(spec, allow_git, own, **hook_kw)
         # skip permissions: the SDK warns that bypassPermissions shadows
         # can_use_tool; the hook's `ask` still reaches it (tests/live)
         with warnings.catch_warnings():
@@ -1123,6 +1166,24 @@ class ClaudeRuntime:
 
     # end agents push
 
+    # 012
+    async def _sb_tool(self, spec: RunSpec, tool_input: dict[str, Any]) -> str:
+        """RunManager.sb_tool: Core's answer to an sb-tool line. Fails
+        closed: any error is the gateway's `unavailable` answer."""
+        from switchboard.gateway import registry
+
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")
+            return await self.callbacks.sb_tool(spec.run_id, command)
+        except Exception:
+            log.exception("sb-tool call of %s failed", spec.run_id)
+            return registry.error_answer(
+                registry.GatewayError("unavailable", "the tool gateway failed; go on")
+            )
+
+    # end 012
+
     # 031 Task 5
     async def _publish_refused(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
         """`run.runtime.publish_refused` on the run's timeline; Core records
@@ -1276,6 +1337,7 @@ class ClaudeRuntime:
             code_graph=spec.code_graph,  # 042 Task 3
             agents_push=spec.agents_push,  # agents push
             study=spec.study,  # 032 Task 3
+            sb_tool=spec.sb_tool,  # 012
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (
@@ -1300,6 +1362,12 @@ class ClaudeRuntime:
                 message=await self._agent_push(spec, tool_input)
             )
         # end agents push
+        # 012: Core runs the sb-tool call on the host (its credentials, its
+        # policy, its audit); the agent's line never runs and its answer is
+        # Core's (the agents-push shape)
+        if decision.kind == "allow" and decision.reason == SB_TOOL:
+            return PermissionResultDeny(message=await self._sb_tool(spec, tool_input))
+        # end 012
         # Pair Task 7: the scan before every allowed push (spec §4.3).
         if decision.kind == "allow" and decision.reason == PAIR_PUSH:
             refused = await self._push_scan(spec)

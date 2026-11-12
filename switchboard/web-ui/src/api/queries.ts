@@ -846,6 +846,35 @@ export const usePrWatchAction = () => {
 };
 // end P2 Task 4
 
+// 081: the CI watcher's table of one watch, and its Poll now / Re-watch
+export const ciKeys = { of: (id: string) => ["pr-watches", id, "ci"] as const };
+
+export const useCi = (id: string) =>
+  useQuery({
+    queryKey: ciKeys.of(id),
+    queryFn: () => unwrap(api.GET("/api/pr-watches/{watch_id}/ci", { params: { path: { watch_id: id } } })),
+    placeholderData: keepPreviousData,
+    // only while the watcher is on and the PR is watched: nothing else moves it
+    refetchInterval: (q) => (q.state.data?.enabled && q.state.data.watching ? 30_000 : false),
+  });
+
+export const useCiAction = (id: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (verb: "poll" | "rewatch") => {
+      if (verb === "poll") {
+        await unwrap(api.POST("/api/pr-watches/{watch_id}/check", { params: { path: { watch_id: id } } }));
+        return;
+      }
+      await unwrap(api.POST("/api/pr-watches/{watch_id}/ci/rewatch", { params: { path: { watch_id: id } } }));
+    },
+    onSettled: () => {
+      for (const queryKey of [ciKeys.of(id), prWatchKeys.all, keys.tasks]) void client.invalidateQueries({ queryKey });
+    },
+  });
+};
+// end 081
+
 // 071: the operator's Merge press (at the head the row shows) and its cancel
 export const usePrMerge = () => {
   const client = useQueryClient();
@@ -1100,8 +1129,29 @@ export const useIntegrations = () =>
     queryKey: keys.integrations,
     queryFn: () => unwrap(api.GET("/api/integrations")),
     staleTime: 30_000,
+    refetchInterval: (q) => (q.state.data?.refreshing ? SNAPSHOT_POLL_MS : false), // 083 S2
   });
 // end Pair Task 24
+/* 083 S2: Integrations and Issues read a server snapshot. While it refreshes
+ * the page asks again every SNAPSHOT_POLL_MS; Refresh starts one. */
+export const SNAPSHOT_POLL_MS = 2_000;
+
+export const useRefreshIntegrations = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/integrations/refresh")),
+    onSuccess: (data) => client.setQueryData(keys.integrations, data),
+  });
+};
+
+export const useRefreshIssues = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/issues/refresh")),
+    onSettled: () => void client.invalidateQueries({ queryKey: ["issues"] }),
+  });
+};
+/* end 083 */
 // orchestrator first: who workers' questions ended with (last 7 days)
 export const useQuestionRouting = () =>
   useQuery({
@@ -1118,7 +1168,8 @@ export const useIssues = (tab: IssueTab) =>
     queryKey: keys.issues(tab),
     queryFn: () => unwrap(api.GET("/api/issues", { params: { query: { tab } } })),
     placeholderData: keepPreviousData,
-    staleTime: 30_000, // the server caches the sources for 60 s
+    staleTime: 30_000,
+    refetchInterval: (q) => (q.state.data?.refreshing ? SNAPSHOT_POLL_MS : false), // 083 S2
   });
 
 /** Start work: the operator's own chat message to the orchestrator. */

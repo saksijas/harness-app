@@ -141,7 +141,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     kind: "permission",
     body: { tool: "Bash", input: { command: "git push" }, title: "Claude wants to run git push" },
   });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }) /* 086 T4: the Inbox tab */.click(); // repolish Task 5
   const needsYou = page.getByRole("region", { name: "Needs you" });
   // gate: the task's card, with the server's plain line, never the command
   const askRow = boardCard(page, "Needs you", "Fix the README");
@@ -151,8 +151,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   // The nav count comes from the overview, the group from the inbox query.
   const questionsLink = page
     .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */;
-  await expect(questionsLink).toHaveText("Home1"); // P2e Task 5
+    .getByRole("link", { name: /^Inbox/ }) /* 086 T4: the Inbox tab */;
+  await expect(questionsLink).toHaveText("Inbox1"); // 086 T4
   steps.push({
     step: "4 the agent's question waits under Needs you",
     question_id: asked.question_id,
@@ -198,7 +198,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   });
   await control(page.request, "/_test/agent/say", { text: "Pushed; added USAGE.md." });
   await control(page.request, "/_test/agent/idle", { summary: "Added a Usage section." });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }) /* 086 T4: the Inbox tab */.click();
   // gate: the idle run's task leaves Needs you; its card says the turn ended
   const finished = boardCard(page, IDLE_COLUMN, "Fix the README");
   await expect(finished).toBeVisible();
@@ -290,7 +290,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     const width = page.viewportSize()?.width ?? 0;
     return box !== null && box.x >= 0 && box.x + box.width <= width;
   };
-  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
+  await nav.getByRole("link", { name: /^Inbox/ }) /* 086 T4: the Inbox tab */.click();
   // gate: by now another task runs and this one rests under Idle
   await page.getByRole("button", { name: "Show idle" }).click();
   await openRun(page, boardCard(page, "Idle", "Fix the README"));
@@ -312,8 +312,8 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
   await expect(page.getByRole("list", { name: "Personas" }).getByRole("listitem").first()).toBeVisible();
   const personasOverflow = await overflow();
   expect(personasOverflow, "the Personas page is wider than the phone").toBeLessThanOrEqual(0);
-  const inboxOnScreen = await onScreen(/^Home/); // P2e Task 5: the Inbox is Home
-  expect(inboxOnScreen, "Home scrolled out of the nav").toBe(true);
+  const inboxOnScreen = await onScreen(/^Inbox/); // 086 T4: the Inbox tab
+  expect(inboxOnScreen, "Inbox scrolled out of the nav").toBe(true);
   await page.screenshot({ path: "test-results/m2b-phone-personas.png", fullPage: true });
   await page.goto("/app/tasks/new"); // repolish Task 4
   await expect(page.getByRole("heading", { name: "New task", level: 2 })).toBeVisible();
@@ -468,7 +468,7 @@ test("M2b: inbox, start, watch, answer, inspect, chat, reorder", async ({ page, 
     inbox_on_screen_after_personas: inboxOnScreen,
     nav_on_screen: Object.fromEntries(
       await Promise.all(
-        ["Home", "Agents", "Chat"].map( // gate: the phone's bottom bar (Pair Task 25); the rest is behind More
+        ["Inbox", "Runs", "Activity"].map( // gate: the phone's bottom bar (086 T4: New and More are buttons); the rest is behind More
           async (name) => [name, await onScreen(new RegExp(`^${name}`))],
         ),
       ),

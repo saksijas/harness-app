@@ -1,0 +1,29 @@
+/* P2 Task 4: the watched PRs. Slugs and errors have no break opportunity of
+   their own: they wrap instead of widening the page (phone first). */
+.pr-watches {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.pr-watches h3 {
+  margin: var(--s4) 0 var(--s1);
+}
+
+.pr-watches li {
+  margin: var(--s2) 0;
+}
+
+/* P2e Task 4: each watch is a PrRow (its Open on GitHub link is a .button,
+   a 44px target on touch through the coarse-pointer rule). */
+/* end P2 Task 4 */
+
+
+/* 083 T5: PR reviews rows: a hairline list, no boxes */
+ul.pr-review-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.pr-rev-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-width: 0; padding: var(--s3) var(--s1); border-bottom: 1px solid var(--border); }
+.pr-rev-row .pr-review-pr { font-weight: 600; overflow-wrap: anywhere; }
+.pr-rev-row .pr-review-findings { font-variant-numeric: tabular-nums; }
+.pr-rev-row .pr-review-accounts { display: inline-flex; flex-wrap: wrap; gap: var(--s1); }
+.pr-rev-row .pr-review-detail { flex-basis: 100%; overflow-wrap: anywhere; }
+/* end 083 T5 */

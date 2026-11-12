@@ -16,7 +16,7 @@ export function GitHubIssuesCard() {
   const s = status.data;
   const on = githubIssuesOn(s);
   return (
-    <section aria-labelledby="github-issues-heading" className="github-card">
+    <section aria-labelledby="github-issues-heading" className="card github-card">
       <h2 id="github-issues-heading">GitHub issues</h2>
       {status.isError && (
         <ErrorNotice

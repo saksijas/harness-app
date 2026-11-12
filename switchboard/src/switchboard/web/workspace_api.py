@@ -27,6 +27,7 @@ on the event loop.
 import asyncio
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal  # workspace Task 7: Any
@@ -177,19 +178,27 @@ def _ahead_behind(
     """{(alias, branch): (ahead, behind) or None}, cached. Runs in a thread."""
     out: dict[tuple[str, str], tuple[int, int] | None] = {}
     now = clock()
-    for alias, branch in pairs:
+    todo: list[tuple[str, str]] = []
+    for alias, branch in dict.fromkeys(pairs):
         hit = _AHEAD.get((alias, branch))
         if hit is not None and now - hit[0] < AHEAD_CACHE_S:
             out[(alias, branch)] = hit[1]
-            continue
+        else:
+            todo.append((alias, branch))
+
+    def one(pair: tuple[str, str]) -> tuple[int, int] | None:
         try:
-            got: tuple[int, int] | None = worktrees.ahead_behind(
-                manager.config.repo(alias), branch
-            )
+            return worktrees.ahead_behind(manager.config.repo(pair[0]), pair[1])
         except (KeyError, ValueError, worktrees.WorktreeError):
-            got = None
-        _AHEAD[(alias, branch)] = (now, got)
-        out[(alias, branch)] = got
+            return None
+
+    # 083 S1: the uncached pairs run at once, at most 8 git calls
+    if todo:
+        with ThreadPoolExecutor(max_workers=min(8, len(todo))) as pool:
+            for pair, got in zip(todo, pool.map(one, todo), strict=True):
+                _AHEAD[pair] = (now, got)
+                out[pair] = got
+    # end 083
     return out
 
 

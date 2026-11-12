@@ -249,6 +249,14 @@ async def _poll(
             await restack.retry_on_pass(core, w, pr, auth=auth, runner=runner, now=now)
         except Exception:
             log.exception("the pending retarget of watch %s failed", w.id)
+        # 081: the CI watcher's step (per-check rows, saved logs, holds)
+        from switchboard.prwatch import ci_watch
+
+        try:
+            await ci_watch.run_step(core, w.id, auth=auth, runner=runner, now=now)
+        except Exception:
+            log.exception("the CI step of watch %s failed", w.id)
+        # end 081
     return outcome
 
 
@@ -494,8 +502,15 @@ def _record(
                 )
         moved = r.pr.head_sha != current.head_sha
         head_seen_at = now if moved else _when(current.head_seen_at, now)
-        verdict = gh_reads.classify_checks(r.checks)
-        judged = r.checks.required or r.checks.all
+        # 081: the repo's ci.ignore_checks are not judged (CI watcher on)
+        from switchboard.prwatch import ci_watch
+
+        checks_read, only_ignored = ci_watch.drop_ignored(core, w.slug, r.checks)
+        verdict = gh_reads.classify_checks(checks_read)
+        if only_ignored:
+            verdict = "passed"  # every check is ignored: nothing to wait on
+        judged = checks_read.required or checks_read.all
+        # end 081
         if verdict == "none":
             grace_end = head_seen_at + timedelta(minutes=s.checks_grace_minutes)
             checks = "waiting" if now < grace_end else "none"
@@ -526,6 +541,10 @@ def _record(
             )
         elif verdict == "passed":
             line = f"Checks passed on PR #{w.number} ({title}) at {head7}."
+            # 081
+            if only_ignored:
+                line += " Only ignored checks ran (ci.ignore_checks)."
+            # end 081
             pending.append(
                 notices.notify_once_tx(
                     core, w.id, f"checks_passed:{head7}", _text(w, line), now=now

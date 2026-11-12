@@ -20,9 +20,9 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030, CC4, 032, 035, 037, 068, 069, 070, 073, 074, 075 shipped; 016 salvage built; 071, 072 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–083, 086 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030, CC4, 032, 035, 037, 068–071, 073–082 and 083 (UI) and 086 (operator UX) shipped; 016 salvage built; 072 in #221; 086 follow-ups open |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
-| [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
+| [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 012b, 002b | S to L | 012 shipped; CC11, 014, 012b, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
 
 ## Old file to new place
@@ -40,7 +40,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | 009 improvement lane | [009](#009--improvement-lane), phase 5 |
 | 010 GitHub Issues intake | shipped (Phase 2b PR #63); removed, see Done |
 | 011 Symphony lifecycle | folded into M4S, M4R and 010; open gaps kept in [002c](#leftovers-from-002-and-011); removed, see Done |
-| 012 tool gateway | [012](#012--tool-gateway), phase 6 |
+| 012 tool gateway | first version shipped, see Done; the rest is [012b](#012b--tool-gateway-the-rest), phase 6 |
 | 013 parallel plan execution | [013](#013--parallel-plan-execution), phase 4 |
 | 014 injection hardening | [014](#014--prompt-injection-hardening-beyond-m4s), phase 6 |
 | 015 port Harness prompts | [015](#015--port-the-useful-harness-prompts-and-agent-roles), phase 4 |
@@ -353,6 +353,7 @@ The ledger's lessons (the touched tier selecting 340 files, migration collisions
 | [038](#038--a-reviewer-fallback-when-codex-is-out) | Reviewer fallback when Codex is out | shipped (#176) | S | Pair |
 | [042](#042--grovekeeper-code-graph-for-unfamiliar-repos) | Grovekeeper code graph for unfamiliar repos (graph only) | shipped (#176 stack) | S | 041 (shipped) |
 | [013](#013--parallel-plan-execution) | Parallel plan execution | shipped (#176 stack) | L | 007 (018 shipped) |
+| [087](#087--doc-pages-diagrams-briefings-and-question-briefs) | Doc pages: diagrams, briefings and question briefs | spec and plan (PR pending) | L | mockups, 047, 031, 082 (`model_call`) |
 | [016 salvage](#016-salvage-items-reviews-builders-and-test-selection) | Salvage items about reviews, builders and test selection | shipped (#217); 016s-a open | S to M | 013 |
 | [002a](#002a--pr-reviewer-bot-reviewer-fix-and-auto-merge) | PR reviewer bot, reviewer-fix, auto-merge (from 002) | reviewer-fix and the merge built with 071; the bot built as 077 (#223 stack) | L | CC4, 015 |
 | [077](../specs/2026-11-11-077-pr-reviewer-bot-design.md) | PR reviewer bot: Slack mention, review on GitHub, replaces the Harness job ([cutover](../plans/2026-11-11-077-cutover.md)) | built (#223 stack); cutover pending | L | 002a, CC4 |
@@ -853,61 +854,41 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| 079 | Reviewer wiki: sourced fact pages per repo, picked per PR | idea | L | 077, CC7 |
-| 080 | Review post-filter and a second pass | idea | S–M | 077, CC4 |
-| 081 | CI watcher with saved failure logs and CircleCI holds | idea | M | 017, 071 |
-| 082 | Ticket judge (duplicate tickets) and a launch guard | idea | M | M4L, 010 |
+| 079 | Reviewer wiki: sourced fact pages per repo, picked per PR | stage 1 shipped, see Done; the rest is 079b | L | 077, CC7 |
+| 079b | Reviewer wiki, stage 2: upkeep, weekly lint, Wiki tab | idea | M–L | 079 |
+| 080 | Review post-filter and a second pass | shipped; removed, see Done | S–M | 077, CC4 |
+| 081 | CI watcher with saved failure logs and CircleCI holds | shipped; removed, see Done | M | 017, 071 |
+| 082 | Ticket judge (duplicate tickets) and a launch guard | shipped (082 PR); removed, see Done | M | M4L, 010 |
 
-### 079 — Reviewer wiki
+### 079b — Reviewer wiki, stage 2
 
-**Status:** idea. **Size:** L. **Added:** 2026-11-11 (operator). **Source:** control-center `app/src/server/wiki/` (`select.ts`, `maintain.ts`, `feed.ts`, `lint.ts`, `validate.ts`, `weekly.ts`) and `pages/Wiki.tsx`.
+**Status:** idea. **Size:** M–L. **Added:** 2026-11-12 (079 stage 1). **Source:** control-center `app/src/server/wiki/` (`maintain.ts`, `feed.ts`, `lint.ts`, `weekly.ts`) and `pages/Wiki.tsx`. Stage 1 (pages, selection, the commit gate) is in Done.
 
 **What.**
-- **Pages.** Dated fact pages per repo and product (lenders, flags, past decisions), each with its sources.
-- **Selection.** Up to 5 pages are picked for a PR by its paths, keywords and lenders, and go into the reviewer's and builder's prompts.
-- **Upkeep.** A maintainer turn feeds in redacted findings, jobs, Linear and decision files as reviews settle. Eight code checks gate every wiki commit and roll it back on failure.
-- **Weekly lint.** It finds contradictions, stale facts (by re-running a `verify:` query) and dismissal drift.
+- **Upkeep.** A maintainer turn fed redacted 077 findings, runs, Linear and decision files as reviews settle. Design note in the [079 spec](../specs/2026-11-12-079-reviewer-wiki-design.md#out-of-scope-follow-ups): a composed build agent on the wiki repository, started after a run settles, with Core running `switchboard wiki commit` at its idle so the stage-1 gate rolls back a bad turn; the operator-line fence (control-center's check 2b) comes with it.
+- **Weekly lint.** Contradictions, stale facts (by re-running a `verify:` query) and dismissal drift.
 - **Wiki tab.** Edit, regenerate and accept.
+- **More readers.** CC4 review agents and 077's verifier; an eval to measure the gain (CC5's lesson).
 
-**Why.** CC7 holds only rules. The wiki holds facts that come with sources, so reviews and builds get better over time.
 
-**Start with:** the pages, selection per PR, and the commit gate. The lint and the UI come later.
+### 086 follow-ups — what the operator UX left out
 
-### 080 — Review post-filter and a second pass
+**Status:** idea. **Size:** S–M each. **Added:** 2026-11-12 (086 shipped; see Done). **Source:** the [086 spec](../specs/2026-11-12-086-operator-ux-design.md) rulings R51 and §3 "Out of scope", and the 086 task reviews.
 
-**Status:** idea. **Size:** S–M. **Added:** 2026-11-11 (operator). **Source:** control-center `jobs/postfilter.ts`, `jobs/second-pass.ts`, `checked-defects.ts`.
+- **Slack in the notification monitor (R51).** The monitor watches only Telegram. The 077 Slack channel's sends, refusals and a dead socket stay silent; add its checks to `core/notify_watch.py` and the panel, and web push delivery counts (404/410 deletions, other errors by status) as an info check.
+- **Per-plan-task expected sets (§3).** "Outside the plan" compares each file with the whole plan's paths. A composed task whose plan has numbered plan tasks (013) could compare each build agent's files with its own plan task's paths only.
+- **The destructive check on the other grant routes (086 T2 review).** Settings grants, `grants_telegram`, the orchestrator's grant tools and improve asks call `apply_grants` without `destructive_covered`, so a grant made there can auto-allow a waiting `rm -rf`. Route them through the same check as Always.
+- **`e2e/m4r.spec.ts` reads the old health bars.** Its `health()` reads `.bar-row > p` and `.fill`, which 086 T6 replaced with `SpendBar` (`.ui-spend-line`, `.ui-spend-fill`, `data-state`). m4r already fails on main (the phone cap card); move the locators when it is fixed, and regenerate its artifact.
+- **The destructive scan reads only the first and last 10k characters of a command (086 final review).** A destructive part deeper in a command over 20k characters is not marked, and an Always grant is not refused for it. Suggested fix: scan the whole command, or refuse Always for any command over the cap.
 
-**What.**
-- **Post-filter.**
-  - Drop nits, and drop findings with confidence under 0.5.
-  - A "high" finding with no tool evidence is capped at medium.
-  - A finding with no anchor becomes a draft.
-  - Duplicates are removed.
-- **Second pass, in the same session.** It finishes unchecked checklist items, tries to refute each finding, and names the 3 most likely defects when a code PR has zero findings.
 
-**First step.** Diff these rules against what 077's ported pipeline and CC4 already do. Port only the gaps.
+### 087 — Doc pages: diagrams, briefings and question briefs
 
-### 081 — CI watcher with saved failure logs and CircleCI holds
+**Status:** spec and plan written, not built. **Size:** L (9 tasks, 4 waves). **Added:** 2026-11-12, by the operator ("where produced plans specs ideas and jamming will create diagrams … if we can create a skill or persona for this that will be triggered that would be delightful"; "if we have questions for prod people or customer we should have article for that"). **Spec:** [087 spec](../specs/2026-11-12-087-doc-pages-design.md). **Plan:** [087 plan](../plans/2026-11-12-087-doc-pages.md).
 
-**Status:** idea. **Size:** M. **Added:** 2026-11-11 (operator). **Source:** control-center `ci/watcher.ts`, `ci/checks.ts`.
+**What.** When a composed plan is asked, or a jam spec, note or roadmap item is published or sent, a seeded **Diagrammer** persona (one tool-less call per page) produces standalone pages for that doc version, once. The pages are a **briefing**, a **tabbed spec page**, an **engineering review** with diagrams, and a **questions brief** for product people or customers (HTML plus Markdown, in the call-prep layout). Core renders them from validated JSON, pre-renders Mermaid to SVG in the fenced headless Chrome, sanitises them, and serves them read-only with the mockups CSP (no script). They are linked from the task page, the jam outputs and one Telegram notice. Every question carries the answer we build on, every decision carries who and when, and the briefing ends with "For reviewing agents". The questions brief passes a scan for secrets, personal data, internal hosts, other customers and code terms. Sharing is the operator asking Claude Code to publish an exported page, and Switchboard never publishes outward. It is off by default, opt-in per repo, and capped by day and by version.
 
-**What.**
-- **Per-check buckets,** with `ci.ignore_checks`.
-- **Saved failure logs.** The failing step's log is saved per check (`ci/<sha7>-<check>.log`) and shown in a CI table on the task.
-- **States** `ci_watching` and `ci_fixing`, with Poll now and Re-watch.
-- **CircleCI holds.** Approval holds are approved through the API (opt-in per repo).
-
-**Why.** Green-CI delivery without the operator reading CI pages.
-
-**Overlap.** It builds on 017's watcher, 028's failure classification and 071's merge lane.
-
-### 082 — Ticket judge and launch guard
-
-**Status:** idea. **Size:** M. **Added:** 2026-11-11 (operator). **Source:** control-center `jobs/triage.ts` (task path), `prompts/jobs/ticket-judge.md`, `jobs/guard.ts`.
-
-**What.**
-- **Ticket judge.** Before a pasted or chat task starts, keyword overlap finds up to 6 Linear tickets from the last 60 days. A tool-less judge answers `{ticket, confidence, reason}`. At confidence 0.7 or more it reuses that ticket, otherwise it creates one. A preview shows the choice before Start.
-- **Launch guard.** Just before a session starts, a re-check confirms that no second live session exists for the same task or PR. This closes the create-then-launch race.
+**Needs the operator** (defaults in force): pre-rendered Mermaid (a host without a browser shows the source); pages before plan approval; a soft-flagged brief served to the operator with a banner; Sonnet with $3.00 a day and $1.50 a version; Inter instead of the examples' fonts.
 
 ---
 
@@ -1099,7 +1080,8 @@ Check `improve/spare.py` and `improve/schedule.py` first; take what is missing: 
 | --- | --- | --- | --- | --- |
 | [CC11](#cc11--dont-repeat-control-centers-weak-spots) | Don't repeat control-center's weak spots (audit) | idea | S | none |
 | [014](#014--prompt-injection-hardening-beyond-m4s) | Prompt-injection hardening beyond M4S | idea | S to M each | none |
-| [012](#012--tool-gateway) | Tool gateway: one host-side door for every external tool (CLI first) | ready | L | M4S (shipped) |
+| 012 | Tool gateway, first version (`sb-tool`) | shipped; removed, see Done | M | M4S (shipped) |
+| [012b](#012b--tool-gateway-the-rest) | Tool gateway, the rest (Codex, registry data, more tools, MCP adapter) | idea | M each | 012 |
 | [002b](#002b--per-account-os-users-within-one-runtime) | Per-account OS users within one runtime | idea | M | none |
 
 ---
@@ -1147,75 +1129,24 @@ The report confirms M4S matches where the field has converged (Rule of Two, a bu
 | An end-to-end injection replay suite: seeded malicious issues, PR stacks, `CLAUDE.md` and tool descriptions run against the real pipeline | M | #13 |
 | Size caps on untrusted input (denial-of-wallet). Partly built: M4L briefs are capped at 32k characters | S | GitInject |
 
-Tool gateway items (Code Mode CLI, response projection and redaction) are in [012](#012--tool-gateway). Salvage rows that target 014 (in [016](#016--harness-salvage-the-rest)): the shell-command review gate (compare with `hook_guard.py`), the HTTP timeouts test, and the confirmed-command trust model of the Harness remote console (shape for hash-bound approvals and the replay suite).
+Tool gateway items (the rest of the Code Mode CLI, response projection) are in [012b](#012b--tool-gateway-the-rest). Salvage rows that target 014 (in [016](#016--harness-salvage-the-rest)): the shell-command review gate (compare with `hook_guard.py`), the HTTP timeouts test, and the confirmed-command trust model of the Harness remote console (shape for hash-bound approvals and the replay suite).
 
 **Plans:** [summary](../plans/followups/2026-10-07-followup-014-injection-hardening-summary.md).
 
 ---
 
-### 012 — Tool gateway
+### 012b — Tool gateway, the rest
 
-One host-side door for every external tool (CLI first).
+**Status:** idea. **Size:** M each. **Added:** 2026-11-12 (012's first version shipped, see Done). **Sources:** Uber Engineering, "Designing MCP Gateway" (2026-10-01; [radar report](../research/reports/2026-10-06-symphony-and-uber-gateway.md)); OpenAI Symphony `SPEC.md` section 10.5; the [012 spec](../specs/2026-11-12-012-tool-gateway-design.md#out-of-scope-this-version).
 
-**Status:** ready. Builds on M4S. Research-checked 2026-10-06. **Added:** 2026-10-05, by the operator. Sources:
-- Uber Engineering, "Designing MCP Gateway: Uber's MCP Management Platform", https://www.uber.com/us/en/blog/designing-mcp-gateway/ (the operator pasted the full text; Uber reports "over 800 MCP servers and over 5000 tools").
-- An X thread: "I've changed all the MCPs for a CLI, much faster" and "one CLI replaces 10 MCPs... token usage is much lower".
-
-**Verified 2026-10-06** ([radar report](../research/reports/2026-10-06-symphony-and-uber-gateway.md)): the Uber article exists at that URL, dated **2026-10-01** on the page, eight named authors. The 800 and 5,000 figures are Uber's own claim from one post. Every Uber design point below was found in the page text. Two differences: (1) the article has no audit log (only "built-in observability and security"); the audit line per call is Switchboard's own requirement; (2) Uber's policy is per caller actor type (human, service, agent), never "role"; per-role is Switchboard's refinement. The article does not mention prompt injection or sandboxing; it trusts tool responses apart from PII redaction. Switchboard keeps its rule: responses from outside are untrusted and fenced. Still unverified: the X thread's claims, and the "1,000 tools / 40% fewer tokens" figures some third-party pages quote.
-
-**The idea in Switchboard terms.** Switchboard is already a small version of Uber's gateway: credentials stay on the host (agents never hold GitHub or Linear tokens; Core makes those calls), and workers run strict MCP with only Switchboard's own in-process tool. This item makes the pattern general:
-- **One gateway, run by Core on the host.** Every external tool an agent may use goes through it: Linear read, GitHub read, docs search, internal APIs later.
-- **CLI first.** Agents call a small `sb-tool <tool> <args>` command over a local socket, the way they use `git` and `gh`. No tool schemas in the context window, fewer tokens than MCP. MCP remains an adapter where a client needs it.
-- **Per-role policy at the gateway, not in the prompt.** Which role may call which tool with which arguments (M4S allowlists), plus rate limits, an audit log per call, and secrets that stay on the host.
-- **Discovery on demand (the "Omni MCP" idea).** `sb-tool list` and `sb-tool help <tool>` load only the tool needed. Skills already work this way.
-- **One place to pin and review.** A registry of tools with owner, version and hash replaces per-repo MCP servers; it fits M4S hash pinning and simplifies egress (agents reach the gateway; the gateway reaches the world).
-
-**Trade-offs.** CLI vs MCP: CLIs are cheaper in tokens and agents know shells well, but a raw CLI bypasses tool-level permission prompts, so the gateway must be the enforcement point. Scale: Uber needed AutoCrawler for thousands of APIs; Switchboard has a handful, so a hand-written registry is enough.
-
-**Done looks like.**
-- **Gateway.** A Core-owned gateway with a CLI shim in every worker sandbox; the only route to external tools, enforced by M4S egress.
-- **First tools.** `linear issue`, `gh pr view` (read-only) and a docs-search tool, each with per-role policy and an audit trail in the task timeline.
-- **No secrets in workers.** Tests show no credential is readable inside a worker and every call is logged and attributed to a run.
-
-**What Uber's article adds, and what Switchboard takes.**
-
-| Uber's design | Take for Switchboard |
-| --- | --- |
-| **Code Mode is their default for coding agents** (`aifx`: `mcp list`, `mcp search`, `mcp call`; no MCP server installed; agents write output to files and grep) | **Yes, the core of 012.** `sb-tool list / search / call` writes results to the run's `.switchboard/` scratch and the agent greps the file. Tool schemas never enter the context |
-| **Omni MCP:** `discover_server`, `discover_tools`, `get_tool_schema`, `invoke_tool`; incremental discovery | **Yes, as the MCP adapter** for clients that only speak MCP. Same four verbs, same policy behind them |
-| **"Discovery doesn't imply exposure."** Every tool starts disabled; owner reviews and enables; description changes are approved config diffs with rollback | **Yes.** Registry tools start disabled; the operator enables a tool for a role; description and policy changes are diffs behind the operator's approval (like the agent-config gate), with a recorded version to roll back to |
-| **Tool-level authorisation per caller actor,** server-level policy with per-tool overrides | **Yes, per role** (planner, builder, reviewer, stack reviewer, orchestrator) and per tool, recorded in the persona snapshot |
-| **Redaction of PII and sensitive data in tool responses** | **Yes:** reuse `activity` redaction on every gateway response; outside responses are untrusted and fenced |
-| **Response Projection:** the agent asks for only the fields it needs | **Later.** Start with file output plus grep |
-| **Third-party servers:** the gateway relays the user token and exchanges it; the agent holds neither | **Already our rule;** the gateway generalises it |
-| **Hot config reload** | **Yes:** the registry is Core data. A running session keeps the version it started with (see "Next", item 1) |
-| **AutoCrawler:** IDL scanning plus LLM-written descriptions | **No.** A hand-written registry is enough |
-
-**Revised first slice.**
-1. **Registry and gateway.** A Core-owned tool registry (owner, version, hash, disabled by default, per-role enablement, diff and approve) and a gateway on a local socket that only workers can reach.
-2. **The `sb-tool` CLI** in worker sandboxes with `list`, `search` and `call`; output goes to a file under `.switchboard/` and the command prints the file's path.
-3. **First tools:** Linear issue read, `gh pr view` (read-only), and docs search, each with redaction and an audit line in the task timeline.
-4. **M4S egress.** Workers reach the gateway and the model APIs only; the gateway is the one process that reaches tool backends.
-
-**How it fits the operator** (solo, one server, a few repos, phone-first). Take the idea, not Uber's platform. It gives: (1) agents never hold keys, so a tricked agent can't leak one; (2) cheaper, faster agents, since a tool is looked up only when needed and results are grepped from a file; (3) one place to add a tool, enabled per role, with no per-repo MCP configs to sync, pin or audit; (4) each external call as a line in the task timeline on the phone; (5) simple egress. **Not needed at this scale:** AutoCrawler (5 to 15 hand-written tools), owner workflows, response projection.
-
-**Realistic first version** (one small milestone after M4S): `sb-tool` with `list`, `search`, `call`, output to a file; tools `linear issue <id>`, `gh pr view` and `gh pr diff` (read-only), `docs search`, plus one tool the operator actually uses (Sentry, logs, a DB, Vercel or Slack; to choose).
-
-**Usable today, outside Switchboard,** for the operator's own Claude Code and side agents: prefer CLIs over MCP servers where one exists (`gh`, the Linear CLI, `psql` with a read-only user); one short skill per CLI covering how to call it and to write large output to a file and grep it; keep credentials out of project config (shell environment or keychain). This is Uber's Code Mode at personal scale.
-
-**Open:** which external tools does the operator actually use? Those become the first registry entries.
-
-**Next** (from the 2026-10-06 radar check against Uber's article and OpenAI Symphony's host-side tool model, `SPEC.md` section 10.5 at commit `be10a1b`; [report](../research/reports/2026-10-06-symphony-and-uber-gateway.md)). Symphony hides the token from the agent as 012 does, but in what was read has no per-role policy, no per-call audit and no discovery step (not searched exhaustively), and its tools are broad passthroughs such as raw GraphQL (`linear_graphql`). Small gaps to adopt:
-1. **Pin the registry per run (S).** Record the registry version and hash in the persona snapshot when a run starts and use it for the whole run (Symphony binds tool specs "to one session snapshot", `SPEC.md:1096-1098`). This replaces "read per call" for running sessions; each audit line can name the version.
-2. **Tool metadata (S).** Each entry states whether the tool can change external state, its scope and its error behaviour (`SPEC.md:1115-1120`). Start with a read-only flag.
-3. **Fail fast on an unknown tool (S).** `sb-tool call <unknown>` returns a structured error at once and the run continues (`SPEC.md:1083-1089`, `1113-1114`).
-4. **Server-level default with per-tool overrides (S, optional).** A "linear: read" group per role keeps config short; skip until the registry has more than a handful of entries.
-
-Not adopted: AutoCrawler, and Uber's trust in tool responses. Response Projection stays "Later" (it probably adds schema tokens to every call; my inference, not Uber's figure).
-
-**Salvage rows that target 012** (in [016](#016--harness-salvage-the-rest)): the CLI-redesign lesson (fix the noun-verb naming rule and where hook entry points live before `sb-tool` lands), generated per-role command cards plus the 223 `--help` lookups measurement, and secrets by Keychain reference plus the "check live evidence of where a tool is granted" lesson.
-
-**Plans:** [summary](../plans/followups/2026-10-07-followup-012-tool-gateway-summary.md).
+What the first version left out:
+- **Codex.** A Codex run gets no `sb-tool` (no proven pre-tool hook, agents gh C0). A dynamic Codex tool behind the same gateway, or the hook once proven.
+- **Registry as Core data.** Owner, version and hash per tool, description and policy changes as approved diffs with rollback, and the registry version pinned per run in the persona snapshot (Symphony's "one session snapshot"). Today the registry is code and the policy is `tool_gateway.roles`.
+- **More tools.** `gh pr diff`, and the one the operator actually uses (Sentry, logs, a read-only DB, Vercel or Slack: to choose).
+- **The MCP adapter** (Uber's Omni MCP verbs) for a client that only speaks MCP; **response projection** stays later.
+- **Egress.** Route agents' remaining direct reads (full-access gh) through the gateway once 036 lands, so the gateway is the only process that reaches tool backends.
+- **Live check.** Confirm on a real CLI that an agent reads the denied call's message and uses the file (the E2E plays the CLI).
+- **Salvage rows that target 012** (in [016](#016--harness-salvage-the-rest)): the noun-verb naming rule, per-role command cards, secrets by Keychain reference.
 
 ---
 
@@ -1276,7 +1207,7 @@ Unverified: Symphony's star growth over time, and the OpenAI announcement page (
 **The problem.** The cleanup removed about 1,400 Harness files: the `hermes_orchestrator` Python package (279 modules and 140 SQL migrations), 494 test files and fixtures, the TypeScript control channel, the `config/` examples, the operator tools and about 320 docs. Most was Harness-only machinery. Some holds things Switchboard lacks: how to read Claude usage, how to renew logins, a job table, notifications that survive a dead daemon, reboot and drain runbooks, host-pressure admission, test selection, an eval design, and a long list of incidents with the lesson learned. Nothing was lost (it is all in git), but nobody will search 1,400 deleted files. This is the map.
 
 **What done looks like.**
-- The operator reads the **Top items** and picks. A picked item becomes its own numbered idea in the right phase (or joins 004, 007, 008 (shipped), 012, 013 or 014) and then goes through the usual spec and plan.
+- The operator reads the **Top items** and picks. A picked item becomes its own numbered idea in the right phase (or joins 004, 007, 008 (shipped), 012b, 013 or 014) and then goes through the usual spec and plan.
 - Each **restored doc** is read from `../reference/harness/docs/` when its item is planned, so the plan starts from the incident and measurement, not from memory.
 - Nothing is ported as code. The Harness code stays in git (`f93f54b^`) as a read-only reference. Agents write the code, and tests are E2E first.
 
@@ -1678,3 +1609,10 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **028 Failures classified against the base commit:** shipped (PR #161). A failed check is re-run at the base commit and classed as a regression, inherited, flaky, a broken command or unclassified. Only regressions read as failures to fix; the operator is told once about inherited failures and broken commands. [Spec](../specs/2026-11-03-028-failure-classes-design.md), [execution record](../plans/2026-11-03-028-execution.md).
 - **030 Context hand-off before auto-compact:** shipped (PR #162). At 60% context use the builder commits, writes a resume note and ends its turn; it then continues in a new run with a fresh session, recorded as a `rotate:context` stop. It works for Claude and for Codex's main thread. [Spec](../specs/2026-11-03-030-context-handoff-design.md), [execution record](../plans/2026-11-03-030-execution.md).
 - **053 Look specs green:** shipped (PR #163, plus #164 for two vitest failures). The Look specs went from 33 failures to 0 and pass in any order. It fixed 8 product bugs: keyboard access to scrollable tables, heading levels, diff line numbers, messages to old runs, a confirm dialog answering on an outside click, the Details panel overflow, Chat on a phone, and the issues cache.
+- **083 UI refactor: fast pages, the Jo look, enforced UI rules:** shipped (#235, follow-up #238). The slow reads were fixed (worktree cards only for worktrees on disk, snapshot reads with `as_of`, the batched scorecard). The bundle went from one 912 KB file to a 172 KB entry chunk. The platform Jo tokens and the `ui/` kit are applied on every page. Enforcement: `.claude/rules`, an after-edit hook, Stylelint that blocks the build, and 32 deterministic baselines with axe. [Plan](../plans/2026-11-11-083-jo-look-plan.md).
+- **080 Review post-filter and a second pass:** shipped (off by default; `pr-review.yaml` `postfilter`, `review.postfilter`). Nits and duplicates dropped and path-less findings anchored on the 077 PR reviewer (before its verifiers) and on CC4's task review; CC4's forced third pass also asks a code change with no findings for its 3 most likely defects. The gap table against 077 and CC4 is in the [spec](../specs/2026-11-12-080-review-postfilter-design.md); 077's same-session pass waits on session resume.
+- **081 CI watcher with saved failure logs and CircleCI holds:** shipped (off by default; `pr_watch.ci.enabled`, per repo `ci.ignore_checks` and `ci.approve_holds`). A CI table on the task page per check, the failing step's log saved redacted and capped per check, `ci_watching` / `ci_fixing` / `ci_green` with Poll now and Re-watch, and listed CircleCI holds approved head-guarded. The what-exists table against 017, 028 and 071 is in the [spec](../specs/2026-11-12-081-ci-watcher-design.md).
+- **079 Reviewer wiki, stage 1:** shipped (off by default; `pr-review.yaml` `wiki`, `switchboard.yaml` `wiki.builder`). Dated, sourced fact pages in `<state>/pr-review/data/wiki` (its own git repository); up to 5 pages (4,000 characters) picked per PR by paths, keywords and named entities, fenced into the 077 reviewer's and composed build agents' prompts from the committed HEAD only; `switchboard wiki commit` runs eight code checks and commits or stashes the change. [Spec](../specs/2026-11-12-079-reviewer-wiki-design.md). Upkeep, lint and the tab are 079b.
+- **082 Ticket judge and launch guard:** shipped (the 082 PR). Off by default (`linear.ticket_judge`): before a pasted or chat task starts, keyword overlap finds up to 6 open tickets of the repo's Linear team from the last 60 days and a tool-less judge decides; at confidence 0.7 or more an available ticket is reused, otherwise one is created (unassigned, unlabelled); Linear down starts the task without one. The New task form's Check Linear previews the choice. The launch guard (on) re-checks a target branch inside the admission transaction and, just before a run's row, refuses a second open task on the same branch. [Spec](../specs/2026-11-12-082-ticket-judge-design.md), [plan](../plans/2026-11-12-082-ticket-judge.md).
+- **012 Tool gateway, first version:** shipped (off by default; `tool_gateway.enabled`, every tool disabled until listed per role in `tool_gateway.roles`). Claude agents call `sb-tool list | search | call` in Bash; the run's permission callback hands the line to Core (the agents-push channel, no socket), which runs `linear.issue`, `gh.pr.view` or `docs.search` with its own credentials, writes the capped, redacted, fenced result to `.switchboard/tools/` and answers with the path. Argv only with per-tool allowlists, a per-run rate limit, structured errors, and an audit line per call on the run and the task. [Spec](../specs/2026-11-12-012-tool-gateway-design.md), [plan](../plans/2026-11-12-012-tool-gateway.md). The rest is [012b](#012b--tool-gateway-the-rest).
+- **086 Operator UX, the behaviour half of the UI research:** shipped (the 086 PR). The plan gate is a document with a sticky Approve / Request changes / Stop bar (Approve arms after the end was read); one `PermissionPrompt` from Core's card (Deny, Allow once, Always behind More options, `destructive` marking); a Changes page with unified and split diffs and files outside the approved plan flagged (`compose/plan_scope.py`); phone tabs Inbox, Runs, New, Activity, More and the same rail; spend bars against caps; a notification monitor with a dashboard banner and Send a test (migration 51); behind default-off flags, a Telegram Merge button and Always behind More…; web push as a pointer, off unless `push:` and the VAPID key are set. [Design](../specs/2026-11-12-086-operator-ux-design.md), [plan](../plans/2026-11-12-086-operator-ux.md). The follow-ups are [above](#086-follow-ups--what-the-operator-ux-left-out).

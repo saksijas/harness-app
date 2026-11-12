@@ -12,10 +12,10 @@
  *    a background;
  * 5. the prompt glyph shows in hybrid.
  */
-import { readFileSync } from "node:fs";
+import { allCss } from "./styles/readCss"; // 083 C1
 import { expect, test } from "vitest";
 
-const css = readFileSync("src/styles.css", "utf8");
+const css = allCss(); // 083 C1
 const block = css.slice(css.indexOf("/* 048 Task 8: the terminal look (spec"), css.indexOf("/* end 048 Task 8 */"));
 
 test("the block is fenced and names every surface", () => {

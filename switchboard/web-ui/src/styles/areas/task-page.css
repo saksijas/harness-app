@@ -1,0 +1,200 @@
+/* P2e Task 4: the task page (UI review U4, U10, U11; §3.6–3.7). A main column
+   (header, stepper, stage cards, activity) and a Details panel: a right column
+   (--panel-w) at 1024px and up, a bottom sheet below. */
+.task-page { display: grid; gap: var(--s5); }
+.task-main { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+@media (min-width: 1024px) {
+  .task-page { grid-template-columns: minmax(0, 1fr) var(--panel-w); align-items: start; }
+  .details-panel:not(.in-sheet) {
+    position: sticky; top: var(--s4); max-height: calc(100dvh - var(--s6)); overflow-y: auto;
+    padding-left: var(--s4); border-left: 1px solid var(--border);
+  }
+  /* 053: under the Agents section tabs (nav reorganize) the panel rests lower
+     by the strip's height (a tap-tall link, its border and margin), so at the
+     top of the page it would run past the screen's bottom edge */
+  main:has(> .section-tabs) .details-panel:not(.in-sheet) {
+    max-height: calc(100dvh - var(--s6) - var(--tap) - 1px - var(--s2));
+  }
+}
+.details-panel { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; overflow-wrap: anywhere; }
+.details-panel > h2 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin: 0; }
+.details-panel h3 { font-size: var(--fs-sm); margin: var(--s2) 0 0; }
+.details-panel .card { margin: 0; }
+.details-actions { display: flex; flex-wrap: wrap; gap: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border); }
+
+.page-header { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.back-link { display: inline-flex; align-items: center; gap: var(--s1); align-self: flex-start; color: var(--text-2); font-size: var(--fs-sm); text-decoration: none; min-height: 32px; }
+.back-link:hover { color: var(--text); }
+.page-title-row { display: flex; align-items: flex-start; gap: var(--s2); }
+.page-title-row h1 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lg); line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
+@media (min-width: 1024px) { .page-title-row h1 { font-size: var(--fs-xl); } }
+.page-tools { display: flex; gap: var(--s1); }
+.page-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; font-size: var(--fs-sm); }
+.status-sentence { margin: 0; font-size: var(--fs-md); color: var(--text); }
+.page-action { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.icon-button { justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border-color: transparent; background: transparent; color: var(--text-2); }
+.icon-button:hover { background: var(--surface-3); color: var(--text); }
+@media (pointer: coarse) {
+  .icon-button { width: var(--tap); height: var(--tap); min-height: var(--tap); }
+  .back-link { min-height: var(--tap); }
+}
+
+/* Folds and stage cards: the current stage open, the others one line. */
+.fold { min-width: 0; }
+.fold.card { margin: 0; padding: var(--s2) var(--s3); }
+.fold-heading { margin: 0; font-size: var(--fs-md); }
+.fold-toggle { width: 100%; justify-content: flex-start; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s1);
+  border: 0; background: none; text-align: left; font-weight: 600; }
+.fold-toggle .icon { flex: none; color: var(--text-2); transition: transform var(--dur-fast) var(--ease); }
+.fold-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.fold-summary { font-weight: 400; color: var(--text-2); font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
+.fold-body { display: flex; flex-direction: column; gap: var(--s2); --fold-indent: calc(var(--s5) + var(--s1)); padding: var(--s1) var(--s1) var(--s2) var(--fold-indent); min-width: 0; overflow-wrap: anywhere; }
+.fold-body > * { margin: 0; }
+.stage-cards { display: flex; flex-direction: column; gap: var(--s2); }
+.stage-card.step-current { border-color: var(--working-edge); }
+.stage-card.step-failed .fold-summary { color: var(--danger); }
+.stage-card .fold-toggle::after { content: none; }
+.stage-sub { font-size: var(--fs-sm); margin: var(--s2) 0 0; }
+.stage-notes { display: flex; flex-direction: column; gap: var(--s1); padding-left: var(--s4); list-style: disc; }
+.stage-notes p { margin: 0; }
+.plan-summary { padding-left: var(--s5); list-style: decimal; display: flex; flex-direction: column; gap: var(--s1); }
+.stage-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.brief-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.activity h2 { font-size: var(--fs-md); }
+
+/* Details facts */
+.facts { display: grid; gap: var(--s2); margin: 0; font-size: var(--fs-sm); }
+.facts > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: var(--s2); align-items: center; }
+.facts dt { color: var(--text-2); }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.fact-copy { display: flex; align-items: center; gap: var(--s1); }
+.fact-copy code { min-width: 0; overflow-wrap: anywhere; }
+
+/* PR row (U11) */
+.pr-row { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.pr-row p { margin: 0; }
+.pr-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.pr-state { display: inline-flex; align-items: center; gap: var(--s1); font-weight: 600; }
+.pr-number { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.pr-title { min-width: 0; }
+.pr-row-facts { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.pr-row-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
+.tone-success { color: var(--success); }
+.tone-danger { color: var(--danger); }
+.tone-attention { color: var(--attention); }
+.tone-working { color: var(--working); }
+.tone-neutral { color: var(--text-2); }
+
+/* The decision bar sits above the phone's tab bar (it was covered: T2 note). */
+.shell-phone .sticky-bar { bottom: calc(var(--tabbar-h) + var(--safe-b) + 1px); /* + the tab bar's top border */
+  padding-bottom: var(--s2); z-index: var(--z-tabbar); }
+.task-page.with-bar { --bar-room: calc(var(--tap) + var(--s5) + var(--s1)); padding-bottom: var(--bar-room); }
+/* end P2e Task 4 */
+
+/* P2e Task 6: the decision dock above the composer or steer box */
+.decision-dock {
+  margin-bottom: var(--s2);
+  padding: var(--s2);
+  border: 1px solid var(--attention-edge);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  max-height: 45vh;
+  overflow-y: auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  min-width: 0;
+}
+.dock-count { margin: 0 0 var(--s2); font-weight: 600; }
+.dock-gone { margin: 0; color: var(--text-2); }
+.dock-note { margin: 0; }
+.decision-dock .action-card { border: 0; padding: 0; background: transparent; }
+.run .decision-dock { width: 100%; }
+/* end P2e Task 6 */
+
+/* P2e Task 5 fix round 1: Home's Needs-you decision cards swipe like the rows did */
+.decision-row { position: relative; min-width: 0; list-style: none; touch-action: pan-y; }
+.decision-row.selected > .action-card { border-color: var(--control-border); }
+.decision-row.swiping { transform: translateX(var(--dx)); transition: none; }
+.decision-row:not(.swiping) { transition: transform 150ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .decision-row:not(.swiping) { transition: none; } }
+/* end P2e Task 5 fix round 1 */
+
+/* P2c Task 7: helper agents on the task page */
+.helper-of { margin: 0; font-size: var(--fs-sm); }
+.helper-list { display: flex; flex-direction: column; gap: var(--s3); padding: 0; margin: 0; list-style: none; }
+.helper-item { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; overflow-wrap: anywhere; }
+.helper-item p { margin: 0; }
+.helper-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.helper-toggle { align-self: flex-start; }
+.helper-texts h4 { margin: var(--s2) 0 var(--s1); font-size: var(--fs-sm); }
+.helper-text { margin: 0; padding: var(--s2); max-height: 20rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+/* end P2c Task 7 */
+
+/* P2c Task 7 fix round 1 (R11): helper tasks nested under their parent */
+.task-row-helpers { align-self: flex-start; }
+.task-row-nested { margin: var(--s2) 0 0; padding-left: var(--s3); border-left: 1px solid var(--border); }
+/* end P2c Task 7 fix round 1 */
+
+/* P5a Task 8: the Improve page */
+.improve-box { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: var(--fs-md); min-height: 8em; resize: vertical; }
+.improve-group h3 { margin: var(--s4) 0 var(--s2); font-size: var(--fs-md); }
+.improve-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.improve-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-1); min-width: 0; }
+.improve-card > * { max-width: 100%; margin: 0; }
+.improve-card h4 { font-size: var(--fs-md); overflow-wrap: anywhere; }
+.improve-card p { overflow-wrap: anywhere; }
+.improve-detail { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-family: var(--mono); font-size: var(--fs-sm); }
+.improve-meter { width: 100%; height: var(--s3); }
+.improve-helpers { list-style: none; margin: var(--s3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.improve-note { display: block; }
+.improve-refused { display: block; }
+/* end P5a Task 8 */
+
+
+/* 083 T6: Task and Run detail. A StatCard row under the header, the stepper
+   with one live line, and the transcript's tool calls as one mono row each
+   (what, target, duration, status), opened on tap. Layout only on the shared
+   components (DESIGN §6). Not a terminal-look surface: these rows are mono in
+   every look, and the terminal block (agents.css) is untouched. */
+.task-stats { min-width: 0; }
+.run-progress { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.live-line {
+  margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: var(--fs-13); color: var(--text-2);
+}
+.live-line code { font: inherit; color: var(--text); }
+.live-line[data-open="true"] .live-line-verb { color: var(--working); }
+.tl-call { flex-direction: column; gap: 0; min-width: 0; }
+.tl .tl-call-head {
+  display: flex; align-items: center; gap: var(--s2); width: 100%; min-width: 0; min-height: var(--tap);
+  padding: 0 var(--s1); border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; text-align: left;
+  font-family: var(--mono); font-size: var(--fs-13); color: var(--text-2);
+}
+.tl .tl-call-head:hover { background: var(--surface-3); }
+.tl .tl-call-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tl-call-text { flex: none; color: var(--text); }
+.tl-call-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
+.tl-call-dur { flex: none; font-variant-numeric: tabular-nums; }
+.tl-call-status { flex: none; display: inline-flex; align-items: center; gap: var(--s1); margin-left: auto; }
+.tl-call-status.status-word-failed { color: var(--danger); }
+.tl-call-status.status-word-running { color: var(--working); }
+.tl-call-status.status-word-done, .tl-call-status.status-word-no-result { color: var(--text-3); }
+.tl-call-body { display: flex; flex-direction: column; gap: var(--s1); padding: 0 var(--s1) var(--s2) var(--s6); min-width: 0; }
+.tl-call-body p { margin: 0; }
+.tl-call-full { font-family: var(--mono); font-size: var(--fs-13); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tl-end { height: 1px; }
+/* floats above the page (and the phone's tab bar), so it takes the overlay shadow */
+.tl-jump {
+  --tl-jump-b: calc(var(--s4) + var(--safe-b));
+  position: fixed; left: 50%; bottom: var(--tl-jump-b); z-index: var(--z-tabbar); transform: translateX(-50%);
+  border-radius: var(--r-pill); box-shadow: var(--shadow-overlay);
+}
+.shell-phone .tl-jump { --tl-jump-b: calc(var(--tabbar-h) + var(--s4) + var(--safe-b)); }
+.tl-jump .icon { transform: rotate(90deg); }
+/* end 083 T6 */
+
+/* 083 T8: a long action label ("Handed part of the work to a helper") wraps inside the row instead of pushing the page wider than a phone */
+.tl-call-text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* end 083 T8 */

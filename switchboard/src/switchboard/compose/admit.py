@@ -64,6 +64,76 @@ def _title(title: str, goal: str) -> str:
     return (line or goal.splitlines()[0])[: intake.TITLE_LIMIT]
 
 
+# 082 fix round 1 (spec 2026-11-12-082 D1): admission's cheap refusals
+BRANCH_IN_USE = (
+    "another open delivery ({other}) already uses that branch."
+    " Fix: follow that delivery, or cancel it first"
+)
+
+
+def _refusal(
+    config: Config, repo: str, goal: str, plan: str, wake: Any
+) -> str | None:
+    """Why `admit_composed` would refuse before writing anything (compose
+    off, an unknown repo, a bad or unwaivable plan, an empty goal, a repo
+    with no slug); None: it would go on."""
+    if not config.settings.compose.enabled:
+        return off_reason(config)  # 031 Task 14
+    try:
+        repo_cfg = config.repo(repo)
+    except KeyError:
+        return (
+            f"repo {repo!r} is not registered; fix: add it with "
+            "`switchboard repo add owner/name`"
+        )
+    # direct mode
+    if plan not in approval.PLAN_CHOICES:
+        return f"plan must be ask or skip, not {plan!r}"
+    if plan == "skip" and (why := approval.waiver_refusal(wake)) is not None:
+        return why
+    # end direct mode
+    if not clean_goal(goal):
+        return "the goal is empty; say what the task is for"
+    try:
+        intake.slug_for(repo_cfg)
+    except intake.AdmissionRefused as exc:
+        return str(exc)
+    return None
+
+
+def precheck(
+    core: Core,
+    config: Config,
+    *,
+    repo: str,
+    goal: str,
+    target: Target | None = None,
+    plan: str = "ask",
+    wake: Any = None,
+) -> str | None:
+    """`admit_composed`'s refusal (its `error`), checked before anything
+    slow (the ticket judge's model call and Linear reads): its cheap
+    refusals and, with a target, its branch in use by another open task.
+    None does not promise admission (the branch is checked again in its
+    transaction). `refused(why)` is `admit_brief`'s AdmissionRefused."""
+    why = _refusal(config, repo, goal, plan, wake)
+    if why is None and target is not None:
+        from switchboard.core import launch_guard
+
+        slug = intake.slug_for(config.repo(repo))
+        if (other := launch_guard.branch_owner(core, slug, target.branch)) is not None:
+            why = BRANCH_IN_USE.format(other=other)
+    return why
+
+
+def refused(why: str) -> intake.AdmissionRefused:
+    """A `precheck` refusal as `admit_brief` raises it."""
+    return _refused(Admitted(None, None, why))
+
+
+# end 082
+
+
 def admit_composed(
     core: Core,
     config: Config,
@@ -103,32 +173,26 @@ def admit_composed(
     anything else refuses with nothing written."""
     if started_by not in ("operator", "core"):
         raise ValueError(f"started_by must be operator or core, not {started_by!r}")
-    if not config.settings.compose.enabled:
-        return Admitted(None, None, off_reason(config))  # 031 Task 14
-    try:
-        repo_cfg = config.repo(repo)
-    except KeyError:
-        return Admitted(
-            None,
-            None,
-            f"repo {repo!r} is not registered; fix: add it with "
-            "`switchboard repo add owner/name`",
-        )
-    # direct mode
-    if plan not in approval.PLAN_CHOICES:
-        return Admitted(None, None, f"plan must be ask or skip, not {plan!r}")
-    if plan == "skip" and (why := approval.waiver_refusal(wake)) is not None:
+    # 082 fix round 1: the refusals before any write live in `_refusal`, so
+    # `precheck` (run before the ticket judge) refuses exactly the same way
+    if (why := _refusal(config, repo, goal, plan, wake)) is not None:
         return Admitted(None, None, why)
-    # end direct mode
+    repo_cfg = config.repo(repo)
     cleaned = clean_goal(goal)
-    if not cleaned:
-        return Admitted(None, None, "the goal is empty; say what the task is for")
-    try:
-        slug = intake.slug_for(repo_cfg)
-    except intake.AdmissionRefused as exc:
-        return Admitted(None, None, str(exc))
+    slug = intake.slug_for(repo_cfg)
+    # end 082
     task_id = new_id("t")
     with core.tx():
+        # 082 (spec 2026-11-12-082 D8): the target's branch checked again in
+        # this transaction: `targets.resolve` checked it before its awaited
+        # GitHub reads, so two calls at once both passed (the race)
+        if target is not None:
+            from switchboard.core import launch_guard
+
+            other = launch_guard.branch_owner(core, slug, target.branch)
+            if other is not None:
+                return Admitted(None, None, BRANCH_IN_USE.format(other=other))
+        # end 082
         core._insert_task(
             task_id,
             _title(title, cleaned),

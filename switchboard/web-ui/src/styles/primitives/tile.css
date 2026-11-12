@@ -1,0 +1,47 @@
+/* 083 T3: Tile. Flat: a border and a surface. A toned tile lays its tint over
+   --surface-1 with a pseudo-element, so the tint stays translucent (the contrast
+   pairs in themeContrast.test.ts are computed over --surface-1 and --surface-2). */
+.ui-tile {
+  --tone-tint: transparent;
+  --tone-edge: var(--border);
+  position: relative;
+  isolation: isolate;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--s4);
+  border: 1px solid var(--tone-edge);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.ui-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--tone-tint);
+  pointer-events: none;
+}
+.ui-tile[data-tone="working"] { --tone-tint: var(--working-surface); --tone-edge: var(--working-edge); }
+.ui-tile[data-tone="attention"] { --tone-tint: var(--attention-surface); --tone-edge: var(--attention-edge); }
+.ui-tile[data-tone="success"] { --tone-tint: var(--success-surface); --tone-edge: var(--success-edge); }
+.ui-tile[data-tone="danger"] { --tone-tint: var(--danger-surface); --tone-edge: var(--danger-edge); }
+.ui-tile[data-tone="info"] { --tone-tint: var(--info-surface); --tone-edge: var(--info-edge); }
+.ui-tile[data-interactive] {
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+/* DESIGN.md Surfaces: hover is the --surface-3 step (the tone tint still lies over it) */
+.ui-tile[data-interactive]:hover { background: var(--surface-3); }
+/* a toned tile's --text-3 hint on its tint over --surface-3 misses AA (themeContrast.test.ts), so it steps to --surface-2 */
+.ui-tile[data-interactive]:not([data-tone="neutral"]):hover { background: var(--surface-2); }
+@media (pointer: coarse) {
+  .ui-tile[data-interactive] { min-height: var(--tap); }
+}

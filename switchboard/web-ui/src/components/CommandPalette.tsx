@@ -12,18 +12,19 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { keys, prWatchKeys, useHome, useInboxItems, useOverview, usePrWatchAction, useTaskList } from "../api/queries";
 import type { Task } from "../api/types";
-import { registerHotkey, triggerHotkey } from "../lib/hotkeys";
+import { triggerHotkey } from "../lib/hotkeys";
 import { stopWatchWithUndo } from "../lib/stopWatch"; // P2e Task 10 fix round 2
 import { SETTINGS_PAGES } from "../pages/settings/SettingsLayout";
 import { NamedIcon } from "./icons";
 import { Kbd } from "./Kbd";
 import { useNewTask } from "./NewTaskSheet";
 
-// nav reorganize: the five places, then the tabs inside Home and Agents (Settings pages follow)
+// nav reorganize: the places, then the tabs inside Runs (Settings pages follow)
+// 086 T4: Inbox and Runs are the tabs' words (R29)
 const PLACES = [
-  { to: "/", label: "Home", keys: "g h" },
+  { to: "/", label: "Inbox", keys: "g h" }, // 086 T4
   { to: "/?view=activity", label: "Activity", keys: "g f" },
-  { to: "/agents", label: "Agents", keys: "g a" },
+  { to: "/agents", label: "Runs", keys: "g a" }, // 086 T4
   { to: "/tasks", label: "Tasks", keys: "g t" },
   { to: "/workspace", label: "Sessions", keys: "" },
   { to: "/worktrees", label: "Worktrees", keys: "g w" },
@@ -201,16 +202,12 @@ function Items({ close }: { close: () => void }) {
   );
 }
 
-export function CommandPalette() {
-  const [open, setOpen] = useState(false);
+// 083 T8 fix round 1: the shell owns ⌘K and the open state (Search works before this chunk loads)
+export function CommandPalette({ open, onOpenChange: setOpen }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [search, setSearch] = useState("");
   useEffect(() => {
     if (!open) setSearch("");
   }, [open]);
-  useEffect(
-    () => registerHotkey({ keys: "mod+k", label: "Command palette", scope: "global", handler: () => setOpen(true) }),
-    [],
-  );
   return (
     <Command.Dialog
       open={open}

@@ -1,0 +1,596 @@
+{
+  "worlds": {
+    "action_and_huge": [
+      {
+        "step": "1 an Action's failed log; a huge log stopped, not saved",
+        "table": [
+          [
+            "ci/circleci: big",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "The log is too large to read here; open it on CircleCI",
+            []
+          ],
+          [
+            "unit",
+            "fail",
+            "action",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "GitHub Actions run 555",
+            null,
+            []
+          ]
+        ]
+      }
+    ],
+    "all_ignored": [
+      {
+        "checks": "passed",
+        "state": "ci_green",
+        "step": "1 every check ignored: Checks passed with a note, CI green"
+      },
+      {
+        "step": "2 merged: the CI table is no longer watching",
+        "watching": false
+      }
+    ],
+    "approval_errors": [
+      {
+        "approvals": [
+          {
+            "at": "2026-10-05T09:00:00+00:00",
+            "error": "reply_lost",
+            "name": "Approve",
+            "ok": false,
+            "status": "error",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-444455556666"
+          },
+          {
+            "at": "2026-10-05T09:06:00+00:00",
+            "error": null,
+            "name": "Approve",
+            "ok": false,
+            "status": "likely_approved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-444455556666"
+          },
+          {
+            "at": "2026-10-05T09:06:00+00:00",
+            "error": null,
+            "name": "Approve",
+            "ok": true,
+            "status": "approved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-777788889999"
+          }
+        ],
+        "step": "1 two workflows' holds of one name both approved; a lost reply then 'not on hold' reads Likely approved"
+      },
+      {
+        "approvals": [
+          {
+            "at": "2026-10-05T09:12:00+00:00",
+            "error": "auth",
+            "name": "Approve",
+            "ok": false,
+            "status": "failed",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-aaaabbbbcccc"
+          }
+        ],
+        "step": "2 a refused token: failed at once, kind auth"
+      }
+    ],
+    "circleci_failures": [
+      {
+        "builds": 4,
+        "step": "1 404 is final, 500 tried three times; the watch is healthy",
+        "table": [
+          [
+            "ci/circleci: down",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "CircleCI did not answer (HTTP 500)",
+            []
+          ],
+          [
+            "ci/circleci: gone",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "The log is no longer available (HTTP 404)",
+            []
+          ]
+        ]
+      },
+      {
+        "step": "2 Re-watch with a refused token: one fixed phrase",
+        "table": [
+          [
+            "ci/circleci: down",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "CircleCI refused the token (HTTP 401)",
+            []
+          ],
+          [
+            "ci/circleci: gone",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "CircleCI refused the token (HTTP 401)",
+            []
+          ]
+        ]
+      },
+      {
+        "step": "3 Re-watch after the fix: both logs saved",
+        "table": [
+          [
+            "ci/circleci: down",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_b.py::test_b"
+            ]
+          ],
+          [
+            "ci/circleci: gone",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_a.py::test_a"
+            ]
+          ]
+        ]
+      }
+    ],
+    "fixing": [
+      {
+        "log_in_goal": true,
+        "state": "ci_fixing",
+        "step": "1 the fix brief carries the log tail, in the fence; ci_fixing"
+      },
+      {
+        "state": "ci_watching",
+        "step": "2 the fix's push: a new head, ci_watching"
+      }
+    ],
+    "holds": [
+      {
+        "approvals": [
+          {
+            "at": "2026-10-05T09:00:00+00:00",
+            "error": null,
+            "name": "Approve Preview",
+            "ok": true,
+            "status": "approved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-444455556666"
+          }
+        ],
+        "step": "1 the listed hold approved once; the unlisted one untouched",
+        "table": [
+          [
+            "ci/circleci: Preview Deployment/Approve Preview",
+            "pending",
+            "hold",
+            false,
+            true,
+            true,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ],
+          [
+            "ci/circleci: Preview Deployment/Approve Reset DB",
+            "pending",
+            "hold",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ],
+          [
+            "ci/circleci: build",
+            "pass",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      },
+      {
+        "approvals": [
+          {
+            "at": "2026-10-05T09:12:00+00:00",
+            "error": null,
+            "name": "Approve Preview",
+            "ok": false,
+            "status": "head_moved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-aaaabbbbcccc"
+          }
+        ],
+        "step": "2 the workflow is an older commit's: refused head_moved"
+      },
+      {
+        "approvals": [
+          {
+            "at": "2026-10-05T09:18:00+00:00",
+            "error": null,
+            "name": "Approve Preview",
+            "ok": false,
+            "status": "head_moved",
+            "workflow_id": "0d6a1a7e-1111-4222-8333-aaaabbbbcccc"
+          }
+        ],
+        "step": "3 a push between the read and the POST: refused head_moved"
+      }
+    ],
+    "huge_action": [
+      {
+        "step": "1 a huge Actions log: refused, not saved, not retried",
+        "table": [
+          [
+            "unit",
+            "fail",
+            "action",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "The log is too large to read here; open it on GitHub",
+            []
+          ]
+        ]
+      }
+    ],
+    "ignore": [
+      {
+        "checks": "passed",
+        "state": "ci_green",
+        "step": "2 on: the ignored preview is shown, never waited on",
+        "table": [
+          [
+            "ci/circleci: build",
+            "pass",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ],
+          [
+            "ci/circleci: Preview Deployment (Platform)",
+            "pending",
+            "rollup",
+            true,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    ],
+    "job_log": [
+      {
+        "file": "ccccccc-test-376783.log",
+        "step": "1 a red job: its failing step's log, redacted and capped",
+        "table": [
+          [
+            "ci/circleci: test",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_q.py::test_409"
+            ]
+          ],
+          [
+            "ci/circleci: lint",
+            "pass",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      },
+      {
+        "builds": 2,
+        "step": "2 a re-run that fails again: flips, its new log",
+        "table": [
+          [
+            "ci/circleci: test",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            2,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_q.py::test_409"
+            ]
+          ],
+          [
+            "ci/circleci: lint",
+            "pass",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      },
+      {
+        "step": "3 a renamed check: the old row gone with its log, the new logged",
+        "table": [
+          [
+            "ci/circleci: test-unit",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_q.py::test_409"
+            ]
+          ],
+          [
+            "ci/circleci: lint",
+            "pass",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ],
+          [
+            "ci/circleci: test",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            2,
+            true,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_q.py::test_409"
+            ]
+          ]
+        ]
+      }
+    ],
+    "off": [
+      {
+        "checks": "pending",
+        "step": "1 off: no CI read, no CircleCI call; 017 waits on the preview"
+      }
+    ],
+    "outage": [
+      {
+        "builds": 2,
+        "step": "1 CircleCI times out: one call per watch per pass, the rest skipped",
+        "table": [
+          [
+            "ci/circleci: t101",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            false,
+            null,
+            "CircleCI timed out",
+            []
+          ],
+          [
+            "ci/circleci: t102",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ],
+          [
+            "ci/circleci: t103",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      },
+      {
+        "notes": [
+          "The CI step took longer than a minute; the next pass tries again",
+          "The CI step took longer than a minute; the next pass tries again",
+          null
+        ],
+        "step": "2 CircleCI hangs: each step stops at its bound, the note says so, the Actions watch still gets its log"
+      },
+      {
+        "step": "3 CircleCI back: logs saved, the note cleared",
+        "table": [
+          [
+            "ci/circleci: t101",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_101.py::t"
+            ]
+          ],
+          [
+            "ci/circleci: t102",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_102.py::t"
+            ]
+          ],
+          [
+            "ci/circleci: t103",
+            "fail",
+            "job",
+            false,
+            false,
+            false,
+            0,
+            false,
+            true,
+            "Run tests",
+            null,
+            [
+              "tests/test_103.py::t"
+            ]
+          ]
+        ]
+      }
+    ]
+  }
+}

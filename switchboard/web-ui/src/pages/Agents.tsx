@@ -6,11 +6,12 @@
 // list refetches on agent.* and run.status events (LiveEvents).
 import { Link, Navigate, useSearchParams } from "react-router";
 import { type AgentRow, useAgents } from "../api/agents";
-import { EmptyState } from "../components/EmptyState";
+import { Badge, Board, Button, EmptyState, StatCard } from "../components/ui"; // 083 T5
 import { ErrorNotice } from "../components/Notice";
+import { VirtualList } from "../components/VirtualList"; // 083 F1/T3
 import { ListSkeleton } from "../components/Skeleton";
-import { StateDot } from "../components/workspace/StateDot";
-import { STATE_GROUPS, type AgentFilters, filtersFrom, matches, roleChip, roleFamily, searchOf, sortAgents } from "../lib/agents";
+import { STATE_LOOK } from "../lib/workspace"; // 083 T5
+import { STATE_GROUPS, isLive, type AgentFilters, filtersFrom, matches, roleChip, roleFamily, searchOf, sortAgents } from "../lib/agents";
 import { ago } from "../lib/format";
 
 export function AgentRowLink({ agent }: { agent: AgentRow }) {
@@ -18,7 +19,9 @@ export function AgentRowLink({ agent }: { agent: AgentRow }) {
   return (
     <li>
       <Link className="agent-row" to={`/agents/${encodeURIComponent(agent.id)}`} data-state={agent.state}>
-        <StateDot session={{ state: agent.state, quiet_minutes: null }} />
+        <span className="agent-state">
+          <Badge tone={STATE_LOOK[agent.state].tone}>{STATE_LOOK[agent.state].word}</Badge>
+        </span>
         <span className="agent-role" data-family={chip.family}>
           {chip.text}
         </span>
@@ -62,6 +65,14 @@ export function Agents() {
       <header className="page-head">
         <h1>All agents</h1>
       </header>
+      {list.isSuccess && agents.length > 0 && (
+        <Board min={2}>
+          <StatCard label="Live" tone="working" value={agents.filter((a) => isLive(a.state)).length} />
+          <StatCard label="Needs you" tone="attention" value={agents.filter((a) => a.state === "waiting").length} />
+          <StatCard label="Failed" tone="danger" value={agents.filter((a) => a.state === "failed").length} />
+          <StatCard label="All agents" value={agents.length} hint={short.length > 0 ? `+ ${short.length} short runs` : undefined} />
+        </Board>
+      )}
       <div className="tasks-filters agents-filters" role="group" aria-label="Filter agents">
         <Chip on={f.role === null} label="All roles" onClick={() => set({ role: null })} />
         {families.map((fam) => (
@@ -84,13 +95,15 @@ export function Agents() {
       {list.isSuccess && agents.length === 0 && short.length === 0 && (
         <EmptyState size="page" title="No agents yet." body="Every agent Switchboard starts shows up here." />
       )}
-      {list.isSuccess && agents.length > 0 && shown.length === 0 && <p className="muted">{filtered ? "No agents match." : "No agents."}</p>}
+      {list.isSuccess && agents.length > 0 && shown.length === 0 && (
+        <EmptyState
+          title={filtered ? "No agents match." : "No agents."}
+          body={filtered ? "Nothing fits these filters." : undefined}
+          action={filtered ? <Button onClick={() => setParams("", { replace: true })}>Clear filters</Button> : undefined}
+        />
+      )}
       {shown.length > 0 && (
-        <ul className="agent-list" aria-label="Agents">
-          {shown.map((a) => (
-            <AgentRowLink key={a.id} agent={a} />
-          ))}
-        </ul>
+        <VirtualList className="agent-list" label="Agents" items={shown} estimate={64} render={(a) => <AgentRowLink key={a.id} agent={a} />} />
       )}
       {shortShown.length > 0 && (
         <details className="agent-short">

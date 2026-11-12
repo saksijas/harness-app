@@ -108,11 +108,11 @@ describe("TaskDraftCard", () => {
     const card = await screen.findByRole("article", { name: "Task draft" });
     await user.click(within(card).getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog", { name: "New task" });
-    expect(within(dialog).getByRole("textbox", { name: "Title" })).toHaveValue("Bump the lockfile");
+    expect(await within(dialog).findByRole("textbox", { name: "Title" })).toHaveValue("Bump the lockfile"); // 083 F1: the form loads as a chunk
     expect(within(dialog).getByRole("textbox", { name: /what should the agent do/i })).toHaveValue(
       "Do the thing",
     );
-    expect(within(dialog).getByRole("combobox", { name: "Repository" })).toHaveValue("web");
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Repository" })).toHaveValue("web")); // the repos load after the form chunk
     expect(within(dialog).getByRole("radio", { name: "Investigate" })).toBeChecked(); // P2e Task 5
     expect(within(dialog).queryByRole("group", { name: "Templates" })).toBeNull();
     const save = within(dialog).getByRole("button", { name: "Save as draft" });
@@ -172,7 +172,7 @@ describe("TaskDraftCard", () => {
     await screen.findByRole("dialog", { name: "New task" });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(screen.getByRole("button", { name: "New task" }));
+    await user.click(screen.getAllByRole("button", { name: "New task" })[0]!); // 086 T4: the composer's +, then the phone's New tab
     const dialog = await screen.findByRole("dialog", { name: "New task" });
     const save = within(dialog).getByRole("button", { name: "Save as draft" });
     await waitFor(() => expect(save).toBeEnabled());
@@ -195,7 +195,7 @@ describe("TaskDraftCard", () => {
     await user.click(within(card).getByRole("button", { name: "Edit" }));
     await screen.findByRole("dialog", { name: "New task" });
     // a route change with the sheet open (as a form in the sheet or Back does)
-    fireEvent.click(screen.getAllByRole("link", { name: /^Agents/, hidden: true })[0]!);
+    fireEvent.click(screen.getAllByRole("link", { name: /^Runs/, hidden: true })[0]!);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getAllByRole("link", { name: /^Chat/ })[0]!);
     await user.click(await screen.findByRole("button", { name: "New task" }));

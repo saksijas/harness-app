@@ -3,12 +3,17 @@
 // connect flow), MCP servers and a link to Accounts. Every name, slug and
 // detail comes from the server and is shown as React text.
 import { Link } from "react-router";
-import { useIntegrations, useMcpInstalls, useQuestionRouting } from "../../api/queries";
+import { useIntegrations, useMcpInstalls, useQuestionRouting, useRefreshIntegrations } from "../../api/queries";
 import type { Integrations as IntegrationsData } from "../../api/types";
 import { GitHubIssuesCard } from "../../components/GitHubIssuesCard"; // P2b Task 10
 import { GithubLogin } from "../../components/GithubLogin"; // M3c github login
 import { LinearCard } from "../../components/LinearCard"; // M4L Task 12
 import { ErrorNotice } from "../../components/Notice";
+import { SnapshotStatus } from "../../components/SnapshotStatus"; // 083 S2
+// 086 T7
+import { useNotifyHealth, useSendTest, testLine, tooSoon, type NotifyCheck } from "../../api/notify";
+import { Badge, Button, type Tone } from "../../components/ui";
+// end 086 T7
 
 const PUSH = { yes: "Can push", no: "Cannot push", unknown: "Unknown" } as const;
 const PROTECTION = { protected: "Protected", unprotected: "Not protected", unreadable: "Could not read" } as const;
@@ -128,7 +133,7 @@ function InstalledMcp() {
   const q = useMcpInstalls("active");
   const rows = q.data?.installs ?? [];
   return (
-    <section aria-labelledby="installed-mcp-heading" className="mcp-status">
+    <section aria-labelledby="installed-mcp-heading" className="card mcp-status">
       <h2 id="installed-mcp-heading">Installed from chat</h2>
       {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Installed servers could not be read: " />}
       {rows.length === 0 ? (
@@ -167,7 +172,7 @@ function QuestionRouting() {
   const q = useQuestionRouting();
   const d = q.data;
   return (
-    <section aria-labelledby="questions-heading" className="question-routing">
+    <section aria-labelledby="questions-heading" className="card question-routing">
       <h2 id="questions-heading">Agents' questions</h2>
       {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Question counts could not be read: " />}
       {d && (
@@ -187,17 +192,88 @@ function QuestionRouting() {
 }
 // end orchestrator first
 
+/* 086 T7 (spec §7, R48, R49): Telegram's health, from Core's checks, the last
+   test and "Send a test" (one a minute; Core answers 429 sooner). */
+const CHECK_TONE: Record<NotifyCheck["status"], Tone> = {
+  ok: "success",
+  info: "info",
+  warn: "attention",
+  fail: "danger",
+};
+const CHECK_WORD: Record<NotifyCheck["status"], string> = {
+  ok: "OK",
+  info: "Info",
+  warn: "Warning",
+  fail: "Failing",
+};
+
+function TelegramHealth() {
+  const send = useSendTest();
+  const q = useNotifyHealth();
+  const h = q.data;
+  const line = testLine(h?.last_test);
+  const off = h?.checks.some((c) => c.id === "configured" && c.status === "info") ?? false;
+  return (
+    <div className="notify-health">
+      <h3 id="notify-health-heading">Notifications</h3>
+      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Notification health could not be read: " />}
+      {h && (
+        <ul className="notify-checks" aria-labelledby="notify-health-heading">
+          {h.checks.map((c) => (
+            <li key={c.id} className="notify-check">
+              <Badge tone={CHECK_TONE[c.status]}>{CHECK_WORD[c.status]}</Badge>
+              <span>{c.words}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {line && <p className="muted small notify-last-test">Last test: {line}</p>}
+      {h && !off && (
+        <div className="notify-test">
+          <Button loading={send.isPending} onClick={() => send.mutate()}>
+            Send a test
+          </Button>
+          {send.isError &&
+            (tooSoon(send.error) ? (
+              <p className="muted small" role="status">
+                One test a minute. Try again shortly.
+              </p>
+            ) : (
+              <ErrorNotice tone="info" error={send.error} prefix="The test was not sent: " />
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+/* end 086 T7 */
+
 export function Integrations() {
   const q = useIntegrations();
+  const refresh = useRefreshIntegrations(); // 083 S2
   const data = q.data;
   return (
     <section className="integrations">
       <GithubLogin />
-      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Integrations could not be read: " />}
-      {data && <GithubRepos repos={data.github.repos} />}
+      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Integrations could not be read: " onRetry={() => void q.refetch()} />} {/* 083 T7 */}
+      {/* 083 S2: the repository checks are a snapshot */}
+      {(data || refresh.isError) && (
+        <section className="card" aria-label="Repository checks">
+          {data && (
+            <SnapshotStatus
+              asOf={data.as_of}
+              refreshing={data.refreshing}
+              refreshError={data.refresh_error}
+              busy={refresh.isPending} onRefresh={() => refresh.mutate()} />
+          )}
+          {refresh.isError && <ErrorNotice tone="info" error={refresh.error} prefix="Couldn't refresh: " />}
+          {data && <GithubRepos repos={data.github.repos} />}
+        </section>
+      )}
+      {/* end 083 */}
       <LinearCard />
       <GitHubIssuesCard />
-      <section aria-labelledby="telegram-heading" className="telegram-status">
+      <section aria-labelledby="telegram-heading" className="card telegram-status">
         <h2 id="telegram-heading">Telegram</h2>
         {data && (
           <>
@@ -208,14 +284,15 @@ export function Integrations() {
             <p className="muted small">Last message sent: {ago(data.telegram.last_sent_at)}</p>
           </>
         )}
+        <TelegramHealth /> {/* 086 T7 */}
       </section>
-      <section aria-labelledby="mcp-heading" className="mcp-status">
+      <section aria-labelledby="mcp-heading" className="card mcp-status">
         <h2 id="mcp-heading">MCP servers</h2>
         {data && <McpTable rows={data.mcp} />}
       </section>
       <InstalledMcp /> {/* 049 Task 10 */}
       {/* Connectors Task 8 */}
-      <section aria-labelledby="connectors-heading" className="connectors-status">
+      <section aria-labelledby="connectors-heading" className="card connectors-status">
         <h2 id="connectors-heading">Subscription connectors</h2>
         <p className="muted small">
           Reads run unasked; every write waits for your Allow.
@@ -224,7 +301,7 @@ export function Integrations() {
       </section>
       {/* end Connectors Task 8 */}
       <QuestionRouting /> {/* orchestrator first */}
-      <section aria-labelledby="int-accounts-heading">
+      <section className="card" aria-labelledby="int-accounts-heading">
         <h2 id="int-accounts-heading">Accounts</h2>
         <p>
           {/* Pair Task 17 (review minor 9): a control, so a 44px tap target on touch */}

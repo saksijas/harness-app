@@ -138,6 +138,7 @@ def status_out(core: Any, intake: "LinearIntake | None") -> LinearStatusOut:
         fix=st.fix,
         waiting=_waiting(core),
         next_poll_at=_next_poll(intake, st),
+        ticket_judge=intake.config.settings.linear.ticket_judge,  # 082
     )
 
 

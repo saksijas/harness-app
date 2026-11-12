@@ -1,0 +1,98 @@
+{
+  "worlds": {
+    "cc4_docs": [
+      {
+        "lines": [
+          "t1 review pipeline: 1 pass, 0 kept, 0 dropped (confidence below 0.5), 0 capped at Important",
+          "t1 review: approve"
+        ],
+        "step": "1 docs only: accepted at once"
+      }
+    ],
+    "cc4_filter": [
+      {
+        "lines": [
+          "t1 review pipeline: 2 passes, 3 kept, 0 dropped (confidence below 0.5), 0 capped at Important, 1 nit and 1 duplicate dropped",
+          "t1 review: changes"
+        ],
+        "removed": [
+          "nit",
+          "duplicate"
+        ],
+        "step": "1 filtered",
+        "summary": "Three survive.\n\nFindings:\n- Critical \u00b7 app/login.py:2 \u2014 login() returns True for any password\n- Important \u00b7 app/login.py:1 \u2014 Nit: the retry loop never ends\n- Important \u00b7 app/login.py:1 \u2014 The unit test never runs. \u2014 details: app/login.py:1 init() skips the test"
+      }
+    ],
+    "cc4_refuted": [
+      {
+        "lines": [
+          "t1 review: second pass (1 draft findings)",
+          "t1 review: third pass (no findings on code, 0 items unchecked)",
+          "t1 review pipeline: 3 passes, 0 kept, 0 dropped (confidence below 0.5), 0 capped at Important",
+          "t1 review: approve"
+        ],
+        "step": "1 all refuted in pass 2: the zero-finding ask"
+      }
+    ],
+    "cc4_zero": [
+      {
+        "lines": [
+          "t1 review: third pass (no findings on code, 0 items unchecked)",
+          "t1 review pipeline: 2 passes, 0 kept, 0 dropped (confidence below 0.5), 0 capped at Important",
+          "t1 review: approve"
+        ],
+        "step": "1 zero findings on code: pass 3 once",
+        "told": "reported to the orchestrator"
+      }
+    ],
+    "pr_review": [
+      {
+        "findings": [
+          [
+            "blocking",
+            "Nit: the retry loop never ends"
+          ],
+          [
+            "blocking",
+            "The $500 floor applies to every lender, not only the ones that asked"
+          ],
+          [
+            "non-blocking",
+            "The unit test for the floor never runs init()"
+          ]
+        ],
+        "inline": [
+          [
+            "src/pricing/fee.ts",
+            3
+          ],
+          [
+            "src/pricing/fee.ts",
+            3
+          ],
+          [
+            "src/pricing/fee.ts",
+            3
+          ]
+        ],
+        "models": [
+          "reviewer",
+          "verifier",
+          "verifier",
+          "verifier"
+        ],
+        "post_filter": [
+          [
+            "F1",
+            "nit"
+          ],
+          [
+            "F3",
+            "duplicate of F2"
+          ]
+        ],
+        "step": "1 nit and duplicate dropped before the verifiers; anchored inline"
+      }
+    ]
+  }
+}

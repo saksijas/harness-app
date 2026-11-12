@@ -256,6 +256,11 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "LINEAR_API_KEY": "",
         "SWITCHBOARD_LINEAR_API_KEY": "",
         # end M4L Task 1
+        # 081: and the CircleCI token names.
+        "CIRCLECI_TOKEN": "",
+        "CIRCLE_TOKEN": "",
+        "SWITCHBOARD_CIRCLECI_TOKEN": "",
+        # end 081
         # M4S Task 8: and the agent sockets and askpass programs.
         "SSH_AUTH_SOCK": "",
         "SSH_AGENT_PID": "",

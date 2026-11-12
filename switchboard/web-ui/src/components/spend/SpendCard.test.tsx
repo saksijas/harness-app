@@ -19,8 +19,11 @@ describe("SpendCard", () => {
   it("shows spend against the caps and the mode", async () => {
     renderApp(<SpendCard />, { routes: { "GET /api/spend/controls": () => json(spendControls()) } });
     const card = await screen.findByRole("region", { name: "Spend" });
-    expect(row(card, "Today")).toBe("$6.25 of $10.00");
-    expect(row(card, "This week")).toBe("$19.75 · no cap");
+    expect(within(card).getByText("$6.25 of $10.00")).toBeInTheDocument();
+    expect(within(card).getByText("$19.75 · no cap")).toBeInTheDocument();
+    // 086 T6: a bar where a cap exists, none where it is off
+    expect(within(card).getByRole("meter", { name: "Today" })).toHaveAttribute("aria-valuemax", "10");
+    expect(within(card).queryByRole("meter", { name: "This week" })).toBeNull();
     expect(within(card).getByRole("radio", { name: "Normal" })).toBeChecked();
     expect(within(card).getByText(/From config\./)).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Who spent it" })).toHaveAttribute("href", "/agents/spend");

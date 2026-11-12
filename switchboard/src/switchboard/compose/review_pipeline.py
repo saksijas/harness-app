@@ -26,6 +26,7 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any
 
+from switchboard import review_postfilter  # 080
 from switchboard.compose import notebook
 
 log = logging.getLogger(__name__)
@@ -107,6 +108,14 @@ SECOND_PASS = (
     "Leave out the ones you refuted. Core drops a finding below confidence "
     "0.5 and records an unproven Critical as Important."
 )
+# 080: the zero-finding ask (control-center second-pass.ts), on pass 3
+ZERO_HEAD = "Third pass (Core): you report no findings on a code change."
+ZERO_ASK = (
+    "A review of a code change that finds nothing may not have looked. Name "
+    "the 3 most likely defects in this change and check each one with a tool "
+    "(a test, a caller grep, a typecheck, a query). Call verdict again with "
+    "each as a finding, or as a checked entry that says how it was ruled out."
+)
 THIRD_PASS = (
     "Third pass (Core): you report no findings, but these checklist items are "
     "not checked yet: {ids}. Check each one now and call verdict again with a "
@@ -117,6 +126,10 @@ THIRD_PASS = (
 
 def on(config: Any) -> bool:
     return bool(config.settings.review.pipeline)
+
+
+def extra_on(config: Any) -> bool:  # 080
+    return bool(config.settings.review.postfilter)
 
 
 # --- the pure parts -----------------------------------------------------------
@@ -141,11 +154,56 @@ class Filtered:
     dropped: list[dict[str, Any]]
     capped: int
     unscored: int
+    # 080: nits and duplicates, each {text, reason}
+    removed: tuple[dict[str, Any], ...] = ()
 
 
-def postfilter(findings: list[dict[str, Any]]) -> Filtered:
+# 080 (spec 2026-11-12-080): nits, anchors and duplicates, with
+# review.postfilter. A finding's text is "plain — details: text" (worker_tools).
+DETAILS = " — details: "
+RANK = {"Critical": 2, "Important": 1, "Minor": 0}
+
+
+def _parts(text: str) -> list[str]:
+    return [text, *([text.split(DETAILS, 1)[1]] if DETAILS in text else [])]
+
+
+def _extra(kept: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict]]:
+    removed: list[dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
+    for f in kept:
+        text = str(f.get("text") or "")
+        # the plain summary (or the text) only, and only a Minor finding
+        severe = f.get("severity") != "Minor"
+        if review_postfilter.is_nit(text.split(DETAILS, 1)[0], severe=severe):
+            removed.append({"text": text, "reason": "nit"})
+            continue
+        if not f.get("path"):
+            at = next(
+                (a for p in _parts(text) if (a := review_postfilter.anchor_of(p))),
+                None,
+            )
+            if at is not None:
+                f = {**f, "path": at[0], "line": at[1]}
+        out.append(f)
+    out, twins = review_postfilter.dedupe(
+        out,
+        title=lambda f: _parts(str(f.get("text") or ""))[-1],
+        where=lambda f: f"{f['path']}:{f.get('line') or ''}" if f.get("path") else None,
+        rank=lambda f: (RANK.get(f.get("severity"), 0),),
+    )
+    for twin, _kept in twins:
+        removed.append({"text": twin.get("text"), "reason": "duplicate"})
+    return out, removed
+
+
+# end 080
+
+
+def postfilter(findings: list[dict[str, Any]], extra: bool = False) -> Filtered:
     """D6: below MIN_CONFIDENCE dropped; an unproven Critical as Important; a
-    finding with no confidence kept (unscored)."""
+    finding with no confidence kept (unscored). `extra` (080): then nits
+    dropped, path-less findings anchored, duplicates dropped."""
     kept, dropped, capped, unscored = [], [], 0, 0
     for f in findings:
         conf = f.get("confidence")
@@ -158,6 +216,9 @@ def postfilter(findings: list[dict[str, Any]]) -> Filtered:
             f = {**f, "severity": "Important"}
             capped += 1
         kept.append(f)
+    if extra:  # 080
+        kept, removed = _extra(kept)
+        return Filtered(kept, dropped, capped, unscored, tuple(removed))
     return Filtered(kept, dropped, capped, unscored)
 
 
@@ -305,15 +366,23 @@ def on_verdict(manager: Any, core: Any, agent: Any, body: dict[str, Any]) -> Gat
             # never sent back again, but its findings are still post-filtered
             if not body.get("findings"):
                 return Gate(body)
-            return _accept(core, agent, body, postfilter(body["findings"]), 1, [])
-        return _gate(core, agent, body)
+            extra = extra_on(manager.config)  # 080
+            filt = postfilter(body["findings"], extra)
+            return _accept(core, agent, body, filt, 1, [], extra=extra)
+        return _gate(core, agent, body, extra_on(manager.config))
     except Exception:
         log.exception("the review pipeline of %s failed", agent.agent_id)
         return Gate(body)
 
 
-def _gate(core: Any, agent: Any, body: dict[str, Any]) -> Gate:
+def _code(tri: dict[str, Any] | None) -> bool:
+    """080: a triaged change with a bucket other than docs."""
+    return tri is not None and any(b != "docs" for b in tri.get("buckets") or [])
+
+
+def _gate(core: Any, agent: Any, body: dict[str, Any], extra: bool = False) -> Gate:
     tri = latest(core, agent.agent_id)
+    zero = extra and _code(tri)  # 080: zero findings on code get pass 3 too
     items = list(tri["items"]) if tri else list(ALWAYS)
     rnd = _round(core, agent.agent_id)
     checked = list(body.get("checked") or [])
@@ -326,18 +395,18 @@ def _gate(core: Any, agent: Any, body: dict[str, Any]) -> Gate:
     if not rnd:
         if found:
             return _send(core, agent, 2, body, found, unreached)
-        if unreached:
-            return _send(core, agent, 3, body, found, unreached)
-        return _accept(core, agent, body, postfilter([]), 1, [])
-    filt = postfilter(found)
-    if asked[-1] == 2 and not filt.kept and unreached and 3 not in asked:
-        return _send(core, agent, 3, body, found, unreached)
-    return _accept(core, agent, body, filt, len(rnd) + 1, unreached)
+        if unreached or zero:
+            return _send(core, agent, 3, body, found, unreached, zero=zero)
+        return _accept(core, agent, body, postfilter([], extra), 1, [], extra=extra)
+    filt = postfilter(found, extra)
+    if asked[-1] == 2 and not filt.kept and (unreached or zero) and 3 not in asked:
+        return _send(core, agent, 3, body, found, unreached, zero=zero)
+    return _accept(core, agent, body, filt, len(rnd) + 1, unreached, extra=extra)
 
 
 def _send(
     core: Any, agent: Any, pass_: int, body: dict[str, Any],
-    found: list[dict[str, Any]], unreached: list[str],
+    found: list[dict[str, Any]], unreached: list[str], *, zero: bool = False,
 ) -> Gate:  # fmt: skip
     held = {
         "kind": body.get("kind"), "text": str(body.get("text") or "")[:HELD_MAX],
@@ -352,6 +421,15 @@ def _send(
         if unreached:
             text += "\n\nNot yet in checked: " + ", ".join(unreached)
         line = f"{agent.agent_id} review: second pass ({len(found)} draft findings)"
+    elif zero:  # 080
+        text = "\n\n".join(
+            [ZERO_HEAD, ZERO_ASK]
+            + ([THIRD_PASS.format(ids=", ".join(unreached))] if unreached else [])
+        )
+        line = (
+            f"{agent.agent_id} review: third pass (no findings on code, "
+            f"{len(unreached)} items unchecked)"
+        )
     else:
         text = THIRD_PASS.format(ids=", ".join(unreached))
         line = f"{agent.agent_id} review: third pass ({len(unreached)} items unchecked)"
@@ -375,6 +453,11 @@ def _result_line(
     )
     if filt.dropped and not filt.kept and kind == "changes":
         line += ", the verdict stays changes"
+    if filt.removed:  # 080
+        nits = sum(1 for r in filt.removed if r["reason"] == "nit")
+        dupes = len(filt.removed) - nits
+        line += f", {nits} nit{'s' if nits != 1 else ''} and {dupes} duplicate"
+        line += f"{'s' if dupes != 1 else ''} dropped"
     if unreached:
         line += ", not reached: " + ", ".join(unreached)
     return line
@@ -384,6 +467,7 @@ def _accept(
     core: Any, agent: Any, body: dict[str, Any], filt: Filtered, passes: int,
     unreached: list[str], *, unanswered: bool = False, admits: list | None = None,
     guard: Any = None, reviewed: str | None = None,  # 076 Task 2
+    extra: bool = False,  # 080
 ) -> Gate:  # fmt: skip
     """The RESULT and its Core line in one transaction; `unanswered` (D8):
     with the verdict line and summary too, as handle_tool writes them, and
@@ -405,6 +489,7 @@ def _accept(
             unscored=filt.unscored, unreached=unreached, unanswered=unanswered,
             dropped=[{"text": f.get("text"), "confidence": f.get("confidence")}
                      for f in filt.dropped],
+            **({"removed": list(filt.removed)} if extra else {}),  # 080
         )  # fmt: skip
         notebook.core_line_tx(
             core, agent.task_id,
@@ -443,7 +528,8 @@ async def on_review_idle(manager: Any, core: Any, agent: Any) -> None:
             return
         last = rnd[-1]
         held = dict(last["held"])
-        filt = postfilter(list(last.get("drafts") or []))
+        extra = extra_on(manager.config)  # 080
+        filt = postfilter(list(last.get("drafts") or []), extra)
         # 069 Task 3: the loop guard on the held verdict Core records now
         from switchboard.compose import review_guard
 
@@ -463,7 +549,7 @@ async def on_review_idle(manager: Any, core: Any, agent: Any) -> None:
         reviewed = review_gate.head_of(core, manager.config, agent)
         gate = _accept(core, agent, held, filt, len(rnd), list(last["unreached"]),
                        unanswered=True, admits=admits, guard=guard,
-                       reviewed=reviewed)  # fmt: skip
+                       reviewed=reviewed, extra=extra)  # fmt: skip
         from switchboard.review_gh import flow as review_flow
 
         lines = [a.line for a in admits]

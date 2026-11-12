@@ -7,6 +7,9 @@ import { clock } from "../lib/chatTime";
 import { headingPath, headingTarget, wantsTo, writesFile } from "../lib/path";
 import { ShieldIcon } from "./icons";
 import { PathChip } from "./PathChip";
+import { PermissionActions } from "./PermissionPrompt"; // 086 T2
+import { useAlwaysAllow } from "../api/approvals"; // 086 T2
+import { Badge } from "./ui"; // 086 T2
 import { answerErrorMessage, useAnswer } from "./QuestionCard";
 import { CompactHead, DecisionCard, type CompactRow, type DecisionCardProps } from "./DecisionCard"; // repolish Task 19; Pair Task 26
 
@@ -29,19 +32,8 @@ function refresh(client: ReturnType<typeof useQueryClient>) {
   void client.invalidateQueries({ queryKey: keys.overview });
 }
 
-/** "Always allow" from one card: the server recomputes the grant. */
-export function useAlwaysAllow(questionId: string) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.POST("/api/approvals/{question_id}/always", {
-          params: { path: { question_id: questionId } },
-        }),
-      ),
-    onSettled: () => refresh(client),
-  });
-}
+// 086 T2: "Always allow" moved to api/approvals.ts (R53); re-exported here.
+export { useAlwaysAllow } from "../api/approvals";
 
 /** Allow all / deny all of exactly these ids. */
 export function useAnswerMany() {
@@ -137,25 +129,21 @@ export function ApprovalCard({ card, compact = false, keys = false }: { card: Ap
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false); // Pair Task 26 fix 2: the row's command is cut off
   const answer = useAnswer(card.question_id);
-  const always = useAlwaysAllow(card.question_id);
   const pending = card.status === "pending";
   const actor = card.role === "manual" ? "Manual run" : card.role_label;
   const title = `${actor} wants to ${wantsTo(card.kind, card.tool)}`;
   const avatar = { role: card.role === "manual" ? null : card.role, status: pending ? "needs_you" : "done" } as const;
   // After a tap nothing more is sent until the refetch shows the answer.
-  const busy = answer.isPending || answer.isSuccess || always.isPending || always.isSuccess;
+  const busy = answer.isPending || answer.isSuccess;
   const send = (allow: boolean) => {
     if (!busy) answer.mutate(allowAnswer(allow));
   };
   const path = headingPath(card.heading);
-  const choices: DecisionCardProps["choices"] = [
-    { label: "Deny", tone: "danger", shortcut: "D", onChoose: () => send(false) },
-    { label: "Allow", tone: "primary", shortcut: "A", onChoose: () => send(true) },
-  ];
-  if (card.offer) {
-    choices.push({ label: card.offer.label, onChoose: () => (busy ? undefined : always.mutate()) });
-  }
-  const error = answer.error ?? always.error;
+  // 086 T2: the single card's actions are the permission prompt's block
+  // (Deny, Allow once, Always behind "More options"), inside the body.
+  const choices: DecisionCardProps["choices"] = [];
+  const error = answer.error;
+  // end 086 T2
   // The operator must see all of what they allow: the row shows the command or
   // path in monospace (every line of it, joined). One the row cuts off is not
   // fully visible: the row offers Review (which opens the card) instead of
@@ -170,7 +158,9 @@ export function ApprovalCard({ card, compact = false, keys = false }: { card: Ap
     (card.lines.length ? card.lines.join("; ") : card.heading);
   // An edit or a write carries lines (the diff or the new text) that the row
   // cannot show: Review only, like a group.
-  const hidden = cut || writes || (path !== null && card.lines.length > 0);
+  // 086 T2 review: a destructive command is Review only too (no one-tap
+  // Allow on the row, and the dock's a/d only open it).
+  const hidden = cut || writes || (path !== null && card.lines.length > 0) || card.destructive;
   const safe = open || !hidden;
   const row: CompactRow | undefined = compact
     ? {
@@ -214,15 +204,23 @@ export function ApprovalCard({ card, compact = false, keys = false }: { card: Ap
             )}
             {/* every line of the exact command, Core's `lines` only */}
             {card.lines.length > 0 && <pre className="input">{card.lines.join("\n")}</pre>}
+            {/* 086 T2 */}
+            {card.destructive && <Badge tone="danger">Destructive</Badge>}
+            {pending && (
+              <PermissionActions
+                questionId={card.question_id}
+                offer={card.offer}
+                destructive={card.destructive}
+                busy={busy}
+                keys
+                onDecide={send}
+              />
+            )}
+            {/* end 086 T2 */}
           </>
         }
         choices={choices}
       />
-      {always.data && (
-        <p role="status" className="muted small">
-          {always.data.text}
-        </p>
-      )}
       {error && (
         <p role="alert" className="error">
           {answerErrorMessage(error)}
@@ -296,7 +294,10 @@ export function ApprovalGroup({
         <button type="button" onClick={() => (onExpand ? onExpand() : setOwn(true))}>
           Review each
         </button>
-        {group.offer && first && <Always questionId={first} label={group.offer.label} />}
+        {/* 086 T2 review: never a group's Always over a destructive member */}
+        {group.offer && first && !members.some((c) => c.destructive) && (
+          <Always questionId={first} label={group.offer.label} />
+        )}
       </div>
       {many.error && (
         <p role="alert" className="error">

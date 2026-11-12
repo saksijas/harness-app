@@ -1,0 +1,73 @@
+/* P2e Task 2: Notice, EmptyState, Skeleton, ConfirmDialog */
+.sb-notice {
+  --T: var(--info); --T-surface: var(--info-surface); --T-edge: var(--info-edge);
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3);
+  margin: var(--s2) 0; padding: var(--s3);
+  background: var(--T-surface); border: 1px solid var(--T-edge); border-radius: var(--r-md);
+  color: var(--text); font-size: var(--fs-sm);
+}
+.sb-notice[data-tone="success"] { --T: var(--success); --T-surface: var(--success-surface); --T-edge: var(--success-edge); }
+.sb-notice[data-tone="warning"] { --T: var(--attention); --T-surface: var(--attention-surface); --T-edge: var(--attention-edge); }
+.sb-notice[data-tone="error"] { --T: var(--danger); --T-surface: var(--danger-surface); --T-edge: var(--danger-edge); }
+.sb-notice { color: var(--text); } /* beats the global [role="alert"] colour */
+.sb-notice-main { flex: 1 1 14rem; min-width: 0; }
+.sb-notice-title { display: block; color: var(--T); }
+.sb-notice-body {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.sb-notice-body[data-open] { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
+.sb-notice-more { margin-top: var(--s1); padding: 0; background: none; border: 0; color: var(--T); text-decoration: underline; }
+.sb-notice-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.empty-state { display: grid; gap: var(--s2); justify-items: start; padding: var(--s4) 0; }
+.empty-state h2, .empty-state h3 { margin: 0; }
+.empty-state p { margin: 0; }
+.empty-state[data-size="page"] { justify-items: center; text-align: center; padding: var(--s6) var(--s4); }
+.empty-state[data-size="page"] h2 { font-size: var(--fs-lg); }
+.empty-state[data-size="compact"] h3 { font-size: var(--fs-md); }
+.skeleton { display: block; background: var(--surface-3); border-radius: var(--r-sm); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+@keyframes skeleton-pulse { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+.skeleton-list, .skeleton-card { display: grid; gap: var(--s3); padding: var(--s2) 0; }
+.skeleton-row { display: flex; align-items: center; gap: var(--s3); }
+.skeleton-lines { display: grid; gap: var(--s2); flex: 1; min-width: 0; }
+.skeleton-dot { width: var(--s5); height: var(--s5); border-radius: var(--r-pill); flex: none; }
+.skeleton-line { height: var(--s3); width: 100%; }
+.skeleton-line.short { width: 60%; }
+.skeleton-title { height: var(--s4); width: 40%; border-radius: var(--r-sm); }
+.skeleton-card { padding: var(--s3); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); }
+[aria-busy="true"][data-stale] { opacity: .6; }
+.confirm-overlay { position: fixed; inset: 0; z-index: var(--z-sheet); background: var(--scrim); }
+.confirm-dialog {
+  position: fixed; z-index: calc(var(--z-sheet) + 1); top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(26rem, calc(100vw - var(--s5))); padding: var(--s4);
+  background: var(--surface-1); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: 0 2px 10px var(--scrim); display: grid; gap: var(--s3);
+}
+.confirm-dialog h2 { margin: 0; font-size: var(--fs-lg); }
+.confirm-dialog p { margin: 0; color: var(--text-2); }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); }
+/* end P2e Task 2 */
+
+/* P2e Task 7: capacity bars. The fill is the share left; the hairline is the share of the window gone. */
+.capacity-bar { display: flex; flex-direction: column; gap: var(--s2); width: 100%; }
+.capacity-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); }
+.capacity-age { margin-left: auto; color: var(--attention); }
+.capacity-windows { display: flex; flex-direction: column; gap: var(--s3); }
+.capacity-window { display: flex; flex-direction: column; gap: var(--s1); }
+.capacity-line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); font-size: var(--fs-sm); }
+.capacity-kind { color: var(--text-2); font-size: var(--fs-sm); }
+.capacity-track { position: relative; height: 8px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.capacity-fill { height: 100%; border-radius: var(--r-pill); background: var(--accent); }
+.capacity-window[data-level="low"] .capacity-fill { background: var(--attention); }
+.capacity-passed { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: var(--sp-neg-1); background: var(--text); }
+.capacity-meta { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); }
+.capacity-pace { color: var(--text); }
+/* dim the bar, not the words: faded text fails contrast */
+.capacity-bar[data-stale="true"] .capacity-track { opacity: .4; }
+.capacity-bar[data-stale="true"] .capacity-left { color: var(--text-2); }
+.capacity-strip { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); font-size: var(--fs-sm); }
+.capacity-strip li[data-stale="true"] strong { color: var(--text-2); }
+.capacity-strip li[data-level="low"] strong + span { color: var(--attention); }
+/* end P2e Task 7 */
+

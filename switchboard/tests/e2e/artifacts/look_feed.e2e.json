@@ -155,7 +155,7 @@
         "running": false,
         "step": "merged",
         "task_id": "t1",
-        "unread": false
+        "unread": true
       }
     ],
     "timeout": [

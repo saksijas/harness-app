@@ -32,6 +32,7 @@ from pydantic import (
 
 from switchboard.core.personas import ROLES, SKILL_RE
 from switchboard.egress.hosts import DEFAULT_MODEL_HOSTS, validate_hosts  # M4S Task 4
+from switchboard.pr_review.config import CredentialRef  # 081
 from switchboard.runtimes import connectors as connector_rules  # Connectors Task 2
 
 TELEGRAM_TOKEN_ENV = "SWITCHBOARD_TELEGRAM_TOKEN"
@@ -360,6 +361,13 @@ class LinearSettings(BaseModel):
     write_state: bool = True  # U14
     started_state: str = Field(default="In Progress", min_length=1, max_length=80)
     review_state: str = Field(default="In Review", min_length=1, max_length=80)
+    # 082 (spec 2026-11-12-082 D2): before a pasted or chat task starts, a
+    # tool-less judge picks an open ticket of the repo's team to reuse, or
+    # Switchboard creates one. Off by default.
+    ticket_judge: bool = False
+    ticket_judge_days: int = Field(default=60, ge=1, le=365)
+    ticket_judge_model: str = Field(default="claude-haiku-5-5", min_length=1)
+    # end 082
 
 
 # end M4L Task 1
@@ -773,6 +781,19 @@ MAX_IGNORE_PATTERNS = 100
 MAX_IGNORE_PATTERN = 200
 
 
+# 081: a repo's CI rules (repos.yaml `ci:`), matched on a check's base name
+# (`ci/circleci: A/B` -> `B`) or its full name. `approve_holds` is the opt-in:
+# only the CircleCI approval holds named here are ever approved.
+class RepoCiConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ignore_checks: list[str] = Field(default_factory=list, max_length=100)
+    approve_holds: list[str] = Field(default_factory=list, max_length=50)
+
+
+# end 081
+
+
 class ExfilScanConfig(BaseModel):
     """`repos.yaml` `exfil_scan:` (operator config only; nothing in the repo
     can set it). `ignore_paths`: path patterns (`PurePosixPath.full_match`,
@@ -1102,6 +1123,9 @@ class RepoConfig(BaseModel):
     # (never a reviewer, helper, Scout or Pair run). Doctor WARNs per repo.
     connectors: bool = False
     # end Connectors Task 2
+    # 081: the CI watcher's per-repo rules (ignored checks, approved holds)
+    ci: RepoCiConfig = Field(default_factory=RepoCiConfig)
+    # end 081
     # 042 Task 1: builders and planners get the code graph (addendum A4);
     # `add_repo` writes true while code_graph.enabled. None/false: off.
     code_graph: bool | None = None
@@ -1258,12 +1282,14 @@ class AuthConfig(BaseModel):
 
 
 class PushConfig(BaseModel):
-    """UNUSED: Web Push (VAPID), dropped in M2b (user decision: Telegram is
-    the notification channel).
+    """Web Push (VAPID) as a pointer (086 T8, spec §5; M2b's "no Web Push"
+    is superseded by the operator's 086 item).
 
-    Kept, not deleted. Its only runtime effect is app.build's startup check
-    that refuses a `push` block without SWITCHBOARD_VAPID_PRIVATE_KEY; no push
-    is ever sent and `switchboard vapid-keys` does not exist.
+    Off unless configured: with this block and SWITCHBOARD_VAPID_PRIVATE_KEY
+    (whose public key must be `vapid_public_key`), `app.build` binds
+    `core/web_push.Pusher`, the `/api/push/*` routes answer and the
+    `push_notify` job runs. A push says only "N need you" and links the
+    inbox. A block without the key refuses startup.
     """
 
     # base64url (no padding) of the uncompressed P-256 point: what browsers
@@ -1294,6 +1320,24 @@ class PushConfig(BaseModel):
 
 
 # P2 Task 2: the PR watcher (sb/prwatch). All defaults per the Phase 2a plan.
+# 081: the CI watcher's settings (spec 2026-11-12-081 D1). The token is a
+# reference (keychain or env), resolved only when a CircleCI call is made.
+class CiWatchSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    # at most activity.REDACT_CAP: redact cuts anything past it
+    log_cap_bytes: int = Field(default=262_144, ge=4096, le=262_144)
+    log_max_bytes: int = Field(default=8_388_608, ge=65_536, le=268_435_456)
+    log_tail_lines: int = Field(default=40, ge=5, le=400)
+    circleci_token: CredentialRef = Field(
+        default_factory=lambda: CredentialRef(keychain="switchboard-circleci/token")
+    )
+
+
+# end 081
+
+
 class PrWatchSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1322,6 +1366,9 @@ class PrWatchSettings(BaseModel):
     merge_blocked_minutes: int = Field(default=10, ge=1, le=1440)
     merge_lease_minutes: int = Field(default=6, ge=2, le=60)
     # end 071
+    # 081: the CI watcher (prwatch/ci_watch.py), off by default
+    ci: CiWatchSettings = Field(default_factory=CiWatchSettings)
+    # end 081
 
 
 # end P2 Task 2
@@ -1625,6 +1672,11 @@ class ComposeSettings(BaseModel):
     # the runtime's default. No fallback: a run on a model that is not
     # available fails as any run does. Judge a change with 008's evals.
     model_tiers: "ModelTiers" = Field(default_factory=lambda: ModelTiers())
+    # 082 (spec 2026-11-12-082 D8): just before a run's row is written, no
+    # other open task of the repo may use its branch (the create-then-launch
+    # race). On: a kill switch only.
+    launch_guard: bool = True
+    # end 082
 
 
 # 015 (W5)
@@ -1679,6 +1731,11 @@ class ReviewSettings(BaseModel):
     # (compose/reviewer_fix.py). Off until 008 judges it.
     reviewer_fix: bool = False
     # end 002a
+    # 080 (spec 2026-11-12-080): with `pipeline`, the post-filter also drops
+    # nits and duplicates and anchors path-less findings, and a code change
+    # with no findings gets the forced third pass (compose/review_pipeline.py)
+    postfilter: bool = False
+    # end 080
 
 
 # end 055 Task 1
@@ -1696,6 +1753,61 @@ class TurnEndSettings(BaseModel):
 
 
 # end CC8
+
+
+# 079: the reviewer wiki (spec 2026-11-12-079). `builder`: a composed build
+# agent's first prompt gets the committed pages picked for its brief. The
+# 077 reviewer's flag is pr-review.yaml `wiki`.
+class WikiSettings(BaseModel):
+    builder: bool = False
+
+
+# end 079
+
+
+# 012: the tool gateway (spec 2026-11-12-012 D3, D4). Off by default; a tool
+# starts disabled for every role and the operator enables it per role.
+GATEWAY_ROLES = (*ROLES, "read", "research")  # persona roles, compose capabilities
+
+
+class ToolGatewaySettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    roles: dict[str, list[str]] = Field(default_factory=dict)
+    rate_per_minute: int = Field(default=20, ge=1, le=600)
+    max_output_bytes: int = Field(default=256 * 1024, ge=1024, le=1024 * 1024)
+    docs_paths: list[Path] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _known(self) -> Self:
+        from switchboard.gateway.registry import TOOLS
+
+        for role, tools in self.roles.items():
+            if role not in GATEWAY_ROLES:
+                raise ValueError(
+                    f"tool_gateway.roles: unknown role {role!r}; one of "
+                    + ", ".join(GATEWAY_ROLES)
+                )
+            for name in tools:
+                if name not in TOOLS:
+                    raise ValueError(
+                        f"tool_gateway.roles.{role}: unknown tool {name!r}; one of "
+                        + ", ".join(TOOLS)
+                    )
+        for p in self.docs_paths:
+            if not p.is_absolute():
+                raise ValueError(f"tool_gateway.docs_paths: {p} is not absolute")
+        return self
+
+    def tools_for(self, role: str | None) -> tuple[str, ...]:
+        """The tools `role` may call (none while the gateway is off)."""
+        if not self.enabled or role is None:
+            return ()
+        return tuple(dict.fromkeys(self.roles.get(role, ())))
+
+
+# end 012
 
 
 # 042 Task 1: the code graph (spec 2026-11-04-042 addendum A2). graphify's
@@ -1763,6 +1875,25 @@ class CrewSettings(BaseModel):
 # end 052 Task 1
 
 
+# 086 T5
+class TelegramSettings(BaseModel):
+    """Telegram button behaviour (086 §5), both off by default.
+
+    - `merge_button`: a composed task's "PR ready" notice carries Merge
+      (`mg:<task>:<head>`), which presses the merge lane at that head.
+    - `always_behind_more`: an approval card shows Deny and Allow once, then
+      "More…"; "Always allow ..." appears only after More.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    merge_button: bool = False
+    always_behind_more: bool = False
+
+
+# end 086 T5
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1788,6 +1919,10 @@ class Settings(BaseModel):
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
     turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
+    wiki: WikiSettings = Field(default_factory=WikiSettings)  # 079
+    tool_gateway: ToolGatewaySettings = Field(  # 012
+        default_factory=ToolGatewaySettings
+    )
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
@@ -1866,6 +2001,7 @@ class Settings(BaseModel):
     bind_socket: Path | None = None
     web_base_url: str = "http://localhost:8700"
     telegram_chat_id: int | None = None
+    telegram: TelegramSettings = Field(default_factory=TelegramSettings)  # 086 T5
     # P1 Task 10: the operator's first Telegram message after this many hours
     # of silence gets the work digest before the reply.
     digest_after_silence_hours: int = Field(default=8, ge=1)
@@ -2200,6 +2336,33 @@ class Settings(BaseModel):
         return self.stall_minutes
 
     # end M4R Task 1
+
+    # 012 hardening: a docs dir is the operator's, never a tree a worker or
+    # Core writes (a worktree, a repo clone, the state dir), in either
+    # direction (a docs dir holding one is refused too)
+    @model_validator(mode="after")
+    def _docs_paths_outside_workspaces(self) -> Self:
+        def real(p: Path) -> Path:
+            return Path(os.path.realpath(p))
+
+        guarded = {
+            "the worktree root": self.worktree_root,
+            "the state dir": self.db_path.parent,
+        }
+        if self.repos_root is not None:
+            guarded["the repos root"] = self.repos_root
+        for docs in self.tool_gateway.docs_paths:
+            d = real(docs)
+            for name, where in guarded.items():
+                w = real(where)
+                if d == w or d.is_relative_to(w) or w.is_relative_to(d):
+                    raise ValueError(
+                        f"tool_gateway.docs_paths: {docs} overlaps {name} ({where}); "
+                        "list a folder of your own notes outside Switchboard's"
+                    )
+        return self
+
+    # end 012 hardening
 
 
 class Config(BaseModel):

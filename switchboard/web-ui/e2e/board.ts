@@ -30,14 +30,15 @@ export function primary(c: Locator): Locator {
 }
 
 /** Open a place from the Main nav. Tasks, Workspace (Sessions), Issues and
- * Worktrees are tabs inside Agents; Feed is Home's Activity tab; on a phone
- * Jam and Settings sit behind More. */
+ * Worktrees are tabs inside Runs; Home is the Inbox tab and Feed the Activity
+ * tab (086 T4); on a phone Chat, Jam and Settings sit behind More. */
 export async function goTo(
   page: Page,
   name: "Home" | "Feed" | "Chat" | "Tasks" | "Workspace" | "Issues" | "Worktrees" | "Jam" | "Settings",
 ) {
   const nav = page.getByRole("navigation", { name: "Main" });
-  const place = name === "Feed" ? "Home" : ["Tasks", "Workspace", "Issues", "Worktrees"].includes(name) ? "Agents" : name;
+  // 086 T4: the nav's words are Inbox, Runs and Activity
+  const place = name === "Feed" ? "Activity" : name === "Home" ? "Inbox" : ["Tasks", "Workspace", "Issues", "Worktrees"].includes(name) ? "Runs" : name;
   const link = nav.getByRole("link", { name: new RegExp(`^${place}`) });
   if ((await link.count()) > 0) {
     await link.click();
@@ -45,10 +46,9 @@ export async function goTo(
     await nav.getByRole("button", { name: /^More/ }).click();
     await page.getByRole("dialog", { name: "More" }).getByRole("link", { name: new RegExp(`^${place}`) }).click();
   }
-  if (name === "Feed") await page.getByRole("navigation", { name: "Home sections" }).getByRole("link", { name: "Activity" }).click();
-  else if (place === "Agents") {
+  if (place === "Runs") {
     const tab = name === "Workspace" ? "Sessions" : name;
-    await page.getByRole("navigation", { name: "Agents sections" }).getByRole("link", { name: tab, exact: true }).click();
+    await page.getByRole("navigation", { name: "Runs sections" }).getByRole("link", { name: tab, exact: true }).click();
   }
 }
 

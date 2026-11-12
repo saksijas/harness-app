@@ -6,7 +6,9 @@ One read for the GitHub, Telegram and MCP rows. Linear's status stays
 - GitHub: signed in or not (gh's `auth status`, as `GET /api/github`), and
   per repo with `github` set the two probes of Task 15
   (`doctor.github_repos_checks`: push rights, branch protection) run through
-  the daemon's gh. gh is asked at most once per INTEGRATIONS_CACHE_S; only
+  the daemon's gh. 083 S2: gh is asked only by the background refresher of
+  the `integrations.github` snapshot (web/snapshots.py), never inside a
+  request; the answer carries the snapshot's `as_of` and `refreshing`. Only
   words, the slug and a short cleaned detail leave this module.
 - Telegram: status words and the newest `attention_items.sent_at`; never the
   token, its file's path or the chat id.
@@ -24,7 +26,6 @@ guards.
 """
 
 import asyncio
-import time
 import weakref  # fullaccess
 from typing import Any, Literal  # fullaccess: Any
 
@@ -36,10 +37,16 @@ from switchboard.core import github_setup as gs
 from switchboard.core import mcp_pins
 from switchboard.core.github import GitHubAuth, Runner, run_cmd
 from switchboard.core.runs import RunManager
+from switchboard.core.store import iso
 from switchboard.runtimes import connectors as connector_rules  # Connectors T8
 from switchboard.steps import clean
+from switchboard.web.snapshots import (
+    REFRESH_TIMEOUT_S,
+    Snapshot,
+    SnapshotError,
+    Snapshots,
+)
 
-INTEGRATIONS_CACHE_S = 60  # read at call time (tests change it)
 # doctor's sync command runner: the one external boundary of the probes
 RUNNER: doctor.Runner = doctor.run_command
 RUNTIMES: tuple[Literal["claude", "codex"], ...] = ("claude", "codex")
@@ -109,6 +116,12 @@ class IntegrationsOut(BaseModel):
     mcp: list[McpRowOut]
     connectors: list[ConnectorRowOut] = []  # Connectors Task 8
     accounts_href: str = "/settings/accounts"
+    # 083 S2: when the GitHub rows were read (None: not yet), and whether a
+    # refresh is running
+    as_of: str | None = None
+    refreshing: bool = False
+    refresh_error: str | None = None  # fix round 1: the last refresh's failure
+    # end 083 S2
 
 
 def _repo_rows(
@@ -270,50 +283,74 @@ def mcp_rows(manager: RunManager) -> list[McpRowOut]:
 
 
 # fullaccess: the snapshot is shared by the route and the orchestrator's
-# `integrations_status` tool (one gh cache per daemon).
+# `integrations_status` tool (one gh snapshot per daemon).
 class IntegrationsReader:
-    """GitHub's probes at most once per INTEGRATIONS_CACHE_S, and the rest
-    read fresh from Core."""
+    """083 S2: GitHub's probes live in a snapshot a background refresher
+    fills; the rest is read fresh from Core on every call."""
 
-    def __init__(self, manager: RunManager, auth: GitHubAuth | None, runner: Runner):
+    def __init__(
+        self,
+        manager: RunManager,
+        auth: GitHubAuth | None,
+        runner: Runner,
+        snapshots: Snapshots | None = None,
+    ):
         self.manager, self.auth, self.runner = manager, auth, runner
-        self._lock = asyncio.Lock()
-        self._cache: dict[str, tuple[float, GithubIntegrationOut]] = {}
+        self.github_snap: Snapshot[GithubIntegrationOut] = Snapshot(
+            "integrations.github",
+            self._fetch_github,
+            GithubIntegrationOut(signed_in=False, login=None, repos=[]),
+            clock=manager.core.clock,
+            timeout=REFRESH_TIMEOUT_S,
+        )
+        if snapshots is not None:
+            snapshots.add(self.github_snap)
+        # fix round 1: the doctor probes' thread; one at a time (a timed-out
+        # refresh leaves it running, and a thread cannot be cancelled)
+        self._probes: asyncio.Future[list[doctor.Check]] | None = None
 
-    async def github(self) -> GithubIntegrationOut:
+    async def _fetch_github(self) -> GithubIntegrationOut:
         manager, auth, runner = self.manager, self.auth, self.runner
-        async with self._lock:
-            hit = self._cache.get("github")
-            if hit is not None and time.monotonic() - hit[0] < INTEGRATIONS_CACHE_S:
-                return hit[1]
-            signed_in, login = False, None
-            if auth is not None:
-                try:
-                    status = await gs.probe(auth, runner)
-                    signed_in = status.signed_in
-                    login = status.login if status.signed_in else None
-                except Exception:
-                    signed_in, login = False, None
-            checks = await asyncio.to_thread(
+        signed_in, login = False, None
+        if auth is not None:
+            try:
+                status = await gs.probe(auth, runner)
+                signed_in = status.signed_in
+                login = status.login if status.signed_in else None
+            except Exception:
+                signed_in, login = False, None
+        if self._probes is not None and not self._probes.done():
+            raise SnapshotError("the last GitHub check is still running")
+        self._probes = asyncio.ensure_future(
+            asyncio.to_thread(
                 doctor.github_repos_checks,
                 manager.config,
                 RUNNER,
                 daemon_user=gs.current_user()[0],
             )
-            got = GithubIntegrationOut(
-                signed_in=signed_in, login=login, repos=_repo_rows(checks, manager)
-            )
-            self._cache["github"] = (time.monotonic(), got)
-            return got
+        )
+        # shielded: a timeout ends this wait, not the future, which stays
+        # pending until the thread has returned
+        checks = await asyncio.shield(self._probes)
+        return GithubIntegrationOut(
+            signed_in=signed_in, login=login, repos=_repo_rows(checks, manager)
+        )
 
-    async def snapshot(self, *, telegram_configured: bool) -> IntegrationsOut:
+    async def snapshot(
+        self, *, telegram_configured: bool, wait: bool = False
+    ) -> IntegrationsOut:
+        """`wait`: fill the GitHub snapshot first when it never was (the
+        orchestrator's tool; a request never waits)."""
         manager = self.manager
         settings = manager.config.settings
+        if wait:
+            await self.github_snap.ready()
+        github, as_of, refreshing = self.github_snap.get()
         sent = manager.core.conn.execute(
             "SELECT MAX(sent_at) AS at FROM attention_items"
         ).fetchone()
         return IntegrationsOut(
-            github=await self.github(),
+            github=github,
             telegram=TelegramOut(
                 configured=telegram_configured,
                 chat_bound=settings.telegram_chat_id is not None,
@@ -321,6 +358,9 @@ class IntegrationsReader:
             ),
             mcp=await asyncio.to_thread(mcp_rows, manager),
             connectors=connector_rows(manager),  # Connectors Task 8
+            as_of=iso(as_of) if as_of is not None else None,  # 083 S2
+            refreshing=refreshing,  # 083 S2
+            refresh_error=self.github_snap.last_error,  # fix round 1
         )
 
 
@@ -330,12 +370,17 @@ _READERS: "weakref.WeakKeyDictionary[RunManager, IntegrationsReader]" = (
 
 
 def reader_for(
-    manager: RunManager, auth: GitHubAuth | None, runner: Runner = run_cmd
+    manager: RunManager,
+    auth: GitHubAuth | None,
+    runner: Runner = run_cmd,
+    snapshots: Snapshots | None = None,
 ) -> IntegrationsReader:
-    """The daemon's one reader (and gh cache) for `manager`."""
+    """The daemon's one reader (and gh snapshot) for `manager`."""
     got = _READERS.get(manager)
     if got is None:
-        got = _READERS[manager] = IntegrationsReader(manager, auth, runner)
+        got = _READERS[manager] = IntegrationsReader(manager, auth, runner, snapshots)
+    elif snapshots is not None and got.github_snap.name not in snapshots.by_name:
+        snapshots.add(got.github_snap)
     return got
 
 
@@ -346,9 +391,9 @@ async def integrations_snapshot(
     *,
     telegram_configured: bool,
 ) -> IntegrationsOut:
-    """`GET /api/integrations`'s answer (the route and integrations_status)."""
+    """The orchestrator's `integrations_status`: it waits for a first fill."""
     return await reader_for(manager, auth, runner).snapshot(
-        telegram_configured=telegram_configured
+        telegram_configured=telegram_configured, wait=True
     )
 
 
@@ -362,9 +407,14 @@ def status_words(snap: IntegrationsOut, linear: Any) -> dict[str, Any]:
         linear_status = "error"
     else:
         linear_status = "on"
+    # fix round 1: GitHub never read is "unknown", not "not signed in"
+    known = snap.as_of is not None
     return {
         "github": {
-            "signed_in": snap.github.signed_in,
+            "status": "read" if known else "unknown",
+            "refreshing": snap.refreshing,
+            "refresh_error": snap.refresh_error,
+            "signed_in": snap.github.signed_in if known else None,
             "login": snap.github.login,
             "repos": [
                 {
@@ -393,10 +443,13 @@ def status_words(snap: IntegrationsOut, linear: Any) -> dict[str, Any]:
 
 
 def integrations_router(
-    manager: RunManager, auth: GitHubAuth | None, runner: Runner = run_cmd
+    manager: RunManager,
+    auth: GitHubAuth | None,
+    runner: Runner = run_cmd,
+    snapshots: Snapshots | None = None,  # 083 S2
 ) -> APIRouter:
     router = APIRouter()
-    reader = reader_for(manager, auth, runner)  # fullaccess: shared
+    reader = reader_for(manager, auth, runner, snapshots)  # fullaccess: shared
 
     @router.get("/integrations")
     async def get_integrations(request: Request) -> IntegrationsOut:
@@ -404,6 +457,14 @@ def integrations_router(
             telegram_configured=getattr(request.app.state, "telegram", None)
             is not None
         )
+
+    # 083 S2: Refresh starts the snapshot's refresh and answers at once
+    @router.post("/integrations/refresh", status_code=202)
+    async def refresh_integrations(request: Request) -> IntegrationsOut:
+        reader.github_snap.kick()
+        return await get_integrations(request)
+
+    # end 083 S2
 
     # orchestrator first: who workers' questions ended with
     @router.get("/question-routing")

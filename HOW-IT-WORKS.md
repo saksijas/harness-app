@@ -35,16 +35,20 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 073 -->[5s. Human QA before the merge](#5s-human-qa-before-the-merge)<!-- end 073 -->
   - <!-- 069 -->[5t. The review loop guard](#5t-the-review-loop-guard)<!-- end 069 -->
   - <!-- 076 -->[5u. A PR opens only on a reviewed head](#5u-a-pr-opens-only-on-a-reviewed-head)<!-- end 076 -->
+  - <!-- 080 -->[5v. The review post-filter](#5v-the-review-post-filter)<!-- end 080 -->
+  - <!-- 079 -->[5w. The reviewer wiki](#5w-the-reviewer-wiki)<!-- end 079 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
    - <!-- 049 -->[MCP servers installed from chat](#mcp-servers-installed-from-chat)<!-- end 049 -->
+   - <!-- 012 -->[The tool gateway (012)](#the-tool-gateway-012)<!-- end 012 -->
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
 8. [The engine and its two executors](#8-the-engine-and-its-two-executors)
 9. [Accounts, personas and runtimes](#9-accounts-personas-and-runtimes)
 10. [Where state lives](#10-where-state-lives)
 11. [What you use: Telegram, dashboard, CLI, doctor](#11-what-you-use-telegram-dashboard-cli-doctor)
     - [The dashboard](#the-dashboard)
+    - <!-- 086 T9 -->[Operator UX (086)](#operator-ux-086)<!-- end 086 T9 -->
 12. [What has been built](#12-what-has-been-built)
 13. [Limits and what comes next](#13-limits-and-what-comes-next)
 14. [Further reading](#further-reading)
@@ -766,6 +770,59 @@ Scorecard reports the day's medians as `plan_wall_min`, `plan_serial_min` and
 `plan_tokens_per_pr`.
 <!-- end 013 -->
 
+<!-- 082 -->
+### A ticket for a pasted task, and one session per branch (082)
+
+**The ticket judge** (off by default: `linear.ticket_judge: true` turns it on; it also
+needs Linear and the repo's `linear_team`). A task pasted into the New task form (mode
+Deliver) or asked for in chat (`open_task` without `issue` or `target`) gets a Linear
+ticket before it starts, so the work does not get a second ticket next to an open one
+(`linear/ticket_judge.py`):
+
+- **Candidates.** One read (`SbTicketCandidates`): the team's open issues created in the
+  last `linear.ticket_judge_days` (60), the newest 100. The ask's keywords (at least 4
+  letters, no stop words, no URLs, paths or fenced code; the longest 6) are counted in
+  each title and description. An issue with 2 or more is a candidate; the best 6 are kept.
+- **Availability** is a rule, never the judge's call: an issue assigned to someone else,
+  already started, or already a Switchboard task is shown as "not available" and is never
+  reused.
+- **The judge** is one tool-less call (the PR-watch judge's path, `core/model_call`; an
+  Agents short session of kind `ticket_judge`; model `linear.ticket_judge_model`). The ask
+  and the candidates go in as fenced data; it answers `{ticket, confidence, reason}`. Only
+  an available candidate named with confidence 0.7 or more is reused. Junk, another key, a
+  lower confidence, no account or a 60 s timeout create a ticket instead. With no available
+  candidate there is no call.
+- **Reuse** links the issue to the task as intake links one (`linear_issues`, `via:
+  ticket_judge`, `tasks.linear_id`), so the usual write-back follows. The goal stays the
+  operator's words. **Create** sends `SbIssueCreate` with an id Switchboard chose
+  (unassigned, unlabelled, so the poller never admits it on its own; the operator's text,
+  capped at 4000 characters, is the description). `ticket_judge.create_attempted` is
+  recorded before the call, and a lost answer is reconciled once by that id. Text the
+  secret scan flags is never sent.
+- **Fail open.** Linear down, rate limited or signed out, a refused create, a ticket
+  linked elsewhere meanwhile: the task starts without a ticket. Every outcome is a
+  `ticket_judge.decided` event and a notebook line ("Ticket: reused ENG-12: ...", "No
+  ticket: Linear did not answer").
+- **Preview.** `POST /api/tasks/ticket-preview {repo, title, body}` is read-only and returns
+  `{state, choice, reason, confidence, ticket, candidates}`. The New task form's **Check
+  Linear** shows that choice in one line; Start then sends it as `ticket` (a key, `new` or
+  `none`) and it is applied without a second judge call, while the title and text are
+  unchanged. A key still passes the availability rule. Chat's `open_task` result carries
+  `ticket: {choice, key, note}`.
+
+**The launch guard** (on; `compose.launch_guard: false` is a kill switch). Two open tasks
+must never work on one branch. `open_task {target}` checks the branch before its awaited
+GitHub reads, so two calls at once could both pass; `admit_composed` now checks again
+inside its own transaction and refuses the second ("another open delivery (t_...) already
+uses that branch"). And when a run starts (`RunManager._start`: before the claim and again
+just before its workspace is made, each check synchronous, so a refused launch leaves no
+worktree), `core/launch_guard.py` refuses a run whose task (or, for an agent, its
+composed task) shares its repo and branch with another open task that has a live run or
+was admitted first: `DuplicateLaunch`, a `launch.refused` event, the claim released, and a
+spawn ends the agent "could not start". One task's own agents are never compared with
+each other.
+<!-- end 082 -->
+
 ---
 
 ## 4. Stack review
@@ -857,7 +914,19 @@ Switchboard opens one PR per delivery. The **PR watcher** keeps following it, an
 **The merge lane (071).** A task's reviewed PR (its composed task finished `pr`) has a **Merge** button on its PR row. You press it once, and Core carries the merge in. Agents never merge: the lane has no tool, and only your press starts it. The press binds the head the row showed. Core checks that head again. When the PR is behind main, Core asks GitHub to merge main into it (head-guarded `update-branch`), and your press carries over to that new head (its first parent is your head). Core waits for the required checks, then merges with the first method the repo and its rules allow (squash, merge, rebase), head-guarded. When the base branch has a merge queue, Core enqueues the PR instead. No rule is ever bypassed. A merge whose outcome is unknown follows the Harness incident model. Core records `attempted` before the call. A timeout, a 5xx, a rate limit or "already in progress" is a wait for one lease (6 min), and the next pass reads GitHub: a merge that landed is recorded with no second call. A 405 stops the press at once, and a 403 or 422 stops it the second time. Any other move of the branch stops the press ("press Merge again for the new head"). A press still not merged after 10 minutes shows **⚠ Merge blocked · checks / review / behind / GitHub** and sends one notice; a stopped press says why. **Cancel merge** works until the merge is sent. Rows: `merge_requests` (migration 45). Code: `prwatch/merge_lane.py`. Spec: [071 merge lane](docs/superpowers/specs/2026-11-10-071-merge-lane-design.md).
 <!-- end 071 -->
 
-The code is in `switchboard/src/switchboard/prwatch/` (`gh_reads`, `store`, `poller`, `notices`, `actions`, `cli`, `fixup`, `judge`, `delta`, `merge_next`, `merge_lane`). Plan and record: [Phase 2a plan](docs/superpowers/plans/2026-10-13-switchboard-p2-pr-watcher.md), [execution record](docs/superpowers/plans/2026-10-13-switchboard-p2-execution.md).
+<!-- 081 -->
+**The CI watcher (081, off by default).** With `pr_watch.ci.enabled: true`, each successful watcher pass also reads every check of the PR's head with its link, and the task page shows a **CI** table under the PR row: each check with an icon and a word (Passed, Failed, Running, On hold, Approved, Skipped, ignored, "No longer reported"), a **Flaky** badge after two fail/pass flips at one head, and the CI state **Watching CI**, **Fixing CI** or **CI green**.
+- **Ignored checks.** A repo's `ci.ignore_checks` (repos.yaml; matched on the full name or the base name, `ci/circleci: A/B` → `B`) are shown but never waited on, also in the watcher's own verdict and its notices. A preview rollup that never finishes no longer keeps the PR "pending". When every required check is ignored, the verdict comes from the remaining non-ignored checks only. When every check is ignored, the PR counts as passed ("Checks passed … Only ignored checks ran"), never "No CI reported", and the CI state is **CI green**.
+- **Saved failure logs.** For each red check the failing step's log is fetched once per head, check and run: a CircleCI job's failed action (the v1.1 build's signed output URL, fetched without the token), a GitHub Action's `gh run view --log-failed`, or a rollup's first failed job. ANSI codes are stripped, the tail is kept (`log_cap_bytes`, 256 KiB), it is redacted (`activity.redact` and the CircleCI token itself), and it is saved 0600 as `<state>/tasks/<task>/ci/<sha7>-<check>-<hash>.log` (a manual watch: `<state>/pr-watches/<id>/ci/`). The table shows the last `log_tail_lines` lines, the failing test ids (028's `failing_ids`) and a Full log link. A log over `log_max_bytes` (8 MiB) is not read (an Actions log over it, or over the 2 M characters `gh` output is kept to, says "too large"; `gh`'s output is read with a cap, never whole); an expired URL (404) is not retried; CircleCI down is tried three times per run. CircleCI never counts toward the watch's errors or parking.
+- **Bounded under the watcher's lock.** After CircleCI's first timeout or outage in a pass, the rest of that pass makes no CircleCI call (a skipped log or approve is not a try). A signed log URL is read within 30 s in all, and the whole CI step of one watch within 60 s: past it the step stops, the CI state stays as it was, the table says "The CI step took longer than a minute; the next pass tries again", and the other watches are polled as usual.
+- **Send to builder** carries those log tails inside the same untrusted fence, and the CI state moves to **Fixing CI** until the fix's push (a new head).
+- **CircleCI holds (opt-in per repo).** The approval holds a repo lists in `ci.approve_holds` are approved through CircleCI's API (`POST /workflow/{id}/approve/{request}`), once per head. Three guards: the hold is from this pass's read at the head, the workflow's pipeline revision is that head, and a fresh `pr view` just before the call still reads it. A hold nobody listed is never touched. Approvals are keyed on the workflow and the hold's name, so two workflows' holds of one name are approved separately. A failed approve says why in a fixed phrase (CircleCI refused the token, did not answer, GitHub could not be read); a refused token is final until Re-watch. An approve whose reply was lost is shown as **Likely approved** when the hold is no longer waiting on the next pass. The token is `pr_watch.ci.circleci_token` (a keychain or env reference, default keychain `switchboard-circleci/token`), resolved at the call, sent only to `circleci.com/api`, never logged; `CIRCLECI_TOKEN`, `CIRCLE_TOKEN` and `SWITCHBOARD_CIRCLECI_TOKEN` are scrubbed from every agent.
+- **Poll now** runs a pass at once; **Re-watch** (`POST /api/pr-watches/{id}/ci/rewatch`) tries the head's logs and holds again from scratch and wakes a parked watch. Both, and the CI state badge, are shown only while the PR is watched (not once it is merged, closed, paused or stopped).
+
+Rows: `ci_checks`, `ci_approvals`, `ci_watches` (migration 50). Code: `prwatch/ci_watch.py`, `ci_checks.py`, `circleci.py`. Spec: [081 CI watcher](docs/superpowers/specs/2026-11-12-081-ci-watcher-design.md).
+<!-- end 081 -->
+
+The code is in `switchboard/src/switchboard/prwatch/` (`gh_reads`, `store`, `poller`, `notices`, `actions`, `cli`, `fixup`, `judge`, `delta`, `merge_next`, `merge_lane`, `ci_watch`). Plan and record: [Phase 2a plan](docs/superpowers/plans/2026-10-13-switchboard-p2-pr-watcher.md), [execution record](docs/superpowers/plans/2026-10-13-switchboard-p2-execution.md).
 
 ---
 
@@ -1649,6 +1718,39 @@ Every verdict Core records for a composed review agent writes `review_gate.verdi
 - **Not gated:** Core's plan tasks (013, reviewed on GitHub after their PR opens; follow-up 076b); `finish(pr)` on a head pushed after the PR opened (follow-up 076c). The operator's own message does not skip it: turn the setting off.
 
 <!-- end 076 -->
+<!-- 080 -->
+## 5v. The review post-filter
+
+Spec: `docs/superpowers/specs/2026-11-12-080-review-postfilter-design.md` (its gap table says what each surface already had). Off by default, one flag per surface.
+
+control-center's post-filter rules that Switchboard lacked, written once in `review_postfilter.py` (pure) and applied to both review surfaces:
+
+- **Nits:** a non-severe finding (077 non-blocking, CC4 Minor) whose title (077) or plain summary (CC4) starts with the word nit (`Nit:`, `nitpick`, `(nit)`) is dropped. A severe one is kept; "Typo:", "Naming:", "Style -", "unit" or "a nit in ..." are not nits.
+- **Anchors:** a finding with no path takes the `file:line` its first evidence step (077: only a file the PR changed) or its text (CC4: a path with a `/` or a known file extension, never a host:port) starts with, never outside the repository. One with none is kept as before.
+- **Duplicates:** the same title in the same file (or one has no path), or the same `path:line` with titles that share half their words, are one finding; the more severe is kept (077: then the one carrying a re-review's `priorId`). Each finding is compared with a group's survivor only.
+
+Where each runs:
+
+- **077 PR reviewer** (`pr-review.yaml` `postfilter: true`): nits and anchors after the reviewer's output is read, dedupe after the repository rules (so a twin a rule drops never outlives the one it would keep), both before the verifiers (`pr_review/pipeline.pre_filter`, `dedupe_findings`), so a nit or a duplicate costs no verifier call. Each one dropped is in the run's `coverage_json.dropped` with `source: post-filter` and its reason; `pr-review learn` reads only verifier drops. Confidence and a same-session second pass are not added: 077 has no confidence field, its verifier refutes every candidate in its own session, and its sessions cannot be resumed (follow-up).
+- **CC4 task review** (`review.postfilter: true`, with `review.pipeline`): inside the pipeline's post-filter, after the confidence drop and the Critical cap. The RESULT event lists them under `removed`; the Core line adds "N nits and N duplicates dropped". A code change (a triage bucket other than docs) with no findings left gets the forced third pass once, asking for the 3 most likely defects, each checked with a tool; its answer is recorded as it is. A docs-only change is accepted at once.
+
+<!-- end 080 -->
+<!-- 079 -->
+## 5w. The reviewer wiki
+
+Spec: `docs/superpowers/specs/2026-11-12-079-reviewer-wiki-design.md`. Stage 1: the pages, selection per PR and the commit gate. Off by default, one flag per surface.
+
+Rules (the calibration, the operator's preferences) say what to do; the wiki holds **facts**, each with where it came from.
+
+- **Where.** `<state dir>/pr-review/data/wiki/`, beside 077's operator references, as its own git repository (`switchboard wiki init`). Pages are `repos/`, `products/` or `entities/<slug>.md`: YAML frontmatter (`title`, `kind` matching the folder, `repos` (empty: every repository), `paths` globs, `keywords`, `entities`, `updated`), then `## Brief` (the only part a prompt gets), `## Facts`, `## Related`, `## Wanted`. A fact bullet cites a source: `[PR:<repo>#<n>]`, `[RUN:<id>]`, `[TASK:<id>]`, `[LIN-<KEY>-<n>]`, `[DEC:<alias>#<n>]`, `[DOC:<path>.md]`, `[COMMIT:<sha>]`. `index.md` links every page; `log.md` is append-only.
+- **The gate.** `switchboard wiki commit -m "<what>"` appends `## [day] edit | <what>` to the log and runs eight checks on the working tree against HEAD: scope (only the layout above), format (frontmatter, kind, Brief ≤ 1,200, page ≤ 12,000 characters), index (lists every page, ≤ 8,000), log (only grew, entry format), links (resolve inside the wiki), citations (every new fact bullet), secrets and PII shapes, and no rule phrasing ("do not flag", "ignore"; code spans in a Brief count). Pass: one commit of exactly the bytes the gate checked (an edit made while it ran stays uncommitted on disk), with hooks, `core.fsmonitor`, attributes and the global and system git config off. Fail: the tree goes back to HEAD and the change (untracked pages too, without the log entry) is kept as a commit under `refs/wiki/rejected/<utc time>`, its message the redacted reasons (`git -C <wiki> checkout <sha> -- .` to fix it). If the gate itself fails, `log.md` is put back as it was. `wiki check` runs the checks without writing; `wiki select --repo R --path P --text T` shows what would be picked.
+- **Selection.** In code, from the committed HEAD only (an uncommitted or rejected edit never reaches a prompt): `min(matching changed files, 3) × 3 + keywords hit + 2 × entities named` (an entity is named when the text hits an entity page's slug, title or keyword). A word can count twice: a keyword of an entity page scores 1 as a keyword and 2 more as naming that entity, so an entity page hit by its own keyword scores 3; the same holds for a page that lists the entity in `entities` and also has the word in `keywords`. Stage 1 keeps it (an entity page about the word the PR names should rank high). Every committed page is re-checked before scoring (format, Brief cap, secrets and PII, rule phrasing with the Brief read raw), so a page committed past the gate with plain git is skipped; `wiki select --json` lists it under `skipped` with the reason, the prompt never sees it. Stubs and other repositories' pages are skipped. At most 5 pages and 4,000 characters, hard caps in code. A broken wiki gives no block; the review or build goes on.
+- **077 PR reviewer** (`pr-review.yaml` `wiki: true`): selects by the PR's changed files, title, body and hunk headers; the Briefs go after `## Calibration` under `## Reviewer wiki`, inside `<reviewer-wiki>` (`<reviewer-wiki` and `<pr-authored` are neutralised in both the PR's text and the wiki's). The run's `coverage_json.wiki` lists the pages. Not part of the release id: a wiki commit does not re-review a head.
+- **Composed build agents** (`switchboard.yaml` `wiki.builder: true`): selects by the task's title, brief and the file paths the brief names, for the task's repository (alias or GitHub name); the Briefs follow the review documents in a `reviewer_wiki` DATA fence after a Core line saying they are claims, not rules. Review, read and research agents get none.
+- **Off:** nothing is read and every prompt is byte for byte what it was.
+- **Later (079b):** upkeep by a maintainer turn, the weekly lint, the Wiki tab.
+
+<!-- end 079 -->
 
 ## 6. Safety: the Rule of Two
 
@@ -1712,6 +1814,34 @@ Ask the orchestrator to install an MCP server and Core does the rest; the orches
 <!-- end 049 -->
 
 ---
+
+<!-- 012 -->
+### The tool gateway (012)
+
+Agents read outside facts through one command, `sb-tool`, that Core runs on the host with Core's own credentials. The agent never holds the Linear key or the gh login. Off by default (`tool_gateway.enabled`), and every tool starts disabled for every role.
+
+- **The verbs.** `sb-tool list` shows the tools this run may call, `sb-tool search <words>` finds one, and `sb-tool call <tool> <args>` runs it. A call writes the result to `.switchboard/tools/<run>-<nnn>-<tool>.txt` in the run's worktree and answers with that path; the agent greps or reads the file. No tool schema enters the context window.
+- **The first tools** (all read-only): `linear.issue <ID>` (`sb-tool call linear issue ENG-12`), `gh.pr.view <n> [--repo owner/name]` (a registered repo only; the task's by default) and `docs.search <words>` (the `.md` and `.txt` files under `tool_gateway.docs_paths`).
+- **How the call reaches Core.** The agent types `sb-tool ...` in Bash. The policy recognises the line (`policy.SB_TOOL`) and the run's PreToolUse hook hands it to Core (`RunManager.sb_tool`, `gateway/service.Gateway`), then denies the shell command with Core's answer as the deny reason, which the CLI shows the model. The hook always answers deny within 45 s (`SB_TOOL_HOOK_TIMEOUT_S`; a timeout or an error is the fixed `unavailable` answer), inside the CLI's 60 s hook timeout, because a hook that timed out would not deny and a skip-permissions run never reaches the callback. The line never runs in a shell, whether or not the CLI goes on to the permission callback; a line with shell syntax after `sb-tool` is still Core's and fails its parser; the callback answers the same way if it is reached (the agents-push shape). No socket or port is opened to workers. The run id is the session's own, never something in the line.
+- **What Core checks, on every call.** The gateway is still on and the run's role still has the tool (a revoke reaches a live run at its next call). The line is one line of plain words split by spaces or tabs: a newline or any other control or space character fails it (`bad_args`), and a quote, `$`, `;`, `|`, `&`, `>`, a backtick, `=` or a glob fails it (`plain_args`). Each tool checks its arguments against an allowlist, and Core builds gh's argv itself with a fixed field list. A per-run limit (`rate_per_minute`, default 20) is checked first, before anything costly; repeated limited calls in one minute are one audit row, then one row with their count (`repeated`).
+- **The output.** Redacted with `activity.redact` first, then cut at `max_output_bytes` (default 256 KiB), so a cut never leaves the front of a token; fenced as data, and written without following a symlink (a planted `.switchboard/tools` link fails the write). gh's stderr is never echoed.
+- **docs.search's bounds.** One search looks at no more than 20,000 entries, reads no more than 16 MiB (2,000 files, 1 MiB each) and stops after 10 s, checked inside the walk, and says where it stopped. It walks with `os.fwalk` (no symlink followed) and reads a file only when, opened with `O_NOFOLLOW|O_NONBLOCK`, `fstat` shows a regular file with one link: a planted symlink, hardlink or FIFO is skipped. The config refuses a `docs_paths` entry inside (or holding) the worktree root, the repos root or the state dir.
+- **Errors.** One JSON line with a code: `plain_args`, `bad_args`, `unknown_verb`, `unknown_tool`, `not_allowed`, `rate_limited`, `not_found`, `not_configured`, `unavailable`, `off`. A backend that is down answers at once and the run goes on.
+- **The audit.** Every call, ok or not, is `run.runtime.tool_call` on the run and `agent.tool_call` (with `run_id`) on the task's timeline: verb, tool, redacted arguments, verdict, error code, file and size, registry version.
+- **Who gets it.** Claude runs whose role has at least one enabled tool: persona runs by their role (`plan`, `build`, `review`, `review_stack`, `qa`), composed agents by their capability (`build`, `review`, `read`, `research`). Never Codex (no proven pre-tool hook yet), a helper, a jam or a Scout study. Such a run's first prompt gets one line about the verbs; with the flag off, nothing a worker sees changes. `tool_gateway` is never a crew knob (`knobs.DENIED_PREFIXES`) and never a chat config change.
+- **Scope to know before you enable a tool.** `linear.issue` reads any issue Core's Linear key can see, not only the task's. `gh.pr.view` reads any PR of any registered repo, not only the task's. A composed parent that may spawn a capability listed under `roles` gives its child that capability's tools.
+
+```yaml
+tool_gateway:
+  enabled: true
+  roles:
+    build: [linear.issue, gh.pr.view]
+    plan: [linear.issue, gh.pr.view, docs.search]
+  docs_paths: [/Users/you/notes]
+```
+
+Spec: `docs/superpowers/specs/2026-11-12-012-tool-gateway-design.md`. E2E: `tests/e2e/test_012_tool_gateway.py`.
+<!-- end 012 -->
 
 ## 7. Staying alive: stalls, caps and hooks
 
@@ -1970,7 +2100,7 @@ The **engine** knows every workflow's recipe and asks Core one question over and
 
 | what | where |
 | --- | --- |
-| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning --><!-- 013 -->composed plans' tasks (their state, builder, branch and PR), <!-- end 013 --><!-- 032 -->the Research Scout's study queue, <!-- end 032 --><!-- 073 -->Human QA asks (the testers asked, their answer), <!-- end 073 --><!-- 071 -->merge requests (the operator's Merge press and its state), <!-- end 071 --><!-- 033 -->the operator's preferences memory, <!-- end 033 --><!-- 075d -->the slow calls run as jobs, <!-- end 075d --><!-- 077 -->the PR reviewer's requests, runs and outbox, <!-- end 077 --><!-- 058 -->app database templates and each task's app DB, <!-- end 058 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 --><!-- 013 --><!-- 032 --><!-- 073 --><!-- 071 --><!-- 033 --><!-- 075d --><!-- 077 --><!-- 058 -->now version 50<!-- end 058 --><!-- end 077 --><!-- end 075d --><!-- end 033 --><!-- end 071 --><!-- end 073 --><!-- end 032 --><!-- end 013 --><!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
+| Tasks, runs, steps, questions, accounts, PR receipts, usage, hook runs, permission grants, port leases, the backlog, PR watches, GitHub issues, helper requests, improvement findings, chat attachments, connector write approvals, design mockups, settings changes, <!-- 031 Task 1 -->composed tasks (their agents, notebooks and waits), <!-- end 031 Task 1 --><!-- workspace Task 1 -->run transcripts (each tool's input and result, redacted, for the dashboard), <!-- end workspace Task 1 --><!-- stacked PRs Task 1 -->composed tasks' PR stacks, <!-- end stacked PRs Task 1 --><!-- 047 Task 1 -->jams (their messages, drafts and distils), <!-- end 047 Task 1 --><!-- 048 Task 1 -->agent sessions that are not runs (orchestrator turns, the PR judge, the labeller, asks) and their transcripts, <!-- end 048 Task 1 --><!-- 049 Task 1 -->MCP servers installed from chat (their scope, definition keys, probe result and state; values live in a 0600 file per install), <!-- end 049 Task 1 --><!-- 028 -->check results at the base commit and their classes, <!-- end 028 --><!-- 034 -->the 034 gate checklist and its results, <!-- end 034 --><!-- 052 -->each run's crew session and its reason-coded stop, <!-- end 052 --><!-- 054 -->crew rule-proposal PRs judged by the evals, <!-- end 054 --><!-- 056 -->agent sessions' usage per call or turn, <!-- end 056 --><!-- 055 -->the review conversation on GitHub (posted verdicts, findings and the items read), <!-- end 055 --><!-- review-outcome learning -->review outcomes per finding and per conversation, <!-- end review-outcome learning --><!-- 013 -->composed plans' tasks (their state, builder, branch and PR), <!-- end 013 --><!-- 032 -->the Research Scout's study queue, <!-- end 032 --><!-- 073 -->Human QA asks (the testers asked, their answer), <!-- end 073 --><!-- 071 -->merge requests (the operator's Merge press and its state), <!-- end 071 --><!-- 033 -->the operator's preferences memory, <!-- end 033 --><!-- 075d -->the slow calls run as jobs, <!-- end 075d --><!-- 077 -->the PR reviewer's requests, runs and outbox, <!-- end 077 --><!-- 081 -->the CI watcher's check rows, saved-log index, hold approvals and CI states, <!-- end 081 --><!-- 058 -->app database templates and each task's app DB, <!-- end 058 -->the event log | the Core SQLite database (one writer; additive migrations, <!-- 031 Task 1 --><!-- 031 Task 14 --><!-- 048 Task 1 --><!-- 049 Task 1 --><!-- 034 --><!-- 052 --><!-- 054 --><!-- 056 --><!-- 055 --><!-- 013 --><!-- 032 --><!-- 073 --><!-- 071 --><!-- 033 --><!-- 075d --><!-- 077 --><!-- 081 --><!-- 086 T7 --><!-- 058 -->now version 53<!-- end 058 --><!-- end 086 T7 --><!-- end 081 --><!-- end 077 --><!-- end 075d --><!-- end 033 --><!-- end 071 --><!-- end 073 --><!-- end 032 --><!-- end 013 --><!-- end 055 --><!-- end 056 --><!-- end 054 --><!-- end 052 --><!-- end 034 --><!-- end 049 Task 1 --><!-- end 048 Task 1 --><!-- end 031 Task 14 --><!-- end 031 Task 1 -->) |
 | The code | per-task git worktrees `<worktree_root>/<repo>/t_<id>` on branch `sb/<task>`, plus read-only review checkouts |
 | Publication journal | under the state directory: what was pushed and opened, so a retry can't repeat it |
 | LangGraph positions (M5) | `graph-saves.sqlite` next to the database, separate from Core, and only ever read for position |
@@ -1993,6 +2123,7 @@ Nothing is ever deleted silently: cancelled tasks, failed runs and old saves sta
   - "PR opened" and failure notices;
   - `/watch` and `/watches` for the [PR watcher](#4a-the-pr-watcher);
   - approval cards for permission questions (Allow, Deny, Always allow) and `/grants` to revoke a permission grant.
+  - <!-- 086 T9 -->behind two flags, off by default: Always allow behind More… (`telegram.always_behind_more`) and a Merge button on a PR-ready notice (`telegram.merge_button`); see [Operator UX (086)](#operator-ux-086).<!-- end 086 T9 -->
 
   It never shows agent text that hasn't been checked.
 - **Dashboard (installable PWA):** four places, Home, Tasks, Chat and Settings, described in [The dashboard](#the-dashboard) below.
@@ -2102,6 +2233,50 @@ Other things worth knowing:
 - **A slow or failing server** shows what it had before, under a notice with Retry. It never shows a blank page.
 - **`Cmd-K`** (or the Search button on a phone) opens a palette that finds a task by title and a PR by number, and **`?`** shows the keyboard map.
 - **Checked:** every page is tested at phone and desktop size, in light and dark, for sideways scrolling, a single page title and contrast and labels (axe), by `web-ui/e2e/p2e.spec.ts`. The screenshots above come from that test.
+
+<!-- 086 T9 -->
+### Operator UX (086)
+
+086 changed what the operator does on a screen, not the look (083's Jo look stays). The [spec](docs/superpowers/specs/2026-11-12-086-operator-ux-design.md) has every ruling. The web changes carry no flag; the Telegram ones and web push are off until you turn them on.
+
+- **Tabs.** A phone's bar is now **Inbox** (`/`, the needs-you badge), **Runs** (`/agents`, the moving dot), **New** (opens the New task sheet over the page you are on), **Activity** (`/?view=activity`, the unread badge) and **More** (a sheet with Chat, Jam and Settings). The desktop rail reads the same table: Inbox, Runs, Activity, Chat, Jam, Settings, with New in the page header. The `g` shortcuts keep their keys and read "Go to Inbox", "Go to Runs" and "Go to Activity". The bar is a solid surface, 56 px tall inside the safe area, and every tab is at least 44 × 44. (This replaces the Home/Agents/Chat/More bar described above.)
+- **The plan gate is a document.** A composed task's plan page (`/tasks/<id>/plan`) ends with a bar pinned above the tab bar: **Approve**, **Request changes** and **Stop**. Approve reads "Read to the end to approve" and stays disabled until the end of the plan has been on screen. Request changes opens a sheet and sends Core's `comment`. Core is the guard: approving a version that a newer one replaced is refused, and the page says so and shows the newer one. The room under the plan follows the bar's height, so nothing hides under it. Only the latest version, while its question waits, shows the bar. The inbox card and Telegram keep their buttons.
+- **One permission prompt.** The inbox's permission question and the chat's approval card use one `PermissionPrompt`, read from Core's card (`GET /api/approvals/<question_id>`): Core's heading, the exact command lines, the agent's note, then **Deny** and **Allow once**. **Always allow** sits behind **More options** (closed by default, not in the tab order while closed, never reached by `a` or `d`) with Core's offer, the kinds it covers and where to revoke it. A command Core marks `destructive` (`rm -r`/`-f`, a forced push, `git reset --hard`, `DROP`, …) gets a danger Allow once and no Always, and Always is refused while a destructive request it would cover waits. When the card cannot be read, the prompt shows the agent's request with Deny and Allow once and says so.
+- **Changes.** A task with a branch links "Changes · 12 files · 2 outside the plan" to `/tasks/<id>/changes`: the changed files (collapsed; a file's diff is read when you open it), unified on a phone and split from 1024 px (a Unified / Split toggle, remembered in this browser). When the composed task's plan is approved, Core compares each file with the paths the plan names (`compose/plan_scope.py`: backticked repo paths, folders and globs, bounded on hostile text) and marks the others **Outside the plan**. The flag is a hint for review and blocks nothing; lockfiles, `openapi.json`, `schema.d.ts`, artifacts and screenshots are never flagged. With no approved plan it says "No approved plan to compare with".
+- **Spend bars.** The Home Spend card (today and this week against `daily_usd` and `weekly_usd`) and a composed task's health card (minutes, tokens and cost against its caps) show a bar under each number: neutral below 80 %, "Near cap" from 80 %, "Over cap" from 100 % (the bar stops at full, the number does not). A cap of 0 shows "no cap" and no bar.
+- **The notification monitor.** Core watches its own Telegram pipeline (`core/notify_watch.py`, a `notify_watch` job every 60 s; `GET /api/notify/health`). Its checks: Telegram configured, replies being read, sends going out, interrupts not sent for over 10 minutes (a task you are watching is not counted), questions that never reached the notifier, messages Telegram refused today, and the monitor itself. On a failure the dashboard shows a banner on every page, "Notifications are not going out: … Check them", which links to Settings › Integrations, where the Telegram panel lists each check and has **Send a test** (one a minute; it goes through the real gate and outbox, and the panel shows when it was sent and how long it took). One Telegram notice goes out when the health turns to failing, only while sending still works, and at most one an hour; a broken send is reported by the banner, not by Telegram. Each message's fate is recorded in `attention_items.outcome` (`sent`, `rejected`, `withheld`, `dropped`; migration 51).
+- **Telegram flags** (`telegram:` in `switchboard.yaml`, both off by default):
+  - `telegram.merge_button: true` puts **Merge** on a composed task's single-PR "PR ready" notice (it also needs `pr_watch.merge_lane`). The button carries `mg:<task>:<head>` (58 bytes); a tap from your own private chat presses the merge lane at that head, so a moved head, an unwatched PR or a second tap writes nothing new. A button posted before the flag went off answers "That button is no longer valid."
+  - `telegram.always_behind_more: true` makes an approval card show **Deny** and **Allow once**, then **More…**. More edits that card's own buttons to **Always allow <offer>** and **Back**; a batch has no Always row. Always grants exactly Core's offer, as on the web.
+- **Web push as a pointer** (off unless configured). With a `push:` block and `SWITCHBOARD_VAPID_PRIVATE_KEY`, Settings › General shows **Notify this device**; the browser is asked only on that tap, and on an iPhone only once Switchboard is on the Home Screen. A `push_notify` job (every 30 s) sends at most one push per 2 minutes when a new item blocks on you and no dashboard is open: title "Switchboard", body "N need you", and a tap opens the inbox. No task title, agent text or id is in a push. Only `https` endpoints on the browsers' push services are accepted, a dead one (404/410) is deleted, and at most 20 devices subscribe. The service worker imports one script, `push-sw.js`, which only shows the push and opens the inbox. There is no key generator command; make a P-256 pair by hand, for example:
+
+  ```bash
+  uv run python - <<'PY'
+  import base64
+  from cryptography.hazmat.primitives.asymmetric import ec
+  from cryptography.hazmat.primitives import serialization as s
+  k = ec.generate_private_key(ec.SECP256R1())
+  b64 = lambda x: base64.urlsafe_b64encode(x).rstrip(b"=").decode()
+  print("SWITCHBOARD_VAPID_PRIVATE_KEY=" + b64(k.private_numbers().private_value.to_bytes(32, "big")))
+  print("vapid_public_key: " + b64(k.public_key().public_bytes(s.Encoding.X962, s.PublicFormat.UncompressedPoint)))
+  PY
+  ```
+
+  Put the private key in the daemon's environment (raw base64url or DER), and the public key with a contact in the config:
+
+  ```yaml
+  push:
+    vapid_public_key: BG…   # base64url of the uncompressed P-256 point
+    subject: mailto:you@example.com
+  ```
+
+  A wrong or mismatched private key refuses startup, and neither key is ever logged.
+- **Checked:** `web-ui/e2e/ux-086.spec.ts` (`pnpm e2e:ux`, baselines in `web-ui/e2e/__screenshots__/086/`) shoots each of these at 390 and 1280 px, light and dark, and checks sideways scroll, axe, the new colour pairs, 44 px targets, Approve before and after the scroll and the disclosure closed by default. The states are in the gallery at `/app/_dev/gallery?set=086`. The API and Telegram behaviour is in `tests/e2e/test_086_*.py`.
+
+![The plan gate on a phone, after reading to the end](switchboard/web-ui/e2e/__screenshots__/086/plan-gate-after-light-phone.png)
+![The permission prompt, More options open](switchboard/web-ui/e2e/__screenshots__/086/permission-opened-dark-desktop.png)
+![Changes on a phone, one file outside the plan](switchboard/web-ui/e2e/__screenshots__/086/changes-dark-phone.png)
+<!-- end 086 T9 -->
 
 ---
 

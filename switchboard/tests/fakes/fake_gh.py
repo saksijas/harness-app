@@ -72,6 +72,11 @@ P2 Task 1 (PR watcher reads; the module is prwatch/gh_reads.py):
   gh. rate_limit prints GitHub's real text plus an x-ratelimit-reset epoch
   (state "rate_limit_reset", default now + 300).
 
+081 (the CI watcher, prwatch/ci_watch.py): a check row may carry `state`,
+`link`, `description`, `startedAt`, `completedAt` (printed as given);
+`run view <id> --repo <slug> --log-failed` prints `ci_runs["<id>"]` (unknown:
+HTTP 404).
+
 P2b Task 2 (GitHub issues; the module is github_issues/api.py):
 - State key `issues["<slug>#<n>"]` = {"issue": {raw REST issue: number,
   node_id, html_url, title, body, state, state_reason, user, labels:
@@ -1357,6 +1362,15 @@ def main(argv: list[str]) -> int:
         # P2 Task 1
         if cmd == ["pr", "checks"]:
             return p2_checks(state, argv)
+        # 081: a GitHub Action's failed log (`ci_runs["<run id>"]` = text)
+        if cmd == ["run", "view"] and "--log-failed" in argv:
+            text = (state.get("ci_runs") or {}).get(argv[2])
+            if text is None:
+                print("HTTP 404: Not Found", file=sys.stderr)
+                return 1
+            sys.stdout.write(text)
+            return 0
+        # end 081
         # Orchestrator push_branch
         if (code := push_branch_api(state, argv)) is not None:
             return code

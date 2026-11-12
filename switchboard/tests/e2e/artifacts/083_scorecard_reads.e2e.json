@@ -1,0 +1,79 @@
+{
+  "worlds": {
+    "scorecard": [
+      {
+        "six_plans": 1,
+        "step": "1 agent_usage queries",
+        "two_plans": 1
+      },
+      {
+        "plans": [
+          [
+            "Plan 0",
+            744,
+            1,
+            744
+          ],
+          [
+            "Plan 1",
+            1350,
+            1,
+            1350
+          ],
+          [
+            "Plan 2",
+            1956,
+            1,
+            1956
+          ],
+          [
+            "Plan 3",
+            2562,
+            1,
+            2562
+          ],
+          [
+            "Plan 4",
+            0,
+            1,
+            0
+          ],
+          [
+            "Plan 5",
+            3774,
+            1,
+            3774
+          ]
+        ],
+        "step": "2 per plan"
+      },
+      {
+        "body": {
+          "conflicts": 0,
+          "day": "2026-11-04",
+          "enabled": false,
+          "findings": {},
+          "fix_rounds": null,
+          "gate_passed": 0,
+          "gate_total": 8,
+          "interrupts": 0,
+          "merged": 0,
+          "plan_serial_min": 60.0,
+          "plan_tokens_per_pr": 1731,
+          "plan_wall_min": 40.0,
+          "reported_day": null,
+          "restacks": 0,
+          "stops": {},
+          "time_to_merge_min": null,
+          "tokens_per_merged_pr": null
+        },
+        "step": "3 GET /api/scorecard"
+      },
+      {
+        "ids": 900,
+        "owner_tokens": 5,
+        "step": "4 chunked"
+      }
+    ]
+  }
+}

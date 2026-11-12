@@ -37,6 +37,7 @@
           "problem": "Linear is off (linear_config_dir is not set)",
           "signed_in": false,
           "skipped": [],
+          "ticket_judge": false,
           "truncated": false,
           "viewer": null,
           "waiting": 0,

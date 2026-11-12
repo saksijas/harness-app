@@ -46,7 +46,7 @@ DENIED_PREFIXES = (
     "egress", "sandbox", "hooks", "connectors", "grants", "permissions",
     "security", "rule_of_two", "repo_guard", "mcp", "crew", "budget",
     "worker_user", "codex_worker_user", "tailscale_login", "gh_config_dir",
-    "linear_config_dir",
+    "linear_config_dir", "tool_gateway",
 )  # fmt: skip
 DENIED_WORDS = ("token", "secret", "allow", "deny", "auth", "trust", "password", "key")
 
