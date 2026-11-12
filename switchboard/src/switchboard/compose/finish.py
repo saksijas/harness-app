@@ -213,6 +213,7 @@ async def _finish_pr(
         text += "\nA draft stays a draft: mark it ready to send it to review."
     # end 067
     text += qa.ready_line(core, task_id, [s for _, s, _ in checks])  # 073
+    buttons = merge_buttons(config, task_id, tip, len(checks))  # 086 T5
     with core.tx():
         # one PR per task: finish's own write wins against a parallel one
         if records.get(core, task_id).finished_outcome:
@@ -231,9 +232,29 @@ async def _finish_pr(
             "task", task_id, "compose.finished", outcome="pr", url=pr_url,
             number=check.number, head_sha=tip, notice_message_id=mid, **extra,
         )  # fmt: skip
-    notices.post(core, mid)
+    notices.post(core, mid, buttons)  # 086 T5: Merge, when on
     await complete(engine, task_id)
     return "finished: PR verified"
+
+
+# 086 T5 (R31, R32)
+def merge_buttons(
+    config: Config, task_id: str, tip: str, prs: int
+) -> list[notices.Button]:
+    """The "PR ready" notice's Merge button, with telegram.merge_button and
+    the merge lane on, for a task with one PR: `mg:<task id>:<head>`, the
+    full head finish verified (the tap presses that head and no other).
+    No button otherwise (a stack is merged from the dashboard)."""
+    s = config.settings
+    if not (s.telegram.merge_button and s.pr_watch.merge_lane) or prs != 1:
+        return []
+    data = f"mg:{task_id}:{tip}"
+    if len(data.encode()) > 64:
+        raise AssertionError(f"Merge callback data is {len(data.encode())} bytes")
+    return [("Merge", data)]
+
+
+# end 086 T5
 
 
 async def complete(engine: Any, task_id: str, *, wait: bool = True) -> None:
