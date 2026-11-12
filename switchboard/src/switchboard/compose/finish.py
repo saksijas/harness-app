@@ -248,9 +248,16 @@ def merge_buttons(
     s = config.settings
     if not (s.telegram.merge_button and s.pr_watch.merge_lane) or prs != 1:
         return []
+    from switchboard.channels.telegram import MERGE_DATA
+
     data = f"mg:{task_id}:{tip}"
-    if len(data.encode()) > 64:
-        raise AssertionError(f"Merge callback data is {len(data.encode())} bytes")
+    if len(data.encode()) > 64 or MERGE_DATA.fullmatch(data) is None:
+        # an odd head (a SHA-256 one is 82 bytes): no button, the finish goes on
+        log.warning(
+            "no Merge button for task %s: callback data of %d bytes",
+            task_id, len(data.encode()),
+        )  # fmt: skip
+        return []
     return [("Merge", data)]
 
 

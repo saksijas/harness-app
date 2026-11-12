@@ -36,6 +36,8 @@ from switchboard.channels.telegram import (
     MERGE_UNDER_WAY,
     NOT_WATCHED,
 )
+from switchboard.channels.telegram_api import TelegramError
+from switchboard.compose import finish
 from switchboard.core import approvals, grants
 from switchboard.prwatch import actions
 from tests.e2e.compose_harness import (
@@ -71,6 +73,14 @@ def _markup_edits(w: Any) -> list[tuple[int, int, list]]:
         api.markup_edits = []
 
         async def edit_message_reply_markup(chat_id, message_id, buttons):
+            # Telegram refuses an edit that changes nothing (400)
+            last = [e for e in api.markup_edits if e[:2] == (chat_id, message_id)]
+            if last and last[-1][2] == buttons:
+                raise TelegramError(
+                    "editMessageReplyMarkup", 400,
+                    "Bad Request: message is not modified: specified new message"
+                    " content and reply markup are exactly the same",
+                )  # fmt: skip
             api.markup_edits.append((chat_id, message_id, buttons))
 
         api.edit_message_reply_markup = edit_message_reply_markup
@@ -209,9 +219,18 @@ def test_merge_button_presses_the_lane_once_at_the_notice_head(
         (data,) = datas(sent["buttons"])
         assert labels(sent["buttons"]) == [["Merge"]]
         assert data == f"mg:{t}:{head}" and len(data.encode()) == 58
+        # an odd head (SHA-256, 82 bytes; not hex) gets no button, no failure
+        odd = {
+            "sha256": finish.merge_buttons(w.config, t, "a" * 64, 1),
+            "not hex": finish.merge_buttons(w.config, t, "Z" * 40, 1),
+            "a stack": finish.merge_buttons(w.config, t, head, 2),
+        }
+        assert odd == {"sha256": [], "not hex": [], "a stack": []}
+        assert finish.merge_buttons(w.config, t, head, 1) == [("Merge", data)]
         w.record(
             "1 flag on: the PR ready notice carries Merge with the full head",
             buttons=labels(sent["buttons"]), data=data, data_bytes=len(data.encode()),
+            odd_heads=odd,
         )  # fmt: skip
 
         # 2. the watch has not read the PR yet; a task with no watch
@@ -407,11 +426,14 @@ def test_always_allow_sits_behind_more(tmp_path, monkeypatch):
         assert (chat, mid) == (CHAT, card["message_id"])
         assert labels(shown) == [[offer["label"]], ["Back"]]
         assert datas(shown) == [f"a:{qs[0].id}:w", f"a:{qs[0].id}:b"]
+        # a double tap on More: Telegram's "not modified" is no failure
+        twice = tap(w, f"a:{qs[0].id}:m", message_id=card["message_id"])
+        assert twice == "" and len(edits) == 1
         # 5. Back restores it
         back = tap(w, f"a:{qs[0].id}:b", message_id=card["message_id"])
         assert back == "" and edits[1][2] == card["buttons"]
         w.record("3 More shows the offer and Back on that message; Back restores",
-                 wrong_message=wrong, after_more=labels(shown),
+                 wrong_message=wrong, after_more=labels(shown), more_twice=twice,
                  after_back=labels(edits[1][2]))  # fmt: skip
 
         # 6. More, then Always: Core's offer, field by field, as on the web

@@ -41,6 +41,7 @@
             "Back"
           ]
         ],
+        "more_twice": "",
         "step": "3 More shows the offer and Back on that message; Back restores",
         "wrong_message": "That button is no longer valid."
       },
@@ -98,6 +99,11 @@
         ],
         "data": "mg:t1:sha1",
         "data_bytes": 58,
+        "odd_heads": {
+          "a stack": [],
+          "not hex": [],
+          "sha256": []
+        },
         "step": "1 flag on: the PR ready notice carries Merge with the full head"
       },
       {

@@ -104,7 +104,7 @@ MERGE_PRESSED = "✓ Merge pressed: Core merges this head once GitHub allows it.
 MERGE_UNDER_WAY = "✓ This merge is already under way."
 NO_ALWAYS = "There is no Always allow for this request."
 KEYBOARD_FAILED = "Could not change the buttons. Use the web page."
-_MERGE_DATA = re.compile(r"mg:(t_[0-9a-f]{12}):([0-9a-f]{40})")
+MERGE_DATA = re.compile(r"mg:(t_[0-9a-f]{12}):([0-9a-f]{40})")
 # end 086 T5
 # M4S final fix A (C1): every message leaves through `post`, and many carry
 # agent text (orchestrator replies, workers' questions, plan summaries,
@@ -809,7 +809,12 @@ class TelegramChannel:
             return INVALID_BUTTON
         try:
             await self.api.edit_message_reply_markup(self.chat_id, tapped, buttons)
-        except (TelegramError, httpx.TransportError) as exc:
+        except TelegramError as exc:
+            # a double tap: the keyboard is already this one (Telegram's 400)
+            if "message is not modified" not in exc.description:
+                log.warning("could not swap the buttons of message %s: %r", tapped, exc)
+                return KEYBOARD_FAILED
+        except httpx.TransportError as exc:
             log.warning("could not swap the buttons of message %s: %r", tapped, exc)
             return KEYBOARD_FAILED
         return ""
@@ -824,7 +829,7 @@ class TelegramChannel:
 
         if not self._flags().merge_button:
             return INVALID_BUTTON
-        m = _MERGE_DATA.fullmatch(data)
+        m = MERGE_DATA.fullmatch(data)
         if m is None:
             return INVALID_BUTTON
         task_id, head = m.group(1), m.group(2)
