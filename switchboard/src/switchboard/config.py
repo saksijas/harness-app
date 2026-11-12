@@ -867,6 +867,27 @@ class EvalHarvestConfig(BaseModel):
 # end P3 Task 2
 
 
+# 072: the E2E proof stage (spec 2026-11-11-072 D2). Operator config only.
+class E2eConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    baseline_branch: str | None = Field(default=None, min_length=1, max_length=200)
+    baseline_label: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,24}$")
+    evidence_branch: str = Field(
+        default="e2e-evidence", pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$"
+    )
+
+    @model_validator(mode="after")
+    def _baseline_pair(self) -> Self:
+        if (self.baseline_branch is None) != (self.baseline_label is None):
+            raise ValueError(
+                "e2e.baseline_branch and e2e.baseline_label go together (the"
+                " last release's branch and its pinned appdb template)"
+            )
+        return self
+
+
+# end 072
 # 073 Human QA: a named tester checks the PR before the operator's merge
 # (spec 2026-11-10-073-human-qa-design). Reached on GitHub: Core's PR
 # comment @mentions them; they answer `/qa pass` or `/qa fail <notes>`.
@@ -934,6 +955,100 @@ class QaConfig(BaseModel):
 
 
 # end 073
+# 058 Task 1: the repo's app databases (spec 2026-11-11-058 D1): a role on the
+# operator's local Postgres that may CREATE DATABASE. No password in the URL
+# (~/.pgpass, PGPASSFILE or trust) and no remote host, so a typo never points
+# Core at a shared or staging server; the input is never echoed in an error.
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+# The only query keys admin_url may carry: none of them moves the connection
+# (libpq's hostaddr, dbname, service and options all would).
+_APP_DB_QUERY_KEYS = frozenset(
+    {"host", "port", "user", "sslmode", "connect_timeout", "application_name"}
+)
+
+
+class AppDbSeedStep(BaseModel):
+    """One step of the repo's own migrations and seeds (spec 058 D9): an
+    argv, never a shell string, run in a fresh checkout of the default
+    branch with DATABASE_URL naming the template being built."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run: list[str] = Field(min_length=1, max_length=64)
+    cwd: str = "."
+    timeout_seconds: int = Field(default=1800, ge=1, le=3 * 3600)
+
+    @field_validator("run")
+    @classmethod
+    def _argv(cls, v: list[str]) -> list[str]:
+        for word in v:
+            if not word or len(word) > 1000 or "\0" in word:
+                raise ValueError("each argv word must be 1..1000 characters, no NUL")
+        return v
+
+    @field_validator("cwd")
+    @classmethod
+    def _cwd(cls, v: str) -> str:
+        return _relative_inside(v, "cwd", allow_dot=True)
+
+
+class AppDbConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    admin_url: str = Field(min_length=1, max_length=500)
+    bin_dir: str | None = Field(default=None, min_length=1, max_length=500)
+    create_on_start: bool = True
+    # The repo's migrations and seed scripts, in order: `appdb refresh`
+    # builds the template from them (the operator's decision of 2026-11-11:
+    # seeded test data, never a prod or staging copy).
+    seed: list[AppDbSeedStep] = Field(default_factory=list, max_length=10)
+
+    @field_validator("admin_url")
+    @classmethod
+    def _local_no_password(cls, v: str) -> str:
+        from urllib.parse import parse_qs, urlsplit
+
+        if not v.startswith(("postgresql://", "postgres://")):
+            raise ValueError("admin_url must be a postgresql:// URL")
+        try:
+            u = urlsplit(v)
+            query = parse_qs(u.query, keep_blank_values=True)
+            host = u.hostname
+        except ValueError:
+            raise ValueError("admin_url is not a valid URL") from None
+        if set(query) - _APP_DB_QUERY_KEYS - {"password"}:
+            raise ValueError(
+                "admin_url's query may only carry "
+                + ", ".join(sorted(_APP_DB_QUERY_KEYS))
+            )
+        if u.password is not None or "password" in query:
+            raise ValueError(
+                "admin_url may not carry a password; use ~/.pgpass, PGPASSFILE"
+                " or trust auth"
+            )
+        hosts = [host] if host else []
+        hosts += query.get("host", [])
+        if not hosts:
+            raise ValueError("admin_url needs a local host or ?host=/socket/dir")
+        for h in hosts:
+            if not (h in _LOCAL_HOSTS or h.startswith("/")):
+                raise ValueError(
+                    "admin_url must name a local Postgres (localhost, 127.0.0.1,"
+                    " ::1 or a socket directory)"
+                )
+        if u.path.strip("/") == "" or "/" in u.path.strip("/"):
+            raise ValueError("admin_url must name a database, e.g. /postgres")
+        return v
+
+    @field_validator("bin_dir")
+    @classmethod
+    def _absolute(cls, v: str | None) -> str | None:
+        if v is not None and not v.startswith("/"):
+            raise ValueError("bin_dir must be an absolute path")
+        return v
+
+
+# end 058 Task 1
 
 
 class RepoConfig(BaseModel):
@@ -1036,6 +1151,30 @@ class RepoConfig(BaseModel):
     # `add_repo` writes true while code_graph.enabled. None/false: off.
     code_graph: bool | None = None
     # end 042 Task 1
+    # 058 Task 1: a Postgres DB per build worktree (core/app_db.py). Operator
+    # config only: add_repo never writes it.
+    app_db: AppDbConfig | None = None
+    # end 058 Task 1
+    # 072: the E2E proof stage on this repo's PR watches (needs app_db)
+    e2e: E2eConfig | None = None
+
+    @model_validator(mode="after")
+    def _e2e_needs_app_db(self) -> Self:
+        if self.e2e is not None and self.app_db is None:
+            raise ValueError("e2e needs app_db (the E2E run's fresh database)")
+        # D8: the evidence branch is Core's own, never the default or the
+        # release branch (its commits would land on them fast-forward)
+        if self.e2e is not None and self.e2e.evidence_branch in (
+            self.default_branch,
+            self.e2e.baseline_branch,
+        ):
+            raise ValueError(
+                "e2e.evidence_branch must be its own branch, not the default or"
+                " the baseline branch (e.g. e2e-evidence)"
+            )
+        return self
+
+    # end 072
     # 073 Human QA: the stop between review and merge (None: off)
     qa: QaConfig | None = None
     # end 073

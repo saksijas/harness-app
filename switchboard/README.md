@@ -2006,6 +2006,8 @@ switchboard grants revoke GRANT_ID                  # ask again
 switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
 switchboard scorecard [--day YYYY-MM-DD] [--json]   # 054: one UTC day's scorecard and the metrics crew gets (read-only)
 switchboard spend [--day|--week] [--json]           # 056: token spend by agent, role, task and account (read-only)
+switchboard appdb refresh ALIAS [--dump FILE] [--label L] [--current] | templates ALIAS | prune ALIAS [--label L]  # 058: the repo's app DB templates
+switchboard appdb create|reset TASK [--baseline L] | drop TASK | info TASK [--json]  # 058: a task's own Postgres DB
 switchboard review learn [--week YYYY-Www] [--json] [--out FILE]  # the week's review-learning brief (read-only)
 switchboard github login|status|logout [--daemon-user USER] [--yes]  # the daemon's gh login (M3c; logout needs --yes)
 switchboard github issues status                    # GitHub issues intake (Phase 2b; off by default)

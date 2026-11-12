@@ -73,7 +73,6 @@ import asyncio
 import contextlib
 import hashlib
 import json
-import shutil
 import subprocess
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
@@ -96,6 +95,7 @@ from switchboard.runtimes.fake import FakeRuntime
 from switchboard.workflow import gitops, outputs, records, transitions
 from switchboard.workflow.engine import DeliveryEngine
 from switchboard.workflow.records import Step, WorkflowView
+from tests.fakes import install_fake_gh
 from tests.test_worktrees import _ENV, git, make_repo
 
 FAKE_GH = Path(__file__).parent / "fakes" / "fake_gh.py"
@@ -562,8 +562,7 @@ async def world(
     gh_dir = tmp_path / "ghdir"
     gh_dir.mkdir()
     exe = tmp_path / "gh"
-    shutil.copy(FAKE_GH, exe)
-    exe.chmod(0o755)
+    install_fake_gh(exe)
     state = {
         "login": "sb-bot",
         "prs": [],
@@ -838,6 +837,7 @@ async def _start_codex_step_run(self: World, fake: Any, *, step: str = "plan") -
             runtime="codex",
             capability="build",
         )
+
     # 031 Task 14: the test kind's step (Deliver went with B); a turn's end
     # reads nothing (the run stays, as an unread Deliver step's did)
     async def keep_open(view: WorkflowView, step_: Step) -> None:

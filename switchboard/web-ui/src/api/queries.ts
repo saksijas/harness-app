@@ -828,7 +828,7 @@ export const usePrWatches = () =>
 export const usePrWatchAction = () => {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, verb }: { id: string; verb: "stop" | "rewatch" | "check" }) =>
+    mutationFn: ({ id, verb }: { id: string; verb: "stop" | "rewatch" | "check" | "e2e" }) => // 072: e2e
       unwrap(
         api.POST(`/api/pr-watches/{watch_id}/${verb}` as "/api/pr-watches/{watch_id}/stop", {
           params: { path: { watch_id: id } },

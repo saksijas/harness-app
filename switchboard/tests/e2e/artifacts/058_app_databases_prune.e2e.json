@@ -1,0 +1,12 @@
+[
+  {
+    "baseline_data": "release-1.4",
+    "labels": [
+      "s20261005090000",
+      "s20991231235959",
+      "v1_4_0"
+    ],
+    "pruned_old": true,
+    "step": "4 refresh moves current; prune keeps used and pinned templates"
+  }
+]

@@ -13,13 +13,13 @@ Failure modes pinned here:
 """
 
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
 from switchboard.core.github import CmdResult, GitHubAuth
 from switchboard.workflow import github_pr as g
+from tests.fakes import install_fake_gh
 
 FAKE = Path(__file__).parent / "fakes" / "fake_gh.py"
 
@@ -29,8 +29,7 @@ def gh(tmp_path):
     gh_dir = tmp_path / "ghdir"
     gh_dir.mkdir()
     exe = tmp_path / "gh"
-    shutil.copy(FAKE, exe)
-    exe.chmod(0o755)
+    install_fake_gh(exe)
     # M4 security review: the fake refuses a head branch it does not know.
     state = {"login": "sb-bot", "prs": [], "next": 1, "fail": {}, "calls": [],
              "branch_heads": {"sb/t_1": "d" * 40}}  # fmt: skip

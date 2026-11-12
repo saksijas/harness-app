@@ -14,8 +14,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from switchboard.core import (  # 048 Task 2: agent_sessions
+from switchboard.core import (  # 048 Task 2: agent_sessions; 058: app_db
     agent_sessions,
+    app_db,
     plan_keep,
     port_lease,
     transcript,
@@ -32,6 +33,7 @@ def _candidates(core: Core) -> list[Any]:
     return core.conn.execute(
         "SELECT t.id FROM tasks t WHERE t.status IN ('done', 'cancelled')"
         " AND (t.id IN (SELECT task_id FROM port_leases)"
+        "      OR t.id IN (SELECT task_id FROM app_dbs)"  # 058 Task 1
         "      OR (t.worktree IS NOT NULL AND t.worktree != ''))"
         # 031 Task 14 (D3): a retired Deliver task's work is kept for the
         # operator (compose/retire_deliver.py); the Worktrees page cleans it
@@ -78,7 +80,8 @@ async def sweep_task(core: Core, lifecycle: Any, task_id: str) -> bool:
     path = Path(task.worktree) if task.worktree else None
     present = path is not None and await asyncio.to_thread(path.exists)
     leased = port_lease.leased_base(core.conn, task.id) is not None
-    if not present and not leased:
+    has_db = app_db.has_db(core, task.id)  # 058 Task 1
+    if not present and not leased and not has_db:
         return False
     try:
         ran = False
@@ -105,6 +108,11 @@ async def sweep_task(core: Core, lifecycle: Any, task_id: str) -> bool:
             )
             # end Orchestrator control
             await asyncio.to_thread(worktrees.release_worktree, repo, path)
+        # 058 Task 1: its app DB; a failure raises, so the lease stays and the
+        # next sweep retries both
+        if has_db:
+            await app_db.drop(core, lifecycle.config, task.id)
+        # end 058 Task 1
         with core.tx():
             port_lease.free_ports_tx(core.conn, task.id)
             core._event(

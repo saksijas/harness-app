@@ -129,7 +129,6 @@ import argparse
 import asyncio  # Pair Task 17
 import hashlib  # plan view
 import json
-import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timedelta  # CLI Chat Task 2
@@ -161,8 +160,8 @@ from switchboard.workflow import questions as wq  # plan view
 from switchboard.workflow import transitions  # plan view
 from tests.e2e import p2e_server
 from tests.e2e.m2b_deliveries import AT
-from tests.e2e.m4_harness import FAKE_GH
 from tests.e2e.p2e_tasks import BRIEF, _Seed
+from tests.fakes import install_fake_gh
 from tests.fakes.fake_linear import ME, FakeLinear
 from tests.telegram_fakes import BASE, CHAT, FakeApi  # Pair Task 17
 from tests.test_worktrees import git  # Pair Task 24
@@ -474,8 +473,7 @@ def seed_issues(app: FastAPI) -> dict[str, str]:
     gh_dir = root / "ghdir"
     gh_dir.mkdir()
     gh = root / "gh"
-    shutil.copy(FAKE_GH, gh)
-    gh.chmod(0o755)
+    install_fake_gh(gh)
     issues: dict = {}
     for row in (
         _gh_issue(12, "Fix the login", assignee="me"),
@@ -1871,6 +1869,7 @@ def make_app(port: int, state: Path) -> FastAPI:
         protocol_saved.setdefault("crew", manager.config.settings.crew)
         manager.config.settings.crew = fake.settings
         manager.crew = CrewLink(core, fake.settings)
+
         def trial(old: Any, new: Any, **over: Any) -> dict[str, Any]:
             return {"outcome": "running", "old_value": old, "new_value": new,
                     "signal": None, "started_at": "2026-11-03T23:00:00+00:00",

@@ -1447,6 +1447,33 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 086 T7
+    # 058 Task 1: app databases (core/app_db.py, spec 2026-11-11-058 D4): the
+    # templates built from the repo's migrations and seeds (or a dump the
+    # operator passes), and which task owns which copy. 53: main took 50-51
+    # (081, 086) and 087 takes 52.
+    (
+        53,
+        (
+            "CREATE TABLE app_db_templates(id INTEGER PRIMARY KEY,"
+            " repo TEXT NOT NULL, label TEXT NOT NULL,"
+            " db_name TEXT NOT NULL UNIQUE, pinned INTEGER NOT NULL,"
+            " current INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL"
+            " CHECK(state IN ('restoring','ready','dropping')),"
+            " source TEXT NOT NULL CHECK(source IN ('seed','dump')),"
+            " source_name TEXT NOT NULL, source_ref TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+            " UNIQUE(repo, label))",
+            "CREATE UNIQUE INDEX app_db_templates_current"
+            " ON app_db_templates(repo) WHERE current = 1",
+            "CREATE TABLE app_dbs(task_id TEXT PRIMARY KEY REFERENCES tasks(id),"
+            " repo TEXT NOT NULL, db_name TEXT NOT NULL UNIQUE,"
+            " template_id INTEGER NOT NULL REFERENCES app_db_templates(id),"
+            " state TEXT NOT NULL CHECK(state IN ('creating','ready','dropping')),"
+            " created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+            "CREATE INDEX app_dbs_template ON app_dbs(template_id)",
+        ),
+    ),
+    # end 058 Task 1
 ]
 
 

@@ -813,6 +813,11 @@ def build(
 
     review_flow.bind(core, manager, config, gh_runner or run_cmd)
     # end 055 Task 5
+    # 072: the E2E proof stage (its fix-up goes through the delivery engine)
+    from switchboard.core import e2e_proof
+
+    e2e_proof.bind(core, manager, engine, config, gh_runner or run_cmd)
+    # end 072
     # 073 Human QA: the tester's answer reaches the builder and the orchestrator
     from switchboard.compose import qa as compose_qa
 

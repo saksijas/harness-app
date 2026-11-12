@@ -1,0 +1,89 @@
+{
+  "worlds": {
+    "baseline_blocked": [
+      {
+        "fix": true,
+        "step": "blocked: not_confirmed"
+      }
+    ],
+    "baseline_not_reproduced": [
+      {
+        "fix": true,
+        "step": "not_reproduced: not_confirmed"
+      }
+    ],
+    "baseline_reproduced": [
+      {
+        "fix": false,
+        "step": "reproduced: pre_existing"
+      }
+    ],
+    "baseline_start_failed": [
+      {
+        "state": "not_confirmed",
+        "step": "baseline start failed: sent to a builder"
+      }
+    ],
+    "blocked_a_gap": [
+      {
+        "step": "a gap: blocked",
+        "text": "bad verdict: shots must be 01-<name>.png, 02-... with no gap"
+      }
+    ],
+    "blocked_a_text_chunk": [
+      {
+        "step": "a text chunk: blocked",
+        "text": "bad verdict: shot 1 is not a PNG of at most 5 MB"
+      }
+    ],
+    "blocked_blocked": [
+      {
+        "step": "blocked: blocked",
+        "text": "the agent says: the app needs <script>Redis</script>"
+      }
+    ],
+    "blocked_no_file": [
+      {
+        "step": "no file: blocked",
+        "text": "no verdict file"
+      }
+    ],
+    "blocked_not_a_png": [
+      {
+        "step": "not a png: blocked",
+        "text": "bad verdict: shot 1 is not a PNG of at most 5 MB"
+      }
+    ],
+    "blocked_unmasked": [
+      {
+        "step": "unmasked: blocked",
+        "text": "screenshots not marked PII-masked"
+      }
+    ],
+    "confirmed": [
+      {
+        "before": [
+          2,
+          0
+        ],
+        "step": "1 refusals write nothing; the card can start"
+      },
+      {
+        "db_data": "schema-1+demo-loans-1",
+        "step": "2 one run at the watched head on a fresh DB"
+      },
+      {
+        "card_state": "confirmed",
+        "files": [
+          "pr-1/<e2e>/01-login-form.png",
+          "pr-1/<e2e>/02-signed-in.png",
+          "pr-1/<e2e>/README.md"
+        ],
+        "step": "3 confirmed: evidence pushed, one escaped comment, task closed"
+      },
+      {
+        "step": "5 the next walk is a fast-forward on the evidence branch"
+      }
+    ]
+  }
+}

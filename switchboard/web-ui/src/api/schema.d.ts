@@ -2022,6 +2022,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pr-watches/{watch_id}/e2e": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * E2E
+         * @description Walk the PR head in a browser on a fresh app DB.
+         */
+        post: operations["e2e_api_pr_watches__watch_id__e2e_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pr-watches/{watch_id}/fix": {
         parameters: {
             query?: never;
@@ -4462,6 +4482,35 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** E2eOut */
+        E2eOut: {
+            /** Can Start */
+            can_start: boolean;
+            /** Evidence Url */
+            evidence_url: string | null;
+            /** Fix Task Id */
+            fix_task_id: string | null;
+            /** Head Sha */
+            head_sha: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "none" | "running" | "checking_baseline" | "confirmed" | "not_confirmed" | "pre_existing" | "blocked";
+            /** Task Id */
+            task_id: string | null;
+            /** Text */
+            text: string;
+            /** Why Not */
+            why_not: string | null;
+        };
+        /** E2eStartedOut */
+        E2eStartedOut: {
+            /** Task Id */
+            task_id: string;
+            /** Title */
+            title: string;
+        };
         /** EventOut */
         EventOut: {
             /** At */
@@ -6823,6 +6872,7 @@ export interface components {
              * @default 0
              */
             checks_total: number;
+            e2e?: components["schemas"]["E2eOut"] | null;
             /** Head Sha */
             head_sha?: string | null;
             /** Id */
@@ -13514,6 +13564,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    e2e_api_pr_watches__watch_id__e2e_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["E2eStartedOut"];
                 };
             };
             /** @description Validation Error */

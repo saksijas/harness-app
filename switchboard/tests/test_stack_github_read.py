@@ -58,6 +58,7 @@ from switchboard.workflow import gitops
 from switchboard.workflow.github_pr import GhFailed, GhUncertain
 from switchboard.workflow.stack import github_read as gr
 from switchboard.workflow.stack.types import PrMeta
+from tests.fakes import install_fake_gh
 from tests.test_worktrees import git, make_repo
 
 FAKE = Path(__file__).parent / "fakes" / "fake_gh.py"
@@ -507,8 +508,7 @@ def fake(tmp_path, stack_remote):
     gh_dir = tmp_path / "fakeghdir"
     gh_dir.mkdir()
     exe = tmp_path / "fakegh"
-    shutil.copy(FAKE, exe)
-    exe.chmod(0o755)
+    install_fake_gh(exe)
     row = {
         "repo": SLUG, "state": "OPEN", "isDraft": False,
         "author": {"login": "alice"}, "body": "hi",

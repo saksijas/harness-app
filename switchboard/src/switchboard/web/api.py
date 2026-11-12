@@ -1140,7 +1140,12 @@ def api_router(
     from switchboard.web.prwatch_api import prwatch_router
 
     router.include_router(
-        prwatch_router(core, engine, lambda: manager.config.settings.pr_watch)
+        prwatch_router(
+            core,
+            engine,
+            lambda: manager.config.settings.pr_watch,
+            config=lambda: manager.config,  # 072
+        )
     )
     # end P2 Task 4
     # P2b Task 9: the GitHub issues intake's API (its intake is read per

@@ -68,6 +68,42 @@ test("a parked watch offers Re-watch; no watches render nothing", async () => {
   await waitFor(() => expect(container.querySelector(".pr-watches")).toBeNull());
 });
 
+// 072: the E2E button and its state line
+test("E2E: the button posts, a refusal disables it with Core's reason", async () => {
+  const e2e = {
+    state: "confirmed", text: "confirmed on the PR", task_id: "t_e2e", head_sha: "a".repeat(40),
+    evidence_url: "https://github.com/octo/app/tree/abc/pr-7/t_e2e", fix_task_id: null,
+    can_start: true, why_not: null,
+  };
+  const calls = mockApi({
+    "GET /api/pr-watches": () => json([{ ...watch, e2e }, { ...watch, id: "pw_2", number: 9,
+      e2e: { ...e2e, state: "running", text: "walking the PR", evidence_url: null, can_start: false,
+        why_not: "E2E task t_x of this PR is still open: wait for it, or stop it" } }]),
+    "POST /api/pr-watches/pw_1/e2e": () => json({ task_id: "t_new", title: "E2E: PR #7" }),
+  });
+  renderPage(<PrWatchList />);
+  const [seven, nine] = await screen.findAllByTestId("pr-e2e");
+  expect(seven).toHaveTextContent("E2E: Confirmed");
+  expect(screen.getByRole("link", { name: "Screenshots" })).toHaveAttribute("href", e2e.evidence_url);
+  expect(nine).toHaveTextContent("E2E: Walking the PR");
+  const blocked = screen.getByRole("button", { name: "E2E octo/app#9" });
+  expect(blocked).toBeDisabled();
+  expect(blocked).toHaveAttribute("title", expect.stringContaining("still open"));
+  fireEvent.click(screen.getByRole("button", { name: "E2E octo/app#7" }));
+  await waitFor(() =>
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/pr-watches/pw_1/e2e")).toBe(true),
+  );
+});
+
+test("E2E: no button when the repo has no e2e", async () => {
+  mockApi({ "GET /api/pr-watches": () => json([{ ...watch, e2e: null }]) });
+  renderPage(<PrWatchList />);
+  await screen.findByTestId("pr-row");
+  expect(screen.queryByRole("button", { name: "E2E octo/app#7" })).toBeNull();
+  expect(screen.queryByTestId("pr-e2e")).toBeNull();
+});
+// end 072
+
 // 071: Merge sends the head the row shows; the press's line says where it is.
 test("Merge posts the shown head, then the row shows the press", async () => {
   const head = "a".repeat(40);

@@ -8,12 +8,13 @@ unknown watch, 409 a state that does not allow the action).
 
 import contextlib  # 081
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal  # 072: Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import PlainTextResponse  # 081
 from pydantic import BaseModel, ConfigDict, Field
 
+from switchboard.core import e2e_proof  # 072
 from switchboard.core.service import Core
 from switchboard.prwatch import (  # 071; 081: ci_watch
     actions,
@@ -52,12 +53,37 @@ class PrWatchOut(BaseModel):
     checks_failing: int = 0
     checks_total: int = 0
     # end P2e Task 4
+    # 072: the E2E proof stage (None: the repo has no `e2e`)
+    e2e: "E2eOut | None" = None
+    # end 072
     # 071: the merge lane (the head the operator presses, the latest press)
     head_sha: str | None = None
     merge_allowed: bool = False
     merge: MergeOut | None = None
     # end 071
 
+
+# 072: the watch card's E2E block (core/e2e_proof.status)
+class E2eOut(BaseModel):
+    state: Literal[
+        "none", "running", "checking_baseline", "confirmed", "not_confirmed",
+        "pre_existing", "blocked",
+    ]  # fmt: skip
+    text: str  # Core's words (an agent's reason is escaped and cut)
+    task_id: str | None  # the latest proof run's task
+    head_sha: str | None
+    evidence_url: str | None  # its screenshots on the evidence branch
+    fix_task_id: str | None  # the fix task it sent the defect to
+    can_start: bool
+    why_not: str | None  # what clears it when it cannot start
+
+
+class E2eStartedOut(BaseModel):
+    task_id: str
+    title: str
+
+
+# end 072
 
 # 081: the CI watcher's table (prwatch/ci_watch.view)
 class CiLogOut(BaseModel):
@@ -106,6 +132,9 @@ class CiOut(BaseModel):
 # end 081
 
 
+PrWatchOut.model_rebuild()  # 072, 081
+
+
 class NewPrWatchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     url: str = Field(max_length=300)
@@ -142,10 +171,14 @@ def check_counts(w: store.WatchRow) -> dict[str, int]:
     }
 
 
-def _out(core: Core, w: store.WatchRow, settings=None) -> "PrWatchOut":
+def _out_of(
+    core: Core, w: store.WatchRow, settings=None, config: Any = None
+) -> "PrWatchOut":
     # 071: the merge fields need the live settings
     extra = merge_lane.view(core, settings, w) if settings is not None else {}
-    return PrWatchOut(**actions.row(core, w), **check_counts(w), **extra)
+    # 072: the E2E block, when the daemon's config is at hand
+    e2e = e2e_proof.status(core, config, w) if config is not None else None
+    return PrWatchOut(**actions.row(core, w), **check_counts(w), **extra, e2e=e2e)
 
 
 # end P2e Task 4
@@ -155,9 +188,15 @@ def _fail(exc: actions.ActionError) -> HTTPException:
     return HTTPException(exc.status, str(exc))
 
 
-def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> APIRouter:
-    """`settings` is a callable returning the live `PrWatchSettings`."""
+def prwatch_router(
+    core: Core, engine: "DeliveryEngine | None", settings, config: Any = None
+) -> APIRouter:
+    """`settings` is a callable returning the live `PrWatchSettings`;
+    `config` (072) one returning the daemon's Config, for the E2E block."""
     router = APIRouter()
+
+    def _out(core: Core, w: store.WatchRow, settings=None) -> PrWatchOut:  # 072
+        return _out_of(core, w, settings, config() if config is not None else None)
 
     def out(watch_id: str) -> PrWatchOut:
         try:
@@ -300,6 +339,18 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
         except actions.ActionError as exc:
             raise _fail(exc) from exc
         return FixedOut(task_id=task_id, title=actions.title_of(core, task_id))
+
+    # 072: the E2E button (spec 2026-11-11-072 D4)
+    @router.post("/pr-watches/{watch_id}/e2e")
+    async def e2e(watch_id: str) -> E2eStartedOut:
+        """Walk the PR head in a browser on a fresh app DB."""
+        try:
+            task_id = await e2e_proof.start(core, watch_id, by="operator")
+        except e2e_proof.E2eRefused as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+        return E2eStartedOut(task_id=task_id, title=actions.title_of(core, task_id))
+
+    # end 072
 
     return router
 
