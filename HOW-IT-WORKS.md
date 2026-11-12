@@ -41,6 +41,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
    - <!-- 049 -->[MCP servers installed from chat](#mcp-servers-installed-from-chat)<!-- end 049 -->
+   - <!-- 012 -->[The tool gateway (012)](#the-tool-gateway-012)<!-- end 012 -->
 7. [Staying alive: stalls, caps and hooks](#7-staying-alive-stalls-caps-and-hooks)
 8. [The engine and its two executors](#8-the-engine-and-its-two-executors)
 9. [Accounts, personas and runtimes](#9-accounts-personas-and-runtimes)
@@ -1812,6 +1813,32 @@ Ask the orchestrator to install an MCP server and Core does the rest; the orches
 <!-- end 049 -->
 
 ---
+
+<!-- 012 -->
+### The tool gateway (012)
+
+Agents read outside facts through one command, `sb-tool`, that Core runs on the host with Core's own credentials. The agent never holds the Linear key or the gh login. Off by default (`tool_gateway.enabled`), and every tool starts disabled for every role.
+
+- **The verbs.** `sb-tool list` shows the tools this run may call, `sb-tool search <words>` finds one, and `sb-tool call <tool> <args>` runs it. A call writes the result to `.switchboard/tools/<run>-<nnn>-<tool>.txt` in the run's worktree and answers with that path; the agent greps or reads the file. No tool schema enters the context window.
+- **The first tools** (all read-only): `linear.issue <ID>` (`sb-tool call linear issue ENG-12`), `gh.pr.view <n> [--repo owner/name]` (a registered repo only; the task's by default) and `docs.search <words>` (the `.md` and `.txt` files under `tool_gateway.docs_paths`).
+- **How the call reaches Core.** The agent types `sb-tool ...` in Bash. The policy recognises the line (`policy.SB_TOOL`), the PreToolUse hook turns it into an `ask`, and the run's permission callback hands it to Core (`RunManager.sb_tool`, `gateway/service.Gateway`), then denies the shell command with Core's answer as the message, the way an agent's own `git push` works. The line never runs in a shell, and no socket or port is opened to workers. The run id is the session's own, never something in the line.
+- **What Core checks, on every call.** The gateway is still on and the run's role still has the tool (a revoke reaches a live run at its next call). The line is plain words only: a quote, `$`, `;`, `|`, `&`, `>`, a backtick, `=` or a glob fails the whole line. Each tool checks its arguments against an allowlist, and Core builds gh's argv itself with a fixed field list. A per-run limit (`rate_per_minute`, default 20) applies.
+- **The output.** Cut at `max_output_bytes` (default 256 KiB), redacted with `activity.redact`, fenced as data, and written without following a symlink (a planted `.switchboard/tools` link fails the write). gh's stderr is never echoed.
+- **Errors.** One JSON line with a code: `plain_args`, `bad_args`, `unknown_verb`, `unknown_tool`, `not_allowed`, `rate_limited`, `not_found`, `not_configured`, `unavailable`, `off`. A backend that is down answers at once and the run goes on.
+- **The audit.** Every call, ok or not, is `run.runtime.tool_call` on the run and `agent.tool_call` (with `run_id`) on the task's timeline: verb, tool, redacted arguments, verdict, error code, file and size, registry version.
+- **Who gets it.** Claude runs whose role has at least one enabled tool: persona runs by their role (`plan`, `build`, `review`, `review_stack`, `qa`), composed agents by their capability (`build`, `review`, `read`, `research`). Never Codex (no proven pre-tool hook yet), a helper, a jam or a Scout study. Such a run's first prompt gets one line about the verbs; with the flag off, nothing a worker sees changes.
+
+```yaml
+tool_gateway:
+  enabled: true
+  roles:
+    build: [linear.issue, gh.pr.view]
+    plan: [linear.issue, gh.pr.view, docs.search]
+  docs_paths: [/Users/you/notes]
+```
+
+Spec: `docs/superpowers/specs/2026-11-12-012-tool-gateway-design.md`. E2E: `tests/e2e/test_012_tool_gateway.py`.
+<!-- end 012 -->
 
 ## 7. Staying alive: stalls, caps and hooks
 

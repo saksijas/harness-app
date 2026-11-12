@@ -1,0 +1,9 @@
+[
+  {
+    "answered by the gateway": false,
+    "audit rows": 0,
+    "prompt names sb-tool": false,
+    "spec has sb_tool": false,
+    "step": "12 the flag off: no sb_tool, no prompt line, no gateway"
+  }
+]
