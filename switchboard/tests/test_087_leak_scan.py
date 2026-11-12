@@ -614,9 +614,9 @@ R2_COST = [
 
 @pytest.mark.parametrize(("row", "md"), R2_COST, ids=[r[0] for r in R2_COST])
 def test_r2_cost(row: str, md: str) -> None:
-    start = time.monotonic()
+    start = time.process_time()
     scan_brief(brief(), md, repo=R2_REPO, hosts={"a.b"}, audience_customer="Acme")
-    assert time.monotonic() - start < 20, row
+    assert time.process_time() - start < 20, row
 
 
 def test_r2_cost_of_full_json_strings() -> None:
@@ -624,9 +624,9 @@ def test_r2_cost_of_full_json_strings() -> None:
     for q in page["topics"][0]["questions"]:
         for k in ("context", "backup", "why_it_matters", "recommendation"):
             q[k] = "AKIA x " * 580
-    start = time.monotonic()
+    start = time.process_time()
     r2_scan(page)
-    assert time.monotonic() - start < 5
+    assert time.process_time() - start < 5
 
 
 def test_the_classes_are_the_r29_table() -> None:
@@ -896,19 +896,58 @@ def test_a_hostile_input_finishes_quickly(unit: str) -> None:
     """Failure mode 14: 400 KB of a pattern's worst case, linear time."""
     md = unit * (400_000 // len(unit))
     page = with_context(md[:4096])
-    start = time.monotonic()
+    start = time.process_time()
     scan(page, md)
     scan_team(page, md)
-    assert time.monotonic() - start < 10, unit
+    assert time.process_time() - start < 10, unit
 
 
-def test_many_distinct_markdown_lines_finish_quickly() -> None:
-    """A rendering of 60,000 different short lines (no repeat to reuse)."""
-    md = "\n".join(f"- item {i} for row {i * 7}" for i in range(60_000))
-    start = time.monotonic()
-    scan(brief(), md)
-    scan_team(brief(), md)
-    assert time.monotonic() - start < 30
+def test_the_largest_valid_markdown_is_scanned_in_linear_work(monkeypatch) -> None:
+    """The most a page can render is SCAN_MAX of Markdown (twice the contract's
+    reply cap). Work, not wall clock: each distinct line is judged once, and the
+    expensive row scans run a bounded number of times (lines + a few joins)."""
+    calls = {"n": 0}
+    real = leak_scan._hard_rows
+
+    def counting(text, rules):
+        calls["n"] += 1
+        return real(text, rules)
+
+    monkeypatch.setattr(leak_scan, "_hard_rows", counting)
+    line = "- item {} for row {}"
+    lines, size, i = [], 0, 0
+    while size < leak_scan.SCAN_MAX - 64:
+        lines.append(line.format(i, i * 7))
+        size += len(lines[-1]) + 1
+        i += 1
+    md = "\n".join(lines)
+    assert len(md) <= leak_scan.SCAN_MAX
+    found = scan(brief(), md)
+    assert not leak_scan.withheld(found)
+    assert calls["n"] <= len(lines) + 20 + 200  # per line, joins, JSON leaves
+    calls["n"] = 0
+    assert not scan_team(brief(), md)
+    assert calls["n"] == 0  # the team leg never runs the R29 rows
+
+
+def test_over_bound_input_is_withheld_at_once() -> None:
+    big = "x\n" * (leak_scan.SCAN_MAX // 2 + 1)
+    start = time.process_time()
+    found = scan(brief(), big)
+    team = scan_team(brief(), big)
+    assert time.process_time() - start < 0.1
+    for got in (found, team):
+        assert [(f.kind, f.location, f.hard) for f in got] == [
+            ("too_large", "markdown", True)
+        ]
+    assert leak_scan.kinds(found) == ["too_large"]
+    page = with_context("y")
+    page["topics"][0]["questions"][0]["backup"] = "z" * (leak_scan.SCAN_MAX + 1)
+    start = time.process_time()
+    got = scan(page, None)
+    assert time.process_time() - start < 0.1
+    assert [(f.kind, f.location) for f in got] == [("too_large", "json")]
+    assert "z" * 20 not in repr(got)
 
 
 def test_brief_hosts() -> None:
