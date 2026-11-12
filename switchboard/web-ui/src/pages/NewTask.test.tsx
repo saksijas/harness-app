@@ -15,7 +15,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { persona, task } from "../test/fixtures";
+import { linearStatus, persona, task } from "../test/fixtures";
 import { json, mockApi, renderPage } from "../test/utils";
 import { MODE_CHOICES, NewTask } from "./NewTask";
 
@@ -433,3 +433,57 @@ test("Enter in the title or on a mode choice starts nothing; only the button doe
   await userEvent.click(screen.getByRole("button", { name: "Start now" }));
   await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
 });
+
+// 082: Check Linear previews the ticket; Start sends that choice, and only
+// while the title and text are the ones previewed.
+test("Check Linear shows the ticket choice and Start sends it", async () => {
+  const calls = mockApi({
+    "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
+    "GET /api/linear": () => json(linearStatus()),
+    "POST /api/tasks/ticket-preview": () =>
+      json({
+        state: "judged",
+        choice: "ENG-12",
+        reason: "the same crash",
+        confidence: 0.86,
+        ticket: { key: "ENG-12", title: "Login crash", url: "https://linear.app/a/issue/ENG-12" },
+        candidates: [],
+      }),
+    "POST /api/tasks": () => json(task({ id: "t_new" }), 201),
+  });
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.type(screen.getByLabelText("Title"), "Fix the login crash");
+  await userEvent.click(await screen.findByRole("button", { name: "Check Linear" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Reuses ENG-12 (0.86): the same crash",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/tasks/t_new"));
+  const sent = calls.filter((c) => c.method === "POST" && c.path === "/api/tasks");
+  expect(sent[0]?.body).toMatchObject({ mode: "deliver", ticket: "ENG-12" });
+});
+
+test("an edit after Check Linear drops the previewed choice", async () => {
+  const calls = mockApi({
+    "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
+    "GET /api/linear": () => json(linearStatus()),
+    "POST /api/tasks/ticket-preview": () =>
+      json({ state: "no_candidates", choice: "new", reason: "nothing matches", candidates: [] }),
+    "POST /api/tasks": () => json(task({ id: "t_new" }), 201),
+  });
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.type(screen.getByLabelText("Title"), "Dark mode");
+  await userEvent.click(await screen.findByRole("button", { name: "Check Linear" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Creates a new Linear ticket");
+  await userEvent.type(screen.getByLabelText("Title"), " toggle");
+  expect(screen.queryByRole("status")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/tasks/t_new"));
+  const sent = calls.filter((c) => c.method === "POST" && c.path === "/api/tasks");
+  expect(sent[0]?.body).not.toHaveProperty("ticket");
+});
+// end 082
