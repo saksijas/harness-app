@@ -48,7 +48,7 @@ test("answered elsewhere first: the page says who and refreshes the card", async
   );
   expect(await screen.findByText("Answered by user via telegram.")).toBeInTheDocument();
   expect(screen.queryByRole("button")).toBeNull();
-  expect(calls.filter((c) => c.method === "GET")).toHaveLength(2);
+  expect(calls.filter((c) => c.method === "GET" && c.path.startsWith("/api/questions"))).toHaveLength(2); // 086 T2: not the card read
 });
 
 // Fix round 1: the selection follows the question, not the position.

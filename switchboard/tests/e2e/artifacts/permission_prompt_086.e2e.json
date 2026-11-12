@@ -1,0 +1,98 @@
+{
+  "worlds": {
+    "prompt": [
+      {
+        "questions": [
+          [
+            "permission",
+            "cat docs/ledger.md | head -40"
+          ],
+          [
+            "permission",
+            "rm -rf build/"
+          ]
+        ],
+        "step": "1 a Planner's read and a Builder's rm -rf wait"
+      },
+      {
+        "read": {
+          "description": "",
+          "destructive": false,
+          "heading": "Agent wants to run a command",
+          "kind_label": "reads code",
+          "lines": [
+            "$ cat docs/ledger.md | head -40"
+          ],
+          "offer": {
+            "kinds": [
+              "read",
+              "bash_read"
+            ],
+            "label": "Always allow reading code for manual on app"
+          },
+          "repo": "app",
+          "role": "manual",
+          "status": "pending"
+        },
+        "rm": {
+          "description": "",
+          "destructive": true,
+          "heading": "Agent wants to run a command",
+          "kind_label": "edits files in its workspace",
+          "lines": [
+            "$ rm -rf build/"
+          ],
+          "offer": {
+            "kinds": [
+              "bash"
+            ],
+            "label": "Always allow commands for manual on app"
+          },
+          "repo": "app",
+          "role": "manual",
+          "status": "pending"
+        },
+        "step": "2 the prompt reads Core's card; rm -rf is destructive"
+      },
+      {
+        "decision": 404,
+        "missing": 404,
+        "step": "3 a decision and an unknown id are not cards"
+      },
+      {
+        "answered": 1,
+        "grant": [
+          "app",
+          [
+            "manual"
+          ],
+          [
+            "read",
+            "bash_read"
+          ],
+          "operator"
+        ],
+        "offer": {
+          "kinds": [
+            "read",
+            "bash_read"
+          ],
+          "label": "Always allow reading code for manual on app"
+        },
+        "planner": "allow",
+        "rm_status": "pending",
+        "step": "4 Always allow makes the offer's grant and answers only its question"
+      },
+      {
+        "card": [
+          "answered",
+          "auto",
+          null
+        ],
+        "grants": 1,
+        "status": 409,
+        "step": "5 Always on an answered question is refused with nothing written"
+      }
+    ]
+  }
+}

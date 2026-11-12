@@ -75,3 +75,42 @@
 .approval-wrap > p[role], .question-wrap > p[role] { margin: var(--s2) 0 0; }
 /* end repolish Task 19 */
 
+/* 086 T2: the permission prompt (PermissionPrompt.tsx): Core's exact command
+   in a mono block that scrolls inside itself, the note field, Deny then Allow
+   once, and the "More options" disclosure. */
+.permission-prompt { min-width: 0; }
+.permission-heading { margin: 0 0 var(--s1); }
+.permission-command {
+  margin: var(--s2) 0;
+  padding: var(--s2) var(--s3);
+  max-height: 20em;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-family: var(--mono);
+  font-size: var(--fs-13);
+  white-space: pre;
+}
+.permission-note { margin: var(--s3) 0 0; }
+.permission-note > span { display: block; margin-bottom: var(--s1); font-size: var(--fs-sm); }
+.permission-actions { margin-top: var(--s3); }
+.permission-choices,
+.permission-disclosure {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.permission-choices .ui-btn,
+.permission-disclosure .ui-btn { min-height: var(--tap); }
+.permission-disclosure { margin-top: var(--s2); }
+.permission-more {
+  flex-basis: 100%;
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+.permission-more > p { margin: 0 0 var(--s2); }
+.permission-offer { font-weight: 600; }
+/* end 086 T2 */

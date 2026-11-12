@@ -674,7 +674,7 @@ test("two pending decisions: the oldest docks, answering it makes the counter 1 
     const review = d.getByRole("button", { name: "Review", exact: true });
     await expect(d.getByRole("button", { name: /^(Allow|Review)$/ })).toBeVisible();
     if (await review.count()) await review.click();
-    await d.getByRole("button", { name: "Allow", exact: true }).click();
+    await d.getByRole("button", { name: /^Allow( once)?$/ }).click(); // 086 T2: the opened card's is "Allow once"
   };
   for (const scheme of ["light", "dark"] as const) {
     answered.clear();
