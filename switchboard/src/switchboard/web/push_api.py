@@ -2,7 +2,8 @@
 
 `GET /api/push/config`: `{enabled, vapid_public_key}` (the public key only).
 `POST /api/push/subscribe` `{endpoint, keys: {p256dh, auth}}`: 201, or 422
-for an endpoint off the push services' hosts or bad keys.
+for an endpoint off the push services' hosts, bad keys, or a new device past
+MAX_SUBSCRIPTIONS.
 `DELETE /api/push/subscribe` `{endpoint}`: 204 (also when it was not there).
 
 Every route answers 404 while push is off (no `push:` block or no VAPID
@@ -42,6 +43,10 @@ class PushUnsubscribeIn(BaseModel):
 
 OFF = "Push is off."
 REFUSED = "That endpoint is not a known push service."
+# At most this many devices: a new one past it is refused (an existing one
+# may still refresh its keys); the operator stops a device to make room.
+MAX_SUBSCRIPTIONS = 20
+FULL = f"At most {MAX_SUBSCRIPTIONS} devices. Stop notifying one first."
 
 
 def push_router(core: Core) -> APIRouter:
@@ -62,6 +67,9 @@ def push_router(core: Core) -> APIRouter:
         pusher()
         if not web_push.endpoint_allowed(body.endpoint):
             raise HTTPException(422, REFUSED)
+        known = {s.endpoint for s in core.push_subscriptions()}
+        if body.endpoint not in known and len(known) >= MAX_SUBSCRIPTIONS:
+            raise HTTPException(422, FULL)
         try:
             sub = core.save_push_subscription(
                 body.endpoint, body.keys.p256dh, body.keys.auth

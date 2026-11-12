@@ -28,6 +28,7 @@ import base64
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,7 @@ ARTIFACT = "push_086"
 FCM = "https://fcm.googleapis.com/fcm/send/device-a-token"
 MOZ = "https://updates.push.services.mozilla.com/wpush/v2/device-b-token"
 TITLE = "Rename the flux capacitor"
+SUBJECT = "mailto:ops@example.com"
 QUESTION = "Ship the flux rename today?"
 
 
@@ -91,6 +93,13 @@ class Device:
         )
 
 
+def jwt_claims(auth: str) -> dict:
+    """The claims of `vapid t=<jwt>,k=<key>` (the signature is checked apart)."""
+    token = auth.split("t=", 1)[1].split(",", 1)[0]
+    body = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+
+
 class FakePushService:
     """The push services, local: every POST is checked, decrypted for its
     device and answered with that device's status (201 unless set)."""
@@ -106,6 +115,11 @@ class FakePushService:
         auth = request.headers["authorization"]
         assert Vapid02.verify(auth), "the VAPID signature does not verify"
         assert auth.rsplit("k=", 1)[1] == VAPID_PUBLIC, "not the config's key"
+        claims = jwt_claims(auth)
+        origin = f"{request.url.scheme}://{request.url.host}"
+        assert claims["aud"] == origin, claims
+        assert claims["sub"] == SUBJECT, claims
+        assert 0 < claims["exp"] - time.time() <= 24 * 3600, claims
         self.got.append(
             {
                 "host": request.url.host,
@@ -338,6 +352,32 @@ def test_push_on_pointer_coalesce_gone_and_presence(tmp_path, monkeypatch, caplo
             refused=codes,
             subscribed=[x.status_code for x in ok],
             subscriptions=subs(w),
+        )
+
+        # at most 20 devices: the 21st is refused, a known one still refreshes
+        extra = [Device(f"{FCM}-extra-{n}") for n in range(18)]
+        for d in extra:
+            assert w.api("POST", "/api/push/subscribe", d.body()).status_code == 201
+        full = w.api("POST", "/api/push/subscribe", Device(f"{FCM}-21st").body())
+        refresh = w.api("POST", "/api/push/subscribe", a.body())
+        assert full.status_code == 422, full.text
+        assert refresh.status_code == 201, refresh.text
+        assert subs(w) == 20
+        for d in extra:
+            gone = w.client.request(
+                "DELETE",
+                "/api/push/subscribe",
+                headers=m4_harness.H,
+                json={"endpoint": d.endpoint},
+            )
+            assert gone.status_code == 204, gone.text
+        assert subs(w) == 2
+        w.record(
+            "1b 20 devices: a 21st is 422, a known one refreshes (201)",
+            twenty_first=full.status_code,
+            detail=full.json()["detail"],
+            refresh=refresh.status_code,
+            subscriptions_after=subs(w),
         )
 
         # (3) a row saved before the allowlist (Core only asks for https):

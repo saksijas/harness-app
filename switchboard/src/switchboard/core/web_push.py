@@ -57,6 +57,9 @@ from switchboard.core.service import Core
 from switchboard.core.store import iso
 
 log = logging.getLogger(__name__)
+# httpx logs each request URL at INFO: here that is a subscription endpoint
+# (a capability), so never below WARNING, whichever entry point imports this
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 JOB = "push_notify"
 EVERY = timedelta(seconds=30)
