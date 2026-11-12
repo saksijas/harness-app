@@ -48,7 +48,21 @@ def b64(n: int, fill: int = 1) -> str:
     return base64.urlsafe_b64encode(bytes([fill]) * n).rstrip(b"=").decode()
 
 
-P256DH, AUTH = b64(65), b64(16)
+def p256(secret: int) -> str:
+    """A real P-256 public key (uncompressed, base64url): Core checks the point."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    raw = (
+        ec.derive_private_key(secret, ec.SECP256R1())
+        .public_key()
+        .public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    )
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+P256DH, AUTH = p256(1), b64(16)
+P256DH_2 = p256(2)
 ENDPOINT = "https://fcm.googleapis.com/fcm/send/abc"
 
 
@@ -149,10 +163,10 @@ def test_sessions_expire_and_are_pruned(core, clock):
 def test_push_subscriptions_upsert_by_endpoint(core):
     endpoint = ENDPOINT
     first = core.save_push_subscription(endpoint, P256DH, AUTH)
-    again = core.save_push_subscription(endpoint, b64(65, 2), b64(16, 2))
+    again = core.save_push_subscription(endpoint, P256DH_2, b64(16, 2))
     assert again.id == first.id
     [sub] = core.push_subscriptions()
-    assert (sub.p256dh, sub.auth) == (b64(65, 2), b64(16, 2))
+    assert (sub.p256dh, sub.auth) == (P256DH_2, b64(16, 2))
     assert core.delete_push_subscription(endpoint, reason="user") is True
     assert core.delete_push_subscription(endpoint, reason="user") is False
     assert core.push_subscriptions() == []
