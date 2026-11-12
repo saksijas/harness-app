@@ -104,7 +104,7 @@ test("used, caps in force, extensions, an off cap and an incomplete cost", async
   expect(within(card).getByText("$6.20 · no cap")).toBeInTheDocument();
   expect(within(card).getByText("cost incomplete: Codex unpriced")).toBeInTheDocument();
   const m = meters();
-  expect(m["Agent time"]).toEqual(["190.5", "180", "100%"]);
+  expect(m["Agent time"]).toEqual(["180", "180", "100%"]); // 086 T9: aria-valuenow is clamped to the cap; the text keeps 190.5
   expect(within(card).getByText("Over cap")).toBeInTheDocument();
   expect(m.Tokens).toEqual(["1260000", "30000000", "4%"]);
   expect(m.Cost).toBeUndefined(); // no cap, no bar

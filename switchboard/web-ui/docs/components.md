@@ -26,3 +26,11 @@ Hand-written. When a component gains a variant or state, change its row here in 
 | `StickyActionBar` | `label`, actions | phone bottom bar | `components/StickyActionBar.tsx` |
 | `SectionTabs` | `tabs` (to, label, active) | active, inactive | `components/SectionTabs.tsx` |
 | Table | 5+ rows and 3+ columns only | loading, empty, sorted, row hover | `pages/Worktrees.tsx` |
+| `PlanGateBar` | `taskId`, `questionId`, `end` (the sentinel after the plan) | Approve disabled until the end was on screen ("Read to the end to approve"), armed, busy, refused (409/422 line above the buttons), Request changes sheet, gone once answered | `components/PlanGateBar.tsx` (086 T1) | <!-- 086 T9 -->
+| `PermissionPrompt`, `PermissionActions` | Core's card (`GET /api/approvals/{id}`); `destructive`; `offer` | loading ("Loading the exact command…"), fallback (card read failed), closed, More options open, destructive (danger, no disclosure), answered meanwhile | `components/PermissionPrompt.tsx` (086 T2) | <!-- 086 T9 -->
+| `DiffView` | `diff`, `mode` unified or split, `label` | unified, split, capped; long lines scroll inside the block | `components/DiffView.tsx` (086 T3) | <!-- 086 T9 -->
+| `SpendBar` | `label`, `used`, `cap`, `format`, `note`, `incomplete` | no cap, ok (neutral), near cap (≥ 80 %), over cap (≥ 100 %), unknown used (no bar), incomplete | `components/ui/SpendBar.tsx` (086 T6) | <!-- 086 T9 -->
+| `NotifyBanner` | none (reads `GET /api/notify/health`) | hidden on ok, warn and info; shown on fail with "Check them" | `components/NotifyBanner.tsx` (086 T7) | <!-- 086 T9 -->
+| `PushToggle` | none (reads `GET /api/push/config`) | push off, unsupported, iOS not installed, off, on, error | `components/PushToggle.tsx` (086 T8) | <!-- 086 T9 -->
+
+The 086 states are in the gallery at `/_dev/gallery?set=086` (086 T9).

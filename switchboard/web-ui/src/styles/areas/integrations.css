@@ -144,26 +144,7 @@
   font-size: var(--fs-md);
 }
 
-.bar-row p {
-  margin: var(--s2) 0 var(--s1);
-}
-
-.bar {
-  height: 8px;
-  border-radius: var(--r-sm);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-
-.bar .fill {
-  height: 100%;
-  background: var(--accent);
-}
-
-.bar.over .fill {
-  background: var(--danger);
-}
+/* 086 T9: the old .bar-row / .bar / .fill rules went with SpendBar (086 T6). */
 
 .health-list {
   padding-left: var(--s4);

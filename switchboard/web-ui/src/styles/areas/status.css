@@ -132,7 +132,7 @@
 .shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .shell-phone .shell-main main { padding-bottom: var(--pad-page-b); }
 .tabbar { position: fixed; inset: auto 0 0 0; z-index: var(--z-tabbar); padding-bottom: var(--safe-b);
-  background: color-mix(in srgb, var(--surface-1) 80%, transparent); backdrop-filter: blur(20px);
+  /* 086 T9 */ background: var(--surface-1); /* solid: no blur or glass (DESIGN §6) */ /* end 086 T9 */
   border-top: 1px solid var(--border); }
 .tabbar nav { display: grid; grid-template-columns: repeat(4, 1fr); height: var(--tabbar-h); }
 .tabbar a, .nav-rail a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;

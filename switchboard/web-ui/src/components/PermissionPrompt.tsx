@@ -128,7 +128,9 @@ export function PermissionRequest({ card }: { card: ApprovalCardData }) {
       <p className="permission-heading">{card.heading}</p>
       {card.destructive && <Badge tone="danger">Destructive</Badge>}
       <p className="muted small">Needs: {card.kind_label}</p>
-      {card.lines.length > 0 && <pre className="permission-command">{card.lines.join("\n")}</pre>}
+      {card.lines.length > 0 && <pre className="permission-command" tabIndex={0} /* 086 T9: it scrolls, so it takes focus (axe scrollable-region-focusable) */>
+          {card.lines.join("\n")}
+        </pre>}
       {card.description && <p className="muted small">Agent&apos;s note (its own words): {card.description}</p>}
     </>
   );

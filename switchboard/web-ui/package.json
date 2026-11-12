@@ -30,6 +30,7 @@
     "e2e:p5a": "pnpm run build && playwright test -c playwright.p5a.config.ts",
     "e2e:virtual": "pnpm run build && playwright test -c playwright.virtual.config.ts",
     "e2e:jo": "pnpm run build && playwright test -c playwright.jo.config.ts",
+    "e2e:ux": "pnpm run build && playwright test -c playwright.ux.config.ts",
     "e2e:look": "pnpm run build && playwright test -c playwright.look.config.ts",
     "e2e:attachments": "pnpm run build && playwright test -c playwright.attachments.config.ts",
     "e2e:mockups": "pnpm run build && playwright test -c playwright.mockups.config.ts"

@@ -4,7 +4,7 @@
 // opens a sheet with the text and sends Core's `comment`; Stop asks first.
 // Core is the guard: a stale approval is a 409 and the plan is read again.
 import { useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import { keys, useQuestion } from "../api/queries";
 import { useIsDesktop } from "./AppShell";
@@ -41,6 +41,28 @@ export function useReadToEnd(end: RefObject<Element | null>): boolean {
   return seen;
 }
 
+/* 086 T9 */
+/** The plan page's room under the plan follows the bar's real height, so a
+ * refusal line that wraps above the buttons (or buttons that wrap on a
+ * phone) never covers the plan's last line. `probe` sits inside the bar. */
+function useBarRoom(probe: RefObject<HTMLElement | null>, on: boolean) {
+  useLayoutEffect(() => {
+    const bar = probe.current?.parentElement;
+    const page = bar?.closest<HTMLElement>(".plan-page");
+    if (!on || !bar || !page) return;
+    const set = () => page.style.setProperty("--bar-room", `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    set();
+    if (typeof ResizeObserver === "undefined") return () => page.style.removeProperty("--bar-room");
+    const observer = new ResizeObserver(set);
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      page.style.removeProperty("--bar-room");
+    };
+  }, [probe, on]);
+}
+/* end 086 T9 */
+
 export function PlanGateBar({
   taskId,
   questionId,
@@ -61,6 +83,7 @@ export function PlanGateBar({
   const [problem, setProblem] = useState<string | null>(null);
   const sending = useRef(false); // a double tap before the first render
   const hint = useId();
+  const probe = useRef<HTMLSpanElement>(null); // 086 T9
   const answer = useAnswer(questionId, (error) => {
     sending.current = false;
     const stale = error instanceof ApiError && error.status === 422 && JSON.stringify(error.detail).includes("a newer plan was asked");
@@ -71,6 +94,7 @@ export function PlanGateBar({
     } else setProblem(answerErrorMessage(error));
   });
   const answered = question.data != null && question.data.status !== "pending";
+  useBarRoom(probe, question.data != null && !answered); // 086 T9
   useEffect(() => {
     if (answered) void client.invalidateQueries({ queryKey: [...keys.task(taskId), "plan", "composed"] });
   }, [answered, client, taskId]);
@@ -96,6 +120,7 @@ export function PlanGateBar({
     <>
       {ask.dialog}
       <StickyActionBar label="Plan decision">
+        <span ref={probe} hidden /> {/* 086 T9: the bar's height is the room under the plan */}
         {problem && (
           <p className="plan-gate-problem" role="alert">
             {problem}

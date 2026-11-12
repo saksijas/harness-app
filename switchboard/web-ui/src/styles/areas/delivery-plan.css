@@ -304,3 +304,7 @@ button.warn {
   min-height: calc(var(--tap) * 2);
 }
 /* end 086 T1 */
+/* 086 T9: the gallery (?set=086) shows the plan gate bar in place, not pinned
+   (layout only; the bar's own rule is in this layer, so this sits beside it). */
+.gallery .g-frame .sticky-bar { position: static; }
+/* end 086 T9 */

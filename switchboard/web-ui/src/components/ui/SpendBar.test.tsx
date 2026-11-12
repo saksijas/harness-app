@@ -7,6 +7,8 @@
  * 5. exactly 80 % is not near, or exactly 100 % is not over;
  * 6. the bar is not a meter with a spoken value;
  * 7. an incomplete cost is not said.
+ * 8. (086 T9) an odd used value draws a calm "ok" bar, or the meter speaks a
+ *    value outside [0, cap] or a non-number, or leaves out the note.
  */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -23,14 +25,23 @@ describe("SpendBar", () => {
     expect(screen.getByText("$3.00 · no cap")).toBeTruthy();
   });
 
-  it("odd used values do not crash or draw outside the track", () => {
-    for (const used of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+  it("odd used values read as 0 and hide the bar (no misleading ok)", () => {
+    for (const used of [Number.NaN, -1, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
       const { container, unmount } = render(<SpendBar label="x" used={used} cap={10} format={String} />);
-      const w = Number.parseFloat(fill(container)?.style.width ?? "0");
-      expect(w).toBeGreaterThanOrEqual(0);
-      expect(w).toBeLessThanOrEqual(100);
+      expect(screen.queryByRole("meter")).toBeNull();
+      expect(fill(container)).toBeNull();
+      expect(container.querySelector(".ui-spend")?.getAttribute("data-state")).toBe("unknown");
+      expect(screen.getByText("0 of 10")).toBeTruthy();
+      expect(screen.queryByText(/cap$/)).toBeNull();
       unmount();
     }
+  });
+
+  it("the meter's value stays inside [0, cap] and carries the note", () => {
+    render(<SpendBar label="Tokens" used={25} cap={10} format={String} note="(extended by 2)" />);
+    const m = screen.getByRole("meter", { name: "Tokens" });
+    expect(m.getAttribute("aria-valuenow")).toBe("10");
+    expect(m.getAttribute("aria-valuetext")).toBe("25 of 10, over cap (extended by 2)");
   });
 
   it("clamps the fill at the track but keeps the real numbers", () => {
@@ -78,5 +89,7 @@ describe("SpendBar", () => {
     expect(spendState(8, 10)).toBe("near");
     expect(spendState(10, 10)).toBe("over");
     expect(spendState(1, 0)).toBe("none");
+    expect(spendState(Number.NaN, 10)).toBe("unknown");
+    expect(spendState(-1, 10)).toBe("unknown");
   });
 });
