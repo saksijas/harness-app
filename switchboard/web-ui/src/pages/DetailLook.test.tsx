@@ -78,7 +78,8 @@ test("a task that never loaded: an empty state whose Retry loads it", async () =
   let fail = true;
   mockApi({ "GET /api/tasks/t_1": () => (fail ? json({ detail: "database is busy" }, 500) : json(detail)) });
   openTask();
-  expect(await screen.findByRole("heading", { name: "Couldn't load this task" })).toBeInTheDocument();
+  const alert = (await screen.findByRole("heading", { name: "Couldn't load this task" })).closest("[role=alert]") as HTMLElement;
+  expect(alert).toHaveTextContent("database is busy"); // announced, with the reason (p2e "a failed read" reads it by role)
   fail = false;
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Fix the README" })).toBeInTheDocument();
@@ -130,7 +131,7 @@ test("a run that never loaded: an empty state whose Retry loads it", async () =>
   let fail = true;
   runApi({ "GET /api/runs/r_1": () => (fail ? json({ detail: "database is busy" }, 500) : json({ ...run(), events: [] })) });
   renderPage(<RunDetail />, { path: "/runs/r_1", route: "/runs/:runId" });
-  expect(await screen.findByRole("heading", { name: "Couldn't load this run" })).toBeInTheDocument();
+  expect((await screen.findByRole("heading", { name: "Couldn't load this run" })).closest("[role=alert]")).not.toBeNull();
   fail = false;
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("heading", { name: "Work" })).toBeInTheDocument();

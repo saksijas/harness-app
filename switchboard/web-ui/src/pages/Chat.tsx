@@ -49,6 +49,7 @@ import { useNavigate } from "react-router";
 import { DecisionCard, deliveryCards } from "../components/DecisionCard";
 import { TaskDraftCard } from "../components/TaskDraftCard"; // repolish Task 24
 import { ErrorNotice, plainError } from "../components/Notice";
+import { EmptyState } from "../components/EmptyState"; // 083 T6
 import { ListSkeleton } from "../components/Skeleton";
 // end repolish Task 19
 
@@ -579,7 +580,24 @@ export function Chat({
               Load older
             </button>
           )}
-          {loadOlder.error && <ErrorNotice error={loadOlder.error} />}
+          {/* 083 T6: every error offers Retry */}
+          {loadOlder.error && (
+            <ErrorNotice
+              error={loadOlder.error}
+              onRetry={
+                cursor != null
+                  ? () => {
+                      scroll.keepPlace();
+                      loadOlder.mutate(cursor);
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {rows.length === 0 && (
+            <EmptyState title="No messages yet." body="Ask the orchestrator for something in the box below." />
+          )}
+          {/* end 083 T6 */}
           <ol className="messages" aria-label="Conversation">
             {rows.map((row) => [renderRow(row), indicator(row.key)] /* repolish Task 20 */)}
           </ol>
@@ -607,7 +625,12 @@ export function Chat({
       </div>
       <div className="chat-status">
         {/* chat approvals */}
-        {hotkey.error && <ErrorNotice error={hotkey.error} />}
+        {hotkey.error && (
+          <ErrorNotice
+            error={hotkey.error}
+            onRetry={hotkey.variables ? () => hotkey.mutate(hotkey.variables!) : undefined /* 083 T6 */}
+          />
+        )}
         {/* end chat approvals */}
       </div>
       {/* P2e Task 6 */}

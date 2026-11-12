@@ -180,7 +180,7 @@
 .tl-call-status { flex: none; display: inline-flex; align-items: center; gap: var(--s1); margin-left: auto; }
 .tl-call-status.status-word-failed { color: var(--danger); }
 .tl-call-status.status-word-running { color: var(--working); }
-.tl-call-status.status-word-done { color: var(--text-3); }
+.tl-call-status.status-word-done, .tl-call-status.status-word-no-result { color: var(--text-3); }
 .tl-call-body { display: flex; flex-direction: column; gap: var(--s1); padding: 0 var(--s1) var(--s2) var(--s6); min-width: 0; }
 .tl-call-body p { margin: 0; }
 .tl-call-full { font-family: var(--mono); font-size: var(--fs-13); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -12,8 +12,10 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiEvent } from "../api/types";
 import { LiveLine } from "./LiveLine";
+import { toolSpans } from "../lib/toolCalls";
 import { Timeline } from "./Timeline";
 import { pipelineSteps } from "../lib/pipeline";
+import { Stepper } from "./ui";
 
 let id = 0;
 const T0 = Date.parse("2026-11-12T10:00:00Z");
@@ -177,5 +179,73 @@ describe("the stepper's steps for a manual task and a stack review", () => {
     expect(
       steps({ kind: "stack", current: "pr:11", states: { "pr:11": "done", "pr:12": "current", stack: "waiting" }, reason: "reviewing" }),
     ).toEqual(["PR #11:done", "PR #12:current", "Whole stack:todo"]);
+  });
+});
+
+// 083 T6 fix round 1. Ways it can fail, written first:
+// 8. an unrelated event after a call with a tool_id "ends" it (a wrong duration, or
+//    "done" while the tool still runs);
+// 9. the span pass rescans the list per call (slow on a 500-event feed);
+// 10. a row's status comes from being the newest row, not from its own result:
+//     an older call still running reads "done", a finished newest call reads "running";
+// 11. a failed stage behind the current one reads blocked during a correction round;
+// 12. a cancelled task's stages all read "not started".
+
+describe("fix round 1: a call's own span and status", () => {
+  it("a call with a tool_id is closed only by its result, never by the next event", () => {
+    const c = call("Bash", "cargo test", "run", "Ran the tests", 0, "a");
+    const spans = toolSpans([c, say("still waiting", 5)]);
+    expect(spans.get(c.id)).toEqual({ ms: null, open: true });
+    const r = result("a", 41);
+    expect(toolSpans([c, say("still waiting", 5), r]).get(c.id)).toEqual({ ms: 41_000, open: false });
+  });
+  it("a call without a tool_id runs to the next event", () => {
+    const c = call("Bash", "ls", "search", "Listed files", 0);
+    expect(toolSpans([c, say("next", 3)]).get(c.id)).toEqual({ ms: 3000, open: false });
+    expect(toolSpans([c]).get(c.id)).toEqual({ ms: null, open: true });
+  });
+  it("is linear: 20 000 events take well under a second", () => {
+    const many: ApiEvent[] = [];
+    for (let i = 0; i < 10_000; i++) many.push(call("Bash", `step ${i}`, "run", "Ran a command", i, `x${i}`), result(`x${i}`, i + 1));
+    const t = performance.now();
+    const spans = toolSpans(many);
+    expect(performance.now() - t).toBeLessThan(1000);
+    expect(spans.size).toBe(10_000);
+  });
+  it("status is the row's own: an older call still open runs; a finished newest call is done", () => {
+    const older = call("Bash", "cargo build", "run", "Built it", 0, "a");
+    const newest = call("Edit", "/r/x.py", "edit", "Edited x.py", 1, "b");
+    const { unmount } = render(<Timeline events={[older, newest, result("b", 2)]} live />);
+    expect(within(screen.getByText("Built it").closest("li")!).getByText("running")).toBeInTheDocument();
+    expect(within(screen.getByText("Edited x.py").closest("li")!).getByText("done")).toBeInTheDocument();
+    unmount();
+    // the run stopped with the call still open: it never got a result
+    render(<Timeline events={[older]} live={false} />);
+    expect(within(screen.getByText("Built it").closest("li")!).getByText("no result")).toBeInTheDocument();
+  });
+});
+
+describe("fix round 1: the stepper in correction rounds and after a stop", () => {
+  const steps = (stage: Parameters<typeof pipelineSteps>[0]) => pipelineSteps(stage).map((s) => `${s.key}:${s.state}`).join(" ");
+  it("a failed stage behind the current one reads todo; only the current one blocks", () => {
+    expect(
+      steps({ kind: "delivery", current: "build", reason: "fixing_checks", states: { plan: "done", build: "current", check: "failed", review: "waiting", pr: "waiting" } }),
+    ).toBe("plan:done approve:done build:current check:todo review:todo pr:todo");
+    expect(
+      steps({ kind: "delivery", current: "pr", reason: "checks_failing", states: { plan: "done", build: "done", check: "done", review: "done", pr: "failed" } }),
+    ).toBe("plan:done approve:done build:done check:done review:done pr:blocked");
+  });
+  it("a cancelled or handed-over task reads stopped where it halted, todo after", () => {
+    expect(
+      steps({ kind: "delivery", current: "check", reason: "cancelled", states: { plan: "done", build: "done", check: "skipped", review: "skipped", pr: "skipped" } }),
+    ).toBe("plan:done approve:done build:done check:stopped review:todo pr:todo");
+    expect(
+      steps({ kind: "delivery", current: "build", reason: "manual", states: { plan: "done", build: "skipped", check: "skipped", review: "skipped", pr: "skipped" } }),
+    ).toBe("plan:done approve:done build:stopped check:todo review:todo pr:todo");
+    expect(steps({ kind: "manual", current: null, reason: "cancelled", states: { build: "skipped" } })).toBe("build:stopped");
+  });
+  it("the stopped step says so in words", () => {
+    render(<Stepper steps={pipelineSteps({ kind: "manual", current: null, reason: "cancelled", states: { build: "skipped" } })} />);
+    expect(screen.getByRole("listitem")).toHaveTextContent("Build: stopped");
   });
 });

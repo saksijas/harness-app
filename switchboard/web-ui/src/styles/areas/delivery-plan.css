@@ -147,7 +147,8 @@
 .rail ul,
 .question .paths,
 .repo-delivery .commands {
-  padding-left: var(--s5);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5): Markdown lists in the transcripts */
+  padding-left: 1.2em;
   list-style: disc;
 }
 
@@ -192,7 +193,8 @@ button.warn {
 
 .markdown ul,
 .markdown ol {
-  padding-left: var(--s5);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5): Markdown lists in the transcripts */
+  padding-left: 1.4em;
 }
 
 .markdown ul {

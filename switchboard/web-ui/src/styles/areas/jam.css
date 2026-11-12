@@ -10,11 +10,13 @@
 .ss-new { justify-self: start; }
 .ss-search { width: 100%; min-width: 0; }
 .ss-group-head { margin: var(--s2) 0 var(--s1); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
-.ss-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+.ss-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .ss-row { display: flex; gap: var(--s2); align-items: flex-start; min-width: 0; padding: var(--s1) var(--s2); border-radius: var(--r-md); color: var(--text); text-decoration: none; }
 .ss-row:hover { background: var(--surface-2); }
 .ss-row[aria-current="page"] { background: var(--accent-bubble); }
-.ss-row-text { display: grid; gap: var(--s1); min-width: 0; }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+.ss-row-text { display: grid; gap: 2px; min-width: 0; }
 .ss-row-title, .ss-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jam-chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .jam-chip { font-family: var(--mono); font-size: var(--fs-xs); padding: 0 var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-2); }
@@ -26,13 +28,15 @@
 .jam-head-text { flex: 1 1 12rem; min-width: 0; }
 .jam-head-text p { margin: 0; }
 .jam-head-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.jam-repo { display: grid; gap: var(--s1); }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+.jam-repo { display: grid; gap: 2px; }
 .jam-empty { max-width: var(--measure); }
 .jam-body { display: grid; gap: var(--s4); min-width: 0; }
 .jam-body[data-beside="true"] { grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem); align-items: start; }
 .jam-chat { display: grid; gap: var(--s2); min-width: 0; }
 .jam-earlier summary { cursor: pointer; padding: var(--s1) 0; }
-.jam-composer { display: grid; gap: var(--s1); position: sticky; bottom: 0; background: var(--bg); --jam-pad-b: calc(var(--s2) + var(--safe-b)); padding: var(--s2) 0 var(--jam-pad-b); }
+/* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+.jam-composer { display: grid; gap: var(--s1); position: sticky; bottom: 0; background: var(--bg); padding: var(--s2) 0 calc(var(--s2) + var(--safe-b)); }
 .jam-prompt { display: flex; align-items: flex-end; gap: var(--s2); border: 1px solid var(--control-border); border-radius: var(--r-md); padding: var(--s2); background: var(--surface-1); }
 .jam-caret { font-family: var(--mono); color: var(--accent); line-height: 1.6; }
 .jam-prompt textarea { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; font-family: var(--mono); font-size: var(--fs-mono); line-height: 1.6; color: var(--text); }

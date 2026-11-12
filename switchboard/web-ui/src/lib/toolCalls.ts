@@ -1,8 +1,9 @@
 // 083 T6: a tool call's row facts, read from the run's own events (no new API).
 // A `run.tool` event carries {tool, summary, tool_id?} (switchboard/activity.py:
 // the summary is already bounded and secret-free). Its duration runs to the
-// `run.runtime.tool_result` with the same tool_id, else to the next event;
-// with neither it is still open.
+// `run.runtime.tool_result` with the same tool_id; a call with a tool_id is
+// closed by its result only (an unrelated event after it does not end it). A
+// call without one (an older server) runs to the next event. Otherwise open.
 import type { ApiEvent } from "../api/types";
 
 const PATH_TOOLS = new Set(["Read", "Write", "Edit", "MultiEdit", "NotebookEdit"]);
@@ -33,7 +34,7 @@ export interface Span {
   open: boolean;
 }
 
-/** Each run.tool event's span, keyed by event id. One pass over the list. */
+/** Each run.tool event's span, keyed by event id. Two linear passes, no inner scan. */
 export function toolSpans(events: ApiEvent[]): Map<number, Span> {
   const results = new Map<string, number>();
   for (const e of events) {
@@ -41,18 +42,18 @@ export function toolSpans(events: ApiEvent[]): Map<number, Span> {
     if (e.kind === TOOL_RESULT && typeof id === "string" && !results.has(id)) results.set(id, Date.parse(e.at));
   }
   const spans = new Map<number, Span>();
-  events.forEach((e, i) => {
-    if (e.kind !== "run.tool") return;
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i]!;
+    if (e.kind !== "run.tool") continue;
     const start = Date.parse(e.at);
     const id = dataOf(e).tool_id;
-    let end = typeof id === "string" ? results.get(id) : undefined;
-    if (end === undefined) {
-      const next = events.slice(i + 1).find((n) => n.kind !== TOOL_RESULT || dataOf(n).tool_id === id);
-      end = next ? Date.parse(next.at) : undefined;
-    }
-    if (end === undefined || Number.isNaN(start) || Number.isNaN(end)) spans.set(e.id, { ms: null, open: end === undefined });
+    // with a tool_id only its result closes it; without one, the next event does
+    const next = events[i + 1];
+    const end = typeof id === "string" ? results.get(id) : next ? Date.parse(next.at) : undefined;
+    if (end === undefined) spans.set(e.id, { ms: null, open: true });
+    else if (Number.isNaN(start) || Number.isNaN(end)) spans.set(e.id, { ms: null, open: false });
     else spans.set(e.id, { ms: Math.max(0, end - start), open: false });
-  });
+  }
   return spans;
 }
 

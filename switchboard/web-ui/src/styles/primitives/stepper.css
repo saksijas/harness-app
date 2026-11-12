@@ -40,6 +40,10 @@
 }
 .ui-step[data-state="current"] .ui-step-label,
 .ui-step[data-state="blocked"] .ui-step-label { color: var(--text); font-weight: 600; }
+/* 083 T6: where a cancelled or handed-over task halted (x mark, word "stopped" read out) */
+.ui-step[data-state="stopped"] .ui-step-mark { border-color: transparent; color: var(--text-2); }
+.ui-step[data-state="stopped"] .ui-step-label { color: var(--text); font-weight: 600; }
+/* end 083 T6 */
 @keyframes ui-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) {
   .ui-step[data-state="current"] .ui-step-mark::after { animation: none; }

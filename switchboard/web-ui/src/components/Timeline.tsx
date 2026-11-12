@@ -34,28 +34,31 @@ function text(e: ApiEvent): string {
 // status) that opens on tap to show the whole target. Status is a word and an
 // icon, never colour alone.
 function ToolRow({ e, live, failed, span }: { e: ApiEvent; live: boolean; failed: boolean; span?: Span }) {
-  const [open, setOpen] = useState(false);
+  // 083 T6 fix 1: the status is the call's own: its result (failed / done), or
+  // open with no result: running while the run works, "no result" after it stopped
+  // (`live` here is whether the run is working, not whether this is the newest row).
+  const [expanded, setExpanded] = useState(false);
   const full = callText(e);
   const named = toolTarget(e);
   // a target the words already name ("Edited lock.py") is not said twice
   const target = named && text(e).includes(named) ? "" : full;
-  const running = live && !failed; // the newest line of a working run
-  const status = failed ? "failed" : running ? "running" : "done";
-  const icon: IconName = failed ? "alert" : running ? "spinner" : "check";
+  const open = !failed && !!span?.open;
+  const status = failed ? "failed" : open ? (live ? "running" : "no result") : "done";
+  const icon: IconName = failed ? "alert" : open ? (live ? "spinner" : "dot") : "check";
   const time = span?.ms != null ? duration(span.ms) : null;
   return (
-    <li className={`tl tl-tool tl-call${live ? " tl-live" : ""}${failed ? " tl-failed-step tone-danger" : ""}`} data-status={status}>
-      <button type="button" className="tl-call-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <li className={`tl tl-tool tl-call${status === "running" ? " tl-live" : ""}${failed ? " tl-failed-step tone-danger" : ""}`} data-status={status}>
+      <button type="button" className="tl-call-head" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         <NamedIcon name={e.step!.icon as IconName} />
         <span className="tl-call-text">{text(e)}</span>
         <span className="tl-call-target">{target /* empty keeps the duration and status at the end */}</span>
         {time && <span className="tl-call-dur num">{time}</span>}
-        <span className={`tl-call-status status-word-${status}`}>
+        <span className={`tl-call-status status-word-${status.replace(" ", "-")}`}>
           <NamedIcon name={icon} size={12} />
           {status}
         </span>
       </button>
-      {open && (
+      {expanded && (
         <div className="tl-call-body">
           {full && <code className="tl-call-full">{full}</code>}
           <p className="muted small">
@@ -70,7 +73,7 @@ function ToolRow({ e, live, failed, span }: { e: ApiEvent; live: boolean; failed
 }
 // end 083 T6
 
-function Single({ e, live, failed, span }: { e: ApiEvent; live: boolean; failed?: boolean; span?: Span }) {
+function Single({ e, live, failed, span, runLive = false }: { e: ApiEvent; live: boolean; failed?: boolean; span?: Span; runLive?: boolean }) {
   if (!e.step) {
     return (
       // repolish final fix (B-M3): plain words; the kind stays in the raw log
@@ -82,7 +85,7 @@ function Single({ e, live, failed, span }: { e: ApiEvent; live: boolean; failed?
     );
   }
   const k = e.step.kind;
-  if (k === "tool" && e.kind === "run.tool") return <ToolRow e={e} live={live} failed={!!failed} span={span} />; // 083 T6
+  if (k === "tool" && e.kind === "run.tool") return <ToolRow e={e} live={runLive} failed={!!failed} span={span} />; // 083 T6
   return (
     <li className={`tl tl-${k}${live ? " tl-live" : ""}${failed ? " tl-failed-step tone-danger" : ""}`}>
       <NamedIcon name={(live ? "spinner" : e.step.icon) as IconName} />
@@ -138,7 +141,7 @@ export function Timeline({
         <ol className="tl-list" aria-label={label} /* repolish Task 11 */>
           {entries.map((en, i) => {
             const isLast = i === entries.length - 1;
-            if (en.type === "single") return <Single key={en.event.id} e={en.event} live={live && isLast} failed={stepFailed(en.event, failedIds)} span={spans.get(en.event.id)} />;
+            if (en.type === "single") return <Single key={en.event.id} e={en.event} live={live && isLast} failed={stepFailed(en.event, failedIds)} span={spans.get(en.event.id)} runLive={live} />;
             const key = en.events[0]!.id;
             const expanded = open.has(key);
             return (
@@ -167,7 +170,7 @@ export function Timeline({
                 {expanded && (
                   <ol>
                     {en.events.map((e) => (
-                      <Single key={e.id} e={e} live={false} failed={stepFailed(e, failedIds)} span={spans.get(e.id)} />
+                      <Single key={e.id} e={e} live={false} failed={stepFailed(e, failedIds)} span={spans.get(e.id)} runLive={live} />
                     ))}
                   </ol>
                 )}

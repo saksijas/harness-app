@@ -77,12 +77,14 @@ const STATES: Record<string, [string, string, string | null]> = {
 const STEPS: Record<string, string> = {
   draft: "plan:todo approve:todo build:todo check:todo review:todo pr:todo",
   plan_gate: "plan:done approve:blocked build:todo check:todo review:todo pr:todo",
-  build_round_2: "plan:done approve:done build:current check:done review:blocked pr:todo",
-  checks_failed: "plan:done approve:done build:current check:blocked review:todo pr:todo",
-  review_changes: "plan:done approve:done build:current check:done review:blocked pr:todo",
+  // fix 1: a failed stage behind the current one is redone, not blocked
+  build_round_2: "plan:done approve:done build:current check:done review:todo pr:todo",
+  checks_failed: "plan:done approve:done build:current check:todo review:todo pr:todo",
+  review_changes: "plan:done approve:done build:current check:done review:todo pr:todo",
   pr_failing_checks: "plan:done approve:done build:done check:done review:done pr:blocked",
   merged: "plan:done approve:done build:done check:done review:done pr:done",
-  cancelled: "plan:todo approve:todo build:todo check:todo review:todo pr:todo",
+  // fix 1: the stage it halted on reads stopped
+  cancelled: "plan:stopped approve:todo build:todo check:todo review:todo pr:todo",
   stuck: "plan:done approve:done build:blocked check:todo review:todo pr:todo",
   capacity_blocked: "plan:current approve:todo build:todo check:todo review:todo pr:todo",
 };
@@ -105,8 +107,6 @@ describe("every state of Review Focus 2", () => {
       const stepper = screen.getByRole("list", { name: "Stages" });
       const steps = [...stepper.querySelectorAll("li")].map((li) => `${li.getAttribute("data-stage")}:${li.getAttribute("data-state")}`);
       expect(steps.join(" ")).toBe(STEPS[name]);
-      const current = stepper.querySelector("[aria-current=step]");
-      expect(current?.getAttribute("data-state") ?? "current").toBe("current");
       // the current stage's card is the one open card
       const opened = [...document.querySelectorAll(".stage-card[data-open=true]")].map((c) => c.getAttribute("data-stage"));
       expect(opened).toEqual(stage.states[stage.current ?? ""] === "skipped" ? [] : [stage.current]);

@@ -131,12 +131,14 @@ export function TaskDetail() {
   // 083 T6: a task that never loaded says so, with one next action
   if (!task.data)
     return (
-      <EmptyState
-        size="page"
-        title="Couldn't load this task"
-        body={plainError(task.error)}
-        action={<Button onClick={() => void task.refetch()}>Retry</Button>}
-      />
+      <div role="alert" /* 083 T6 fix: the error is announced, as the notice was */>
+        <EmptyState
+          size="page"
+          title="Couldn't load this task"
+          body={plainError(task.error)}
+          action={<Button onClick={() => void task.refetch()}>Retry</Button>}
+        />
+      </div>
     );
   const t = task.data;
   const open = t.status !== "done" && t.status !== "cancelled";
@@ -557,11 +559,13 @@ function RunActivity({ runId, live }: { runId: string; live: boolean }) {
       {activity.isPending && <ListSkeleton rows={3} />}
       {/* 083 T6: a feed that never loaded is an empty state with Retry; a failed refetch keeps the lines */}
       {activity.isError && !activity.data && (
-        <EmptyState
-          title="Couldn't load the activity"
-          body={plainError(activity.error)}
-          action={<Button onClick={() => void activity.refetch()}>Retry</Button>}
-        />
+        <div role="alert" /* 083 T6 fix: the error is announced, as the notice was */>
+          <EmptyState
+            title="Couldn't load the activity"
+            body={plainError(activity.error)}
+            action={<Button onClick={() => void activity.refetch()}>Retry</Button>}
+          />
+        </div>
       )}
       {activity.isError && activity.data && <ErrorNotice error={activity.error} onRetry={() => void activity.refetch()} />}
       {activity.data && <Timeline events={activity.data.events} live={live} label="Activity" />}

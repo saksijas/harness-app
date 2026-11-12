@@ -264,12 +264,14 @@ function RunView({ runId }: { runId: string }) {
   // 083 T6: a run that never loaded says so, with one next action
   if (!run.data)
     return (
-      <EmptyState
-        size="page"
-        title="Couldn't load this run"
-        body={plainError(run.error)}
-        action={<Button onClick={() => void run.refetch()}>Retry</Button>}
-      />
+      <div role="alert" /* 083 T6 fix: the error is announced, as the notice was */>
+        <EmptyState
+          size="page"
+          title="Couldn't load this run"
+          body={plainError(run.error)}
+          action={<Button onClick={() => void run.refetch()}>Retry</Button>}
+        />
+      </div>
     );
   const r = run.data;
   const closed = r.status === "done" || r.status === "stopped";
