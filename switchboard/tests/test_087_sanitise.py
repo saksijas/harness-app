@@ -367,6 +367,54 @@ REVIEW_REFUSED = {
 }
 REFUSED_BODY.update(REVIEW_REFUSED)
 
+# The second security round's payloads.
+REVIEW2_REFUSED = {
+    # 1: a selector with `(` after the id still matches the root
+    "root_not_space_fixed": svg(
+        "<style>#fig-9:not( .a){position:fixed;inset:0;z-index:99}</style>"
+    ),
+    "root_not_child_fixed": svg(
+        "<style>#fig-9:not(g>g){position:fixed;top:0;left:0}</style>"
+    ),
+    "root_is_fixed": svg("<style>#fig-9:is(svg){position:fixed}</style>"),
+    # 2: the root covering the page without position (root allowlist)
+    "root_overflow_cover": svg(
+        "<style>#fig-9{overflow:visible}</style>"
+        '<rect x="-5000" y="-5000" width="20000" height="20000" fill="white"/>',
+        attrs=' style="max-width:10px"',
+    ),
+    "root_transform": svg(
+        "<style>#fig-9{transform:translateY(-400px) scale(4);background:white}"
+        "</style><g></g>"
+    ),
+    "root_translate": svg("<style>#fig-9{translate:0 -400px}</style><g></g>"),
+    "root_margin": svg(
+        "<style>#fig-9{margin-top:-100vh;width:100vw;height:100vh;"
+        "background:white}</style><g></g>"
+    ),
+    "root_entity_property": svg("<style>#fig-9{&#109;argin:-100vh}</style>"),
+    "root_decl_without_colon": svg("<style>#fig-9{margin}</style>"),
+    "root_attr_overflow_style": svg("<g></g>", attrs=' style="overflow:visible"'),
+    "root_attr_transform_style": svg(
+        "<g></g>", attrs=' style="max-width:10px;transform:scale(9)"'
+    ),
+    "root_transform_attr": svg("<g></g>", attrs=' transform="scale(9)"'),
+    "root_x_attr": svg("<g></g>", attrs=' x="-5000"'),
+    "descendant_fixed": svg("<style>#fig-9 g{position:fixed;top:0}</style>"),
+    "descendant_sticky": svg("<style>#fig-9 g{position:sticky}</style>"),
+    "nested_svg_fixed": svg(
+        "<style>#fig-9 svg{position:fixed;inset:0}</style>"
+        '<svg><rect width="9" height="9"/></svg>'
+    ),
+    "nested_svg": svg('<svg><rect width="9" height="9"/></svg>'),
+    # 3: a same-page link whose anchor a figure supplies
+    "anchor_in_figure": '<a href="#fig-anchor">x</a>' + svg('<g id="fig-anchor"></g>'),
+    "anchor_figure_root": '<a href="#fig-9">x</a>' + svg("<g></g>"),
+    "anchor_missing": '<a href="#tab-nowhere">x</a>',
+}
+REFUSED_BODY.update(REVIEW2_REFUSED)
+PAGE_ONLY_2 = {"anchor_in_figure", "anchor_figure_root", "anchor_missing"}
+
 
 @pytest.mark.parametrize("name", sorted(REFUSED_BODY))
 def test_refused_in_body(name):
@@ -384,7 +432,7 @@ PAGE_ONLY = {"duplicate_figure_id", "figure_inner_id_is_page_id"}
     sorted(
         n
         for n, v in REFUSED_BODY.items()
-        if v.startswith("<svg") and n not in PAGE_ONLY
+        if v.startswith("<svg") and n not in PAGE_ONLY | PAGE_ONLY_2
     ),
 )
 def test_refused_as_figure(name):
@@ -465,6 +513,19 @@ def test_figure_descendant_rules_may_position_shapes():
     """Mermaid's own tooltip classes; position does nothing on SVG shapes."""
     css = "#fig-9 .tip{position:absolute;z-index:100}#fig-9>g{z-index:1}"
     assert sanitise.check_svg(svg(f"<style>{css}</style>")) == []
+
+
+def test_root_rule_may_set_mermaids_properties():
+    css = (
+        '#fig-9{font-family:"trebuchet ms",verdana;font-size:16px;fill:#333;'
+        "color:#111;stroke:#000;max-width:20px}"
+    )
+    assert sanitise.check_svg(svg(f"<style>{css}</style>")) == []
+
+
+def test_same_page_link_to_page_element_passes():
+    body = BODY + '<p id="q-1">x</p><a href="#q-1">q</a><a href="spec.html#any">s</a>'
+    assert sanitise.check(page(body=body)) == []
 
 
 def test_figure_ids_may_repeat_inside_figures():

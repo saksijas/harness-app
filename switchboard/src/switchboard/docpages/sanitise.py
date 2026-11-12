@@ -117,9 +117,17 @@ _RAW_START = re.compile(
 )
 _RAW_END = re.compile(rf"</[A-Za-z][A-Za-z0-9-]*{_HWS}*>")
 _FIG_ID = re.compile(r"fig-[0-9]+")
-_ROOT_STYLE = re.compile(r"\s*(?:max-width:\s*[0-9]+(?:\.[0-9]+)?px;?\s*)?")
 # Refused in figure CSS: a figure must not lift itself over the page.
 FIGURE_CSS_DENY = ("position", "z-index", "inset")
+# The only properties a rule on the figure root (or its style attribute) may
+# set. Mermaid sets these four on `#fig-N`, and `max-width` in the attribute.
+# Anything else (overflow, transform, translate, margin, width, background)
+# could move or grow the figure over the page.
+ROOT_CSS_ALLOW = frozenset(
+    {"font-family", "font-size", "fill", "color", "stroke", "max-width"}
+)
+# Root <svg> attributes that would place or transform the figure box.
+ROOT_ATTR_DENY = frozenset({"x", "y", "transform"})
 _HREF = re.compile(rf"(?:(?:{'|'.join(SIBLING_PAGES)})\.html(?:#{_ID})?|#{_ID})")
 _URL_REF = re.compile(rf"\s*url\(#{_ID}\)\s*")
 _ARIA_DATA = re.compile(r"(?:aria|data)-[a-z0-9-]+")
@@ -180,6 +188,17 @@ def _figure_css(text: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _root_decls(body: str) -> str | None:
+    """None when every declaration sets an allowed root property."""
+    for decl in html.unescape(body).split(";"):
+        if not decl.strip():
+            continue
+        prop = decl.split(":", 1)[0].strip().lower()
+        if ":" not in decl or prop not in ROOT_CSS_ALLOW:
+            return "figure root style sets a property other than the allowed ones"
+    return None
+
+
 def _svg_scope(text: str, svg_id: str | None) -> str | None:
     """None when every rule of an SVG <style> is scoped to `#svg_id` and
     reaches only the figure's own descendants."""
@@ -210,9 +229,15 @@ def _svg_scope(text: str, svg_id: str | None) -> str | None:
             # combinator after the id) must not lift it over the page.
             # Descendants are SVG shapes, where position and z-index do
             # nothing (Mermaid styles its tooltip classes with them).
+            # A selector with a `(` after the id (`:not( .a)`, `:not(g>g)`)
+            # can still match the root, so it counts as a root rule.
             rest = sel[head.match(sel).end() :]
-            if not re.search(r"[\s>]", rest) and _figure_css(body):
-                return "svg style positions the figure root"
+            if "(" in rest or not re.search(r"[\s>]", rest):
+                why = _root_decls(body)
+                if why:
+                    return why
+            elif re.search(r"fixed|sticky", _WS.sub("", html.unescape(body).lower())):
+                return "svg style fixes a figure shape to the page"
     return None
 
 
@@ -232,6 +257,8 @@ class _Walker(HTMLParser):
         self.text = text
         self.html_ids: set[str] = set()
         self.svg_ids: set[str] = set()
+        self.page_ids: set[str] = set()  # ids of HTML elements only
+        self.anchors: list[tuple[int, str]] = []  # (line, id) of href="#id"
         self.head_first_csp: bool | None = None
         self._lines = [0] + [m.end() for m in re.finditer("\n", text)]
 
@@ -287,7 +314,8 @@ class _Walker(HTMLParser):
             return
         if ns == "svg":
             new_ns = "svg"
-            if tag not in SVG_ELEMENTS:
+            if tag not in SVG_ELEMENTS or tag == "svg":
+                # A nested <svg> is a second viewport a rule could move.
                 self.refuse(f"element <{tag_n}> is not allowed in svg")
                 return
         elif tag == "svg" and ((self.figure and ns == "doc") or self._in_body()):
@@ -328,8 +356,11 @@ class _Walker(HTMLParser):
         got = dict(attrs)
         if not _FIG_ID.fullmatch(got.get("id") or ""):
             self.refuse("figure <svg> id is not fig-<n>")
-        if not _ROOT_STYLE.fullmatch(got.get("style") or ""):
-            self.refuse("figure <svg style> other than max-width")
+        why = _root_decls(got.get("style") or "")
+        if why:
+            self.refuse(f"figure <svg style>: {why}")
+        for name in ROOT_ATTR_DENY & set(got):
+            self.refuse(f"figure <svg {name}> places the figure")
 
     def _ids(self, attrs, ns: str, *, root: bool) -> None:
         for name, value in attrs:
@@ -343,6 +374,8 @@ class _Walker(HTMLParser):
             # sequence markers `arrowhead` in every figure. They may not
             # repeat a page id, or a figure root id.
             (self.html_ids if ns == "html" or root else self.svg_ids).add(value)
+            if ns == "html":
+                self.page_ids.add(value)
 
     def _in_body(self) -> bool:
         return any(t == "body" for t, _ in self.stack)
@@ -429,6 +462,8 @@ class _Walker(HTMLParser):
                 continue
             if name == "href" and _scheme(value):
                 self.refuse(f"attribute {where} holds a script or data URL")
+            if name == "href" and value.startswith("#"):
+                self.anchors.append((self.getpos()[0], value[1:]))
             if name == "style":
                 for why in _css(value):
                     self.refuse(f"attribute {where} {why[6:]}")
@@ -535,6 +570,12 @@ def _walk(text: str, *, figure: bool) -> list[str]:
         walker.refuse("no <svg> root" if figure else "no <html> root")
     if not figure and not walker.seen_doctype:
         walker.refuse("no <!doctype html>")
+    if not figure:
+        # A same-page link must land on a page element: a figure must not
+        # supply the anchor that `:target` tab switching follows.
+        for line, target in walker.anchors:
+            if target not in walker.page_ids:
+                walker.reasons.append(f"line {line}: a #link to no page element")
     if not figure and not walker.head_first_csp:
         walker.refuse("<head> does not open with Core's CSP <meta>")
     lines = walker._lines
