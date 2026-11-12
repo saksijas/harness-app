@@ -2217,6 +2217,33 @@ class Settings(BaseModel):
 
     # end M4R Task 1
 
+    # 012 hardening: a docs dir is the operator's, never a tree a worker or
+    # Core writes (a worktree, a repo clone, the state dir), in either
+    # direction (a docs dir holding one is refused too)
+    @model_validator(mode="after")
+    def _docs_paths_outside_workspaces(self) -> Self:
+        def real(p: Path) -> Path:
+            return Path(os.path.realpath(p))
+
+        guarded = {
+            "the worktree root": self.worktree_root,
+            "the state dir": self.db_path.parent,
+        }
+        if self.repos_root is not None:
+            guarded["the repos root"] = self.repos_root
+        for docs in self.tool_gateway.docs_paths:
+            d = real(docs)
+            for name, where in guarded.items():
+                w = real(where)
+                if d == w or d.is_relative_to(w) or w.is_relative_to(d):
+                    raise ValueError(
+                        f"tool_gateway.docs_paths: {docs} overlaps {name} ({where}); "
+                        "list a folder of your own notes outside Switchboard's"
+                    )
+        return self
+
+    # end 012 hardening
+
 
 class Config(BaseModel):
     settings: Settings

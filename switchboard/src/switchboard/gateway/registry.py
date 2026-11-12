@@ -4,15 +4,20 @@ Pure: no I/O, no switchboard imports beyond the regexes it shares, so the
 policy module and the config validator can import it.
 
 `parse(command)` reads one Bash command line that starts with `sb-tool` and
-returns a `Request` or a `GatewayError`. The line is argv only (F2): every
-word must match `WORD` (letters, digits and `._/:@+-`); a quote, `$`, `;`,
-`|`, `&`, `>`, a backtick, `=`, a glob or a newline fails the whole line. Each
-tool then checks its own arguments against an allowlist. Nothing here names
-a run: the caller's identity is the session's (F1).
+returns a `Request` or a `GatewayError`. First, any control character or
+any whitespace other than a space or a tab (a newline, a carriage return,
+U+2028, a no-break space, a zero-width space) fails the whole line with
+`bad_args`, before it is split into words. Then the line is argv only (F2):
+every word must match `WORD` (letters, digits and `._/:@+-`); a quote, `$`,
+`;`, `|`, `&`, `>`, a backtick, `=` or a glob fails it with `plain_args`.
+Each tool then checks its own arguments against an allowlist. Nothing here
+names a run: the caller's identity is the session's (F1). Whatever the
+verdict, the line never runs: a refused line is still denied.
 """
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -151,9 +156,26 @@ def validate(tool: Tool, args: tuple[str, ...]) -> tuple[str, ...] | GatewayErro
     return _err("unknown_tool", f"no tool {tool.name}")  # a TOOLS entry without rules
 
 
+def _odd_char(command: str) -> str | None:
+    """The first control character, or whitespace other than space and tab,
+    in `command` (str.split would split on it), else None."""
+    for ch in command:
+        if ch in " \t":
+            continue
+        if ch.isspace() or unicodedata.category(ch).startswith("C"):
+            return ch
+    return None
+
+
 def parse(command: Any) -> Request | GatewayError:
     if not isinstance(command, str) or not is_line(command):
         return _err("usage", f"not an {PROGRAM} line")
+    if (ch := _odd_char(command)) is not None:
+        return _err(
+            "bad_args",
+            f"{PROGRAM} takes one line of words split by spaces: no newline or "
+            f"other control or space character (U+{ord(ch):04X})",
+        )
     if len(command) > LINE_MAX:
         return _err("plain_args", f"the line is over {LINE_MAX} characters")
     words = tuple(command.split())

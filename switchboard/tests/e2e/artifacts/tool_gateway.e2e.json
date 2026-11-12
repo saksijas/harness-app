@@ -10,6 +10,11 @@
     "step": "D3 who gets sb-tool, and the prompt line"
   },
   {
+    "callback": "deny",
+    "hook": "deny",
+    "step": "16 the hook denies with Core's answer; can_use_tool answers too"
+  },
+  {
     "builder": [
       "linear.issue",
       "gh.pr.view",
@@ -126,6 +131,36 @@
     "thirty_first": "rate_limited"
   },
   {
+    "rows": [
+      {
+        "args": "list",
+        "error": "rate_limited",
+        "registry": "012.1",
+        "tool": "",
+        "verb": "list",
+        "verdict": "error"
+      },
+      {
+        "args": "",
+        "error": "rate_limited",
+        "registry": "012.1",
+        "repeated": 4,
+        "tool": "",
+        "verb": "",
+        "verdict": "error"
+      },
+      {
+        "args": "list",
+        "registry": "012.1",
+        "tool": "",
+        "verb": "list",
+        "verdict": "ok"
+      }
+    ],
+    "spec_rebuilds": 0,
+    "step": "17 limited calls: no spec rebuild, one row then one count row"
+  },
+  {
     "off": "off",
     "revoked": "off",
     "step": "9 revoke and off reach live runs"
@@ -144,6 +179,11 @@
   },
   {
     "calls": [
+      [
+        "list",
+        "",
+        "ok"
+      ],
       [
         "list",
         "",
@@ -405,6 +445,11 @@
         "rate_limited"
       ],
       [
+        "",
+        "",
+        "rate_limited"
+      ],
+      [
         "list",
         "",
         "ok"
@@ -416,5 +461,33 @@
       ]
     ],
     "step": "11 every call audited on the run and the task"
+  },
+  {
+    "gone": {
+      "calls": false,
+      "inflight": false,
+      "limited": false,
+      "seq": false
+    },
+    "held": {
+      "calls": true,
+      "limited": true
+    },
+    "last": {
+      "args": "",
+      "error": "rate_limited",
+      "registry": "012.1",
+      "repeated": 2,
+      "tool": "",
+      "verb": "",
+      "verdict": "error"
+    },
+    "step": "18 the run's gateway state dropped at its end, the count kept",
+    "tail": [
+      "ok",
+      "rate_limited",
+      "rate_limited",
+      "rate_limited"
+    ]
   }
 ]

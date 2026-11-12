@@ -5,16 +5,25 @@ RunManager). The run id is the session's own: the Claude runtime calls it
 from that run's permission callback, never from anything in the line (F1).
 For every call, in order:
 
-1. the policy, read again (F9): the gateway on, the run's spec still has
-   `sb_tool`, and the tools its role may call now;
-2. the per-run rate limit (F6), before parsing, so a flood of garbage counts;
-3. the line parsed (registry.parse: argv only, allowlisted, F2);
-4. `list` / `search` / `help` answered inline; `call` runs its backend with
+1. the gateway on (F9);
+2. the per-run rate limit (F6), before anything costly (the spec rebuild,
+   the parse), so a flood of garbage counts and costs little;
+3. the policy, read again (F9): the run's spec still has `sb_tool`, and the
+   tools its role may call now;
+4. the line parsed (registry.parse: argv only, allowlisted, F2);
+5. `list` / `search` / `help` answered inline; `call` runs its backend with
    Core's credentials (Linear's key, the daemon's gh login, the docs dirs);
-5. the output cut at `max_output_bytes` (F4), redacted (F5), fenced as data,
-   and written under `.switchboard/tools/` with no symlink followed (F3);
-6. one `run.runtime.tool_call` on the run and one `agent.tool_call` on the
-   task (F12), whatever the outcome.
+6. the output redacted (F5), then cut at `max_output_bytes` (F4), so a cut
+   never leaves the unredacted front of a token; fenced as data and written
+   under `.switchboard/tools/` with no symlink followed (F3);
+7. one `run.runtime.tool_call` on the run and one `agent.tool_call` on the
+   task (F12), whatever the outcome; except that repeated rate-limited calls
+   in one window are one row, then one row with their count (`repeated`)
+   when the window ends, the run's next call comes or the run ends.
+
+Per-run state (the rate window, the file sequence, the limited count) is
+dropped when the run ends: `forget` (RunManager.stop), and a sweep at each
+call for runs that ended another way.
 
 Never raises: the runtime's wrapper answers `unavailable` if it does anyway.
 """
@@ -24,8 +33,10 @@ import hashlib
 import json
 import logging
 import os
+import stat
 import time
 from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +56,12 @@ DOCS_SUFFIXES = (".md", ".txt")
 DOCS_MAX_FILES = 2000
 DOCS_MAX_FILE_BYTES = 1024 * 1024
 DOCS_MAX_HITS = 50
+# hardening: one search's whole cost (the thread `wait_for` cannot cancel)
+DOCS_MAX_ENTRIES = 20_000  # directories and names looked at
+DOCS_MAX_TOTAL_BYTES = 16 * 1024 * 1024  # bytes read
+DOCS_DEADLINE_S = 10.0  # well inside BACKEND_TIMEOUT_S
+_READ_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK  # attachments' flags
+ENDED = ("done", "stopped", "failed")
 # gh pr view: fixed fields, Core's argv (F2)
 PR_FIELDS = (
     "number,title,state,isDraft,author,baseRefName,headRefName,url,"
@@ -56,6 +73,11 @@ DATA_CLOSE = "<<<END DATA sb-tool {tool}>>>"
 
 def _err(code: str, message: str, **extra: Any) -> GatewayError:
     return GatewayError(code, message, extra)
+
+
+@dataclass(frozen=True)
+class _OwnLimit(GatewayError):
+    """The gateway's own `rate_limited` (a backend's is a GatewayError)."""
 
 
 def cap_text(text: str, limit: int) -> tuple[str, bool]:
@@ -72,6 +94,9 @@ class Gateway:
         self.clock = time.monotonic
         self._calls: dict[str, deque[float]] = {}
         self._seq: dict[str, int] = {}  # two calls at once never share a file
+        self._inflight: dict[str, int] = {}  # _seq is kept only while > 0
+        # run -> [window start, rate-limited calls not written since]
+        self._limited: dict[str, list[float]] = {}
 
     @property
     def settings(self) -> Any:
@@ -83,17 +108,32 @@ class Gateway:
         req: Request | None = None
         got: dict[str, Any] | GatewayError
         task_id: str | None = None
+        self._inflight[run_id] = self._inflight.get(run_id, 0) + 1
         try:
-            run = self.m.core.get_run(run_id)
-            task_id = run.task_id
-            got, req = await self._handle(run, command)
-        except Exception as exc:
-            log.exception("sb-tool call of %s failed", run_id)
-            got = _err(
-                "unavailable",
-                f"the tool gateway failed ({type(exc).__name__}); go on",
-            )
-        await self._audit(run_id, task_id, command, req, got)
+            try:
+                await self._sweep(run_id)
+                run = self.m.core.get_run(run_id)
+                task_id = run.task_id
+                got, req = await self._handle(run, command)
+            except Exception as exc:
+                log.exception("sb-tool call of %s failed", run_id)
+                got = _err(
+                    "unavailable",
+                    f"the tool gateway failed ({type(exc).__name__}); go on",
+                )
+            if self._own_limit(got):
+                if not self._quiet(run_id):
+                    await self._audit(run_id, task_id, command, req, got)
+            else:
+                await self._flush_limited(run_id, task_id)
+                await self._audit(run_id, task_id, command, req, got)
+        finally:
+            left = self._inflight.get(run_id, 1) - 1
+            if left > 0:
+                self._inflight[run_id] = left
+            else:  # the events now hold every file this run wrote
+                self._inflight.pop(run_id, None)
+                self._seq.pop(run_id, None)
         if isinstance(got, GatewayError):
             return registry.error_answer(got)
         return registry.answer(got)
@@ -104,19 +144,19 @@ class Gateway:
         gw = self.settings
         if not gw.enabled:
             return _err("off", "the tool gateway is off"), None
+        if (wait := self._rate(run.id, gw.rate_per_minute)) is not None:
+            return (
+                _OwnLimit(
+                    "rate_limited",
+                    f"over {gw.rate_per_minute} sb-tool calls a minute",
+                    {"retry_after_s": wait},
+                ),
+                None,
+            )
         spec = self.m._spec(run)
         names = self.m.sb_tool_names(run) if spec.sb_tool else ()
         if not names:
             return _err("off", "this run has no sb-tool tools"), None
-        if (wait := self._rate(run.id, gw.rate_per_minute)) is not None:
-            return (
-                _err(
-                    "rate_limited",
-                    f"over {gw.rate_per_minute} sb-tool calls a minute",
-                    retry_after_s=wait,
-                ),
-                None,
-            )
         req = registry.parse(command)
         if isinstance(req, GatewayError):
             return req, None
@@ -154,6 +194,65 @@ class Gateway:
             return max(1, int(WINDOW_S - (now - q[0]) + 0.999))
         q.append(now)
         return None
+
+    @staticmethod
+    def _own_limit(got: Any) -> bool:
+        """The gateway's own rate limit (not a backend's `rate_limited`)."""
+        return isinstance(got, _OwnLimit)
+
+    def _quiet(self, run_id: str) -> bool:
+        """Whether this rate-limited call is counted, not written: one row
+        per window, the rest counted into the next row."""
+        now = self.clock()
+        lim = self._limited.get(run_id)
+        if lim is not None and now - lim[0] < WINDOW_S:
+            lim[1] += 1
+            return True
+        return False
+
+    async def _flush_limited(self, run_id: str, task_id: str | None) -> None:
+        """The count row of the rate-limited calls not written, if any; the
+        window closed. Never raises."""
+        lim = self._limited.pop(run_id, None)
+        if lim is None or lim[1] <= 0:
+            return
+        data: dict[str, Any] = {
+            "verb": "", "tool": "", "args": "",
+            "registry": registry.REGISTRY_VERSION,
+            "verdict": "error", "error": "rate_limited", "repeated": int(lim[1]),
+        }  # fmt: skip
+        await self._record(run_id, task_id, data)
+
+    def _open_limited(self, run_id: str) -> None:
+        self._limited[run_id] = [self.clock(), 0]
+
+    async def forget(self, run_id: str) -> None:
+        """The run ended: its pending count written, its state dropped.
+        Never raises."""
+        try:
+            task_id = self.m.core.get_run(run_id).task_id
+        except Exception:
+            task_id = None
+        try:
+            await self._flush_limited(run_id, task_id)
+        except Exception:
+            log.exception("could not flush the sb-tool count of %s", run_id)
+        self._calls.pop(run_id, None)
+        self._limited.pop(run_id, None)
+        if run_id not in self._inflight:
+            self._seq.pop(run_id, None)
+
+    async def _sweep(self, current: str) -> None:
+        """Drop the state of runs that ended without `forget`."""
+        for rid in set(self._calls) | set(self._limited):
+            if rid == current or rid in self._inflight:
+                continue
+            try:
+                ended = self.m.core.get_run(rid).status in ENDED
+            except Exception:
+                ended = True
+            if ended:
+                await self.forget(rid)
 
     # --- backends -------------------------------------------------------------
 
@@ -243,6 +342,12 @@ class Gateway:
         return json.dumps(data, indent=2, sort_keys=True) + "\n"
 
     def _docs_search(self, words: tuple[str, ...]) -> str | GatewayError:
+        """Lines holding every word, from the docs dirs. Bounded whole (it
+        runs in a thread `wait_for` cannot cancel): entries looked at, bytes
+        read, files read and a deadline, checked inside the walk. Each file
+        is opened relative to its directory's fd with O_NOFOLLOW|O_NONBLOCK
+        and read only when fstat says a regular file with one link (the
+        attachments pattern): no symlink, hardlink or FIFO is read."""
         roots = [Path(p) for p in self.settings.docs_paths]
         if not roots:
             return _err(
@@ -250,43 +355,61 @@ class Gateway:
             )
         needles = [w.lower() for w in words]
         hits: list[str] = []
-        files = [f for root in roots for f in self._doc_files(root)]
-        for root, path in files[:DOCS_MAX_FILES]:
-            try:
-                st = path.lstat()
-                if not path.is_file() or path.is_symlink():
-                    continue
-                if st.st_size > DOCS_MAX_FILE_BYTES:
-                    continue
-                text = path.read_text("utf-8", errors="replace")
-            except OSError:
-                continue
-            for i, line in enumerate(text.splitlines(), 1):
-                low = line.lower()
-                if all(n in low for n in needles):
-                    rel = path.relative_to(root)
-                    hits.append(f"{root.name}/{rel}:{i}: {line.strip()[:300]}")
-                    if len(hits) >= DOCS_MAX_HITS:
-                        return "\n".join(hits) + "\n(more hits not shown)\n"
-        if not hits:
-            return f"no lines hold all of: {' '.join(words)}\n"
-        return "\n".join(hits) + "\n"
+        budget = _Budget(time.monotonic() + DOCS_DEADLINE_S)
+        for root in roots:
+            for rel, data in self._doc_files(root, budget):
+                text = data.decode("utf-8", errors="replace")
+                for i, line in enumerate(text.splitlines(), 1):
+                    low = line.lower()
+                    if all(n in low for n in needles):
+                        hits.append(f"{root.name}/{rel}:{i}: {line.strip()[:300]}")
+                        if len(hits) >= DOCS_MAX_HITS:
+                            return "\n".join(hits) + "\n(more hits not shown)\n"
+            if budget.stopped:
+                break
+        out = (
+            "\n".join(hits) + "\n"
+            if hits
+            else (f"no lines hold all of: {' '.join(words)}\n")
+        )
+        if budget.stopped:
+            out += (
+                f"(search stopped at the {budget.stopped} limit; use more "
+                "specific words)\n"
+            )
+        return out
 
     @staticmethod
-    def _doc_files(root: Path) -> list[tuple[Path, Path]]:
-        """(root, file) for the docs files under `root`, sorted; no symlink
-        followed, no hidden dir, at most DOCS_MAX_FILES."""
-        if not root.is_dir() or root.is_symlink():
-            return []
-        out: list[tuple[Path, Path]] = []
-        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    def _doc_files(root: Path, budget: "_Budget") -> Any:
+        """(path relative to `root`, bytes) of the docs files under `root`,
+        in sorted order, until `budget` stops: no symlink followed (the walk
+        and each open), no hidden dir, no file over DOCS_MAX_FILE_BYTES."""
+        try:
+            st = os.lstat(root)
+        except OSError:
+            return
+        if not stat.S_ISDIR(st.st_mode):
+            return
+        for dirpath, dirnames, filenames, dirfd in os.fwalk(
+            root, follow_symlinks=False
+        ):
+            if not budget.take(1 + len(dirnames) + len(filenames)):
+                return
             dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
             for name in sorted(filenames):
-                if name.endswith(DOCS_SUFFIXES):
-                    out.append((root, Path(dirpath) / name))
-            if len(out) >= DOCS_MAX_FILES:
-                break
-        return out
+                if not name.endswith(DOCS_SUFFIXES):
+                    continue
+                if budget.over_time() or budget.files >= DOCS_MAX_FILES:
+                    budget.stopped = budget.stopped or (
+                        "time" if budget.over_time() else "files"
+                    )
+                    return
+                data = _read_doc(name, dirfd, budget)
+                if budget.stopped:
+                    return
+                if data is not None:
+                    rel = Path(dirpath).relative_to(root) / name
+                    yield rel, data
 
     # --- the file -------------------------------------------------------------
 
@@ -296,8 +419,9 @@ class Gateway:
         from switchboard.core import attachments
 
         assert req.tool is not None
-        body, truncated = cap_text(text, self.settings.max_output_bytes)
-        body = redact(body)
+        # redact first: a cut first could leave a token's front, which no
+        # longer matches (redact cuts a long text itself, failing closed)
+        body, truncated = cap_text(redact(text), self.settings.max_output_bytes)
         header = DATA_OPEN.format(tool=req.tool)
         footer = DATA_CLOSE.format(tool=req.tool)
         note = "\n(truncated at the gateway's output cap)" if truncated else ""
@@ -348,12 +472,19 @@ class Gateway:
         }
         if isinstance(got, GatewayError):
             data.update(verdict="error", error=got.code)
+            if self._own_limit(got):  # this row opens the window's count
+                self._open_limited(run_id)
         else:
             data.update(verdict="ok")
             if "path" in got:
                 data.update(
                     path=got["path"], bytes=got["bytes"], truncated=got["truncated"]
                 )
+        await self._record(run_id, task_id, data)
+
+    async def _record(
+        self, run_id: str, task_id: str | None, data: dict[str, Any]
+    ) -> None:
         await self.m.record_runtime_event(run_id, RUN_EVENT, data)
         if task_id is None:
             return
@@ -361,3 +492,58 @@ class Gateway:
             self.m.core.record_event("task", task_id, TASK_EVENT, run_id=run_id, **data)
         except Exception:
             log.exception("could not record %s for %s", TASK_EVENT, run_id)
+
+
+class _Budget:
+    """One docs search's spend: entries looked at, bytes read, files read
+    and the deadline. `stopped` names the limit that ended it."""
+
+    def __init__(self, deadline: float) -> None:
+        self.deadline = deadline
+        self.entries = 0
+        self.bytes = 0
+        self.files = 0
+        self.stopped = ""
+
+    def over_time(self) -> bool:
+        return time.monotonic() >= self.deadline
+
+    def take(self, entries: int) -> bool:
+        self.entries += entries
+        if self.over_time():
+            self.stopped = "time"
+        elif self.entries > DOCS_MAX_ENTRIES:
+            self.stopped = "entries"
+        return not self.stopped
+
+
+def _read_doc(name: str, dirfd: int, budget: _Budget) -> bytes | None:
+    """The file's bytes, or None (not a regular file with one link, too big,
+    unreadable). Sets `budget.stopped` when it would pass the byte limit."""
+    try:
+        fd = os.open(name, _READ_FILE, dir_fd=dirfd)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            return None
+        if st.st_size > DOCS_MAX_FILE_BYTES:
+            return None
+        if budget.bytes + st.st_size > DOCS_MAX_TOTAL_BYTES:
+            budget.stopped = "bytes"
+            return None
+        chunks, got = [], 0
+        while got <= st.st_size:  # never past what fstat said (+1 to see growth)
+            chunk = os.read(fd, min(64 * 1024, st.st_size + 1 - got))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            got += len(chunk)
+        budget.bytes += got
+        budget.files += 1
+        return b"".join(chunks)[: st.st_size]
+    except OSError:
+        return None
+    finally:
+        os.close(fd)

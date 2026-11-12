@@ -1,0 +1,9 @@
+[
+  {
+    "holding the state dir": "refused",
+    "step": "14 docs_paths inside a worktree, a clone or the state dir refused",
+    "under the repos root": "refused",
+    "under the state dir": "refused",
+    "under the worktree root": "refused"
+  }
+]

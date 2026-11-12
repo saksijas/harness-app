@@ -277,6 +277,8 @@ def _capability_hooks(
     publish_refused: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     # 042 Task 3: Core makes the graph current before an allowed graph call
     graph_fresh: Callable[[], Awaitable[Any]] | None = None,
+    # 012 hardening: Core's answer to an sb-tool line, given by the hook
+    sb_tool: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -363,8 +365,24 @@ def _capability_hooks(
         if d.kind == "allow" and d.reason == AGENT_PUSH:
             d = Decision("ask", "agent push: performed by Core in can_use_tool")
         # end agents push
-        # 012: Core answers an sb-tool line in `can_use_tool`
+        # 012: Core answers an sb-tool line. 012 hardening: here, as the
+        # hook's deny reason (the CLI shows it to the model, and the line
+        # never runs whether or not `can_use_tool` is called); a hook built
+        # without the callback still hands it to `can_use_tool`. The gateway
+        # answers within BACKEND_TIMEOUT_S + 5, inside the hook's 60 s.
         if d.kind == "allow" and d.reason == SB_TOOL:
+            if sb_tool is not None:
+                tool_input = data.get("tool_input")
+                answer = await sb_tool(
+                    tool_input if isinstance(tool_input, dict) else {}
+                )
+                return {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": answer,
+                    }
+                }
             d = Decision("ask", "sb-tool: answered by Core in can_use_tool")
         # end 012
         # 042 Task 3
@@ -846,24 +864,24 @@ class ClaudeRuntime:
             else _capability_hooks(spec, allow_git),
             **extra,
         )
+        # The hook's callbacks, when the run needs any (012 hardening: built
+        # once; was a rebuild per feature)
+        hook_kw: dict[str, Any] = {}
         # 031 Task 5: a composed agent's hook records its publish refusals
         # agents gh: and a gh run's (Core publishes)
         if spec.compose_child or spec.gh is not None:
-            options.hooks = _capability_hooks(
-                spec, allow_git, own,
-                publish_refused=partial(self._publish_refused, spec),
-            )  # fmt: skip
+            hook_kw["publish_refused"] = partial(self._publish_refused, spec)
         # end 031 Task 5
         # 042 Task 3: and a graph run's hook refreshes the graph first
         if graph:
-            options.hooks = _capability_hooks(
-                spec, allow_git, own,
-                publish_refused=partial(self._publish_refused, spec)
-                if spec.compose_child or spec.gh is not None
-                else None,
-                graph_fresh=partial(self._graph_fresh, spec),
-            )  # fmt: skip
+            hook_kw["graph_fresh"] = partial(self._graph_fresh, spec)
         # end 042 Task 3
+        # 012 hardening: and an sb-tool run's hook answers the line itself
+        if spec.sb_tool:
+            hook_kw["sb_tool"] = partial(self._sb_tool, spec)
+        # end 012 hardening
+        if hook_kw:
+            options.hooks = _capability_hooks(spec, allow_git, own, **hook_kw)
         # skip permissions: the SDK warns that bypassPermissions shadows
         # can_use_tool; the hook's `ask` still reaches it (tests/live)
         with warnings.catch_warnings():

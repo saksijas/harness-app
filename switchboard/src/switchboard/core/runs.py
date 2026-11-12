@@ -5713,6 +5713,11 @@ class RunManager:
         stopped = self.core.set_run_status(run_id, "stopped", **why)
         # end 050 Task 1
         await self.runtimes[run.runtime].close(run_id)
+        # 012 hardening: the gateway's per-run state goes (its sweep drops a
+        # run that ended another way)
+        if self._gateway is not None:
+            await self._gateway.forget(run_id)
+        # end 012 hardening
         # M4 Task 8: the delivery engine fails the step of a stopped step run.
         stopped_data: dict[str, Any] = {"run_id": run_id}
         if reason is not None:  # w1b I4b
