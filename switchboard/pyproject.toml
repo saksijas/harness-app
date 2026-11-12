@@ -76,6 +76,9 @@ switchboard = [
     # 087 T2: Core's doc-page contract.
     "docpages/prompts/*.md",
     # end 087 T2
+    # 087 T5: the doc page templates.
+    "docpages/templates/*.j2",
+    # end 087 T5
 ]
 
 [tool.pytest.ini_options]

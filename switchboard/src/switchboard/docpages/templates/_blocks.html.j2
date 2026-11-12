@@ -1,0 +1,159 @@
+{#- 087 T5: the block, question, decision and section macros the page
+    templates share (imported with context: they read `figs`, `refs`,
+    `not_drawn` and the label maps). Agent text only ever goes through `marks` (escape, then
+    `code` and **bold**) or plain autoescape. -#}
+
+{% macro ref(id) -%}
+{% if id in refs %}<a href="#ref-{{ id }}">{{ id }}</a>{% else %}{{ id }}{% endif %}
+{%- endmacro %}
+
+{% macro table(columns, rows, caption=None) %}
+<div class="tablewrap" tabindex="0" role="region" aria-label="{{ caption or 'Table' }}">
+<table>
+{% if caption %}
+<caption>{{ caption|marks }}</caption>
+{% endif %}
+<thead><tr>{% for c in columns %}<th scope="col">{{ c|marks }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for row in rows %}
+<tr>{% for cell in row %}<td{% if cell is number %} class="num"{% endif %}>{{ cell|marks }}</td>{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro example(b) %}
+<div class="example">
+<p class="example-title">{{ b.title|marks }} <span class="pill pill-synthetic">Sample numbers</span></p>
+{% if b.before or b.after %}
+<dl class="beforeafter">
+{% if b.before %}<dt>Before</dt><dd>{{ b.before|marks }}</dd>{% endif %}
+{% if b.after %}<dt>After</dt><dd>{{ b.after|marks }}</dd>{% endif %}
+</dl>
+{% endif %}
+{% if b.table %}
+{{ table(b.table.columns, b.table.rows) }}
+{% endif %}
+{% if b.rule %}
+<p class="rule">{{ b.rule|marks }}</p>
+{% endif %}
+</div>
+{% endmacro %}
+
+{% macro figure(b) %}
+{% set v = figs[b.id] %}
+<figure class="fig" id="figure-{{ v.n }}">
+<div class="figbox">
+{% if v.svg %}
+{{ v.svg }}
+{% else %}
+<p class="where">{{ not_drawn }}</p>
+<pre class="mermaid-source"><code>{{ b.source }}</code></pre>
+{% endif %}
+</div>
+<figcaption class="figcap">{% if not b.caption.startswith(b.id) %}<span class="num">{{ b.id }}</span> {% endif %}{{ b.caption|marks }}</figcaption>
+</figure>
+{% endmacro %}
+
+{% macro blocks(list) %}
+{% for b in list %}
+{% if b.type == "paragraph" %}
+<p>{{ b.text|marks }}</p>
+{% elif b.type == "list" %}
+{% set tag = "ol" if b.ordered else "ul" %}
+<{{ tag }}>
+{% for item in b.items %}
+<li>{{ item|marks }}</li>
+{% endfor %}
+</{{ tag }}>
+{% elif b.type == "table" %}
+{{ table(b.columns, b.rows, b.caption) }}
+{% elif b.type == "figure" %}
+{{ figure(b) }}
+{% elif b.type == "callout" %}
+<aside class="callout tone-{{ b.tone }}" role="note"><p>{{ b.text|marks }}</p></aside>
+{% elif b.type == "example" %}
+{{ example(b) }}
+{% elif b.type == "checklist" %}
+<ul class="checklist">
+{% for item in b.items %}
+<li><span class="box" aria-hidden="true"></span><span>{{ item|marks }}</span></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% endfor %}
+{% endmacro %}
+
+{% macro items(list) %}
+<ul class="items">
+{% for it in list %}
+<li id="ref-{{ it.id }}"><span class="num">{{ it.id }}</span> {{ it.text|marks }}</li>
+{% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro decisions(list) %}
+{% for d in list %}
+<article class="card decision" id="ref-{{ d.id }}">
+<h3><span class="num">{{ d.id }}</span> {{ d.title|marks }} <span class="pill pill-{{ d.status }}">{{ decision_label[d.status] }}</span></h3>
+<p>{{ d.detail|marks }}</p>
+<p class="where">Decided by {{ d.by }}, {{ d.when }}{% if d.for_ %} · for {% for x in d.for_ %}{{ ref(x) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+</article>
+{% endfor %}
+{% endmacro %}
+
+{% macro question(q, h="h3") %}
+<article class="card question" id="ref-{{ q.id }}">
+<{{ h }}><span class="num">{{ q.id }}</span> {{ q.question|marks }} <span class="pill pill-{{ q.status }}">{{ status_label[q.status] }}</span></{{ h }}>
+<p class="where">For {{ audience_label[q.audience.kind] }}{% if q.audience.label %} · {{ q.audience.label }}{% endif %}{% if q.status == "answered" %} · answered by {{ q.answered_by }}, {{ q.answered_at }}{% endif %}</p>
+<p>{{ q.context|marks }}</p>
+<p><strong>Why it matters:</strong> {{ q.why_it_matters|marks }}</p>
+<p class="fieldlabel">Options</p>
+<ul class="options">
+{% for o in q.options %}
+<li>{{ o|marks }}{% if o == q.recommendation %} <span class="pill pill-rec">Recommended</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% if q.recommendation not in q.options %}
+<p><strong>Recommended:</strong> {{ q.recommendation|marks }}</p>
+{% endif %}
+<p class="ask">The answer we build on until you say otherwise: {{ q.assumed_answer|marks }}</p>
+<p><strong>If the answer is different:</strong> {{ q.if_different|marks }}</p>
+</article>
+{% endmacro %}
+
+{% macro behaviours(list) %}
+{% for b in list %}
+<article class="card behaviour">
+<h3>{{ b.title|marks }}</h3>
+<dl class="beforeafter">
+<dt>Before</dt><dd>{{ b.before|marks }}</dd>
+<dt>After</dt><dd>{{ b.after|marks }}</dd>
+</dl>
+</article>
+{% endfor %}
+{% endmacro %}
+
+{% macro heading(s, n=None) -%}
+<h2 id="s-{{ s.key }}">{% if n %}<span class="num">{{ n }}</span> {% endif %}{{ s.title|marks }}{% if s.spec_ref %} <span class="where">· spec {{ s.spec_ref }}</span>{% endif %}</h2>
+{%- endmacro %}
+
+{% macro body(s, grouped=False) %}
+{{ blocks(s.blocks) }}
+{% for sub in s.subsections %}
+<h3>{{ sub.title|marks }}</h3>
+{{ blocks(sub.blocks) }}
+{% endfor %}
+{% if s.items %}{{ items(s.items) }}{% endif %}
+{{ decisions(s.decisions) }}
+{% if grouped %}
+{% for name, qs in by_audience(s.questions) %}
+<h3>{{ name }}</h3>
+{% for q in qs %}{{ question(q, "h4") }}{% endfor %}
+{% endfor %}
+{% else %}
+{% for q in s.questions %}{{ question(q) }}{% endfor %}
+{% endif %}
+{{ behaviours(s.behaviours) }}
+{% endmacro %}

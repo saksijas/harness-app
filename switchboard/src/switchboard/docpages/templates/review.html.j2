@@ -1,0 +1,21 @@
+{#- 087 T5: the engineering review, one long page with figures (R11). -#}
+{% extends "base.html.j2" %}
+{% import "_blocks.html.j2" as m with context %}
+{% block wide %} page-wide{% endblock %}
+{% block main %}
+{% if siblings %}
+<nav class="detail-nav" aria-label="Other pages">
+<ul class="detail">
+{% for name in siblings %}
+<li><a href="{{ name }}.html">{{ page_names[name] }}</a></li>
+{% endfor %}
+</ul>
+</nav>
+{% endif %}
+{% for s in p.sections %}
+<section class="section" id="sec-{{ s.key }}">
+{{ m.heading(s, loop.index) }}
+{{ m.body(s) }}
+</section>
+{% endfor %}
+{% endblock %}

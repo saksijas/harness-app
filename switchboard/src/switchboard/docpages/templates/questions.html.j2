@@ -1,0 +1,72 @@
+{#- 087 T5: the questions brief, the call sheet for an outside person
+    (R28). Plain words; the answer boxes are ruled for writing in. The soft
+    finding banner (R30) is the base template's `banner` slot. -#}
+{% extends "base.html.j2" %}
+{% import "_blocks.html.j2" as m with context %}
+{% block title %}{{ brief_header }}{% endblock %}
+{% block h1 %}{{ brief_header|marks }}{% endblock %}
+{% block meta %}
+<p class="meta">{{ made_at }}{% if owner %} · {{ owner }}{% endif %} · for {{ p.audience.label }}</p>
+{% endblock %}
+{% block main %}
+<section class="section" id="sec-before">
+<h2 id="s-before">Before the call</h2>
+<p>{{ p.before_call.how_to_run|marks }}</p>
+<p>{{ brief_convention }}</p>
+<h3>What we know about {{ p.audience.label }} today</h3>
+<ul class="facts">
+{% for f in p.before_call.known_today %}
+<li>{{ f.text|marks }} <span class="where">({{ f.source }})</span></li>
+{% endfor %}
+</ul>
+<p class="where">{{ brief_synthetic }}</p>
+</section>
+<section class="section" id="sec-flow">
+<h2 id="s-flow">The flow we built</h2>
+{{ m.figure(p.flow) }}
+<p>{{ brief_flow_check }}</p>
+</section>
+<section class="section" id="sec-questions">
+<h2 id="s-questions">Questions</h2>
+{% set ns = namespace(n=0) %}
+{% for t in p.topics %}
+<h3 id="topic-{{ loop.index }}"><span class="num">{{ loop.index }}</span> {{ t.title|marks }}</h3>
+{% for q in t.questions %}
+{% set ns.n = ns.n + 1 %}
+<article class="card question" id="ref-{{ q.id }}">
+<h4><span class="num">{{ ns.n }}</span> <strong>{{ q.question|marks }}</strong></h4>
+<p>{{ q.context|marks }}</p>
+<p class="fieldlabel">Example</p>
+{{ m.example(q.example) }}
+<p><em>Backup:</em> {{ q.backup|marks }}</p>
+<p><em>Why it matters:</em> {{ q.why_it_matters|marks }}</p>
+<p class="fieldlabel">Options</p>
+<ul class="options">
+{% for o in q.options %}
+<li>{{ o|marks }}{% if o == q.recommendation %} <span class="pill pill-rec">Our recommendation</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% if q.recommendation not in q.options %}
+<p><em>Our recommendation:</em> {{ q.recommendation|marks }}</p>
+{% endif %}
+<p class="ask"><em>Our default:</em> {{ q.assumed_answer|marks }} <span class="where">(spec {{ q.ref }})</span></p>
+<p><em>If the answer is different:</em> {{ q.if_different|marks }}</p>
+<div class="answer" role="group" aria-label="Answer to question {{ ns.n }}">
+<p class="fieldlabel">Answer</p>
+<div class="line"></div>
+<div class="line"></div>
+<div class="line"></div>
+</div>
+</article>
+{% endfor %}
+{% endfor %}
+</section>
+<section class="section" id="sec-leave">
+<h2 id="s-leave">Leave the call with</h2>
+<ul class="checklist">
+{% for x in p.leave_with %}
+<li><span class="box" aria-hidden="true"></span><span>{{ x|marks }}</span></li>
+{% endfor %}
+</ul>
+</section>
+{% endblock %}
