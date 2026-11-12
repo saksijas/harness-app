@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src data:; font-src data:; base-uri &#39;none&#39;; form-action &#39;none&#39;">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scheduled report exports, and how they fit the job runner</title>
+<style>
+:root{color-scheme:light;--bg:#f9faf9;--surface-1:#fdfefd;--surface-2:#f3f4f3;--surface-3:#e0e1e0;--border-subtle:rgb(0 0 0 / 0.04);--border:rgb(0 0 0 / 0.06);--border-strong:rgb(0 0 0 / 0.08);--text:#0a0a0a;--text-2:#323232;--text-3:#646464;--accent:#005c17;--accent-bubble:#effaf2;--on-accent:#ffffff;--working:#004fc0;--attention:#5f4800;--success:#005c17;--danger:#b01600;--info:#005748;--on-danger:#ffffff;--control-border:#828282;--scrim:rgb(0 0 0 / 0.24);--working-surface:color-mix(in srgb, var(--working) 8%, transparent);--attention-surface:color-mix(in srgb, var(--attention) 8%, transparent);--success-surface:color-mix(in srgb, var(--success) 8%, transparent);--danger-surface:color-mix(in srgb, var(--danger) 8%, transparent);--info-surface:color-mix(in srgb, var(--info) 8%, transparent);--working-edge:color-mix(in srgb, var(--working) 40%, transparent);--attention-edge:color-mix(in srgb, var(--attention) 40%, transparent);--success-edge:color-mix(in srgb, var(--success) 40%, transparent);--danger-edge:color-mix(in srgb, var(--danger) 40%, transparent);--info-edge:color-mix(in srgb, var(--info) 40%, transparent);--font:"Inter Variable", ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif;--mono:ui-monospace, "SF Mono", "JetBrains Mono", monospace;--fs-xs:12px;--fs-13:13px;--fs-sm:14px;--fs-md:16px;--fs-lg:20px;--fs-xl:28px;--lh:1.5;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--r-sm:8px;--r-md:12px;--r-sheet:14px;--r-pill:999px;--content-max:46rem;--tap:44px;--safe-b:env(safe-area-inset-bottom);--safe-t:env(safe-area-inset-top);--figure-card:#fdfefd;--figure-text:#323232;--figure-text-3:#646464;--figure-code:#f3f4f3;}@media (prefers-color-scheme: dark){:root{color-scheme:dark;--bg:#151615;--surface-1:#272827;--surface-2:#343534;--surface-3:#444544;--border-subtle:rgb(255 255 255 / 0.04);--border:rgb(255 255 255 / 0.06);--border-strong:rgb(255 255 255 / 0.08);--text:#f6f6f6;--text-2:#d0d0d0;--text-3:#bebebe;--accent:#76e190;--accent-bubble:#243f2b;--on-accent:#151615;--working:#b7d5ff;--attention:#f3d784;--success:#9aefaf;--danger:#ffc6bd;--info:#97e9db;--on-danger:#151615;--control-border:color-mix(in srgb, var(--text) 40%, transparent);--scrim:rgb(0 0 0 / 0.4);--working-surface:color-mix(in srgb, var(--working) 14%, transparent);--attention-surface:color-mix(in srgb, var(--attention) 14%, transparent);--success-surface:color-mix(in srgb, var(--success) 14%, transparent);--danger-surface:color-mix(in srgb, var(--danger) 14%, transparent);--info-surface:color-mix(in srgb, var(--info) 14%, transparent);}}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:var(--fs-md);line-height:var(--lh);
+  padding:calc(var(--safe-t) + var(--s5)) max(var(--s4), env(safe-area-inset-right)) calc(var(--safe-b) + var(--s6)) max(var(--s4), env(safe-area-inset-left))}
+.page{max-width:var(--content-max);margin:0 auto}
+.page-wide{max-width:60rem}
+h1,h2,h3,h4{line-height:1.25;margin:0;font-weight:600;text-wrap:balance}
+h1{font-size:var(--fs-xl);letter-spacing:-0.01em;margin:var(--s2) 0 var(--s3)}
+h2{font-size:var(--fs-lg);margin:var(--s6) 0 var(--s3);padding-top:var(--s4);border-top:1px solid var(--border-strong)}
+h3{font-size:var(--fs-md);margin:var(--s5) 0 var(--s2)}
+h4{font-size:var(--fs-md);margin:var(--s4) 0 var(--s2)}
+p{margin:0 0 var(--s3)}
+ul,ol{margin:0 0 var(--s3);padding-left:var(--s5)}
+li{margin:0 0 var(--s1)}
+a{color:var(--accent);text-underline-offset:2px}
+code{font-family:var(--mono);font-size:0.9em;background:var(--surface-2);border-radius:var(--s1);padding:0 var(--s1)}
+pre{margin:0;font-family:var(--mono);font-size:var(--fs-13);white-space:pre-wrap;overflow-wrap:anywhere}
+hr{border:0;border-top:1px solid var(--border-strong);margin:var(--s5) 0}
+.kicker{margin:0;color:var(--accent);font-size:var(--fs-sm);font-weight:600;letter-spacing:0.04em;text-transform:uppercase}
+.lead{font-size:var(--fs-lg);line-height:1.4;color:var(--text-2);margin:0 0 var(--s4)}
+.meta{color:var(--text-3);font-size:var(--fs-sm);margin:0}
+.meta code{font-size:var(--fs-xs)}
+.num{font-variant-numeric:tabular-nums;color:var(--text-3);font-weight:600;margin-right:var(--s1)}
+td.num{font-variant-numeric:tabular-nums}
+.where{color:var(--text-3);font-size:var(--fs-sm);font-weight:400}
+h2 .where,h3 .where{font-size:var(--fs-sm)}
+.ask{font-weight:600;font-size:var(--fs-md);margin:0 0 var(--s2)}
+.label{font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-3);margin:0 0 var(--s1)}
+.pill{display:inline-block;vertical-align:middle;font-size:var(--fs-xs);font-weight:600;line-height:1.5;padding:0 var(--s2);border-radius:var(--r-pill);
+  background:var(--surface-2);color:var(--text-2);border:1px solid var(--border-strong);white-space:nowrap}
+.pill-decided,.pill-answered,.pill-rec{background:var(--success-surface);color:var(--success);border-color:var(--success-edge)}
+.pill-proposed,.pill-open{background:var(--working-surface);color:var(--working);border-color:var(--working-edge)}
+.pill-default,.pill-partly{background:var(--attention-surface);color:var(--attention);border-color:var(--attention-edge)}
+.pill-synthetic{background:var(--info-surface);color:var(--info);border-color:var(--info-edge)}
+.card{background:var(--surface-1);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4);margin:0 0 var(--s3)}
+.card > h3,.card > h4{margin-top:0}
+.banner{background:var(--attention-surface);color:var(--attention);border:1px solid var(--attention-edge);border-radius:var(--r-md);
+  padding:var(--s3) var(--s4);margin:0 auto var(--s5);max-width:var(--content-max);font-weight:600}
+.callout{border-left:4px solid var(--info);background:var(--info-surface);border-radius:var(--r-sm);padding:var(--s3) var(--s4);margin:0 0 var(--s3)}
+.callout p{margin:0}
+.tone-attention{border-left-color:var(--attention);background:var(--attention-surface)}
+.tone-danger{border-left-color:var(--danger);background:var(--danger-surface)}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 0 var(--s3);border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface-1)}
+.tablewrap:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+table{border-collapse:collapse;width:100%;font-size:var(--fs-sm)}
+caption{caption-side:top;text-align:left;padding:var(--s2) var(--s3);color:var(--text-3);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase}
+th,td{text-align:left;vertical-align:top;padding:var(--s2) var(--s3);border-top:1px solid var(--border-strong)}
+thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
+.fig{margin:var(--s4) 0 var(--s5)}
+.figbox{contain:paint;overflow:hidden;background:var(--figure-card);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4)}
+.figbox svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.figcap{color:var(--text-2);font-size:var(--fs-sm);margin-top:var(--s2)}
+.figcap .num{color:var(--text)}
+.figbox .where{color:var(--figure-text-3);margin:0 0 var(--s2)}
+.mermaid-source{color:var(--figure-text);background:var(--figure-code);border-radius:var(--r-sm);padding:var(--s3)}
+.example{background:var(--surface-1);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4);margin:0 0 var(--s3)}
+.example .tablewrap{background:var(--bg)}
+.example-title{font-weight:600;margin:0 0 var(--s2)}
+.rule{color:var(--text-3);font-size:var(--fs-sm);margin:0}
+.beforeafter{display:grid;grid-template-columns:auto 1fr;gap:var(--s1) var(--s3);margin:0 0 var(--s3)}
+.beforeafter dt{color:var(--text-3);font-size:var(--fs-sm);font-weight:600}
+.beforeafter dd{margin:0}
+.checklist{list-style:none;padding-left:0}
+.checklist li{display:flex;gap:var(--s2);align-items:baseline}
+.box{flex:none;display:inline-block;width:14px;height:14px;border:1.5px solid var(--control-border);border-radius:var(--s1);transform:translateY(2px)}
+.items{list-style:none;padding-left:0}
+.options{margin-bottom:var(--s2)}
+.facts{list-style:none;padding-left:0}
+.facts li{padding:var(--s2) 0;border-top:1px solid var(--border-strong)}
+.answer{border:1px solid var(--control-border);border-radius:var(--r-sm);padding:var(--s2) var(--s3) var(--s3);margin:var(--s2) 0 0;background:var(--bg)}
+.answer .line{height:var(--s6);border-bottom:1px solid var(--control-border)}
+.detail-nav{margin-top:var(--s4)}
+.detail{list-style:none;padding-left:0;display:flex;flex-wrap:wrap;gap:var(--s2)}
+.detail a{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 var(--s4);border:1px solid var(--border-strong);border-radius:var(--r-pill);background:var(--surface-1);text-decoration:none}
+.sources dt{color:var(--text-3);font-size:var(--fs-sm);font-weight:600;margin-top:var(--s2)}
+.sources dd{margin:0}
+.foot{margin:var(--s6) 0 0;padding-top:var(--s4);border-top:1px solid var(--border-strong);color:var(--text-3);font-size:var(--fs-sm)}
+.foot code{overflow-wrap:anywhere}
+@media (max-width: 640px){h1{font-size:var(--fs-lg)}.lead{font-size:var(--fs-md)}h2{font-size:var(--fs-md)}}
+@media print{body{background:#fff;color:#000;padding:0}.banner,.foot{break-inside:avoid}.fig,.card,.example{break-inside:avoid}}
+</style>
+</head>
+<body class="kind-briefing">
+<div class="page">
+<header>
+<p class="kicker">Briefing for the reporting owners</p>
+<h1>Scheduled report exports, and how they fit the job runner</h1>
+<p class="lead">Readers get their reports on a schedule they choose. The work reuses the <strong>job runner</strong> and adds one table.</p>
+<p class="meta">Made 2026-11-12 from <code>docs/specs/2026-11-01-report-exports-design.md</code> at <code>3f2a9c1e5b7d</code>, version 20261112T101500Z · Operator</p>
+</header>
+<main>
+<section class="section" id="sec-problem">
+<h2 id="s-problem"><span class="num">1</span> The problem</h2>
+<p>Readers ask for the same report every morning, by hand.</p>
+<aside class="callout tone-attention" role="note"><p>A report asked for by hand during a busy hour can take ten minutes.</p></aside>
+
+
+
+
+</section>
+<section class="section" id="sec-decided">
+<h2 id="s-decided"><span class="num">2</span> What the business decided <span class="where">· spec §2</span></h2>
+
+<ul class="items">
+<li id="ref-C1"><span class="num">C1</span> Use the scheduler we already run.</li>
+<li id="ref-C2"><span class="num">C2</span> Start with daily schedules.</li>
+</ul>
+<article class="card decision" id="ref-D1">
+<h3><span class="num">D1</span> Exports run from the existing job runner, not a new service <span class="pill pill-decided">Decided</span></h3>
+<p>The runner already has attempts, caps and a cursor.</p>
+<p class="where">Decided by operator, 2026-11-03 · for <a href="#ref-C1">C1</a></p>
+</article>
+
+
+
+</section>
+<section class="section" id="sec-how">
+<h2 id="s-how"><span class="num">3</span> How it works <span class="where">· spec §3</span></h2>
+
+<h3>Pass 1: pick the schedule</h3>
+<p>The reader picks a day and an hour.</p>
+
+<h3>Pass 2: run and send</h3>
+<p>The runner makes the file and sends it.</p>
+<ol>
+<li>Make the file</li>
+<li>Check its size</li>
+<li>Send it</li>
+</ol>
+
+
+
+
+</section>
+<section class="section" id="sec-today">
+<h2 id="s-today"><span class="num">4</span> Where the data lives today</h2>
+<div class="tablewrap" tabindex="0" role="region" aria-label="Today">
+<table>
+<caption>Today</caption>
+<thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead>
+<tbody>
+<tr><td>Report definitions</td><td>the <code>reports</code> table</td></tr>
+<tr><td>Send history</td><td>nowhere yet</td></tr>
+</tbody>
+</table>
+</div>
+
+
+
+
+
+</section>
+<section class="section" id="sec-fits">
+<h2 id="s-fits"><span class="num">5</span> How it fits the target model <span class="where">· spec §4</span></h2>
+<p>A schedule belongs to a report, and a run belongs to a schedule.</p>
+
+
+
+
+</section>
+<section class="section" id="sec-open_for_you">
+<h2 id="s-open_for_you"><span class="num">6</span> What is still open for you</h2>
+
+
+<article class="card question" id="ref-Q1">
+<h3><span class="num">Q1</span> Should a reader be able to pick a weekly schedule as well as a daily one? <span class="pill pill-default">Default</span></h3>
+<p class="where">For Product · Product lead</p>
+<p>Reports today go out once a day at a fixed hour.</p>
+<p><strong>Why it matters:</strong> It decides how often the scheduler wakes and what a reader sees.</p>
+<p class="label">Options</p>
+<ul class="options">
+<li>Daily only</li>
+<li>Daily and weekly <span class="pill pill-rec">Recommended</span></li>
+</ul>
+<p class="ask">The answer we build on until you say otherwise: We assume daily and weekly. If not, only the schedule picker changes.</p>
+<p><strong>If the answer is different:</strong> Only the schedule setting changes; no code.</p>
+</article>
+<article class="card question" id="ref-Q2">
+<h3><span class="num">Q2</span> Which time zone should the send hour be in? <span class="pill pill-open">Open</span></h3>
+<p class="where">For Customer · Customer finance team</p>
+<p>Reports today go out once a day at a fixed hour.</p>
+<p><strong>Why it matters:</strong> It decides how often the scheduler wakes and what a reader sees.</p>
+<p class="label">Options</p>
+<ul class="options">
+<li>The reader&#39;s time zone <span class="pill pill-rec">Recommended</span></li>
+<li>One time zone for the whole account</li>
+</ul>
+<p class="ask">The answer we build on until you say otherwise: We build on the reader&#39;s time zone until you say otherwise.</p>
+<p><strong>If the answer is different:</strong> The send hour is read from the account setting instead.</p>
+</article>
+
+
+</section>
+<section class="section" id="sec-fixed_and_open">
+<h2 id="s-fixed_and_open"><span class="num">7</span> What is fixed and what is open for your feedback</h2>
+<ul>
+<li>Fixed: the runner (D1).</li>
+<li>Open: weekly schedules (Q1) and the time zone (Q2).</li>
+</ul>
+
+
+
+
+</section>
+<section class="section" id="sec-next">
+<h2 id="s-next"><span class="num">8</span> Next steps</h2>
+<ul class="checklist">
+<li><span class="box" aria-hidden="true"></span><span>Answer Q1 and Q2.</span></li>
+<li><span class="box" aria-hidden="true"></span><span>Review the spec page.</span></li>
+</ul>
+
+
+
+
+</section>
+<section class="section" id="sec-detail">
+<h2 id="s-detail">Where to find the detail</h2>
+<ul class="detail">
+<li><a href="spec.html">Spec</a></li>
+<li><a href="review.html">Engineering review</a></li>
+<li><a href="questions.html">Questions brief</a></li>
+</ul>
+</section>
+<section class="section" id="sec-agents">
+<h2 id="s-agents">For reviewing agents</h2>
+<h3>Sources</h3>
+<dl class="sources">
+<dt>Base commit</dt><dd><code>3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d</code></dd>
+<dt>Doc</dt><dd><code>docs/specs/2026-11-01-report-exports-design.md</code> §2 §3 §5.1</dd>
+<dt>Model revision</dt><dd>target model rev 4</dd>
+<dt>Changes and decisions relied on</dt>
+<dd><ul><li>D1</li><li>C1</li></ul></dd>
+<dt>Tables and files touched</dt>
+<dd><ul><li>reports</li><li>report_schedules (new)</li></ul></dd>
+</dl>
+<h3>Claims worth checking</h3>
+<ol>
+<li>The job runner&#39;s attempts count is enough for retries.</li>
+<li>No existing report changes its output.</li>
+</ol>
+<h3>Feedback that helps most</h3>
+<ul>
+<li>Whether the reader&#39;s time zone is the right default.</li>
+<li>Anything in §5.1 that a reader would find surprising.</li>
+</ul>
+</section>
+</main>
+<footer class="foot">
+<p>To share: ask Claude Code to publish page dp_0123456789ab (<code>switchboard doc-pages export dp_0123456789ab --out ~/Desktop</code>).</p>
+</footer>
+</div>
+</body>
+</html>

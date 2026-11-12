@@ -677,3 +677,31 @@ def test_hostile_strings_rendered_as_text_pass():
         f'<p title="{escape(h)}">{escape(h)}</p>' for h in hostile[:1]
     ) + "".join(f"<p>{escape(h)}</p>" for h in hostile)
     assert sanitise.check(page(body=BODY + cells)) == []
+
+
+# 087 T5: Core's own pages, rendered from the fixtures, pass; and a page
+# whose every agent field is hostile renders inert and passes.
+from tests.test_087_render import (  # noqa: E402
+    KINDS,
+    doc_facts,
+    hostile_page,
+    render_fixture,
+)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("figures", [True, False], ids=["drawn", "source"])
+def test_rendered_fixture_pages_pass(kind, figures):
+    assert sanitise.check(render_fixture(kind, figures=figures)) == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_rendered_hostile_page_is_inert_and_passes(kind):
+    from switchboard.docpages import render
+
+    html = render.render(hostile_page(kind), doc_facts(), {}, None)
+    assert sanitise.check(html) == []
+    assert "<script" not in html and "<img" not in html
+
+
+# end 087 T5

@@ -1,0 +1,83 @@
+{#- 087 T5: the questions brief as the Markdown call sheet (R28). Every
+    expression goes through `md` (render.py's finalize): one line, link and
+    HTML characters escaped. `Md` values are Core's own text. -#}
+# {{ header }}
+
+{{ made_at }}{% if owner %} · {{ owner }}{% endif %} · for {{ p.audience.label }}
+
+## Before the call
+
+{{ p.before_call.how_to_run }}
+
+{{ brief_convention }}
+
+**What we know about {{ p.audience.label }} today**
+
+{% for f in p.before_call.known_today %}
+- {{ f.text }} ({{ f.source }})
+{% endfor %}
+
+{{ brief_synthetic }}
+
+## The flow we built
+
+{{ flow }}
+
+*{{ p.flow.id }}* {{ p.flow.caption }}
+
+{{ brief_flow_check }}
+
+## Questions
+{% set ns = namespace(n=0) %}
+{% for t in p.topics %}
+
+### {{ loop.index }}. {{ t.title }}
+{% for q in t.questions %}
+{% set ns.n = ns.n + 1 %}
+{% set ex = q.example %}
+
+**{{ ns.n }}. {{ q.question }}**
+
+{{ q.context }}
+
+- *Example:* {{ ex.title }} (sample numbers)
+{% if ex.before %}
+  - Before: {{ ex.before }}
+{% endif %}
+{% if ex.after %}
+  - After: {{ ex.after }}
+{% endif %}
+{% if ex.table %}
+
+  | {% for c in ex.table.columns %}{{ c }} |{% if not loop.last %} {% endif %}{% endfor %}
+
+  |{% for c in ex.table.columns %} --- |{% endfor %}
+
+{% for row in ex.table.rows %}
+  | {% for cell in row %}{{ cell }} |{% if not loop.last %} {% endif %}{% endfor %}
+
+{% endfor %}
+
+{% endif %}
+{% if ex.rule %}
+  - Rule: {{ ex.rule }}
+{% endif %}
+- *Backup:* {{ q.backup }}
+- *Why it matters:* {{ q.why_it_matters }}
+- *Options:* {% for o in q.options %}{{ o }}{% if not loop.last %}; {% endif %}{% endfor %}
+
+- *Our recommendation:* {{ q.recommendation }}
+- *Our default:* {{ q.assumed_answer }} (spec {{ q.ref }})
+- *If the answer is different:* {{ q.if_different }}
+- *Answer:*
+{% endfor %}
+{% endfor %}
+## Leave the call with
+
+{% for x in p.leave_with %}
+- [ ] {{ x }}
+{% endfor %}
+
+---
+
+{{ share }} (`{{ share_cmd }}`).

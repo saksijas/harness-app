@@ -1,0 +1,121 @@
+{#- 087 T5: the doc page shell. Core's CSP <meta> comes first in <head>
+    (the sanitiser's rule), every element is closed, no HTML comments, and
+    the only <style> is this one. The CSS is Core's text, never agent text. -#}
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="{{ csp }}">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}{{ p.title }}{% endblock %}</title>
+<style>
+{{ token_css }}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:var(--fs-md);line-height:var(--lh);
+  padding:calc(var(--safe-t) + var(--s5)) max(var(--s4), env(safe-area-inset-right)) calc(var(--safe-b) + var(--s6)) max(var(--s4), env(safe-area-inset-left))}
+.page{max-width:var(--content-max);margin:0 auto}
+.page-wide{max-width:60rem}
+h1,h2,h3,h4{line-height:1.25;margin:0;font-weight:600;text-wrap:balance}
+h1{font-size:var(--fs-xl);letter-spacing:-0.01em;margin:var(--s2) 0 var(--s3)}
+h2{font-size:var(--fs-lg);margin:var(--s6) 0 var(--s3);padding-top:var(--s4);border-top:1px solid var(--border-strong)}
+h3{font-size:var(--fs-md);margin:var(--s5) 0 var(--s2)}
+h4{font-size:var(--fs-md);margin:var(--s4) 0 var(--s2)}
+p{margin:0 0 var(--s3)}
+ul,ol{margin:0 0 var(--s3);padding-left:var(--s5)}
+li{margin:0 0 var(--s1)}
+a{color:var(--accent);text-underline-offset:2px}
+code{font-family:var(--mono);font-size:0.9em;background:var(--surface-2);border-radius:var(--s1);padding:0 var(--s1)}
+pre{margin:0;font-family:var(--mono);font-size:var(--fs-13);white-space:pre-wrap;overflow-wrap:anywhere}
+hr{border:0;border-top:1px solid var(--border-strong);margin:var(--s5) 0}
+.kicker{margin:0;color:var(--accent);font-size:var(--fs-sm);font-weight:600;letter-spacing:0.04em;text-transform:uppercase}
+.lead{font-size:var(--fs-lg);line-height:1.4;color:var(--text-2);margin:0 0 var(--s4)}
+.meta{color:var(--text-3);font-size:var(--fs-sm);margin:0}
+.meta code{font-size:var(--fs-xs)}
+.num{font-variant-numeric:tabular-nums;color:var(--text-3);font-weight:600;margin-right:var(--s1)}
+td.num{font-variant-numeric:tabular-nums}
+.where{color:var(--text-3);font-size:var(--fs-sm);font-weight:400}
+h2 .where,h3 .where{font-size:var(--fs-sm)}
+.ask{font-weight:600;font-size:var(--fs-md);margin:0 0 var(--s2)}
+.label{font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-3);margin:0 0 var(--s1)}
+.pill{display:inline-block;vertical-align:middle;font-size:var(--fs-xs);font-weight:600;line-height:1.5;padding:0 var(--s2);border-radius:var(--r-pill);
+  background:var(--surface-2);color:var(--text-2);border:1px solid var(--border-strong);white-space:nowrap}
+.pill-decided,.pill-answered,.pill-rec{background:var(--success-surface);color:var(--success);border-color:var(--success-edge)}
+.pill-proposed,.pill-open{background:var(--working-surface);color:var(--working);border-color:var(--working-edge)}
+.pill-default,.pill-partly{background:var(--attention-surface);color:var(--attention);border-color:var(--attention-edge)}
+.pill-synthetic{background:var(--info-surface);color:var(--info);border-color:var(--info-edge)}
+.card{background:var(--surface-1);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4);margin:0 0 var(--s3)}
+.card > h3,.card > h4{margin-top:0}
+.banner{background:var(--attention-surface);color:var(--attention);border:1px solid var(--attention-edge);border-radius:var(--r-md);
+  padding:var(--s3) var(--s4);margin:0 auto var(--s5);max-width:var(--content-max);font-weight:600}
+.callout{border-left:4px solid var(--info);background:var(--info-surface);border-radius:var(--r-sm);padding:var(--s3) var(--s4);margin:0 0 var(--s3)}
+.callout p{margin:0}
+.tone-attention{border-left-color:var(--attention);background:var(--attention-surface)}
+.tone-danger{border-left-color:var(--danger);background:var(--danger-surface)}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 0 var(--s3);border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface-1)}
+.tablewrap:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+table{border-collapse:collapse;width:100%;font-size:var(--fs-sm)}
+caption{caption-side:top;text-align:left;padding:var(--s2) var(--s3);color:var(--text-3);font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase}
+th,td{text-align:left;vertical-align:top;padding:var(--s2) var(--s3);border-top:1px solid var(--border-strong)}
+thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
+.fig{margin:var(--s4) 0 var(--s5)}
+.figbox{contain:paint;overflow:hidden;background:var(--figure-card);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4)}
+.figbox svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.figcap{color:var(--text-2);font-size:var(--fs-sm);margin-top:var(--s2)}
+.figcap .num{color:var(--text)}
+.figbox .where{color:var(--figure-text-3);margin:0 0 var(--s2)}
+.mermaid-source{color:var(--figure-text);background:var(--figure-code);border-radius:var(--r-sm);padding:var(--s3)}
+.example{background:var(--surface-1);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4);margin:0 0 var(--s3)}
+.example .tablewrap{background:var(--bg)}
+.example-title{font-weight:600;margin:0 0 var(--s2)}
+.rule{color:var(--text-3);font-size:var(--fs-sm);margin:0}
+.beforeafter{display:grid;grid-template-columns:auto 1fr;gap:var(--s1) var(--s3);margin:0 0 var(--s3)}
+.beforeafter dt{color:var(--text-3);font-size:var(--fs-sm);font-weight:600}
+.beforeafter dd{margin:0}
+.checklist{list-style:none;padding-left:0}
+.checklist li{display:flex;gap:var(--s2);align-items:baseline}
+.box{flex:none;display:inline-block;width:14px;height:14px;border:1.5px solid var(--control-border);border-radius:var(--s1);transform:translateY(2px)}
+.items{list-style:none;padding-left:0}
+.options{margin-bottom:var(--s2)}
+.facts{list-style:none;padding-left:0}
+.facts li{padding:var(--s2) 0;border-top:1px solid var(--border-strong)}
+.answer{border:1px solid var(--control-border);border-radius:var(--r-sm);padding:var(--s2) var(--s3) var(--s3);margin:var(--s2) 0 0;background:var(--bg)}
+.answer .line{height:var(--s6);border-bottom:1px solid var(--control-border)}
+.detail-nav{margin-top:var(--s4)}
+.detail{list-style:none;padding-left:0;display:flex;flex-wrap:wrap;gap:var(--s2)}
+.detail a{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 var(--s4);border:1px solid var(--border-strong);border-radius:var(--r-pill);background:var(--surface-1);text-decoration:none}
+.sources dt{color:var(--text-3);font-size:var(--fs-sm);font-weight:600;margin-top:var(--s2)}
+.sources dd{margin:0}
+.foot{margin:var(--s6) 0 0;padding-top:var(--s4);border-top:1px solid var(--border-strong);color:var(--text-3);font-size:var(--fs-sm)}
+.foot code{overflow-wrap:anywhere}
+{% block style %}{% endblock %}
+@media (max-width: 640px){h1{font-size:var(--fs-lg)}.lead{font-size:var(--fs-md)}h2{font-size:var(--fs-md)}}
+@media print{body{background:#fff;color:#000;padding:0}.banner,.foot{break-inside:avoid}.fig,.card,.example{break-inside:avoid}}
+</style>
+</head>
+<body class="kind-{{ kind }}">
+{% if banner %}
+<div class="banner" role="alert">{{ banner }}</div>
+{% endif %}
+<div class="page{% block wide %}{% endblock %}">
+<header>
+<p class="kicker">{{ p.kicker|marks }}</p>
+<h1>{% block h1 %}{{ p.title|marks }}{% endblock %}</h1>
+<p class="lead">{{ p.lead|marks }}</p>
+{% block meta %}
+<p class="meta">Made {{ made_at }} from <code>{{ doc_path }}</code> at <code>{{ base_sha[:12] }}</code>, version {{ version }}{% if owner %} · {{ owner }}{% endif %}</p>
+{% endblock %}
+</header>
+<main>
+{% block main %}{% endblock %}
+</main>
+<footer class="foot">
+{% if share_refused %}
+<p>{{ share_refused }}</p>
+{% else %}
+<p>{{ share }} (<code>{{ share_cmd }}</code>).</p>
+{% endif %}
+</footer>
+</div>
+</body>
+</html>

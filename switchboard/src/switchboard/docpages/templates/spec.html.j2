@@ -1,0 +1,73 @@
+{#- 087 T5: the spec page, tabbed without script (R15). The tab list is
+    in-page links; `:target` shows a panel, and with no fragment the
+    Overview shows (`:has(:target)` decides). A browser without `:has()`
+    shows every panel stacked. The active-tab rules are by position only,
+    so no agent text reaches the CSS. -#}
+{% extends "base.html.j2" %}
+{% import "_blocks.html.j2" as m with context %}
+{% block wide %} page-wide{% endblock %}
+{% block style %}
+.tabs{display:flex;flex-wrap:wrap;gap:0 var(--s1);margin:var(--s5) 0 0;border-bottom:1px solid var(--border-strong)}
+.tabs a{flex:none;display:inline-flex;align-items:center;min-height:var(--tap);padding:0 var(--s3);color:var(--text-2);text-decoration:none;font-size:var(--fs-sm);font-weight:600;border-radius:var(--r-sm) var(--r-sm) 0 0;border-bottom:2px solid transparent}
+.tabs a:hover{background:var(--surface-2)}
+.tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.panel{scroll-margin-top:var(--s6)}
+.panel > h2{border-top:0;margin-top:var(--s5);padding-top:0}
+.spec:has(.panel:target) .panel:not(:target){display:none}
+.spec:not(:has(.panel:target)) .panel:not(:first-child){display:none}
+.spec:not(:has(.panel:target)) .tabs a:first-child{color:var(--text);border-bottom-color:var(--accent)}
+{% for i in range(1, tab_count + 1) %}
+.spec:has(.panel:nth-child({{ i }}):target) .tabs a:nth-child({{ i }}){color:var(--text);border-bottom-color:var(--accent)}
+{% endfor %}
+@media print{.tabs{display:none}.spec .panel{display:block !important}}
+{% endblock %}
+{% block main %}
+{% if siblings %}
+<nav class="detail-nav" aria-label="Other pages">
+<ul class="detail">
+{% for name in siblings %}
+<li><a href="{{ name }}.html">{{ page_names[name] }}</a></li>
+{% endfor %}
+</ul>
+</nav>
+{% endif %}
+<div class="spec">
+<nav class="tabs" role="tablist" aria-label="Spec sections">
+{% for s in p.tabs %}
+<a role="tab" href="#tab-{{ s.key }}" aria-controls="tab-{{ s.key }}">{{ s.title|marks }}</a>
+{% endfor %}
+</nav>
+<div class="panels">
+{% for s in p.tabs %}
+<section class="panel" id="tab-{{ s.key }}" role="tabpanel" aria-label="{{ s.title }}">
+{{ m.heading(s) }}
+{{ m.body(s, grouped=(s.key == "questions")) }}
+</section>
+{% endfor %}
+</div>
+</div>
+<section class="section" id="sec-assumed">
+<h2 id="s-assumed">Assumed answers we build on ({{ p.assumed_answers.date }})</h2>
+<ul>
+{% for x in p.assumed_answers.items %}
+<li>{{ x|marks }}</li>
+{% endfor %}
+</ul>
+</section>
+<section class="section" id="sec-before">
+<h2 id="s-before">Before the spec is approved</h2>
+<ul class="checklist">
+{% for x in p.before_approval %}
+<li><span class="box" aria-hidden="true"></span><span>{{ x|marks }}</span></li>
+{% endfor %}
+</ul>
+</section>
+<section class="section" id="sec-out">
+<h2 id="s-out">Out of scope</h2>
+<ul>
+{% for x in p.out_of_scope %}
+<li>{{ x|marks }}</li>
+{% endfor %}
+</ul>
+</section>
+{% endblock %}
