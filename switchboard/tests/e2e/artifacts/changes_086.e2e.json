@@ -1,0 +1,62 @@
+[
+  {
+    "files": {
+      "docs/plans/login.md": null,
+      "docs/x.md": null,
+      "src/a.py": null,
+      "src/b.py": null,
+      "uv.lock": null
+    },
+    "plan": null,
+    "step": "1 asked, not approved"
+  },
+  {
+    "files": {
+      "docs/plans/login.md": false,
+      "docs/x.md": false,
+      "src/a.py": false,
+      "src/b.py": true,
+      "uv.lock": false
+    },
+    "plan": {
+      "path": "docs/plans/login.md",
+      "version": 1
+    },
+    "step": "2 approved"
+  },
+  {
+    "branch": false,
+    "flagged": [],
+    "plan": null,
+    "step": "3 the composed task's id"
+  },
+  {
+    "files": {
+      "docs/plans/login.md": false,
+      "docs/x.md": false,
+      "src/a.py": false,
+      "src/b.py": false,
+      "uv.lock": false
+    },
+    "plan": {
+      "path": "docs/plans/login.md",
+      "version": 2
+    },
+    "step": "4 v2 approved"
+  },
+  {
+    "refused": [
+      "src/c.py",
+      "../secret",
+      "/etc/passwd"
+    ],
+    "step": "5 the diff route"
+  },
+  {
+    "files": {
+      "src/b.py": null
+    },
+    "plan": null,
+    "step": "6 a manual run"
+  }
+]
