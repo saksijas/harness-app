@@ -152,7 +152,7 @@ test("M4R: second stall -> Continue -> Health -> cap -> Extend, on a phone (a ma
   //    "stuck" card.
   const world = await control(page.request, "/_test/second_stall", {});
   await page.goto("/app/");
-  await nav.getByRole("link", { name: /^Home/ }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // 086 T4
   const needsYou = page.getByRole("region", { name: "Needs you" });
   const stuckRows = needsYou.locator("li[data-task] > article.task-card");
   await expect(stuckRows).toHaveCount(1);
@@ -217,7 +217,7 @@ test("M4R: second stall -> Continue -> Health -> cap -> Extend, on a phone (a ma
 
   // 6. The token cap: the cap card, Extend by 50%.
   const capped = await control(page.request, "/_test/cap", {});
-  await nav.getByRole("link", { name: /^Home/ }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // 086 T4
   await expect(stuckRows).toHaveCount(1);
   await expect(stuckRows.locator(".card-preview")).toContainText("reached its token cap");
   const capLink = primary(stuckRows);
