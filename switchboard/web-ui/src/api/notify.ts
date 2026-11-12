@@ -39,7 +39,7 @@ export function firstFailing(h: NotifyHealth | undefined): NotifyCheck | undefin
 }
 
 /** What the panel says about the last test: "Sent 12:01:04 (1.2 s)",
- * "Not sent after 60 s", or "Sending…". */
+ * "Not sent (dropped)", "Not sent after 60 s", or "Sending…". */
 export function testLine(t: NotifyTest | null | undefined): string | null {
   if (!t) return null;
   if (t.outcome === "rejected") return "Telegram refused the test";
@@ -47,7 +47,8 @@ export function testLine(t: NotifyTest | null | undefined): string | null {
     const at = new Date(t.sent_at).toLocaleTimeString("en-GB", { hour12: false });
     return `Sent ${at} (${(t.seconds ?? 0).toFixed(1)} s)`;
   }
-  if (t.late || t.outcome === "dropped") return "Not sent after 60 s";
+  if (t.outcome === "dropped") return "Not sent (dropped)";
+  if (t.late) return "Not sent after 60 s";
   return "Sending…";
 }
 

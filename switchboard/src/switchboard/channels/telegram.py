@@ -1259,6 +1259,14 @@ class TelegramChannel:
     def _due_beat(self, last: datetime | None, now: datetime) -> bool:
         return last is None or (now - last).total_seconds() >= BEAT_SECONDS
 
+    def _clear_beats(self, *keys: str) -> None:
+        try:
+            with self.core.tx():
+                for key in keys:
+                    self.core.set_kv_tx(key, None)
+        except Exception:
+            log.exception("could not clear the Telegram failure stamps")
+
     def _beat_poll_ok(self) -> None:
         now = self.core.clock()
         if not self._poll_failing and not self._due_beat(self._poll_beat, now):
@@ -1307,6 +1315,9 @@ class TelegramChannel:
     # end 086 T7
 
     async def send_loop(self) -> None:
+        # 086 T7: a run of failed sends is in memory; one a stopped daemon
+        # left in kv is over (a stale stamp would keep `sending` failing)
+        self._clear_beats(SEND_ERROR_AT_KEY, SEND_ERROR_KEY)
         while True:
             item = await self._outbox.get()
             try:
@@ -1343,6 +1354,7 @@ class TelegramChannel:
 
     async def poll_loop(self) -> None:
         delay = 1.0
+        self._clear_beats(POLL_ERROR_AT_KEY)  # 086 T7: as send_loop
         while True:
             try:
                 await self.poll_once()

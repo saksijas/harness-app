@@ -230,7 +230,9 @@ def test_healthy_test_message_and_a_rejection(tmp_path, monkeypatch):
         dropped_id = r.json()["item_id"]
         w.wait(lambda: item(w, dropped_id)["outcome"] == "dropped", "the drop")
         h = health(w)
-        assert check(h, "rejected")["words"] == "Telegram refused 2 messages today"
+        assert check(h, "rejected")["words"] == (
+            "Telegram refused 2 messages today (1 dropped, re-sent at the next restart)"
+        )
         assert h["last_test"]["sent_at"] is None, h["last_test"]
         unsent = w.call(
             lambda: [
@@ -387,6 +389,26 @@ def test_dead_poll_for_four_minutes_gives_one_notice(tmp_path, monkeypatch):
             changes=changes(w),
             notices=notices(w),
         )
+
+        # (I2) the reader task ends: fail reading at once; (M1) the job sees
+        # the change, but a second notice within the hour is not sent
+        task = w.app.state.telegram_poll_task
+        w.call(task.cancel)
+        w.wait(task.done, "the reader task ended")
+        h = health(w)
+        assert h["status"] == "fail", h
+        words = check(h, "reading")["words"]
+        assert words == "Telegram replies are not being read (the reader stopped)"
+        w.tick(minutes=1)
+        w.settle()
+        assert [c["status"] for c in changes(w)] == ["fail", "ok", "fail"]
+        assert len(notices(w)) == 1, notices(w)
+        w.record(
+            "3 the reader stopped: fail; no second notice within the hour",
+            health=summary(h),
+            changes=changes(w),
+            notices=notices(w),
+        )
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "reading")
@@ -469,6 +491,13 @@ def test_stopped_monitor_and_telegram_off(tmp_path, monkeypatch):
     try:
         tick(w, seconds=30)
         assert health(w)["status"] == "ok"
+        # (C1) the Mac sleeps 10 min: the job's first pass after it sees its
+        # own last run 10 min old, and is running by definition: no change
+        w.clock.advance(timedelta(minutes=10))
+        tick(w, seconds=30)
+        assert health(w)["status"] == "ok"
+        assert changes(w) == [] and notices(w) == [], (changes(w), notices(w))
+        w.record("0 a 10 min sleep: ok, no change, no notice", changes=changes(w))
         # (3) the job is no longer run: after 5 min, fail
         w.call(lambda: w.app.state.jobs._jobs.pop(notify_watch.JOB))
         tick(w, minutes=6)
@@ -476,6 +505,48 @@ def test_stopped_monitor_and_telegram_off(tmp_path, monkeypatch):
         assert h["status"] == "fail" and banner(h), h
         assert check(h, "monitor")["words"] == "The notification monitor is not running"
         w.record("1 the monitor job stopped for 6 min", health=summary(h))
+        # the daemon sleeps (or stops) with failure runs in kv that its
+        # in-memory state no longer knows: 10 min without the job in all
+        tick(w, minutes=4)
+        old = iso(w.clock.now - timedelta(minutes=9))
+
+        def stale() -> None:
+            with w.core.tx():
+                for key in (
+                    notify_watch.POLL_ERROR_AT_KEY,
+                    notify_watch.SEND_ERROR_AT_KEY,
+                ):
+                    w.core.set_kv_tx(key, old)
+                w.core.set_kv_tx(notify_watch.SEND_ERROR_KEY, "network")
+                w.core.set_kv_tx(
+                    notify_watch.POLL_OK_KEY, iso(w.clock.now - timedelta(minutes=10))
+                )
+                w.core.set_kv_tx(
+                    notify_watch.SEND_OK_KEY, iso(w.clock.now - timedelta(minutes=10))
+                )
+
+        w.call(stale)
+        before = len(w.telegram.sent)
+    finally:
+        w.stop()
+    # (C1, I1) restart with Telegram on: the first pass is no "monitor not
+    # running", the stale failure runs are cleared: no fail, no notice
+    w.start()
+    try:
+        h = health(w)  # before the first pass: the window counts from the start
+        assert check(h, "monitor")["status"] == "ok", h
+        tick(w, seconds=30)
+        h = health(w)
+        assert h["status"] == "ok" and not banner(h), h
+        assert notices(w) == [] and len(w.telegram.sent) == before
+        assert changes(w) == [], changes(w)
+        w.record(
+            "1b restarted after 10 min without the job, stale failure runs in kv:"
+            " ok, no notice, no change",
+            health=summary(h),
+            changes=changes(w),
+            notices=notices(w),
+        )
     finally:
         w.stop()
     # Telegram off (no chat id): info, never a failure; a test is 409

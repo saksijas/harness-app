@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import logging
+import weakref
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
@@ -58,6 +59,8 @@ UNROUTED_MAX = timedelta(minutes=2)
 REJECTED_WINDOW = timedelta(hours=24)
 MONITOR_MAX = timedelta(minutes=5)
 TEST_EVERY = timedelta(minutes=1)
+NOTICE_EVERY = timedelta(hours=1)  # at most one fail notice an hour
+NOTICE_AT_KEY = "notify.notice.last_at"
 TEST_WAIT = timedelta(seconds=60)  # "Not sent after 60 s"
 
 STATE_KEY = "notify.health"  # {status, checks: {id: [status, since]}}
@@ -133,10 +136,15 @@ def _plural(n: int, one: str, many: str) -> str:
 # --- the checks -----------------------------------------------------------------
 
 
-def _reading(core: Core, now: datetime) -> Check:
+def _reading(
+    core: Core, now: datetime, alive: Callable[[], bool] | None = None
+) -> Check:
     """Polls have failed for over READ_MAX: a run of failed polls began that
     long ago and no poll went through since. (A hung poll is a failed one:
     the client's read timeout ends it.)"""
+    if alive is not None and not alive():
+        words = "Telegram replies are not being read (the reader stopped)"
+        return Check("reading", "fail", words)
     at = _dt(core.get_kv(POLL_OK_KEY))
     err = _dt(core.get_kv(POLL_ERROR_AT_KEY))
     failing = err is not None and (at is None or err >= at)
@@ -194,22 +202,29 @@ def _unrouted(core: Core, now: datetime) -> Check:
 
 def _rejected(core: Core, now: datetime) -> Check:
     row = core.conn.execute(
-        "SELECT COUNT(*) AS n FROM attention_items WHERE created_at >= ?"
+        "SELECT COUNT(*) AS n, SUM(outcome = 'dropped') AS dropped"
+        " FROM attention_items WHERE created_at >= ?"
         " AND outcome IN ('rejected', 'dropped')",
         (iso(now - REJECTED_WINDOW),),
     ).fetchone()
-    n = int(row["n"])
+    n, dropped = int(row["n"]), int(row["dropped"] or 0)
     if n:
-        return Check(
-            "rejected", "warn",
-            f"Telegram refused {_plural(n, 'message', 'messages')} today",
-        )  # fmt: skip
+        words = f"Telegram refused {_plural(n, 'message', 'messages')} today"
+        if dropped:
+            words += f" ({dropped} dropped, re-sent at the next restart)"
+        return Check("rejected", "warn", words)
     return Check("rejected", "ok", "Telegram refused nothing today")
 
 
-def _monitor(job_last_run: str | None, now: datetime) -> Check:
+def _monitor(
+    job_last_run: str | None, now: datetime, started: datetime | None
+) -> Check:
+    """The job ran within MONITOR_MAX, counted from the later of its last run
+    and this daemon's start (a restart or a sleep is no stopped monitor).
+    Never run: it runs at the daemon's first tick; nothing to judge yet."""
     at = _dt(job_last_run)
-    # Never run: the job runs at the daemon's first tick; nothing to judge yet.
+    if at is not None and started is not None:
+        at = max(at, started)
     if at is not None and now - at > MONITOR_MAX:
         return Check("monitor", "fail", "The notification monitor is not running")
     return Check("monitor", "ok", "The notification monitor is running")
@@ -246,11 +261,34 @@ def _since(core: Core, checks: list[Check], now: datetime) -> list[Check]:
     return out
 
 
+# The daemon's start and its Telegram reader (app.py binds them), per Core
+_STARTED: weakref.WeakKeyDictionary[Core, datetime] = weakref.WeakKeyDictionary()
+_READER: weakref.WeakKeyDictionary[Core, Callable[[], bool]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def mark_started(core: Core, at: datetime) -> None:
+    _STARTED[core] = at
+
+
+def bind_reader(core: Core, alive: Callable[[], bool]) -> None:
+    """`alive()`: the channel's poll task has not ended."""
+    _READER[core] = alive
+
+
 def health(
-    core: Core, presence: Presence, now: datetime, *, configured: bool
+    core: Core,
+    presence: Presence,
+    now: datetime,
+    *,
+    configured: bool,
+    in_job: bool = False,
 ) -> Health:
     """The checks now. `configured`: the daemon has a Telegram token and chat
-    id (`RunManager.telegram_configured`)."""
+    id (`RunManager.telegram_configured`). `in_job`: the monitor job itself
+    asks, so the monitor is running by definition (its `last_run` is stamped
+    only after its body)."""
     job_last_run = core.get_kv(f"jobs.{JOB}.last_run")
     checks: list[Check]
     if not configured:
@@ -258,13 +296,17 @@ def health(
     else:
         checks = [
             Check("configured", "ok", "Telegram is on"),
-            _reading(core, now),
+            _reading(core, now, _READER.get(core)),
             _sending(core, now),
             _unsent(core, presence, now),
             _unrouted(core, now),
             _rejected(core, now),
         ]
-    checks.append(_monitor(job_last_run, now))
+    checks.append(
+        Check("monitor", "ok", "The notification monitor is running")
+        if in_job
+        else _monitor(job_last_run, now, _STARTED.get(core))
+    )
     statuses = {c.status for c in checks}
     overall: Literal["ok", "warn", "fail"] = (
         "fail" if "fail" in statuses else "warn" if "warn" in statuses else "ok"
@@ -328,7 +370,7 @@ def _run(
     base_url: str,
     post: Callable[[str], None] | None,
 ) -> Health:
-    h = health(core, presence, now, configured=configured)
+    h = health(core, presence, now, configured=configured, in_job=True)
     before = _state(core).get("status")
     # the first pass ever is no change unless it already finds a problem
     if before != h.status and not (before is None and h.status == "ok"):
@@ -346,9 +388,11 @@ def _run(
             and post is not None
             and first is not None
             and (sending is None or sending.status != "fail")
+            and not _noticed_within(core, now)
         ):
             link = f"{base_url.rstrip('/')}/app/settings/integrations"
             try:
+                core.set_kv(NOTICE_AT_KEY, iso(now))
                 post(NOTICE_TEXT.format(words=first.words, link=link))
             except Exception:
                 log.exception("could not post the notification monitor's notice")
@@ -363,6 +407,12 @@ def _run(
         ),
     )
     return h
+
+
+def _noticed_within(core: Core, now: datetime) -> bool:
+    """A fail notice went out less than NOTICE_EVERY ago (one an hour)."""
+    at = _dt(core.get_kv(NOTICE_AT_KEY))
+    return at is not None and now - at < NOTICE_EVERY
 
 
 # --- "Send a test" ---------------------------------------------------------------

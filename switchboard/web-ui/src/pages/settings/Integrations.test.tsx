@@ -194,6 +194,13 @@ test("the Telegram panel lists each check with a word, and the last test", async
   expect(screen.getByText(`Last test: Sent ${at} (1.2 s)`)).toBeInTheDocument();
 });
 
+test("a dropped test says so", async () => {
+  const dropped = { item_id: "at_1", at: "2026-11-12T12:01:03+00:00", sent_at: null, seconds: null, outcome: "dropped", late: true };
+  mockApi({ ...BASE, "GET /api/notify/health": () => json(notifyHealth(dropped)) });
+  renderPage(<Integrations />);
+  expect(await screen.findByText("Last test: Not sent (dropped)")).toBeInTheDocument();
+});
+
 test("a late test says so", async () => {
   const late = { item_id: "at_1", at: "2026-11-12T12:01:03+00:00", sent_at: null, seconds: null, outcome: null, late: true };
   mockApi({ ...BASE, "GET /api/notify/health": () => json(notifyHealth(late)) });

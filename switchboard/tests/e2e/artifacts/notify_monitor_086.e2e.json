@@ -187,7 +187,7 @@
           "sent": 0,
           "task_id": null
         },
-        "rejected": "Telegram refused 2 messages today",
+        "rejected": "Telegram refused 2 messages today (1 dropped, re-sent at the next restart)",
         "resent_at_restart": true,
         "step": "3b send_loop raised: outcome dropped, unsent, counted"
       },
@@ -200,6 +200,10 @@
       }
     ],
     "monitor_off": [
+      {
+        "changes": [],
+        "step": "0 a 10 min sleep: ok, no change, no notice"
+      },
       {
         "health": {
           "checks": [
@@ -242,6 +246,51 @@
           "status": "fail"
         },
         "step": "1 the monitor job stopped for 6 min"
+      },
+      {
+        "changes": [],
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "ok",
+              "Telegram replies are being read"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "ok"
+        },
+        "notices": [],
+        "step": "1b restarted after 10 min without the job, stale failure runs in kv: ok, no notice, no change"
       },
       {
         "health": {
@@ -379,6 +428,73 @@
           "Switchboard: notifications are not going out: Telegram replies are not being read (last read 4 min ago). Check them: https://box.ts.net/app/settings/integrations"
         ],
         "step": "2 a minute later: still one notice; polls back: ok"
+      },
+      {
+        "changes": [
+          {
+            "before": "ok",
+            "failing": [
+              "reading"
+            ],
+            "status": "fail"
+          },
+          {
+            "before": "fail",
+            "failing": [],
+            "status": "ok"
+          },
+          {
+            "before": "ok",
+            "failing": [
+              "reading"
+            ],
+            "status": "fail"
+          }
+        ],
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "fail",
+              "Telegram replies are not being read (the reader stopped)"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "fail"
+        },
+        "notices": [
+          "Switchboard: notifications are not going out: Telegram replies are not being read (last read 4 min ago). Check them: https://box.ts.net/app/settings/integrations"
+        ],
+        "step": "3 the reader stopped: fail; no second notice within the hour"
       }
     ],
     "sending": [

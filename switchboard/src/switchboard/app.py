@@ -899,6 +899,8 @@ def build(
     # change to fail while sends go out) is a Core notice to Telegram
     from switchboard.core import notify_watch
 
+    notify_watch.mark_started(core, core.clock())  # the GET's monitor window
+
     def post_monitor_notice(text: str) -> None:
         with core.tx():
             message_id = prwatch_notices.record_notice_tx(core, text)
@@ -1183,6 +1185,10 @@ def build(
         if telegram is not None:
             background.append(asyncio.create_task(telegram.send_loop()))
             background.append(asyncio.create_task(telegram.poll_loop()))
+            # 086 T7: the monitor sees a reader task that ended
+            poll_task = app.state.telegram_poll_task = background[-1]
+            notify_watch.bind_reader(core, lambda: not poll_task.done())
+            # end 086 T7
         if orchestrator is not None:
             background.append(asyncio.create_task(orchestrator.run_forever()))
         # M4L Task 10: poll, then pump the outbox; a kick pumps sooner.
