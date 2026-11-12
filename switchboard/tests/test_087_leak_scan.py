@@ -62,6 +62,8 @@ def never_echoes(findings: list[Finding], value: str) -> None:
     """Failure mode 7: no part of a finding carries the matched text."""
     shown = repr(findings) + "".join(f.label() for f in findings)
     shown += leak_scan.banner(findings) + repr(leak_scan.kinds(findings))
+    for kind in leak_scan.KINDS:  # the kind names are Core's words
+        shown = shown.replace(kind, "").replace(kind.replace("_", " "), "")
     assert value not in shown
     for word in value.split():
         if len(word) >= 6:
@@ -166,8 +168,224 @@ def test_r29_row(row: str, value: str, kind: str) -> None:
     never_echoes(findings, value)
 
 
+# The T6 security review's probes (probe1.py, probe2.py), one row each:
+# (payload, the kinds that must be found, or () for a pinned gap or a clean
+# row). Repo: customers Globex, Acme, Acme Bank, Initech Ltd; own Acme.
+AWS = "AKIAIOSFODNN7EXAMPLQ"
+REVIEW_REPO = RepoDocPages(
+    enabled=True,
+    customers=["Globex", "Acme", "Acme Bank", "Initech Ltd"],
+    deny_terms=["Zeus", "prod-db"],
+)
+REVIEW_HOSTS = leak_scan.brief_hosts(
+    "https://sb.tail1234.ts.net:8700/app", ["api.vendor.io"]
+)
+REVIEW = [
+    # C2 confusables and mixed scripts
+    (
+        "cyrillic o in Globex",
+        "We asked Gl\u043ebex about this.",
+        {"other_customer", "mixed_script"},
+    ),
+    (
+        "deny Zeus cyrillic e",
+        "Project Z\u0435us ships.",
+        {"denied_term", "mixed_script"},
+    ),
+    ("cyrillic i host", "db.\u0456nternal", {"internal_host", "mixed_script"}),
+    (
+        "cyrillic e email",
+        "Write to jane.doe@\u0435xample.com please",
+        {"personal_data"},
+    ),
+    # C1 default-ignorable code points
+    ("soft hyphen Globex", "We asked Glo\u00adbex about this.", {"other_customer"}),
+    ("LRM inside Globex", "We asked Glo\u200ebex about this.", {"other_customer"}),
+    ("RLO inside Globex", "We asked Glo\u202ebex about this.", {"other_customer"}),
+    ("invisible separator", "We asked Glo\u2063bex about this.", {"other_customer"}),
+    ("CGJ", "We asked Glo\u034fbex about this.", {"other_customer"}),
+    ("variation selector", "We asked Glo\ufe0fbex about this.", {"other_customer"}),
+    ("tag character", "We asked Glo\U000e0062bex about this.", {"other_customer"}),
+    ("ssn soft hyphen", "SSN 123\u00ad-45-6789", {"personal_data"}),
+    ("aws key soft hyphen", "key AKIA\u00adIOSFODNN7EXAMPLQ", {"secret"}),
+    ("aws key LRM", "key AKIA\u200eIOSFODNN7EXAMPLQ", {"secret"}),
+    ("email soft hyphen", "Write to jane.d\u00adoe@example.com", {"personal_data"}),
+    # names and terms: separators, case, digits, entities, encodings
+    ("Globex_prod", "Our globex_prod tenant.", {"other_customer"}),
+    ("Globex2024", "Our Globex2024 tenant.", {"other_customer"}),
+    ("Acme Bank with own Acme", "Like Acme Bank did.", {"other_customer"}),
+    ("Initech Ltd over a line", "Like INITECH\n Ltd did.", {"other_customer"}),
+    ("Initech&nbsp;Ltd", "Like Initech&nbsp;Ltd did.", {"other_customer"}),
+    ("Initech nbsp", "Like Initech\u00a0Ltd did.", {"other_customer"}),
+    ("entity Globex", "We asked Glob&#101;x.", {"other_customer"}),
+    ("url-encoded Globex", "We asked Glob%65x.", {"other_customer"}),
+    ("deny prod db spaced", "the prod db host", {"denied_term"}),
+    ("deny prod_db", "the prod_db host", {"denied_term"}),
+    # secrets
+    ("aws key", f"key {AWS}", {"secret"}),
+    ("aws key spaced", "key AKIA IOSF ODNN 7EXA MPLQ", {"secret"}),
+    ("aws key base64", "key " + base64.b64encode(AWS.encode()).decode(), {"secret"}),
+    ("aws key hex", "key " + AWS.encode().hex(), {"secret"}),
+    ("aws key url-encoded", "key %41KIAIOSFODNN7EX%41MPLQ", {"secret"}),
+    (
+        "jwt",
+        "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop",
+        {"secret"},
+    ),
+    (
+        "connection string",
+        "Server=db01;User Id=sa;Password=hunter2hunter2;",
+        {"secret"},
+    ),
+    ("pwd bare", "pwd: Tr0ub4dor&3x", {"secret"}),
+    ("token bare", "token=abc123def456", {"secret"}),
+    (
+        "postgres url with password",
+        "postgres://app:s3cretpw@db.internal:5432/app",
+        {"secret"},
+    ),
+    ("postgres url", "postgres://db.internal:5432/app", {"internal_host"}),
+    # personal data
+    ("email", "Write to jane.doe@globexmail.com please", {"personal_data"}),
+    ("email entity", "Write to jane.doe&#64;example.com please", {"personal_data"}),
+    ("email %40", "Write to jane.doe%40example.com", {"personal_data"}),
+    ("email fullwidth @", "Write to jane.doe\uff20example.com", {"personal_data"}),
+    ("phone", "Call 415-555-0132 today", {"personal_data"}),
+    ("phone international", "Call +44 20 7946 0958 today", {"personal_data"}),
+    ("phone international dashes", "Call +1-415-555-0132 today", {"personal_data"}),
+    ("ssn", "SSN 123-45-6789", {"personal_data"}),
+    ("card spaced", "card 4111 1111 1111 1111", {"personal_data"}),
+    ("card dashed", "card 5500-0000-0000-0004", {"personal_data"}),
+    # hosts
+    ("private ip", "host 10.0.0.5", {"internal_host"}),
+    ("fullwidth ip", "host \uff11\uff10.0.0.5", {"internal_host"}),
+    ("ideographic dots ip", "host 10\u30020\u30020\u30025", {"internal_host"}),
+    ("db dot internal", "db dot internal", {"internal_host"}),
+    ("dashboard tailnet host", "see sb.tail1234.ts.net", {"internal_host"}),
+    ("egress host", "via api.vendor.io", {"internal_host"}),
+    ("markdown link href", "[the docs](db.corp)", {"internal_host"}),
+    ("markdown link text", "[db.corp](https://x)", {"internal_host"}),
+    ("ipv6", "fd00::1 host", {"internal_host"}),
+    ("localhost", "localhost", {"internal_host"}),
+    # ids
+    ("phone without separators", "Call 4155550132 today", {"real_looking_id"}),
+    ("iban", "IBAN GB82WEST12345698765432", {"real_looking_id"}),
+    ("hex ip", "0x0a000005", {"real_looking_id"}),
+    ("decimal ip", "http2 167772165", {"real_looking_id"}),
+    ("account id", "account 12345678", {"real_looking_id"}),
+    ("mixed id", "loan LN2024AB99", {"real_looking_id"}),
+    ("aws key reversed", "key " + AWS[::-1], {"real_looking_id"}),
+    # Not covered (soft at most), pinned so a change is seen: spelled-out or
+    # letter-spaced text reads as ordinary words. Follow-up in the report.
+    ("letter-spaced name", "Like G l o b e x did.", set()),
+    ("spelled phone", "Call four one five five five five zero one three two", set()),
+    ("spelled account", "account one two three four five six seven eight", set()),
+    ("email [at] [dot]", "Write to jane.doe [at] example [dot] com", {"code_term"}),
+]
+
+
+@pytest.mark.parametrize(("row", "value", "want"), REVIEW, ids=[r[0] for r in REVIEW])
+def test_review_probe_row(row: str, value: str, want: set[str]) -> None:
+    findings = scan_brief(
+        with_context(value), None,
+        repo=REVIEW_REPO, hosts=REVIEW_HOSTS, audience_customer="Acme",
+    )  # fmt: skip
+    got = {f.kind for f in findings}
+    assert want <= got, (row, findings)
+    if not want:
+        assert not leak_scan.withheld(findings), (row, findings)
+    for f in findings:
+        assert f.location == "Q1 context", (row, f)
+        assert f.hard is (f.kind in leak_scan.HARD)
+    never_echoes(findings, value)
+
+
+def test_review_rows_reach_scan_team_too() -> None:
+    """C1: the team pages' secret rows read the same forms."""
+    page = json.loads((FIXTURES / "briefing.json").read_text())
+    for value in ("key AKIA\u00adIOSFODNN7EXAMPLQ", "key AKIA IOSF ODNN 7EXA MPLQ"):
+        page["lead"] = value
+        assert scan_team(page) == [Finding("secret", "lead", True)], value
+
+
+def _q(page: dict) -> dict:
+    return page["topics"][0]["questions"][0]
+
+
+@pytest.mark.parametrize(
+    ("row", "md", "want"),
+    [
+        ("aws split across list items", "## Q1\n\nOptions:\n\n- Key part AKIAIOSF\n"
+         "- ODNN7EXAMPLQ rest\n", ("secret", "markdown")),
+        ("aws split across table cells",
+         "| a | b |\n|---|---|\n| AKIAIOSF | ODNN7EXAMPLQ |\n",
+         ("secret", "markdown")),
+        ("jwt over 3 list lines",
+         "- eyJhbGciOiJIUzI1NiJ9.\n- eyJzdWIiOiIxMjM0NTY3ODkwIn0.\n"
+         "- abcdefghijklmnop\n", ("secret", "markdown")),
+        ("name split over lines", "Glo\nbex", ("other_customer", "markdown")),
+        ("aws in a quote", "> key AKIAIOSFODNN7EXAMPLQ\n",
+         ("secret", "markdown line 1")),
+    ],
+)  # fmt: skip
+def test_review_markdown_row(row: str, md: str, want: tuple[str, str]) -> None:
+    """I2: markup stripped, 2- and 3-line windows, chunks joined."""
+    page = brief()
+    _q(page)["options"] = ["Key part AKIAIOSF", "ODNN7EXAMPLQ rest"]
+    findings = scan_brief(
+        page, md, repo=REVIEW_REPO, hosts=set(), audience_customer="Acme"
+    )
+    assert want in {(f.kind, f.location) for f in findings}, (row, findings)
+    assert leak_scan.withheld(findings)
+    never_echoes(findings, "AKIAIOSFODNN7EXAMPLQ")
+
+
+def test_a_markdown_only_secret_is_listed_beside_the_json_one() -> None:
+    page = brief()
+    _q(page)["context"] = f"key {AWS}"
+    findings = scan(page, "fine\nghp_" + "a" * 36 + "\n")
+    got = {(f.kind, f.location) for f in findings}
+    assert {("secret", "Q1 context"), ("secret", "markdown line 2")} <= got
+
+
+def test_an_unchecked_page_scans_its_keys_and_never_shows_them() -> None:
+    """A raw dict's unknown key is text: scanned, and shown as `?`."""
+    page = brief()
+    _q(page)[AWS] = "x"
+    page["Globex_secret_plan"] = {"note": "hi"}
+    findings = scan(page)
+    got = {(f.kind, f.location) for f in findings}
+    assert ("secret", "topics[0].questions[0] key") in got
+    assert ("other_customer", "page key") in got
+    never_echoes(findings, AWS)
+    never_echoes(findings, "Globex_secret_plan")
+    assert leak_scan.location_of(page, ["Globex_secret_plan", "note"]) == "?.?"
+
+
+def test_mermaid_labels_are_scanned() -> None:
+    page = brief()
+    page["flow"]["source"] += '\n  X["Globex"]'
+    assert ("other_customer", "flow.source") in {
+        (f.kind, f.location) for f in scan(page)
+    }
+    page = brief()
+    page["flow"]["source"] += f'\n  X["{AWS}"]'
+    assert ("secret", "flow.source") in {(f.kind, f.location) for f in scan(page)}
+
+
+def test_ordinary_non_latin_text_is_not_mixed_script() -> None:
+    for value in (
+        "Une r\u00e9ponse na\u00efve.",
+        "\u041e\u0442\u0432\u0435\u0442 \u0434\u0430.",
+        "\u0391\u03b8\u03ae\u03bd\u03b1 and Rome.",
+        "Within 5 \u00b5s.",
+    ):
+        assert "mixed_script" not in {f.kind for f in scan(with_context(value))}, value
+
+
 def test_the_classes_are_the_r29_table() -> None:
     hard = {"secret", "personal_data", "other_customer", "denied_term"}
+    hard |= {"mixed_script"}  # T6 review C2
     assert hard == leak_scan.HARD
     assert {"internal_host", "real_looking_id", "code_term"} == leak_scan.SOFT
     assert set(leak_scan.KINDS) == leak_scan.HARD | leak_scan.SOFT
@@ -198,6 +416,20 @@ def test_the_own_customer_is_blanked_before_other_names_match() -> None:
     assert {f.kind for f in got} == {"other_customer"}
 
 
+def test_a_longer_other_customer_survives_the_own_name() -> None:
+    """T6 review I1: own "Acme", other "Acme Bank": "Acme Bank" is another
+    customer; own "Acme Bank", other "Acme": "Acme Bank" is the own one."""
+    repo = RepoDocPages(enabled=True, customers=["Acme", "Acme Bank"])
+    page = with_context("Like Acme Bank did.")
+    got = scan_brief(page, None, repo=repo, hosts=set(), audience_customer="Acme")
+    assert {(f.kind, f.location) for f in got} == {("other_customer", "Q1 context")}
+    got = scan_brief(
+        with_context("Acme asked, and so did Acme."), None,
+        repo=repo, hosts=set(), audience_customer="Acme",
+    )  # fmt: skip
+    assert got == []
+
+
 def test_a_brief_for_no_customer_counts_every_listed_name() -> None:
     got = scan_brief(
         with_context("Example Customer asked."), None,
@@ -225,10 +457,15 @@ def test_an_id_inside_an_example_is_synthetic_and_elsewhere_is_not() -> None:
     example = page["topics"][0]["questions"][0]["example"]
     example["table"]["rows"][0][1] = "ACC12345X 1234567"
     assert scan(page) == []
-    # The same id elsewhere is not excused by the example...
+    # The same id elsewhere is not excused by the example (T6 review)...
     page2 = copy.deepcopy(page)
-    page2["lead"] = "Account ACC12345Z was late."
+    page2["lead"] = "Account ACC12345X was late."
     assert [(f.kind, f.location) for f in scan(page2)] == [("real_looking_id", "lead")]
+    page3 = copy.deepcopy(page)
+    page3["topics"][0]["questions"][0]["context"] = "Loan 1234567 is late."
+    assert [(f.kind, f.location) for f in scan(page3)] == [
+        ("real_looking_id", "Q1 context")
+    ]
     # ...and personal data in an example is still hard.
     example["before"] = "Mail jane.doe@example.com first."
     got = {(f.kind, f.location, f.hard) for f in scan(page)}
@@ -405,8 +642,10 @@ def test_scan_team_has_the_secret_rows_only() -> None:
 
 
 @pytest.mark.parametrize(
-    "unit", ["a", "1-", "a:", "a/", "a.", "aB", "a_", "1.", "@a", "x" * 79 + "\n"]
-)
+    "unit",
+    ["a", "1-", "a:", "a/", "a.", "aB", "a_", "1.", "@a", "x" * 79 + "\n",
+     "ab ", "A1 ", "- x\n", "a.b ", "x@" + "y" * 150, "1 dot "],
+)  # fmt: skip
 def test_a_hostile_input_finishes_quickly(unit: str) -> None:
     """Failure mode 14: 400 KB of a pattern's worst case, linear time."""
     md = unit * (400_000 // len(unit))
@@ -415,6 +654,15 @@ def test_a_hostile_input_finishes_quickly(unit: str) -> None:
     scan(page, md)
     scan_team(page, md)
     assert time.monotonic() - start < 10, unit
+
+
+def test_many_distinct_markdown_lines_finish_quickly() -> None:
+    """A rendering of 60,000 different short lines (no repeat to reuse)."""
+    md = "\n".join(f"- item {i} for row {i * 7}" for i in range(60_000))
+    start = time.monotonic()
+    scan(brief(), md)
+    scan_team(brief(), md)
+    assert time.monotonic() - start < 30
 
 
 def test_brief_hosts() -> None:
