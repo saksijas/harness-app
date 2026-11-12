@@ -1,0 +1,302 @@
+{
+  "schema": "switchboard.doc_page/1",
+  "page": "review",
+  "kicker": "Engineering review",
+  "title": "Scheduled report exports: the engineering view",
+  "lead": "Where the schedule sits, what the runner sees per run, and what stays unchanged.",
+  "sections": [
+    {
+      "key": "decided",
+      "title": "What the call decided",
+      "items": [
+        {
+          "id": "C1",
+          "text": "Use the scheduler we already run."
+        }
+      ],
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "The call settled C1; the design decisions are below."
+        }
+      ]
+    },
+    {
+      "key": "today",
+      "title": "What exists today",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "Reports are made on request only."
+        }
+      ]
+    },
+    {
+      "key": "product_figures",
+      "title": "Product flow",
+      "blocks": [
+        {
+          "type": "figure",
+          "id": "P1",
+          "kind": "flowchart",
+          "source": "flowchart LR\n  A[Pick a schedule] --> B[Wait for the hour]\n  B --> C[Receive the report]\n  C --> B",
+          "caption": "P1 The reader's flow"
+        },
+        {
+          "type": "figure",
+          "id": "P2",
+          "kind": "flowchart",
+          "source": "flowchart TD\n  A{Asked by hand?} -- yes --> B[Make now]\n  A -- no --> C[Make at the hour]",
+          "caption": "P2 Which path applies"
+        }
+      ]
+    },
+    {
+      "key": "engineering_figures",
+      "title": "Engineering figures",
+      "spec_ref": "§5",
+      "blocks": [
+        {
+          "type": "figure",
+          "id": "E1",
+          "kind": "flowchart",
+          "source": "flowchart LR\n  S[Scheduler] --> R[Runner]\n  R --> F[File maker]\n  F --> X[Sender]",
+          "caption": "E1 Components"
+        },
+        {
+          "type": "figure",
+          "id": "E2",
+          "kind": "sequenceDiagram",
+          "source": "sequenceDiagram\n  participant S as Scheduler\n  participant R as Runner\n  S->>R: due schedule\n  R-->>S: run recorded",
+          "caption": "E2 One run"
+        },
+        {
+          "type": "figure",
+          "id": "E3",
+          "kind": "erDiagram",
+          "source": "erDiagram\n  REPORT ||--o{ SCHEDULE : has\n  SCHEDULE ||--o{ SCHEDULED_RUN : makes\n  SCHEDULE {\n    string id\n    string cadence\n    int hour\n  }",
+          "caption": "E3 Data model"
+        },
+        {
+          "type": "figure",
+          "id": "E4",
+          "kind": "stateDiagram",
+          "source": "stateDiagram-v2\n  [*] --> queued\n  queued --> running\n  running --> sent\n  running --> queued\n  running --> failed",
+          "caption": "E4 Run states"
+        }
+      ]
+    },
+    {
+      "key": "decisions",
+      "title": "Design decisions",
+      "decisions": [
+        {
+          "id": "D1",
+          "title": "Exports run from the existing job runner, not a new service",
+          "detail": "The runner already has attempts, caps and a cursor.",
+          "by": "operator",
+          "when": "2026-11-03",
+          "for": [
+            "C1"
+          ],
+          "status": "decided"
+        },
+        {
+          "id": "D2",
+          "title": "A failed export retries twice, then is marked failed",
+          "detail": "Two retries match the other jobs.",
+          "by": "spec author",
+          "when": "2026-11-12",
+          "for": [
+            "Q3"
+          ],
+          "status": "default"
+        }
+      ]
+    },
+    {
+      "key": "sketches",
+      "title": "Screen sketches",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "The report page gains a **Schedule** row: a day picker, an hour picker and a Save button."
+        }
+      ]
+    },
+    {
+      "key": "examples",
+      "title": "Worked examples",
+      "blocks": [
+        {
+          "type": "example",
+          "title": "Main path: a daily report at 07:00",
+          "table": {
+            "columns": [
+              "Day",
+              "Due",
+              "Sent"
+            ],
+            "rows": [
+              [
+                "Mon",
+                "07:00",
+                "07:00"
+              ]
+            ]
+          },
+          "rule": "Times are whole hours in the reader's time zone.",
+          "synthetic": true
+        },
+        {
+          "type": "example",
+          "title": "An export fails once",
+          "before": "Attempt 1 errors.",
+          "after": "Attempt 2 sends it.",
+          "table": {
+            "columns": [
+              "Attempt",
+              "Result"
+            ],
+            "rows": [
+              [
+                "1",
+                "error"
+              ],
+              [
+                "2",
+                "sent"
+              ]
+            ]
+          },
+          "synthetic": true
+        },
+        {
+          "type": "example",
+          "title": "Guard: a report asked by hand is unchanged",
+          "before": "One click makes the file.",
+          "after": "One click makes the file.",
+          "synthetic": true
+        }
+      ]
+    },
+    {
+      "key": "how_tos",
+      "title": "How to",
+      "blocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "items": [
+            "Turn a schedule off: clear its hour.",
+            "Resend a run: press Retry on its row."
+          ]
+        }
+      ]
+    },
+    {
+      "key": "reuse_and_new",
+      "title": "Reuse and new",
+      "blocks": [
+        {
+          "type": "table",
+          "columns": [
+            "Piece",
+            "How"
+          ],
+          "rows": [
+            [
+              "Job runner",
+              "reused unchanged"
+            ],
+            [
+              "File maker",
+              "reused with a small seam (a schedule id)"
+            ],
+            [
+              "Schedules table",
+              "new"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "key": "phases",
+      "title": "Phases",
+      "blocks": [
+        {
+          "type": "list",
+          "ordered": true,
+          "items": [
+            "Schedules and the runner job.",
+            "Send history."
+          ]
+        }
+      ]
+    },
+    {
+      "key": "contract_seams",
+      "title": "Contract seams",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "The file maker takes an optional schedule id; with none it behaves as today."
+        }
+      ]
+    },
+    {
+      "key": "out_of_scope",
+      "title": "Out of scope",
+      "blocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "items": [
+            "Monthly schedules."
+          ]
+        }
+      ]
+    },
+    {
+      "key": "open_questions",
+      "title": "Open questions",
+      "questions": [
+        {
+          "id": "Q3",
+          "context": "Reports today go out once a day at a fixed hour.",
+          "question": "Do we keep failed exports for a retry?",
+          "why_it_matters": "It decides how often the scheduler wakes and what a reader sees.",
+          "options": [
+            "Keep for 7 days",
+            "Drop at once"
+          ],
+          "recommendation": "Keep for 7 days",
+          "assumed_answer": "Keep them for 7 days.",
+          "if_different": "Only the schedule setting changes; no code.",
+          "audience": {
+            "kind": "team",
+            "label": "Backend"
+          },
+          "status": "answered",
+          "answered_by": "operator",
+          "answered_at": "2026-11-10"
+        }
+      ]
+    },
+    {
+      "key": "sources",
+      "title": "Sources",
+      "blocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "items": [
+            "Base commit 3f2a9c1e5b7d.",
+            "The spec, §3, §5 and §5.1."
+          ]
+        }
+      ]
+    }
+  ]
+}

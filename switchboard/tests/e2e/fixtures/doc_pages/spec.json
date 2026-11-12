@@ -1,0 +1,283 @@
+{
+  "schema": "switchboard.doc_page/1",
+  "page": "spec",
+  "kicker": "Detailed spec",
+  "title": "Scheduled report exports",
+  "lead": "Every tab is linkable; the decisions and questions carry stable IDs.",
+  "tabs": [
+    {
+      "key": "overview",
+      "title": "Overview",
+      "spec_ref": "§1",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "Readers schedule a report; the runner sends it."
+        },
+        {
+          "type": "table",
+          "columns": [
+            "Piece",
+            "Status"
+          ],
+          "rows": [
+            [
+              "Schedule picker",
+              "new"
+            ],
+            [
+              "Runner",
+              "reused"
+            ]
+          ]
+        }
+      ],
+      "items": [
+        {
+          "id": "C1",
+          "text": "Use the scheduler we already run."
+        }
+      ]
+    },
+    {
+      "key": "domain-schedules",
+      "title": "Schedules and send hours",
+      "spec_ref": "§5",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "A schedule has a cadence and an hour."
+        },
+        {
+          "type": "example",
+          "title": "A daily schedule at 07:00",
+          "before": "Asked by hand at 07:10.",
+          "after": "Sent at 07:00.",
+          "table": {
+            "columns": [
+              "Day",
+              "Hour",
+              "Sent"
+            ],
+            "rows": [
+              [
+                "Mon",
+                "07",
+                "07:00"
+              ],
+              [
+                "Tue",
+                "07",
+                "07:00"
+              ]
+            ]
+          },
+          "rule": "Hours are whole; minutes are always 00.",
+          "synthetic": true
+        }
+      ]
+    },
+    {
+      "key": "current_model",
+      "title": "Current model",
+      "blocks": [
+        {
+          "type": "figure",
+          "id": "E1",
+          "kind": "erDiagram",
+          "source": "erDiagram\n  REPORT ||--o{ REPORT_RUN : has\n  REPORT {\n    string id\n    string title\n  }",
+          "caption": "E1 Today"
+        }
+      ]
+    },
+    {
+      "key": "design_model",
+      "title": "Design model",
+      "spec_ref": "§4",
+      "blocks": [
+        {
+          "type": "figure",
+          "id": "E2",
+          "kind": "erDiagram",
+          "source": "erDiagram\n  REPORT ||--o{ SCHEDULE : has\n  SCHEDULE ||--o{ SCHEDULED_RUN : makes\n  SCHEDULE {\n    string id\n    string cadence\n    int hour\n  }",
+          "caption": "E2 With schedules"
+        }
+      ]
+    },
+    {
+      "key": "target_move",
+      "title": "Target move",
+      "blocks": [
+        {
+          "type": "figure",
+          "id": "P1",
+          "kind": "flowchart",
+          "source": "flowchart LR\n  A[Report asked by hand] --> B[Report on a schedule]\n  B --> C[Send history kept]",
+          "caption": "P1 The move"
+        }
+      ]
+    },
+    {
+      "key": "behaviours",
+      "title": "Behaviours",
+      "spec_ref": "§6",
+      "behaviours": [
+        {
+          "title": "Schedule a daily report → it arrives at 07:00 each day",
+          "before": "The reader asks for it every morning.",
+          "after": "It arrives without asking."
+        },
+        {
+          "title": "The export fails once → it is sent on the retry",
+          "before": "The report is lost.",
+          "after": "The second attempt sends it."
+        },
+        {
+          "title": "Reports asked by hand work exactly as today",
+          "before": "One click makes the file.",
+          "after": "One click makes the file."
+        }
+      ]
+    },
+    {
+      "key": "decisions",
+      "title": "Decisions",
+      "decisions": [
+        {
+          "id": "D1",
+          "title": "Exports run from the existing job runner, not a new service",
+          "detail": "The runner already has attempts, caps and a cursor.",
+          "by": "operator",
+          "when": "2026-11-03",
+          "for": [
+            "C1"
+          ],
+          "status": "decided"
+        },
+        {
+          "id": "D2",
+          "title": "A failed export retries twice, then is marked failed",
+          "detail": "Two retries match the other jobs.",
+          "by": "spec author",
+          "when": "2026-11-12",
+          "for": [
+            "Q3"
+          ],
+          "status": "default"
+        }
+      ]
+    },
+    {
+      "key": "questions",
+      "title": "Questions",
+      "spec_ref": "§7",
+      "questions": [
+        {
+          "id": "Q1",
+          "context": "Reports today go out once a day at a fixed hour.",
+          "question": "Should a reader be able to pick a weekly schedule as well as a daily one?",
+          "why_it_matters": "It decides how often the scheduler wakes and what a reader sees.",
+          "options": [
+            "Daily only",
+            "Daily and weekly"
+          ],
+          "recommendation": "Daily and weekly",
+          "assumed_answer": "We assume daily and weekly. If not, only the schedule picker changes.",
+          "if_different": "Only the schedule setting changes; no code.",
+          "audience": {
+            "kind": "product",
+            "label": "Product lead"
+          },
+          "status": "default"
+        },
+        {
+          "id": "Q2",
+          "context": "Reports today go out once a day at a fixed hour.",
+          "question": "Which time zone should the send hour be in?",
+          "why_it_matters": "It decides how often the scheduler wakes and what a reader sees.",
+          "options": [
+            "The reader's time zone",
+            "One time zone for the whole account"
+          ],
+          "recommendation": "The reader's time zone",
+          "assumed_answer": "We build on the reader's time zone until you say otherwise.",
+          "if_different": "The send hour is read from the account setting instead.",
+          "audience": {
+            "kind": "customer",
+            "label": "Customer finance team"
+          },
+          "status": "open"
+        },
+        {
+          "id": "Q3",
+          "context": "Reports today go out once a day at a fixed hour.",
+          "question": "Do we keep failed exports for a retry?",
+          "why_it_matters": "It decides how often the scheduler wakes and what a reader sees.",
+          "options": [
+            "Keep for 7 days",
+            "Drop at once"
+          ],
+          "recommendation": "Keep for 7 days",
+          "assumed_answer": "Keep them for 7 days.",
+          "if_different": "Only the schedule setting changes; no code.",
+          "audience": {
+            "kind": "team",
+            "label": "Backend"
+          },
+          "status": "answered",
+          "answered_by": "operator",
+          "answered_at": "2026-11-10"
+        },
+        {
+          "id": "T1",
+          "context": "Reports today go out once a day at a fixed hour.",
+          "question": "Can the partner bucket take files over 100 MB?",
+          "why_it_matters": "It decides how often the scheduler wakes and what a reader sees.",
+          "options": [
+            "Yes, as one file",
+            "No, split the file"
+          ],
+          "recommendation": "No, split the file",
+          "assumed_answer": "We split files over 100 MB.",
+          "if_different": "Large files go up as one; the splitter stays off.",
+          "audience": {
+            "kind": "partner",
+            "label": "Storage partner"
+          },
+          "status": "partly"
+        }
+      ]
+    },
+    {
+      "key": "phases",
+      "title": "Phases",
+      "spec_ref": "§8",
+      "blocks": [
+        {
+          "type": "list",
+          "ordered": true,
+          "items": [
+            "Schedules and the runner job.",
+            "Send history and the reader's view."
+          ]
+        }
+      ]
+    }
+  ],
+  "assumed_answers": {
+    "date": "2026-11-12",
+    "items": [
+      "Q1: daily and weekly.",
+      "Q2: the reader's time zone.",
+      "T1: split files over 100 MB."
+    ]
+  },
+  "before_approval": [
+    "Product answers Q1.",
+    "The partner confirms T1."
+  ],
+  "out_of_scope": [
+    "Monthly schedules.",
+    "Sending to chat channels."
+  ]
+}
