@@ -107,7 +107,8 @@ const canaries = (page: Page) => page.evaluate(() => document.querySelectorAll("
 
 // Pair Task 25: on a phone Tasks and Settings are behind the bar's More button
 const mainLink = (page: Page, tab: string) => {
-  const behindMore = ["Tasks", "Issues", "Worktrees", "Settings"].includes(tab) && (page.viewportSize()?.width ?? 0) < 1024;
+  // 083 T8: Tasks is under Agents now; on a phone only Settings is behind More
+  const behindMore = tab === "Settings" && (page.viewportSize()?.width ?? 0) < 1024;
   return page
     .getByRole("navigation", { name: "Main" })
     .getByRole(behindMore ? "button" : "link", { name: new RegExp(`^${behindMore ? "More" : tab}`) });
@@ -179,7 +180,7 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   for (const [path, tab] of [
     // P2e Task 5: Home · Tasks · Chat · Settings
     ["/app/", "Home"],
-    ["/app/tasks", "Tasks"],
+    ["/app/tasks", "Agents"], // 083 T8: Tasks lives under Agents (nav has no Tasks tab)
     ["/app/chat", "Chat"],
     ["/app/settings", "Settings"],
   ] as const) {
@@ -273,7 +274,7 @@ test("repolish shell and run story", async ({ page, request }, info) => {
   await page.goto(`/app/runs/${run_id}`);
   const h1 = page.getByRole("heading", { level: 1 });
   await expect(h1).toBeVisible();
-  await expect(mainLink(page, "Tasks")).toHaveAttribute("aria-current", "page"); // P2e Task 5
+  await expect(mainLink(page, "Agents")).toHaveAttribute("aria-current", "page"); // P2e Task 5; 083 T8: Tasks is under Agents
   const plan = page.getByRole("list", { name: "Plan" });
   await expect(plan).toBeVisible();
   const group = page.locator(".tl-group button").first();
@@ -490,10 +491,13 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
 
   // --- the palette: open, list, jump to the run by its short title
   await page.goto("/app/");
-  if (phone) await page.getByRole("button", { name: "Search", exact: true }).click();
-  else await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  await expect(palette).toBeVisible();
+  // 083 T8: the palette is a lazy chunk; press until it has registered its hotkey and opens
+  await expect(async () => {
+    if (phone) await page.getByRole("button", { name: "Search", exact: true }).click();
+    else await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
+    await expect(palette).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
   await expect(palette.locator("[cmdk-item]").first()).toBeVisible();
   // Pair Task 25: the tasks and PR watches load after the pages; read the list once they are in
   await expect(palette.getByText(/Stop watching/).first()).toBeVisible();

@@ -59,6 +59,23 @@ The rules for using them are in `../DESIGN.md`.
 | `--r-sm` | `8px` |
 | `--r-md` | `12px` |
 | `--r-pill` | `999px` |
+| `--sp-1` | `1px` |
+| `--sp-2` | `2px` |
+| `--sp-3` | `3px` |
+| `--sp-5` | `5px` |
+| `--sp-6` | `6px` |
+| `--sp-7` | `7px` |
+| `--sp-10` | `10px` |
+| `--sp-11` | `11px` |
+| `--sp-14` | `14px` |
+| `--sp-neg-1` | `-1px` |
+| `--sp-neg-2` | `-2px` |
+| `--sp-neg-12` | `-12px` |
+| `--sp-2ch` | `2ch` |
+| `--sp-list` | `1.2em` |
+| `--r-round` | `50%` |
+| `--pad-page-b` | `calc(var(--tabbar-h) + var(--safe-b) + var(--s4))` |
+| `--pad-page-t` | `calc(var(--safe-t) + var(--s4))` |
 | `--r-sheet` | `14px` |
 | `--content-max` | `46rem` |
 | `--panel-w` | `20rem` |

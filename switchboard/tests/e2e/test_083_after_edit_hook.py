@@ -82,7 +82,9 @@ def test_after_edit_hook(tmp_path: Path) -> None:
     ots.write_text("export const a: number = 'x';\n")
     r = _run(old, _payload(ots))
     assert r.returncode == 0 and "tsc not installed" in r.stderr
-    steps.append({"case": "node_modules without stylelint or tsc", "exit": 0, "note": "skipped"})
+    steps.append(
+        {"case": "node_modules without stylelint or tsc", "exit": 0, "note": "skipped"}
+    )
 
     if not (REAL_WEB / "node_modules" / ".bin" / "stylelint").exists():
         pytest.skip("web-ui/node_modules not installed: run pnpm install")
@@ -112,7 +114,12 @@ def test_after_edit_hook(tmp_path: Path) -> None:
 
     # the tsc branch: a type error in a .ts file blocks, a clean .tsx passes
     (web / "tsconfig.json").write_text(
-        json.dumps({"compilerOptions": {"noEmit": True, "strict": True, "jsx": "preserve"}, "include": ["src"]})
+        json.dumps(
+            {
+                "compilerOptions": {"noEmit": True, "strict": True, "jsx": "preserve"},
+                "include": ["src"],
+            }
+        )
     )
     bad_ts = web / "src" / "bad.ts"
     bad_ts.write_text("export const a: number = 'x';\n")

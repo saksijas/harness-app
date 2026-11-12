@@ -71,6 +71,7 @@ import pytest
 import uvicorn
 from fastapi import APIRouter, FastAPI
 
+from switchboard.workflow.routine import escalate_routine
 from tests.e2e import m4_harness
 from tests.e2e.m4_harness import Aliases, commit_files
 from tests.e2e.rp_harness import RPNoticeWorld
@@ -145,6 +146,15 @@ def make_app(state: Path, port: int) -> FastAPI:
     def build_all() -> dict[str, Any]:
         """Everything both tests read, once (see the module docstring)."""
         delivered = w.deliver_one("Fix the docs link")
+        # 083 T8: Deliver's watch is gone with Deliver; the palette's "Stop watching #1"
+        # reads a PR watch, so the world starts the one a delivery used to
+        w.call(
+            lambda: w.core.start_watch(
+                slug="octo/app", number=1, url="https://github.com/octo/app/pull/1",
+                task_id=delivered, origin="delivery",
+                settings=w.config.settings.pr_watch,
+            )
+        )  # fmt: skip
         build = w.scripted_build()
         ws = Path(w.call(w.core.get_run, build["id"]).worktree)  # 031 Task 14: manual
         commit_files(ws, CHANGE, "docs: match the code", w.clock)
@@ -160,6 +170,12 @@ def make_app(state: Path, port: int) -> FastAPI:
             "decision",
             {"question": "Which name?", "options": ["alpha", "beta"]},
         )
+        # 083 T8: questions go to the orchestrator first (b5032e47); the Inbox lists
+        # a decision only once it is escalated, as the orchestrator would do
+        w.call(
+            escalate_routine, w.manager, question, "needs your call", by="orchestrator",
+            why="a name is a taste choice", recommendation="alpha",
+        )  # fmt: skip
         failed = w.manual_run("Crash on start")
         w.fail(failed)
         w.send_notice(NOTICE)

@@ -10,7 +10,7 @@ const css = allCss(); // 083 C1
 const rest = css.slice(css.indexOf("/* end tokens */")).replace(/\/\*[\s\S]*?\*\//g, "");
 
 const FONT_OK = /^(var\(--fs-(xs|13|sm|md|lg|xl|chat|mono|term)\)|inherit|1em|max\(16px, 1em\))$/; // CLI Chat Task 1: chat, mono; 048 Task 8: term; 083 T1: 13
-const RADIUS_PART_OK = /^(var\(--r-(sm|md|sheet|pill)\)|0|50%|inherit)$/;
+const RADIUS_PART_OK = /^(var\(--r-(sm|md|sheet|pill|round)\)|0|50%|inherit)$/;
 // max queries stop a hair under the min breakpoint, so no width matches both
 // 083 T1: --fs-13 (dense tables and diffs) and --r-sheet (top corners of sheets and dialogs) are the only additions to the scales
 const MEDIA_OK = /^\((min-width: (640|1024)px|max-width: (639\.98|1023\.98)px)\)$/;

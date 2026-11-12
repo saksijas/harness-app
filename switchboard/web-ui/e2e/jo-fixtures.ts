@@ -11,11 +11,11 @@ export const NOW = "2026-11-10T12:00:00Z";
 const ago = (min: number) => new Date(Date.parse(NOW) - min * 60_000).toISOString();
 
 const cards = [
-  boardCard({ task_id: "t_gate", title: "Invoice export", state: "needs_you", dot: "needs_you", preview: "Plan ready for your review", repo: "app", age_seconds: 900 }),
-  boardCard({ task_id: "t_ask", title: "Rate limit the API", state: "needs_you", dot: "needs_you", preview: "Asks: which limit per minute?", repo: "api", age_seconds: 1800 }),
+  boardCard({ task_id: "t_gate", title: "Invoice export", state: "needs_you", dot: "attention", preview: "Plan ready for your review", repo: "app", age_seconds: 900 }),
+  boardCard({ task_id: "t_ask", title: "Rate limit the API", state: "needs_you", dot: "attention", preview: "Asks: which limit per minute?", repo: "api", age_seconds: 1800 }),
   boardCard({ task_id: "t_build", title: "Search filters", state: "working", dot: "working", preview: "Running the tests", repo: "app", age_seconds: 420 }),
   boardCard({ task_id: "t_login", title: "Login bug", state: "working", dot: "working", preview: "Editing auth.ts", repo: "app", age_seconds: 180 }),
-  boardCard({ task_id: "t_docs", title: "Docs drift", state: "done", dot: "done", preview: "Merged", repo: "docs", age_seconds: 7200 }),
+  boardCard({ task_id: "t_docs", title: "Docs drift", state: "done", dot: "success", preview: "Merged", repo: "docs", age_seconds: 7200 }),
 ];
 
 const agent = (over: Record<string, unknown>) => ({
