@@ -66,6 +66,9 @@ def test_scrubbed_overrides_default_is_exactly_the_secrets_and_github_names() ->
                  "OPENAI_API_KEY", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY",
                  "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"}  # fmt: skip
     # end M4S Task 19
+    # 081 (deliberate change): and the CircleCI token names
+    expected |= {"CIRCLECI_TOKEN", "CIRCLE_TOKEN", "SWITCHBOARD_CIRCLECI_TOKEN"}
+    # end 081
     assert scrubbed_overrides({}) == {name: "" for name in expected}
 
 
