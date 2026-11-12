@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re  # 086 T5
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -94,6 +95,17 @@ ORCHESTRATOR_OFF = (
     "web page."
 )
 INVALID_BUTTON = "That button is no longer valid."
+# 086 T5: the "PR ready" notice's Merge (`mg:<task id>:<head>`, R32)
+MERGE_PREFIX = "mg"
+NOT_WATCHED = (
+    "The PR is not watched yet. Try again in a minute, or merge from the dashboard."
+)
+MERGE_PRESSED = "✓ Merge pressed: Core merges this head once GitHub allows it."
+MERGE_UNDER_WAY = "✓ This merge is already under way."
+NO_ALWAYS = "There is no Always allow for this request."
+KEYBOARD_FAILED = "Could not change the buttons. Use the web page."
+MERGE_DATA = re.compile(r"mg:(t_[0-9a-f]{12}):([0-9a-f]{40})")
+# end 086 T5
 # M4S final fix A (C1): every message leaves through `post`, and many carry
 # agent text (orchestrator replies, workers' questions, plan summaries,
 # packets). One the secret-class scan flags is withheld: Telegram gets a
@@ -260,6 +272,15 @@ class TelegramChannel:
         self.renderer = renderer
         self.mockup_photos = mockup_photos
         # end mockups Task 5
+
+    # 086 T5: telegram.merge_button / always_behind_more, read at use time
+    def _flags(self) -> Any:
+        from switchboard.config import TelegramSettings
+
+        settings = getattr(getattr(self.manager, "config", None), "settings", None)
+        return getattr(settings, "telegram", None) or TelegramSettings()
+
+    # end 086 T5
 
     # --- outgoing ------------------------------------------------------
 
@@ -675,7 +696,10 @@ class TelegramChannel:
             return False
         ids = [c.question_id for c in members]
         bid = approvals.save_batch(self.manager, ids)
-        rendered = approval_cards.render_batch(members, bid, self.base_url)
+        rendered = approval_cards.render_batch(
+            members, bid, self.base_url,
+            always_behind_more=self._flags().always_behind_more,  # 086 T5
+        )  # fmt: skip
         # Pair Task 3: the batch message carries its newest question's item
         mid, item = self._gated(
             rendered.text,
@@ -747,7 +771,81 @@ class TelegramChannel:
                 # Pair Task 3: the operator asked for them: a reply
                 self._queue_question(self.core.get_question(i), None, reply=True)
             return f"Posted {len(pending)} requests one by one below."
+        if self._flags().always_behind_more:  # 086 T5: never one tap
+            return INVALID_BUTTON
         return await self._always(pending[0])
+
+    # 086 T5 (R35)
+    async def _more(
+        self, q: Question, token: str, message: dict[str, Any] | None
+    ) -> str:
+        """More (`m`): the tapped card's keyboard becomes the offer and Back;
+        Back (`b`): it goes back to Deny / Allow once / More. Only with
+        telegram.always_behind_more on, only while the question is pending,
+        and only on the card's own message. The note for the tap."""
+        if not self._flags().always_behind_more:
+            return INVALID_BUTTON
+        if q.status != "pending":
+            return already_answered_text(q)
+        tapped = (message or {}).get("message_id")
+        row = (
+            self.core.message_by_external_id("telegram", str(tapped))
+            if isinstance(tapped, int)
+            else None
+        )
+        if row is None or row.question_id != q.id or row.id in self._batch_rows:
+            return INVALID_BUTTON
+        assert isinstance(tapped, int)
+        card = approvals.card(self.manager, q)
+        if token == "m":
+            buttons = approval_cards.more_keyboard(card)
+        else:
+            buttons = approval_cards.card_keyboard(card)
+        if buttons is None:
+            return NO_ALWAYS
+        # the labels are Core's words, scanned as every message is
+        labels = "\n".join(b["text"] for line in buttons for b in line)
+        if outgoing(labels, None, self.base_url)[0] != labels:
+            return INVALID_BUTTON
+        try:
+            await self.api.edit_message_reply_markup(self.chat_id, tapped, buttons)
+        except TelegramError as exc:
+            # a double tap: the keyboard is already this one (Telegram's 400)
+            if "message is not modified" not in exc.description:
+                log.warning("could not swap the buttons of message %s: %r", tapped, exc)
+                return KEYBOARD_FAILED
+        except httpx.TransportError as exc:
+            log.warning("could not swap the buttons of message %s: %r", tapped, exc)
+            return KEYBOARD_FAILED
+        return ""
+
+    def _merge_button(self, data: str) -> str:
+        """The "PR ready" notice's Merge (R32, R33): with
+        telegram.merge_button on, the task's watch (resolved now: the notice
+        is posted before the watch exists) is pressed at the notice's head
+        through the merge lane, which refuses a moved head and makes a second
+        press the same request. Every refusal is the lane's own text."""
+        from switchboard.prwatch import actions, merge_lane, store
+
+        if not self._flags().merge_button:
+            return INVALID_BUTTON
+        m = MERGE_DATA.fullmatch(data)
+        if m is None:
+            return INVALID_BUTTON
+        task_id, head = m.group(1), m.group(2)
+        w = store.watch_for_task(self.core.conn, task_id)
+        if w is None:
+            return NOT_WATCHED
+        settings = self.manager.config.settings.pr_watch
+        try:
+            _, new = merge_lane.press(
+                self.core, settings, w.id, head, by="operator", via="telegram"
+            )
+        except actions.ActionError as exc:
+            return str(exc)
+        return MERGE_PRESSED if new else MERGE_UNDER_WAY
+
+    # end 086 T5
 
     async def _always(self, question_id: str) -> str:
         try:
@@ -862,7 +960,10 @@ class TelegramChannel:
             # chat approvals: a permission question is an approval card
             elif approvals.is_card(q):
                 card = approvals.card(self.manager, q)
-                rendered = approval_cards.render_card(card, self.base_url)
+                rendered = approval_cards.render_card(
+                    card, self.base_url,
+                    always_behind_more=self._flags().always_behind_more,  # 086 T5
+                )  # fmt: skip
             # end chat approvals
             else:
                 run = self.core.get_run(q.run_id)
@@ -1212,6 +1313,10 @@ class TelegramChannel:
         if data.startswith("pw:"):
             return await self._watch_button(data)
         # end P2 Task 4
+        # 086 T5: the "PR ready" notice's Merge (`mg:`)
+        if data.startswith(f"{MERGE_PREFIX}:"):
+            return self._merge_button(data)
+        # end 086 T5
         if grants_telegram.is_grant_button(data):
             return await grants_telegram.handle_button(self.manager, data)
         # end yolo mode
@@ -1232,6 +1337,12 @@ class TelegramChannel:
         if token == "w" and approvals.is_card(q):
             return await self._always(q.id)
         # end chat approvals
+        # 086 T5: a card's More / Back (`a:<id>:m|b`) swap its keyboard
+        if token in ("m", "b"):
+            if not approvals.is_card(q):
+                return INVALID_BUTTON
+            return await self._more(q, token, callback.get("message"))
+        # end 086 T5
         # M4b final fix 6: a workflow question's kind picks its labels
         # ("Cancel review" for a stack review).
         workflow = None
