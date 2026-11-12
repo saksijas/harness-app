@@ -1,0 +1,114 @@
+{
+  "worlds": {
+    "plan": [
+      {
+        "pages": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [
+              "code_term",
+              "real_looking_id"
+            ],
+            "page": "questions",
+            "reason": null,
+            "state": "ready"
+          }
+        ],
+        "step": "1 a spec + plan asked: four pages made in order"
+      },
+      {
+        "brief_prior": [
+          "Q1",
+          "Q2",
+          "T1"
+        ],
+        "cites_commit": true,
+        "step": "2 the calls",
+        "tools": []
+      },
+      {
+        "files": {
+          "briefing": [
+            "briefing.html",
+            "briefing.json",
+            "questions.html",
+            "questions.json",
+            "questions.md",
+            "review.html",
+            "review.json",
+            "spec.html",
+            "spec.json"
+          ],
+          "questions": [
+            "briefing.html",
+            "briefing.json",
+            "questions.html",
+            "questions.json",
+            "questions.md",
+            "review.html",
+            "review.json",
+            "spec.html",
+            "spec.json"
+          ],
+          "review": [
+            "briefing.html",
+            "briefing.json",
+            "questions.html",
+            "questions.json",
+            "questions.md",
+            "review.html",
+            "review.json",
+            "spec.html",
+            "spec.json"
+          ],
+          "spec": [
+            "briefing.html",
+            "briefing.json",
+            "questions.html",
+            "questions.json",
+            "questions.md",
+            "review.html",
+            "review.json",
+            "spec.html",
+            "spec.json"
+          ]
+        },
+        "step": "3 the files"
+      },
+      {
+        "step": "4 the notice",
+        "text": "Pages for \"Scheduled report exports\" (plan v1): briefing, spec, review, questions for customer. https://box.ts.net/app/docs/DOC_ID"
+      },
+      {
+        "calls": 4,
+        "rows": 4,
+        "step": "5 the same bytes again"
+      }
+    ]
+  }
+}

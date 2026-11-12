@@ -191,12 +191,67 @@ def _doc_pages_export(canary: str) -> bool:
 # end 087 T6
 
 
+# 087 T7 (spec R31): the rendered legs. The canary page is the same brief,
+# read as the job reads a reply (the contract's strict model: a field the
+# model cannot hold never renders), then rendered by Core's own templates
+# as the questions Markdown (`render.render_md`) and the page
+# (`render.render`). Each rendering that shows the field, alone and with
+# no JSON beside it, must give a hard `secret` that withholds the brief, and
+# no finding may carry the canary. A field neither rendering shows (the
+# brief's `title`, a question's `id`) cannot leak through them; the JSON
+# leg above still covers it.
+def _doc_pages_rendered(canary: str) -> bool:
+    import html as html_mod
+    import json
+
+    from pydantic import ValidationError
+
+    from switchboard.docpages import contract, leak_scan, prompt, render
+
+    brief = json.loads(prompt.contract_examples()["questions"])
+    facts = contract.DocFacts(
+        base_sha=prompt.EXAMPLE_SHA, doc_path="docs/probe.md",
+        headings=frozenset(), version="1", made_at="2026-01-01",
+    )  # fmt: skip
+    rendered = 0
+    for path in _string_paths(brief):
+        data = _with(brief, path, f"Read this out: {canary} on the call.")
+        try:
+            page = contract._PAGE.validate_python(data)
+        except ValidationError:
+            continue  # the job refuses this reply: nothing is rendered
+        md = render.render_md(page, facts, page_id="dp_probe")
+        html = render.render(
+            page, facts, {}, None, page_id="dp_probe", not_drawn=render.NO_BROWSER
+        )
+        for text in (md, html):
+            plain = html_mod.unescape(text).replace("\\", "")
+            if canary not in text and canary not in plain:
+                continue  # this field is not in this rendering
+            found = leak_scan.scan_brief(
+                {}, text, repo=None, hosts=set(), audience_customer=None
+            )
+            if not any(f.kind == "secret" and f.hard for f in found):
+                return False
+            if not leak_scan.withheld(found) or canary in repr(found):
+                return False
+            rendered += 1
+    return rendered > 0
+
+
+def _doc_pages_all(canary: str) -> bool:
+    return _doc_pages_export(canary) and _doc_pages_rendered(canary)
+
+
+# end 087 T7
+
+
 PROBES: dict[str, Callable[[str], bool]] = {
     "pr_body": _pr_body,
     "linear_writeback": _linear,
     "stack_export": _stack_export,
     "telegram": _telegram,
-    "doc_pages_export": _doc_pages_export,  # 087 T6
+    "doc_pages_export": _doc_pages_all,  # 087 T6; 087 T7: the rendered legs
 }
 
 

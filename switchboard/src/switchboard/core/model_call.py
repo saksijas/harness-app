@@ -197,8 +197,9 @@ class ModelClient:
         system: str,
         model: str | None,
         max_tokens: int | None = None,
+        timeout_s: float = DEFAULT_TIMEOUT_S,  # 087 T7: doc pages wait 300 s
     ) -> ModelResult:
         return await call_model(
             self.core, self.config, system=system, prompt=prompt, model=model,
-            max_tokens=max_tokens,
+            max_tokens=max_tokens, timeout_s=timeout_s,
         )  # fmt: skip

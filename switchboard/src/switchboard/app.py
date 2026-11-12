@@ -946,6 +946,21 @@ def build(
 
         job_runner.register(Job(web_push.JOB, web_push.EVERY, run_push_notify))
     # end 086 T8
+    # 087 T7: doc pages, one page per 30 s run, only while the flag is on
+    # (R24). The model boundary is bound as the judge's is (tests: a fake on
+    # `manager.doc_pages_model`); the figure renderer is found on first use.
+    if settings.doc_pages.enabled:
+        from switchboard.core.model_call import ModelClient
+        from switchboard.docpages import job as doc_pages_job
+
+        doc_pages_job.recover(core)
+        manager.doc_pages_model = ModelClient(core, config)
+
+        async def run_doc_pages(job_core: Any, now: Any) -> None:
+            await doc_pages_job.run_job(manager, now)
+
+        job_runner.register(Job(doc_pages_job.JOB, doc_pages_job.EVERY, run_doc_pages))
+    # end 087 T7
 
     async def tick_forever() -> None:
         while True:
