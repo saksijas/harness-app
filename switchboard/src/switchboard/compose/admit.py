@@ -129,6 +129,20 @@ def admit_composed(
         return Admitted(None, None, str(exc))
     task_id = new_id("t")
     with core.tx():
+        # 082 (spec 2026-11-12-082 D8): the target's branch checked again in
+        # this transaction: `targets.resolve` checked it before its awaited
+        # GitHub reads, so two calls at once both passed (the race)
+        if target is not None:
+            from switchboard.core import launch_guard
+
+            other = launch_guard.branch_owner(core, slug, target.branch)
+            if other is not None:
+                return Admitted(
+                    None, None,
+                    f"another open delivery ({other}) already uses that branch."
+                    " Fix: follow that delivery, or cancel it first",
+                )  # fmt: skip
+        # end 082
         core._insert_task(
             task_id,
             _title(title, cleaned),

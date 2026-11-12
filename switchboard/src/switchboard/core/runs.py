@@ -143,6 +143,16 @@ class RuntimeUnavailable(Exception):
     """The task's runtime is not registered in this daemon."""
 
 
+# 082 (spec 2026-11-12-082 D8)
+class DuplicateLaunch(RuntimeUnavailable):
+    """Another open task works on this run's branch (core/launch_guard.py);
+    a RuntimeUnavailable, so every caller refuses it with this reason and
+    the claim is released."""
+
+
+# end 082
+
+
 class RuntimeLocked(RuntimeUnavailable):
     """The task's worktree belongs to another runtime (its first run's).
 
@@ -2064,6 +2074,20 @@ class RunManager:
         )
         return out if isinstance(out, Run) else None
 
+    # 082 (spec 2026-11-12-082 D8)
+    def _launch_guard(self, task_id: str) -> None:
+        """DuplicateLaunch when another open task works on this run's branch
+        (`compose.launch_guard` off: never)."""
+        from switchboard.core import launch_guard
+
+        if not self.config.settings.compose.launch_guard:
+            return
+        if (why := launch_guard.conflict(self.core, task_id)) is not None:
+            self.core.record_event("task", task_id, "launch.refused", reason=why)
+            raise DuplicateLaunch(why)
+
+    # end 082
+
     # M4 Task 8
     async def start_step(self, task_id: str, launch: StepLaunch) -> Run | None:
         """Start one agent step of a delivery workflow in its own workspace,
@@ -2219,6 +2243,7 @@ class RunManager:
         # capacity, not a refusal (M3b final review P1): select_account finds
         # none below, so the task is queued and waits like any full queue.
         # Usage over the limit never makes it wait (M3c Task 5).
+        self._launch_guard(task_id)  # 082 (D8): before any claim or worktree
         if not self.core.claim_workspace(task_id, holder="start"):
             held = self.core.held_reservation(task_id)
             raise WorkspaceBusy(task_id, held.run_id if held else None)
@@ -2415,6 +2440,9 @@ class RunManager:
                     task, crew_role, account, branch or None, repo.github, gate=False
                 )
             try:
+                # 082 (D8): the last check, with no await before the row
+                self._launch_guard(task.id)
+                # end 082
                 run = self.core.create_run(
                     task.id,
                     runtime,

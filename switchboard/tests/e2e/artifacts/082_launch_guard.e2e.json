@@ -1,0 +1,27 @@
+{
+  "worlds": {
+    "guard": [
+      {
+        "opened": "t1",
+        "refused": "task not opened: another open delivery (t1) already uses that branch. Fix: follow that delivery, or cancel it first",
+        "step": "1 the race: one task opened"
+      },
+      {
+        "refused": "agent t2 could not start: another open task (t1) already works on this task's branch, so this session was not started (two sessions must never push to one PR). Fix: follow t1, or cancel one of the two tasks",
+        "step": "2 the second task's agent is refused"
+      },
+      {
+        "agents": [
+          "t3",
+          "t4",
+          "t5"
+        ],
+        "step": "3 own agents and another task start"
+      },
+      {
+        "agent": "t6",
+        "step": "4 launch_guard off: the second task starts"
+      }
+    ]
+  }
+}
