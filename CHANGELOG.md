@@ -8,6 +8,13 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **079 reviewer wiki, stage 1** (off by default: `pr-review.yaml` `wiki`, `wiki.builder`).
+  Dated fact pages with sources, per repository, product or entity, in their own git repository
+  under `<state>/pr-review/data/wiki`. `switchboard wiki commit` runs eight code checks (scope,
+  format, index, log, links, citations, secrets and PII, rule phrasing) and commits, or puts the
+  tree back at HEAD and keeps the change in `git stash`. Up to 5 committed pages (4,000
+  characters) picked by paths, keywords and named entities go, fenced, into the 077 reviewer's
+  and composed build agents' prompts.
 - **080 review post-filter** (off by default: `pr-review.yaml` `postfilter`, `review.postfilter`).
   control-center's post-filter rules that Switchboard lacked, on both review surfaces: a nit is
   dropped, a duplicate is dropped (the more severe kept), and a finding with no path is anchored

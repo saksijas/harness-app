@@ -1617,6 +1617,16 @@ class TurnEndSettings(BaseModel):
 # end CC8
 
 
+# 079: the reviewer wiki (spec 2026-11-12-079). `builder`: a composed build
+# agent's first prompt gets the committed pages picked for its brief. The
+# 077 reviewer's flag is pr-review.yaml `wiki`.
+class WikiSettings(BaseModel):
+    builder: bool = False
+
+
+# end 079
+
+
 # 042 Task 1: the code graph (spec 2026-11-04-042 addendum A2). graphify's
 # own MCP server, pinned per repo; Core rebuilds the graph (A7).
 class CodeGraphSettings(BaseModel):
@@ -1707,6 +1717,7 @@ class Settings(BaseModel):
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
     turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
+    wiki: WikiSettings = Field(default_factory=WikiSettings)  # 079
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4

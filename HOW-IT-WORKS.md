@@ -36,6 +36,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 069 -->[5t. The review loop guard](#5t-the-review-loop-guard)<!-- end 069 -->
   - <!-- 076 -->[5u. A PR opens only on a reviewed head](#5u-a-pr-opens-only-on-a-reviewed-head)<!-- end 076 -->
   - <!-- 080 -->[5v. The review post-filter](#5v-the-review-post-filter)<!-- end 080 -->
+  - <!-- 079 -->[5w. The reviewer wiki](#5w-the-reviewer-wiki)<!-- end 079 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1720,6 +1721,22 @@ Where each runs:
 - **CC4 task review** (`review.postfilter: true`, with `review.pipeline`): inside the pipeline's post-filter, after the confidence drop and the Critical cap. The RESULT event lists them under `removed`; the Core line adds "N nits and N duplicates dropped". A code change (a triage bucket other than docs) with no findings left gets the forced third pass once, asking for the 3 most likely defects, each checked with a tool; its answer is recorded as it is. A docs-only change is accepted at once.
 
 <!-- end 080 -->
+<!-- 079 -->
+## 5w. The reviewer wiki
+
+Spec: `docs/superpowers/specs/2026-11-12-079-reviewer-wiki-design.md`. Stage 1: the pages, selection per PR and the commit gate. Off by default, one flag per surface.
+
+Rules (the calibration, the operator's preferences) say what to do; the wiki holds **facts**, each with where it came from.
+
+- **Where.** `<state dir>/pr-review/data/wiki/`, beside 077's operator references, as its own git repository (`switchboard wiki init`). Pages are `repos/`, `products/` or `entities/<slug>.md`: YAML frontmatter (`title`, `kind` matching the folder, `repos` (empty: every repository), `paths` globs, `keywords`, `entities`, `updated`), then `## Brief` (the only part a prompt gets), `## Facts`, `## Related`, `## Wanted`. A fact bullet cites a source: `[PR:<repo>#<n>]`, `[RUN:<id>]`, `[TASK:<id>]`, `[LIN-<KEY>-<n>]`, `[DEC:<alias>#<n>]`, `[DOC:<path>.md]`, `[COMMIT:<sha>]`. `index.md` links every page; `log.md` is append-only.
+- **The gate.** `switchboard wiki commit -m "<what>"` appends `## [day] edit | <what>` to the log and runs eight checks on the working tree against HEAD: scope (only the layout above), format (frontmatter, kind, Brief ≤ 1,200, page ≤ 12,000 characters), index (lists every page, ≤ 8,000), log (only grew, entry format), links (resolve inside the wiki), citations (every new fact bullet), secrets and PII shapes, and no rule phrasing ("do not flag", "ignore"; code spans in a Brief count). Pass: one commit of exactly the bytes the gate checked (an edit made while it ran stays uncommitted on disk), with hooks, `core.fsmonitor`, attributes and the global and system git config off. Fail: the tree goes back to HEAD and the change (untracked pages too, without the log entry) is kept as a commit under `refs/wiki/rejected/<utc time>`, its message the redacted reasons (`git -C <wiki> checkout <sha> -- .` to fix it). If the gate itself fails, `log.md` is put back as it was. `wiki check` runs the checks without writing; `wiki select --repo R --path P --text T` shows what would be picked.
+- **Selection.** In code, from the committed HEAD only (an uncommitted or rejected edit never reaches a prompt): `min(matching changed files, 3) × 3 + keywords hit + 2 × entities named` (an entity is named when the text hits an entity page's slug, title or keyword). A word can count twice: a keyword of an entity page scores 1 as a keyword and 2 more as naming that entity, so an entity page hit by its own keyword scores 3; the same holds for a page that lists the entity in `entities` and also has the word in `keywords`. Stage 1 keeps it (an entity page about the word the PR names should rank high). Every committed page is re-checked before scoring (format, Brief cap, secrets and PII, rule phrasing with the Brief read raw), so a page committed past the gate with plain git is skipped; `wiki select --json` lists it under `skipped` with the reason, the prompt never sees it. Stubs and other repositories' pages are skipped. At most 5 pages and 4,000 characters, hard caps in code. A broken wiki gives no block; the review or build goes on.
+- **077 PR reviewer** (`pr-review.yaml` `wiki: true`): selects by the PR's changed files, title, body and hunk headers; the Briefs go after `## Calibration` under `## Reviewer wiki`, inside `<reviewer-wiki>` (`<reviewer-wiki` and `<pr-authored` are neutralised in both the PR's text and the wiki's). The run's `coverage_json.wiki` lists the pages. Not part of the release id: a wiki commit does not re-review a head.
+- **Composed build agents** (`switchboard.yaml` `wiki.builder: true`): selects by the task's title, brief and the file paths the brief names, for the task's repository (alias or GitHub name); the Briefs follow the review documents in a `reviewer_wiki` DATA fence after a Core line saying they are claims, not rules. Review, read and research agents get none.
+- **Off:** nothing is read and every prompt is byte for byte what it was.
+- **Later (079b):** upkeep by a maintainer turn, the weekly lint, the Wiki tab.
+
+<!-- end 079 -->
 
 ## 6. Safety: the Rule of Two
 

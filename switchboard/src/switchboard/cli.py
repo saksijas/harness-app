@@ -316,6 +316,11 @@ def main(argv: list[str] | None = None) -> int:
 
     pr_review_cli.add_parsers(sub)
     # end 077 Task 10
+    # 079: wiki init|check|commit|select (wiki/cli.py).
+    from switchboard.wiki import cli as wiki_cli
+
+    wiki_cli.add_parsers(sub)
+    # end 079
     # P2c Task 7: helpers [--task <id>] (helpers/cli.py).
     from switchboard.helpers import cli as helpers_cli
 
@@ -619,6 +624,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "pr-review":
         return pr_review_cli.run(args, config)
     # end 077 Task 10
+    # 079
+    if args.command == "wiki":
+        return wiki_cli.run(args, config)
+    # end 079
     # P3 Task 1
     if args.command == "eval":
         return eval_cli.run(args, config)

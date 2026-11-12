@@ -561,6 +561,20 @@ switchboard review learn --config ... [--week 2026-W45] [--out docs/protocol/lea
 Nothing rewrites review instructions: changes still come only as crew rule proposals you
 approve.
 <!-- end review-outcome learning -->
+<!-- 079 -->
+**Reviewer wiki (079, off by default).** Dated fact pages with sources, in their own git
+repository under `<state>/pr-review/data/wiki`. Edit pages there, then commit through the
+gate; a change that fails a check is set aside in `git stash`, never committed. With
+`pr-review.yaml` `wiki: true` (the 077 reviewer) or `wiki.builder: true` (composed build
+agents), up to 5 committed pages picked for the PR or brief go into the prompt, fenced:
+
+```bash
+switchboard wiki init --config ...
+switchboard wiki check --config ...
+switchboard wiki commit -m "what changed" --config ...
+switchboard wiki select --repo platform --path src/pricing/fee.ts --text "fee floor" --config ...
+```
+<!-- end 079 -->
 
 **Retry on another account.** A run that fails on a rate limit or a login problem gets
 a failure question that also offers "Retry on another account" (dashboard: a button that
@@ -1926,6 +1940,10 @@ switchboard pr-review usage --config DIR [--days 7]  # tokens and shell commands
 switchboard pr-review learn --config DIR [--days 7] [--out DIR]  # what became of each finding
 switchboard pr-review doctor --config DIR [--live]  # tokens, gh, knowledge, logins, sandbox, reviewer state
 switchboard pr-review shadow --config DIR --days 14  # replay Harness's reviews, compare (cutover)
+switchboard wiki init --config DIR  # 079: start the reviewer wiki (<state>/pr-review/data/wiki)
+switchboard wiki check --config DIR  # run the gate's eight checks on the working tree
+switchboard wiki commit -m "what changed" --config DIR  # gate, then commit or stash the change
+switchboard wiki select --repo NAME [--path P ...] [--text T] --config DIR  # pages a PR would get
 switchboard account review-token ALIAS [--remove]   # the Claude token PR reviews use
 switchboard account login ALIAS                     # provider login, then verify (needs a terminal)
 switchboard account list [--json]                   # status, usage and fix line; never probes
