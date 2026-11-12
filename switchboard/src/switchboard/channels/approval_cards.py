@@ -5,6 +5,9 @@ buttons as the dashboard's chat.
   sentence, the agent's own note marked as its words, and the exact command
   or path; buttons Allow / Deny (`a:<question id>:y|n`, as before) and,
   when Core offers one, "Always allow ..." (`a:<question id>:w`).
+- 086 T5: with telegram.always_behind_more on, a card is Deny, "Allow
+  once", then "More…" (`a:<id>:m`), which swaps the keyboard to the offer
+  and "Back" (`a:<id>:b`); a batch then has no Always row.
 - A batch: when a permission question arrives while others with the same
   kind, role, repo and offer wait, one message lists them all with
   "Allow all N" and "Review each" (`b:<batch id>:a|r`) and the offer
@@ -69,18 +72,60 @@ def parse_batch(data: str) -> tuple[str, str]:
     return parts[1], parts[2]
 
 
-def render_card(c: Card, base_url: str) -> Rendered:
+# 086 T5 (R35): with telegram.always_behind_more, "Always allow" is never
+# one tap away: row 1 Deny, Allow once; row 2 More… (`m`), which edits the
+# keyboard to the offer (`w`) and Back (`b`). No offer: no More.
+MORE = "More…"
+BACK = "Back"
+ALLOW_ONCE = "Allow once"
+DENY = "Deny"
+
+
+def card_keyboard(c: Card) -> Buttons:
+    """The keyboard of a card behind More (the flag on)."""
+    q = c.question_id
+    buttons: Buttons = [[_q_button(DENY, q, "n"), _q_button(ALLOW_ONCE, q, "y")]]
+    if c.offer is not None:
+        buttons.append([_q_button(MORE, q, "m")])
+    return buttons
+
+
+def more_keyboard(c: Card) -> Buttons | None:
+    """The keyboard after More: the offer and Back (None: no offer)."""
+    if c.offer is None:
+        return None
+    q = c.question_id
+    return [[_q_button(c.offer.label, q, "w")], [_q_button(BACK, q, "b")]]
+
+
+# end 086 T5
+
+
+def render_card(
+    c: Card,
+    base_url: str,
+    *,
+    always_behind_more: bool = False,  # 086 T5
+) -> Rendered:
     link = question_link(base_url, c.question_id)
     buttons: Buttons = [
         [_q_button("Allow", c.question_id, "y"), _q_button("Deny", c.question_id, "n")]
     ]
     if c.offer is not None:
         buttons.append([_q_button(c.offer.label, c.question_id, "w")])
+    if always_behind_more:  # 086 T5
+        buttons = card_keyboard(c)
     parts = (head(c), body(c), f"Details: {link}")
     return Rendered(truncate("\n\n".join(p for p in parts if p), link), buttons)
 
 
-def render_batch(cards: list[Card], batch_id: str, base_url: str) -> Rendered:
+def render_batch(
+    cards: list[Card],
+    batch_id: str,
+    base_url: str,
+    *,
+    always_behind_more: bool = False,  # 086 T5
+) -> Rendered:
     first = cards[0]
     lines = [f"❓ {group_title(cards)}", f"Needs: {first.kind_label}"]
     for c in cards:
@@ -97,7 +142,9 @@ def render_batch(cards: list[Card], batch_id: str, base_url: str) -> Rendered:
         ]
     ]
     offer: Offer | None = first.offer
-    if offer is not None:
+    # 086 T5: behind More, a batch has no one-tap Always (Review each posts
+    # the cards, each with its own More)
+    if offer is not None and not always_behind_more:
         buttons.append([batch_button(offer.label, batch_id, "w")])
     link = f"{base_url.rstrip('/')}/app/chat"
     text = "\n".join(lines) + f"\n\nDetails: {link}"
