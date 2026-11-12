@@ -767,6 +767,59 @@ Scorecard reports the day's medians as `plan_wall_min`, `plan_serial_min` and
 `plan_tokens_per_pr`.
 <!-- end 013 -->
 
+<!-- 082 -->
+### A ticket for a pasted task, and one session per branch (082)
+
+**The ticket judge** (off by default: `linear.ticket_judge: true` turns it on; it also
+needs Linear and the repo's `linear_team`). A task pasted into the New task form (mode
+Deliver) or asked for in chat (`open_task` without `issue` or `target`) gets a Linear
+ticket before it starts, so the work does not get a second ticket next to an open one
+(`linear/ticket_judge.py`):
+
+- **Candidates.** One read (`SbTicketCandidates`): the team's open issues created in the
+  last `linear.ticket_judge_days` (60), the newest 100. The ask's keywords (at least 4
+  letters, no stop words, no URLs, paths or fenced code; the longest 6) are counted in
+  each title and description. An issue with 2 or more is a candidate; the best 6 are kept.
+- **Availability** is a rule, never the judge's call: an issue assigned to someone else,
+  already started, or already a Switchboard task is shown as "not available" and is never
+  reused.
+- **The judge** is one tool-less call (the PR-watch judge's path, `core/model_call`; an
+  Agents short session of kind `ticket_judge`; model `linear.ticket_judge_model`). The ask
+  and the candidates go in as fenced data; it answers `{ticket, confidence, reason}`. Only
+  an available candidate named with confidence 0.7 or more is reused. Junk, another key, a
+  lower confidence, no account or a 60 s timeout create a ticket instead. With no available
+  candidate there is no call.
+- **Reuse** links the issue to the task as intake links one (`linear_issues`, `via:
+  ticket_judge`, `tasks.linear_id`), so the usual write-back follows. The goal stays the
+  operator's words. **Create** sends `SbIssueCreate` with an id Switchboard chose
+  (unassigned, unlabelled, so the poller never admits it on its own; the operator's text,
+  capped at 4000 characters, is the description). `ticket_judge.create_attempted` is
+  recorded before the call, and a lost answer is reconciled once by that id. Text the
+  secret scan flags is never sent.
+- **Fail open.** Linear down, rate limited or signed out, a refused create, a ticket
+  linked elsewhere meanwhile: the task starts without a ticket. Every outcome is a
+  `ticket_judge.decided` event and a notebook line ("Ticket: reused ENG-12: ...", "No
+  ticket: Linear did not answer").
+- **Preview.** `POST /api/tasks/ticket-preview {repo, title, body}` is read-only and returns
+  `{state, choice, reason, confidence, ticket, candidates}`. The New task form's **Check
+  Linear** shows that choice in one line; Start then sends it as `ticket` (a key, `new` or
+  `none`) and it is applied without a second judge call, while the title and text are
+  unchanged. A key still passes the availability rule. Chat's `open_task` result carries
+  `ticket: {choice, key, note}`.
+
+**The launch guard** (on; `compose.launch_guard: false` is a kill switch). Two open tasks
+must never work on one branch. `open_task {target}` checks the branch before its awaited
+GitHub reads, so two calls at once could both pass; `admit_composed` now checks again
+inside its own transaction and refuses the second ("another open delivery (t_...) already
+uses that branch"). And when a run starts (`RunManager._start`: before the claim and again
+just before its workspace is made, each check synchronous, so a refused launch leaves no
+worktree), `core/launch_guard.py` refuses a run whose task (or, for an agent, its
+composed task) shares its repo and branch with another open task that has a live run or
+was admitted first: `DuplicateLaunch`, a `launch.refused` event, the claim released, and a
+spawn ends the agent "could not start". One task's own agents are never compared with
+each other.
+<!-- end 082 -->
+
 ---
 
 ## 4. Stack review
