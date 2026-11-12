@@ -38,6 +38,8 @@ DOC_ID = re.compile(
 REFUSE_STATE = "Export refuses this page: it is {state}, not ready."
 REFUSE_WITHHELD = "Export refuses this page: it was held back ({kinds})."
 REFUSE_FINDINGS = "Export refuses a questions brief with findings ({kinds})."
+REFUSE_REPO_GONE = "Export refuses this page: the repo {repo} is not in repos.yaml."
+REFUSE_REPO_OFF = "Export refuses this page: doc pages are off for the repo {repo}."
 REFUSE_FLAG = "Doc pages are off (doc_pages.enabled is false)."
 
 
@@ -124,14 +126,25 @@ def clear_make_tx(conn: sqlite3.Connection, doc_id: str, now: datetime) -> None:
     _set_kv(conn, MAKE_KEY + doc_id, None, now)
 
 
+SKIP_CAP = "the version's cap"  # R33: T7's reason for a cap skip
+
+
+def requeueable(row: DocPage) -> bool:
+    """A page `make` puts back: `failed`, or `skipped` by the version's cap.
+    Never a "newer version" skip (R35), "no outside questions", or a
+    `withheld` page (only a new doc version clears it, R30)."""
+    if row.state == "failed":
+        return True
+    return row.state == "skipped" and "cap" in (row.reason or "").casefold()
+
+
 def requeue_tx(conn: sqlite3.Connection, rows: Iterable[DocPage]) -> list[str]:
-    """`failed` and `skipped` pages back to `queued` with no attempts (a
-    `withheld` page stays: only a new doc version clears it, R30)."""
+    """The `requeueable` pages back to `queued` with no attempts."""
     if not conn.in_transaction:
         raise AssertionError("requeue_tx needs core.tx()")
     out = []
     for r in rows:
-        if r.state in ("failed", "skipped"):
+        if requeueable(r):
             conn.execute(
                 "UPDATE doc_pages SET state = 'queued', attempts = 0, reason = NULL"
                 " WHERE id = ? AND state IN ('failed', 'skipped')",
@@ -168,22 +181,65 @@ def export_refusal(row: DocPage) -> str | None:
     return None
 
 
+# The attributes that hold structure, not words; every other attribute value
+# on an HTML element is read (title, aria-*, data-*, a header's `abbr`, a
+# link's `href`, `name`, ...). Inside an SVG only `name` and `aria-label` are
+# words (its text is element data); the rest is geometry and paint.
+_STRUCTURE_ATTRS = frozenset(
+    [
+        "style",
+        "class",
+        "id",
+        "dir",
+        "lang",
+        "role",
+        "tabindex",
+        "hidden",
+        "colspan",
+        "rowspan",
+        "scope",
+        "headers",
+        "start",
+        "reversed",
+        "type",
+        "open",
+        "charset",
+        "content",
+        "http-equiv",
+    ]
+)
+
+
 class _Text(HTMLParser):
-    """A page's text: what a reader sees (Core's CSS left out)."""
+    """A page's text: what a reader sees and what its attributes carry
+    (Core's CSS left out)."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.out: list[str] = []
         self._style = 0
+        self._svg = 0
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         self._style += tag == "style"
-        for name, value in attrs:  # titles and labels are read too
-            if value and name in ("title", "aria-label"):
+        self._svg += tag == "svg"
+        for name, value in attrs:
+            if not value:
+                continue
+            if self._svg > 0:
+                read = name in ("name", "aria-label")
+            else:
+                read = name not in _STRUCTURE_ATTRS
+            if read:
                 self.out.append(value)
+
+    def handle_startendtag(self, tag: str, attrs: Any) -> None:
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
         self._style -= tag == "style"
+        self._svg -= tag == "svg"
 
     def handle_data(self, data: str) -> None:
         if self._style <= 0 and data.strip():

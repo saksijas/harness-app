@@ -81,6 +81,7 @@ export default defineConfig({
         // (data and the SSE stream) and /auth are never answered by the
         // service worker (network only).
         globPatterns: ["**/*.{js,css,html,png,webmanifest}"],
+        globIgnores: ["vendor/**"], /* 087 T8: the headless renderer's Mermaid, never the app's */
         navigateFallback: "/app/index.html",
         navigateFallbackAllowlist: [/^\/app\//],
         navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],

@@ -88,6 +88,13 @@
             []
           ],
           [
+            "spec",
+            "skipped",
+            false,
+            "Export refuses this page: it is skipped, not ready.",
+            []
+          ],
+          [
             "review",
             "skipped",
             false,
@@ -213,21 +220,28 @@
       "jam repo off": 409,
       "no such task": 404,
       "no such version": 404,
+      "older version": 409,
       "past the cap": 429,
       "ready": 409,
-      "running": 409
+      "running": 409,
+      "version cap": 429
     },
     "step": "make",
     "withheld_stays": true
   },
   {
     "refusals": {
-      "found again": "refused: the scan found 11 (kind and place: denied term in questions.html text line 35, denied term in questions.html text line 38, denied term in questions.html text line 51, denied term in questions.html text line 54, denied term in questions.html text line 57, denied term in questions.md line 35, denied term in questions.md line 39, denied term in questions.md line 48, denied term in questions.md line 49, denied term in questions.md line 50)",
+      "found again": "refused: the scan found 11 (kind and place: denied term in questions.html text line 36, denied term in questions.html text line 39, denied term in questions.html text line 52, denied term in questions.html text line 55, denied term in questions.html text line 58, denied term in questions.md line 35, denied term in questions.md line 39, denied term in questions.md line 48, denied term in questions.md line 49, denied term in questions.md line 50)",
+      "half export": "nothing left",
       "hash mismatch": "refused: the stored page cannot be trusted: the stored copy changed (sha256)",
       "md hash mismatch": "refused: the stored page cannot be trusted: the stored copy changed (sha256)",
       "not ready": "refused: Export refuses this page: it is queued, not ready.",
+      "out is a file": true,
+      "repo gone": "refused: Export refuses this page: the repo app is not in repos.yaml.",
+      "repo off": "refused: Export refuses this page: doc pages are off for the repo app.",
       "soft findings": "refused: Export refuses a questions brief with findings (internal host).",
       "symlink": "refused: the stored page cannot be trusted: the stored copy is not a plain file",
+      "symlink at destination": true,
       "withheld": "refused: Export refuses this page: it was held back (secret)."
     },
     "step": "export",
@@ -239,7 +253,7 @@
     ]
   },
   {
-    "lines": 24,
+    "lines": 30,
     "step": "cli list"
   }
 ]
