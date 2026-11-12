@@ -366,7 +366,9 @@ def _linked(core: Core, issue_ids: list[str]) -> dict[str, str]:
 
 async def plan(intake: Any, *, repo: str, title: str, body: str) -> Plan:
     """The preview: which ticket the task would get. Read-only."""
-    if intake is None or not enabled(intake.config):
+    if intake is None:
+        return Plan("off", "none", "Linear is off in this daemon")
+    if not enabled(intake.config):
         return Plan("off", "none", "the ticket judge is off (linear.ticket_judge)")
     team = team_of(intake.config, repo)
     if team is None:
@@ -381,6 +383,8 @@ async def plan(intake: Any, *, repo: str, title: str, body: str) -> Plan:
         got = await client.ticket_candidates(team, since=since)
     except LinearError as exc:
         return Plan("linear_down", "none", _down(exc), team=team)
+    except ValueError:  # not a team key Linear could have
+        return Plan("no_team", "none", f"{team} is not a Linear team key", team=team)
     finally:
         await client.aclose()
     if got is None:
@@ -503,6 +507,8 @@ async def _link_or_create(
         return _link(intake, task_id, summary, repo, viewer.id, p)
     except LinearError as exc:
         return {"note": _down(exc)}
+    except ValueError:  # a team key or ref Linear could not have
+        return {"note": "the ticket or team is not one Linear could have"}
     finally:
         await client.aclose()
 
