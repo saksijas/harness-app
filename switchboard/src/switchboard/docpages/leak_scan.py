@@ -46,7 +46,7 @@ from pydantic import BaseModel
 
 from switchboard.config import RepoDocPages
 from switchboard.docpages import confusables_latin
-from switchboard.docpages.contract import QUESTION_ID
+from switchboard.docpages.contract import QUESTION_ID, REPLY_MAX
 from switchboard.pr_review import guard
 from switchboard.wiki import refs
 from switchboard.workflow import exfil_scan
@@ -221,6 +221,15 @@ CAMEL_WORDS = frozenset(
 DOTTED_WORDS = frozenset({"ph.d", "et.al", "vs", "etc", "approx"})
 
 
+# Ruling (087 fix-scan-cost): a page cannot be larger than the contract's
+# reply cap (REPLY_MAX, 400 KB), and its Markdown and rendered text are
+# derived from it, so twice that is generous headroom for templates and
+# stamps. Anything larger is not a page: it is withheld at once, unscanned,
+# so the cost of a scan is bounded by this constant, not by the caller.
+SCAN_MAX = 2 * REPLY_MAX
+TOO_LARGE = "too_large"
+
+
 @dataclass(frozen=True)
 class Finding:
     """A kind, where (a question id and a field, or a JSON path, or a
@@ -242,7 +251,7 @@ def withheld(findings: Iterable[Finding]) -> bool:
 def kinds(findings: Iterable[Finding]) -> list[str]:
     """The kinds, once each, in table order (what a withheld row lists)."""
     seen = {f.kind for f in findings}
-    return [k for k in KINDS if k in seen]
+    return [k for k in (*KINDS, TOO_LARGE) if k in seen]
 
 
 def banner(findings: Sequence[Finding], *, shown: int = 5) -> str:
@@ -869,6 +878,19 @@ def _order(findings: list[Finding]) -> list[Finding]:
     return sorted(findings, key=lambda f: (not f.hard, rank[f.kind]))
 
 
+def _too_large(
+    leaves: Sequence[_Leaf] | None, md: str | None
+) -> list[Finding] | None:
+    """A hard `too_large` finding (a location, never the text) when the JSON
+    leaves or the Markdown pass SCAN_MAX; None when both fit. O(leaves)."""
+    out: list[Finding] = []
+    if leaves is not None and sum(len(x.text) for x in leaves) > SCAN_MAX:
+        out.append(Finding(TOO_LARGE, "json", True))
+    if md is not None and len(md) > SCAN_MAX:
+        out.append(Finding(TOO_LARGE, "markdown", True))
+    return out or None
+
+
 # --- the two entry points ----------------------------------------------------------
 
 
@@ -901,6 +923,8 @@ def scan_brief(
     rules = _rules(customers, deny, hosts, audience_customer)
     data = _dump(page)
     leaves = list(_leaves(data))
+    if (big := _too_large(leaves, md)) is not None:
+        return big
     out: list[Finding] = []
     seen: set[tuple[str, str]] = set()
 
@@ -961,6 +985,8 @@ def scan_team(
     """The `secret` rows only, for the briefing, the spec page and the
     review (R30): they are for the team, and a secret makes them withheld."""
     leaves = list(_leaves(_dump(page)))
+    if (big := _too_large(leaves, md)) is not None:
+        return big
     out: list[Finding] = []
     seen: set[tuple[str, str]] = set()
     for loc in _secret(_secret_texts(leaves)):
