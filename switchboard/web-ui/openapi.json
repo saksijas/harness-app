@@ -3798,6 +3798,17 @@
             ],
             "title": "Deleted"
           },
+          "outside_plan": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outside Plan"
+          },
           "path": {
             "title": "Path",
             "type": "string"
@@ -9647,6 +9658,24 @@
           "versions"
         ],
         "title": "PlanOut",
+        "type": "object"
+      },
+      "PlanScopeOut": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "path"
+        ],
+        "title": "PlanScopeOut",
         "type": "object"
       },
       "PlanStatsOut": {
@@ -17139,6 +17168,16 @@
             },
             "title": "Files",
             "type": "array"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanScopeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pr": {
             "anyOf": [

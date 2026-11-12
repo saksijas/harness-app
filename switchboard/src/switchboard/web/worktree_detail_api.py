@@ -73,6 +73,88 @@ class PrDetailOut(BaseModel):
     checks: list[PrCheckOut]
 
 
+# 086 T3 (spec §3, R19-R23): each changed file against the approved plan
+class PlanScopeOut(BaseModel):
+    version: int  # 1-based, as GET /tasks/{id}/plan numbers it
+    path: str  # the plan file, repo-relative
+
+
+def _approved(
+    core: Core, task_id: str
+) -> tuple[str, str, str, list[tuple[Path, str | None]]] | None:
+    """(composed task id, plan blob, plan path, kept copies oldest first, each
+    with the blob its `task.plan_saved` event recorded) when `task_id` is a
+    composed task or one of its build agents and its plan is approved
+    (auto-approved counts); else None (Core only)."""
+    from switchboard.compose import records as compose_records
+    from switchboard.web.compose_api import _saved
+
+    composed = composed_of(core, task_id)
+    if composed is None:
+        return None
+    if composed != task_id:
+        agent = compose_records.agent(core, task_id)
+        if agent.capability != "build":
+            return None  # a plan, read or review agent's branch: no expected set
+    c = compose_records.get(core, composed)
+    if c.plan_approved_at is None or not (c.plan_blob and c.plan_ref):
+        return None
+    kept = [(s.path, s.blob) for s in _saved(core, composed)]
+    return composed, c.plan_blob, c.plan_ref.partition(":")[2], kept
+
+
+def _scope_flags(
+    composed: str,
+    blob: str,
+    plan_path: str,
+    kept: list[tuple[Path, str | None]],
+    paths: list[str],
+) -> tuple[int, list[bool]] | None:
+    """(the approved version, each path's flag) from the approved copy: the
+    newest whose event recorded the approved blob, and only that one is read;
+    with none, an older event's copies (no blob recorded), newest first. The
+    bytes must hash to the blob; None when no copy does. Blocking (file
+    reads): a thread."""
+    from switchboard.compose import plan_scope
+    from switchboard.core import plan_keep
+    from switchboard.web.compose_api import _blob_sha
+
+    newest_first = list(reversed(list(enumerate(kept, 1))))
+    tagged = [(n, p) for n, (p, b) in newest_first if b == blob]
+    candidates = tagged[:1] or [(n, p) for n, (p, b) in newest_first if b is None]
+    for n, path in candidates:
+        data = plan_keep.read_saved_bytes(path.parents[2], composed, path.name)
+        if data is None or _blob_sha(data) != blob:
+            continue
+        scope = plan_scope.scope_for(blob, data.decode("utf-8", errors="replace"))
+        flags = [p != plan_path and plan_scope.outside(scope, p) for p in paths]
+        return n, flags
+    return None
+
+
+async def plan_flags(
+    core: Core, task_id: str, files: list[FileChangeOut]
+) -> PlanScopeOut | None:
+    """Fill each file's `outside_plan` from the approved plan; the plan, or
+    None (every flag stays None: no approved plan to compare with)."""
+    found = _approved(core, task_id)
+    if found is None:
+        return None
+    composed, blob, plan_path, kept = found
+    got = await asyncio.to_thread(
+        _scope_flags, composed, blob, plan_path, kept, [f.path for f in files]
+    )
+    if got is None:
+        return None
+    version, flags = got
+    for f, flag in zip(files, flags, strict=True):
+        f.outside_plan = flag
+    return PlanScopeOut(version=version, path=plan_path)
+
+
+# end 086 T3
+
+
 class WorktreeDetailOut(BaseModel):
     branch: str | None
     base: str | None  # the merge base with the default branch (short)
@@ -83,6 +165,9 @@ class WorktreeDetailOut(BaseModel):
     commits: list[CommitOut]
     pr: PrDetailOut | None
     error: str | None  # why the git part could not be read
+    # 086 T3: the approved plan `outside_plan` was computed against
+    plan: PlanScopeOut | None = None
+    # end 086 T3
 
 
 class FileDiffOut(BaseModel):
@@ -279,11 +364,13 @@ def worktree_detail_router(
                 branch=task.branch, base=None, ahead=None, behind=None, files=[],
                 total=0, commits=[], pr=pr, error=str(exc)[:500],
             )  # fmt: skip
+        files = [FileChangeOut(**asdict(f)) for f in changed.files]
+        plan = await plan_flags(core, task_id, files)  # 086 T3
         return WorktreeDetailOut(
             branch=task.branch, base=changed.base, ahead=ahead, behind=behind,
-            files=[FileChangeOut(**asdict(f)) for f in changed.files],
-            total=changed.total, commits=[CommitOut(**asdict(c)) for c in log],
-            pr=pr, error=None,
+            files=files, total=changed.total,
+            commits=[CommitOut(**asdict(c)) for c in log], pr=pr, error=None,
+            plan=plan,
         )  # fmt: skip
 
     @router.get("/worktrees/diff", responses={404: {}, 409: {}})

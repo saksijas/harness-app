@@ -4549,6 +4549,8 @@ export interface components {
             added: number | null;
             /** Deleted */
             deleted: number | null;
+            /** Outside Plan */
+            outside_plan?: boolean | null;
             /** Path */
             path: string;
             /** Untracked */
@@ -6377,6 +6379,13 @@ export interface components {
             version: number;
             /** Versions */
             versions: components["schemas"]["ComposedPlanVersionOut"][];
+        };
+        /** PlanScopeOut */
+        PlanScopeOut: {
+            /** Path */
+            path: string;
+            /** Version */
+            version: number;
         };
         /** PlanStatsOut */
         PlanStatsOut: {
@@ -8666,6 +8675,7 @@ export interface components {
             error: string | null;
             /** Files */
             files: components["schemas"]["FileChangeOut"][];
+            plan?: components["schemas"]["PlanScopeOut"] | null;
             pr: components["schemas"]["PrDetailOut"] | null;
             /** Total */
             total: number;
