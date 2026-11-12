@@ -173,6 +173,7 @@ def test_flags_and_repo_block(tmp_path: Path) -> None:
 # 13. a jam draft gets pages before Make pages; a jam spec with team-only
 #     questions gets a brief.
 
+import asyncio  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 from collections.abc import Callable  # noqa: E402
@@ -264,6 +265,8 @@ class FakeModel:
         step = steps.pop(0) if steps else None
         if isinstance(step, BaseException):
             raise step
+        if step == HANG:
+            await asyncio.Event().wait()
         if isinstance(step, str):
             return ModelResult(step, self.usd)
         return ModelResult(reply_for(page, prompt, step), self.usd)
@@ -324,6 +327,7 @@ def compose_world(
     w = ComposeWorld(tmp_path, monkeypatch)
     _configure(w, flag=flag, opted=opted, **settings)
     w.start()
+    w.doc_model_bound = hasattr(w.manager, "doc_pages_model")  # type: ignore[attr-defined]
     w.doc_job_registered = _take_job(w)  # type: ignore[attr-defined]
     return w
 
@@ -497,7 +501,8 @@ def test_plan_gets_four_pages_once_with_one_notice(cw):
     # the brief's scan: Core's share footer is not a finding (T8's export cut)
     assert rows[3]["findings"] == "[]"
     brief = w.call(handoff.brief, w.core.conn, rows[3]["id"])
-    assert brief is not None and brief.audience_customer == "Example Customer"
+    # M4: the customer the scan spares is the one Core asked for
+    assert brief is not None and brief.audience_customer == "Customer finance team"
     assert handoff.export_refusal(_row(w, rows[3]["id"])) is None
     w.record("3 the files", files=files, figures=kinds)
 
@@ -566,6 +571,8 @@ def test_opt_out_flag_off_and_a_gone_repo(tmp_path, monkeypatch):
     off = compose_world(tmp_path / "off", monkeypatch, flag=False)
     try:
         assert off.doc_job_registered is False
+        assert off.doc_model_bound is False  # M5: nothing bound with the flag off
+        assert off.call(off.core.get_kv, dp_sources.CURSOR_KEY) is None
     finally:
         off.stop()
     w = compose_world(tmp_path / "out", monkeypatch, opted=False)
@@ -720,7 +727,14 @@ def test_no_account_waits_and_two_timeouts_fail(cw):
     assert w.call(dp_job.run_job, w.manager) == "failed"
     r = doc_rows(w)[0]
     assert (r["state"], r["attempts"]) == ("failed", 2)
-    assert r["reason"] == "the model call failed (TimeoutError)" and r["usd"] > 0
+    assert r["reason"] == "the model call failed (TimeoutError)"
+    # M1: each unreported call is billed at max_tokens out, on the row and the
+    # day (the failed sessions recorded no cost)
+    worst = 24000 * 4 / 4 * 15e-6
+    assert r["usd"] > 2 * worst
+    day = w.call(dp_job.day_spend, w.core, w.clock.now)
+    assert day == pytest.approx(r["usd"])
+    assert w.call(store.day_usd, w.core.conn, w.clock.now) == 0
     w.record("no account, then timeouts", rows=facts_of(doc_rows(w)[:1]))
     write_world_artifact(w, ARTIFACT, "account")
 
@@ -840,6 +854,91 @@ def test_the_probe_catches_the_canary_in_every_rendering(monkeypatch):
     assert published.probe_channels()["doc_pages_export"] is False
 
 
+HANG = "hang"  # a script step: the call never returns (the daemon stops)
+
+
+def test_restarts_mid_call_bill_and_stop_at_two_attempts(cw):
+    """I1: a stop mid-call leaves the page `running`; each start queues it
+    again, billed, and a third take fails it without a call."""
+    w = cw
+    fake = model(w)
+    fake.script = {"briefing": [HANG, HANG, HANG]}
+    t, agent = planned(w)
+    ask_plan(w, t, agent, PLAN_DOC)
+    for n in (1, 2):
+        calls = len(fake.calls)
+        w.call(lambda: asyncio.get_running_loop().create_task(
+            dp_job.run_job(w.manager)))  # fmt: skip
+        w.wait(lambda c=calls: len(fake.calls) > c, "the call in flight")
+        assert doc_rows(w)[0]["state"] == "running"
+        w.restart()  # the daemon stops mid-call; build() calls recover
+        _take_job(w)
+        w.manager.doc_pages_model = fake
+        r = doc_rows(w)[0]
+        assert (r["state"], r["attempts"]) == ("queued", n) and r["usd"] > 0
+    assert w.call(dp_job.run_job, w.manager) == "failed"
+    r = doc_rows(w)[0]
+    assert r["state"] == "failed" and r["reason"] == dp_job.RESTARTS.format(n=2)
+    assert fake.pages() == ["briefing", "briefing"]  # never a third call
+    assert w.call(dp_job.day_spend, w.core, w.clock.now) == pytest.approx(r["usd"])
+    w.record("restarts mid-call", row=facts_of([r]), calls=len(fake.calls))
+    write_world_artifact(w, ARTIFACT, "restarts")
+
+
+def test_the_day_cap_is_checked_again_before_the_retry(tmp_path, monkeypatch):
+    w = compose_world(tmp_path, monkeypatch, daily_usd=0.3)
+    try:
+        fake = model(w)
+        fake.usd = 0.35
+        fake.script = {"briefing": ["no json here"]}
+        t, agent = planned(w)
+        ask_plan(w, t, agent, PLAN_DOC)
+        assert w.call(dp_job.run_job, w.manager) == "waiting"
+        r = doc_rows(w)[0]
+        assert (r["state"], r["reason"], r["attempts"]) == (
+            "queued",
+            dp_job.WAIT_DAY,
+            0,
+        )
+        assert r["usd"] == pytest.approx(0.35) and len(fake.calls) == 1
+    finally:
+        w.stop()
+
+
+def test_the_model_does_not_choose_the_spared_customer(cw):
+    """M4: a brief whose audience.customer names a listed customer is that
+    customer's data in another's brief: held back."""
+    w = cw
+
+    def globex(data: dict) -> None:
+        data["audience"]["customer"] = "Globex"
+
+    model(w).script = {"questions": [globex]}
+    t, agent = planned(w)
+    ask_plan(w, t, agent, PLAN_DOC)
+    pump(w)
+    (b,) = [r for r in doc_rows(w) if r["page"] == "questions"]
+    assert b["state"] == "withheld" and b["file_sha256"] is None
+    assert "other_customer" in {f["kind"] for f in json.loads(b["findings"])}
+
+
+def test_a_render_error_keeps_the_calls_cost(cw, monkeypatch):
+    """M6: an error after the call (not the sanitiser's Refused) fails the
+    page and keeps what the call cost."""
+    w = cw
+
+    async def boom(*a: Any, **k: Any) -> Any:
+        raise ValueError("figure bug")
+
+    monkeypatch.setattr(dp_job.render, "draw", boom)
+    t, agent = planned(w)
+    ask_plan(w, t, agent, PLAN_DOC)
+    assert w.call(dp_job.run_job, w.manager) == "failed"
+    r = doc_rows(w)[0]
+    assert r["state"] == "failed" and "ValueError" in r["reason"]
+    assert r["usd"] == pytest.approx(0.2)
+
+
 # --- jams (jam_harness) ----------------------------------------------------------
 
 JAM_SPEC = SPEC_DOC + "\nSee `src/report.py`.\n"
@@ -911,5 +1010,37 @@ def test_jam_spec_published_gets_three_pages_and_a_draft_waits(tmp_path, monkeyp
         assert w.call(handoff.make_requests, w.core.conn) == []
         w.record("jam", spec=facts_of(rows), note=facts_of(made))
         write_world_artifact(w, ARTIFACT, "jam")
+    finally:
+        w.stop()
+
+
+def test_unwanted_jam_outputs_never_fill_the_window(tmp_path, monkeypatch):
+    """I2: 60 published outputs of a kind that gets no pages, then one that
+    does: the wanted one is queued (the window is filtered in SQL)."""
+    w = JamWorld(tmp_path, monkeypatch)
+    _configure(w, flag=True, opted=True, kinds=["spec"])
+    w.start()
+    try:
+        assert _take_job(w)
+        jam = w.jam(title="Many notes")
+
+        def add_published(kind: str, n: int) -> list[Any]:
+            out = []
+            with w.core.tx():
+                for i in range(n):
+                    o = jam_store.add_output_tx(
+                        w.core, jam_id=jam, kind=kind, title=f"{kind} {i}",
+                        slug=f"{kind}-{i}", markdown=f"{JAM_SPEC}\n{i}\n",
+                    )  # fmt: skip
+                    jam_store.set_sent_tx(w.core, o.output_id, o.version)
+                    out.append(o)
+            return out
+
+        w.call(add_published, "note", dp_sources.JAMS_MAX + 10)
+        (spec,) = w.call(add_published, "spec", 1)
+        docs, _ = w.call(dp_sources.new_docs, w.core, w.config)
+        assert [d.source_id for d in docs] == [spec.output_id]
+        w.call(dp_job.run_job, w.manager)
+        assert {r["source_id"] for r in doc_rows(w)} == {spec.output_id}
     finally:
         w.stop()

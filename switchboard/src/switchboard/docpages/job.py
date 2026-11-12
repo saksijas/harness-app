@@ -40,7 +40,7 @@ read them). The row's `file_sha256` covers the `.html`. **Make pages** (T8's
 import asyncio
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -70,6 +70,8 @@ PAUSED_KEY = "doc_pages.paused"
 NOTICED_KEY = "doc_pages.noticed."
 SHA_KEY = "doc_pages.sha256."
 ATTEMPTS_MAX = 2  # R34
+INFLIGHT_KEY = "doc_pages.inflight."  # a call's estimate while it runs
+UNMETERED_KEY = "doc_pages.unmetered."  # the day's estimates of unbilled calls
 NOTICE_SCAN = 20  # recent versions checked for a missed notice each run
 REASONS_KEPT = 12
 REASON_MAX = 2000
@@ -94,6 +96,7 @@ SKIP_VERSION_CAP = handoff.SKIP_CAP  # T8's make requeues these
 SKIP_NEWER = "a newer version"
 SKIP_NO_OUTSIDE = "no outside questions"
 SKIP_OPTED_OUT = "the repo is not opted in"
+RESTARTS = "the daemon stopped during its call {n} times: not tried again"
 PAUSED_ARCHIVED = (
     "the Diagrammer persona is archived: doc pages wait until it is restored"
 )
@@ -113,12 +116,61 @@ def stored_sha(core: Core, page_id: str, name: str) -> str | None:
 
 
 def recover(core: Core) -> None:
-    """At start: a page left `running` by a stopped daemon is queued again
-    (its attempt stays counted), and the cursor starts at the newest event
-    the first time (sources.init_cursor)."""
+    """At start: a page left `running` by a stopped daemon is queued again.
+    Its attempt stays counted (make_page fails it past ATTEMPTS_MAX), and the
+    call it was in is billed as an estimate, on the row and on the day (the
+    session recorded no cost). The cursor starts at the newest event the
+    first time (sources.init_cursor)."""
     sources.init_cursor(core)
-    with core.tx() as conn:
-        conn.execute("UPDATE doc_pages SET state = 'queued' WHERE state = 'running'")
+    now = core.clock()
+    running = core.conn.execute(
+        "SELECT id FROM doc_pages WHERE state = 'running'"
+    ).fetchall()
+    for r in running:
+        pid = str(r["id"])
+        est = _inflight(core, pid)
+        with core.tx() as conn:
+            conn.execute(
+                "UPDATE doc_pages SET state = 'queued', usd = usd + ? WHERE id = ?",
+                (est, pid),
+            )
+            core.set_kv_tx(INFLIGHT_KEY + pid, None)
+            if est:
+                _add_unmetered_tx(core, now, est)
+
+
+# --- what calls cost when nothing reported it (I1, M1) ---------------------------
+
+
+def _inflight(core: Core, page_id: str) -> float:
+    try:
+        return float(core.get_kv(INFLIGHT_KEY + page_id) or 0.0)
+    except ValueError:
+        return 0.0
+
+
+def _unmetered_key(now: datetime) -> str:
+    return UNMETERED_KEY + now.astimezone(UTC).strftime("%Y-%m-%d")
+
+
+def _add_unmetered_tx(core: Core, now: datetime, usd: float) -> None:
+    key = _unmetered_key(now)
+    try:
+        had = float(core.get_kv(key) or 0.0)
+    except ValueError:
+        had = 0.0
+    core.set_kv_tx(key, repr(had + usd))
+
+
+def day_spend(core: Core, now: datetime) -> float:
+    """The day's doc-page spend: the sessions' cost (`store.day_usd`) plus
+    the estimates of calls that failed or were cut by a stop, which recorded
+    none (R33)."""
+    try:
+        extra = float(core.get_kv(_unmetered_key(now)) or 0.0)
+    except ValueError:
+        extra = 0.0
+    return store.day_usd(core.conn, now) + extra
 
 
 def pages_for(doc_kind: str) -> tuple[str, ...]:
@@ -363,13 +415,16 @@ async def make_page(
     """Make one taken (`running`) page; returns what happened, in a word."""
     core, config = manager.core, manager.config
     s = config.settings.doc_pages
+    if row.attempts > ATTEMPTS_MAX:  # stops mid-call: never re-billed forever
+        _settle(core, row.id, "failed", RESTARTS.format(n=row.attempts - 1))
+        return "failed"
     if not repo_doc_pages(config, row.repo):  # R6: checked when taken
         _settle(core, row.id, "skipped", SKIP_OPTED_OUT)
         return "skipped"
     if _over_version_cap(core, row, s.per_version_usd):
         _skip_version(core, row)
         return "skipped"
-    if store.day_usd(core.conn, now) >= s.daily_usd:
+    if day_spend(core, now) >= s.daily_usd:
         _requeue(core, row.id, WAIT_DAY)
         return "waiting"
     alias = _client(manager).account()
@@ -420,14 +475,25 @@ async def make_page(
         if n == 2 and store.version_usd(core.conn, row) + usd >= s.per_version_usd:
             _skip_version(core, row, usd)
             return "skipped"
+        if n == 2 and day_spend(core, now) >= s.daily_usd:  # M2: before the retry
+            _requeue(core, row.id, WAIT_DAY, usd=usd)
+            return "waiting"
+        # the worst case of this call, kept while it runs: a stop mid-call
+        # bills it at the next start (recover)
+        worst = _estimate(len(system) + len(body), s.max_tokens * 4)
+        core.set_kv(INFLIGHT_KEY + row.id, repr(worst))
         try:
             result = await _call(manager, row, system=system, text=body, model=model,
                                  alias=alias)  # fmt: skip
         except NoAccount:
+            core.set_kv(INFLIGHT_KEY + row.id, None)
             _requeue(core, row.id, WAIT_ACCOUNT, usd=usd)
             return "waiting"
         except Exception as exc:  # a timeout or an error: an attempt (R34)
-            usd += _estimate(len(system) + len(body), 0)
+            core.set_kv(INFLIGHT_KEY + row.id, None)
+            usd += worst  # unreported: billed at max_tokens out (M1)
+            with core.tx():
+                _add_unmetered_tx(core, now, worst)
             why = type(exc).__name__
             log.warning("doc pages: %s call failed: %s", row.id, why)
             if row.attempts >= ATTEMPTS_MAX:
@@ -439,6 +505,7 @@ async def make_page(
                 store.set_state_tx(conn, row.id, "queued", reason=f"retrying: {why}",
                                    usd_add=usd)  # fmt: skip
             return "retry"
+        core.set_kv(INFLIGHT_KEY + row.id, None)
         usd += float(result.usage_usd or 0.0) or (
             _estimate(len(system) + len(body), len(result.text))
         )
@@ -448,8 +515,16 @@ async def make_page(
     if page is None:
         _settle(core, row.id, "failed", _reasons(reasons), usd=usd)
         return "failed"
-    page = contract.stamp(page, facts, owner=OWNER)
-    return await _finish(manager, row, page, facts, repo, customer, usd, now)
+    try:
+        page = contract.stamp(page, facts, owner=OWNER)
+        return await _finish(manager, row, page, facts, repo, customer, usd, now)
+    except Exception as exc:  # M6: the call's cost stays on the row
+        log.exception("doc pages: %s could not be made", row.id)
+        current = store.get(core.conn, row.id)
+        if current is not None and current.state == "running":
+            why = f"Core could not make the page ({type(exc).__name__})"
+            _settle(core, row.id, "failed", why, usd=usd)
+        return "failed"
 
 
 async def _finish(
@@ -475,7 +550,8 @@ async def _finish(
             )
             found = leak_scan.scan_brief(
                 page, scanned_md(md, row.id), repo=repo.doc_pages, hosts=hosts,
-                audience_customer=page.audience.customer,  # what export spares
+                # M4: Core's customer, never the one the model wrote
+                audience_customer=customer,
             )  # fmt: skip
         else:
             found = leak_scan.scan_team(page)  # the secret rows: all hard
@@ -541,7 +617,7 @@ async def _finish(
         if md_sha is not None:  # T8's route and export read the brief's .md by it
             handoff.set_brief_tx(
                 conn, row.id, md_sha256=md_sha,
-                audience_customer=page.audience.customer, now=now,
+                audience_customer=customer, now=now,
             )  # fmt: skip
         store.set_state_tx(
             conn, row.id, "ready", usd_add=usd, file_sha256=sha, findings=kept, now=now
@@ -682,9 +758,15 @@ async def run_job(manager: Any, now: datetime | None = None) -> str:
     docs, cursor = await sources.new_docs(core, config)
     for doc in docs:
         try:
-            enqueue_doc(core, doc, now)
+            made = enqueue_doc(core, doc, now)
+            if not made and doc.source_kind == "jam":
+                sources.mark_jam_seen(core, doc)
         except Exception:
-            log.exception("doc pages: %s not queued", doc.doc_id)
+            if doc.source_kind == "jam":
+                sources.mark_jam_seen(core, doc)
+            log.exception(
+                "doc pages: %s not queued: doc lost (use Make pages)", doc.doc_id
+            )
     core.set_kv(sources.CURSOR_KEY, str(cursor))
     await _make_requests(core, config, now)
     _catch_up_notices(core, config)

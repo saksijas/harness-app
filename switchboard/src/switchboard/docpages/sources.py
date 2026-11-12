@@ -40,6 +40,7 @@ SINCE_KEY = (
     "doc_pages.since"  # jam outputs made before the job first ran wait for Make pages
 )
 EVENT_KIND = "task.plan_saved"
+JAM_SEEN_KEY = "doc_pages.jam_seen."  # versions looked at that got no rows
 EVENTS_MAX = 200  # events read per tick
 JAMS_MAX = 50  # jam output versions looked at per tick
 SPEC_MAX = 1024 * 1024  # R4
@@ -305,18 +306,37 @@ def _cursor(core: Core) -> int:
         return core.last_event_id()  # an unreadable cursor never replays history
 
 
-def _jam_rows(core: Core) -> list[Any]:
+def _jam_rows(core: Core, config: Config) -> list[Any]:
+    """The published or sent jam output versions that may get pages: in an
+    opted-in repo, of a wanted kind, with no rows and not already looked at
+    (`mark_jam_seen`). The filters are in the query, so versions that never
+    get rows cannot fill the window (review I2)."""
     since = core.get_kv(SINCE_KEY) or ""
+    repos = [r.alias for r in config.repos if repo_doc_pages(config, r.alias)]
+    kinds = [k for k in config.settings.doc_pages.kinds if k in DOC_KINDS]
+    if not repos or not kinds:
+        return []
+    marks = lambda xs: ",".join("?" * len(xs))  # noqa: E731
     return core.conn.execute(
         "SELECT o.output_id, o.version, o.kind, o.title, o.slug, o.markdown,"
         " o.path, o.created_at, j.jam_id, j.repo, j.base_sha, j.task_id"
         " FROM jam_outputs o JOIN jams j ON j.jam_id = o.jam_id"
         " WHERE o.status IN ('published', 'sent') AND o.created_at >= ?"
+        f" AND j.repo IN ({marks(repos)}) AND o.kind IN ({marks(kinds)})"
         " AND NOT EXISTS (SELECT 1 FROM doc_pages d WHERE d.source_kind = 'jam'"
         " AND d.source_id = o.output_id AND d.version = CAST(o.version AS TEXT))"
+        " AND NOT EXISTS (SELECT 1 FROM kv WHERE kv.key = ? || o.output_id"
+        " || ':' || o.version)"
         " ORDER BY o.created_at, o.rowid LIMIT ?",
-        (since, JAMS_MAX),
+        (since, *repos, *kinds, JAM_SEEN_KEY, JAMS_MAX),
     ).fetchall()
+
+
+def mark_jam_seen(core: Core, doc: Doc) -> None:
+    """A jam output version that got no rows (the bytes of an earlier
+    version, R2, or a failed enqueue) is not looked at again; Make pages
+    still reaches it."""
+    core.set_kv(f"{JAM_SEEN_KEY}{doc.source_id}:{doc.version}", core.now())
 
 
 async def new_docs(
@@ -344,11 +364,13 @@ async def new_docs(
             data = json.loads(r["data_json"])
             doc = await _plan_doc(core, config, str(r["subject_id"]), data)
         except Exception:
-            log.exception("doc pages: event %s skipped", r["id"])
+            log.exception(
+                "doc pages: event %s skipped: doc lost (use Make pages)", r["id"]
+            )
             continue
         if doc is not None and wanted(config, doc):
             docs.append(doc)
-    for r in _jam_rows(core):
+    for r in _jam_rows(core, config):
         doc = _jam_doc(r)
         if wanted(config, doc):
             docs.append(doc)

@@ -418,6 +418,22 @@
         "step": "5 the same bytes again"
       }
     ],
+    "restarts": [
+      {
+        "calls": 2,
+        "row": [
+          {
+            "attempts": 3,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": "the daemon stopped during its call 2 times: not tried again",
+            "state": "failed"
+          }
+        ],
+        "step": "restarts mid-call"
+      }
+    ],
     "version_cap": [
       {
         "rows": [
