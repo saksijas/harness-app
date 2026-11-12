@@ -98,6 +98,13 @@ class Presence:
 
     # end Pair Task 3
 
+    # 086 T8
+    def watching(self) -> bool:
+        """Any dashboard stream is open (push_notify skips while one is)."""
+        return bool(self._streams)
+
+    # end 086 T8
+
 
 # Pair Task 3: the daemon's one Presence. Every record_tx/gate without an
 # explicit `presence` uses it, so no caller can decide "unknown presence"
@@ -570,3 +577,25 @@ def unsent_older_than(core: Core, at: datetime) -> list[Item]:
 
 
 # end 086 T7
+
+
+# 086 T8: the web push job's read (core/web_push.py)
+@dataclass(frozen=True)
+class Blocking:
+    id: str
+    created_at: str
+
+
+def blocking_since(core: Core, at: datetime | None) -> list[Blocking]:
+    """Open blocking interrupts decided live (not seeded), made at or after
+    `at` (None: all of them), oldest first."""
+    rows = core.conn.execute(
+        "SELECT id, created_at FROM attention_items WHERE decision = 'interrupt'"
+        " AND blocking = 1 AND seeded = 0 AND closed_at IS NULL"
+        " AND created_at >= ? ORDER BY created_at, rowid",
+        (iso(at) if at is not None else "",),
+    )
+    return [Blocking(id=r["id"], created_at=r["created_at"]) for r in rows]
+
+
+# end 086 T8

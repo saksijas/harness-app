@@ -219,6 +219,20 @@ def build(
     vapid_key = pop_secret(env, VAPID_PRIVATE_KEY_ENV)
     if settings.push is not None and vapid_key is None:
         raise RuntimeError(f"push is configured but {VAPID_PRIVATE_KEY_ENV} is empty")
+    # 086 T8: web push is on with both; a key that is not the config's
+    # public key refuses startup (the message never carries the key)
+    pusher = None
+    if settings.push is not None and vapid_key is not None:
+        from switchboard.core import web_push
+
+        try:
+            pusher = web_push.Pusher.from_settings(
+                settings.push, vapid_key, base_url=settings.base_url
+            )
+        except web_push.PushKeyError as exc:
+            raise RuntimeError(str(exc)) from None
+    del vapid_key
+    # end 086 T8
     if settings.auth is not None and google_secret is None:
         raise RuntimeError(
             f"auth is configured but {GOOGLE_CLIENT_SECRET_ENV} is empty"
@@ -918,6 +932,20 @@ def build(
 
     job_runner.register(Job(notify_watch.JOB, notify_watch.EVERY, run_notify_watch))
     # end 086 T7
+    # 086 T8: web push as a pointer, every 30 s, only while push is on
+    if pusher is not None:
+        from switchboard.core import web_push
+
+        web_push.bind(core, pusher)
+        bound_pusher = pusher
+
+        async def run_push_notify(job_core: Any, now: Any) -> None:
+            await web_push.run_job(
+                job_core, now, presence=presence, pusher=bound_pusher
+            )
+
+        job_runner.register(Job(web_push.JOB, web_push.EVERY, run_push_notify))
+    # end 086 T8
 
     async def tick_forever() -> None:
         while True:

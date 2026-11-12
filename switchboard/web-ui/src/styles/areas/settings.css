@@ -223,3 +223,22 @@ table.accounts td button {
 .settings-tile { display: flex; flex-direction: column; gap: var(--s1); }
 .settings-tile-title { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 600; color: var(--text); }
 /* end 083 */
+
+/* 086 T8: "Notify this device" (PushToggle) */
+.push-toggle {
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+}
+
+.push-toggle p {
+  margin: 0;
+}
+
+.push-toggle-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+/* end 086 T8 */

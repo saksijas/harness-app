@@ -1195,6 +1195,11 @@ def api_router(
 
     router.include_router(notify_router(core, telegram_on))
     # end 086 T7
+    # 086 T8: web push subscriptions (404 while push is off)
+    from switchboard.web.push_api import push_router
+
+    router.include_router(push_router(core))
+    # end 086 T8
     # M3c Task 10: the GitHub repo picker and POST /repos (always mounted, so
     # the schema has them; 409 when GitHub is not set up).
     add_routes(router, manager, github, gh_runner, adds)
