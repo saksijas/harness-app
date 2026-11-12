@@ -275,16 +275,11 @@ button.warn {
 }
 /* end M4 Task 19 */
 
-
-/* 086 T1: the plan gate bar. The sentinel marks the end of the plan; the
-   page keeps room under it so the last lines clear the bar, and the bar sits
-   above the tab bar on a phone (task-page.css). */
+/* 086 T1 */
+/* The sentinel marks the end of the plan; the bar sits above the tab bar on a
+   phone (task-page.css). Room under the plan: .plan-page.with-bar above. */
 .plan-end {
   height: 1px;
-}
-
-.plan-page.with-bar {
-  --bar-room: calc(var(--tap) * 2 + var(--s5)); padding-bottom: var(--bar-room);
 }
 
 .plan-gate-problem {

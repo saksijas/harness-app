@@ -76,22 +76,47 @@ def test_plan_gate_086(w):
     assert base["plan_version"] == 2 and base["asking"], base
     w.record("3 v2 asked", **base)
 
-    # (1, 3) v1 approved over the API: refused, nothing written
+    # v1 approved after v1 was answered: refused, nothing written (a replay)
     r = w.answer(q1, {"action": "approve"})
     assert r.status_code in (409, 422), r.text
     assert facts(w, t) == base
-    w.record("4 v1 approved over the API", status=r.status_code, after=facts(w, t))
+    w.record(
+        "4 v1 approve after v1 was answered", status=r.status_code, after=facts(w, t)
+    )
 
-    # (2, 3) a Telegram tap on v1's Approve: refused, nothing written
+    # a Telegram tap on v1's Approve after v1 was answered: refused, nothing written
     tap = w.tap(q1, "0")
     assert not tap.startswith("✓"), tap
     assert facts(w, t) == base
-    w.record("5 Telegram tap on v1 Approve", answer=tap, after=facts(w, t))
+    w.record(
+        "5 Telegram tap on v1 Approve after it was answered",
+        answer=tap,
+        after=facts(w, t),
+    )
+
+    # (1, 3) the stale-approval guard (compose/kind.py): v2 is pending but the
+    # task's latest plan question is another one: 422, nothing written
+    def retarget(qid: str) -> None:
+        with w.core.tx():
+            w.core.conn.execute(
+                "UPDATE composed_tasks SET plan_question_id = ? WHERE task_id = ?",
+                (qid, t),
+            )
+
+    w.call(retarget, "q_000000000000")
+    r = w.answer(q2, {"action": "approve"})
+    assert r.status_code == 422 and "a newer plan was asked" in r.text, r.text
+    stale = facts(w, t)
+    assert not stale["approved_at_set"] and w.pending_question(t).id == q2, stale
+    w.record(
+        "6 v2 approve while a newer plan was asked", status=r.status_code, after=stale
+    )
+    w.call(retarget, q2)
 
     # (4) v2 approved: the operator's
     r = w.answer(q2, {"action": "approve"})
     assert r.status_code == 200, r.text
     done = facts(w, t)
     assert done["approved_at_set"] and done["approved_by"] == "operator", done
-    w.record("6 v2 approved", after=done)
+    w.record("7 v2 approved", after=done)
     w.write_artifact("plan_gate_086")

@@ -15,7 +15,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { question } from "../test/fixtures";
 import { json, mockApi, mockMatchMedia, renderPage } from "../test/utils";
 import { ComposedPlan } from "./ComposedPlan";
-import { NEWER_PLAN, PlanGateBar } from "./PlanGateBar";
+import { ANSWERED, NEWER_PLAN, PlanGateBar } from "./PlanGateBar";
 
 const T = "t_1";
 const Q = "q_plan1";
@@ -106,7 +106,26 @@ test("Approve posts {action: approve} once, even on a double tap", async () => {
   expect(calls.find((c) => c.method === "POST")?.body).toEqual({ answer: { action: "approve" } });
 });
 
-test("a 409 shows the newer-version message and reads the plan again", async () => {
+test("a 422 stale approval shows the newer-version message and reads the plan again", async () => {
+  let reads = 0;
+  mockApi({
+    [PLAN_GET]: () => {
+      reads += 1;
+      return json(planOut());
+    },
+    [`GET /api/questions/${Q}`]: () => json(pending()),
+    [ANSWER]: () => json({ detail: "a newer plan was asked" }, 422),
+  });
+  vi.stubGlobal("IntersectionObserver", undefined);
+  planPage("");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Approve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(NEWER_PLAN);
+  expect(NEWER_PLAN).toBe("A newer version of this plan was asked. Showing it now.");
+  await waitFor(() => expect(reads).toBeGreaterThan(1));
+});
+
+test("a 409 (answered elsewhere) says so and reads the plan again", async () => {
   let reads = 0;
   mockApi({
     [PLAN_GET]: () => {
@@ -120,8 +139,7 @@ test("a 409 shows the newer-version message and reads the plan again", async () 
   planPage("");
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Approve" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(NEWER_PLAN);
-  expect(NEWER_PLAN).toBe("A newer version of this plan was asked. Showing it now.");
+  expect(await screen.findByRole("alert")).toHaveTextContent(ANSWERED);
   await waitFor(() => expect(reads).toBeGreaterThan(1));
 });
 
@@ -212,4 +230,15 @@ test("an approved plan has no bar", async () => {
   planPage("");
   await screen.findByText("Approved");
   expect(screen.queryByRole("group", { name: "Plan decision" })).toBeNull();
+});
+
+test("a missing end sentinel arms Approve instead of leaving it stuck", async () => {
+  mockApi({ [`GET /api/questions/${Q}`]: () => json(pending()) });
+  function NoEnd() {
+    const end = useRef<HTMLDivElement>(null);
+    return <PlanGateBar taskId={T} questionId={Q} end={end} />;
+  }
+  renderPage(<NoEnd />);
+  await screen.findByRole("button", { name: "Request changes" });
+  await waitFor(() => expect(approve()).toBeEnabled());
 });

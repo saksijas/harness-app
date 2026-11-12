@@ -17,6 +17,7 @@ import { Button } from "./ui";
 
 const COMMENT_MAX = 2000; // compose/questions.py COMMENT_MAX
 export const NEWER_PLAN = "A newer version of this plan was asked. Showing it now.";
+export const ANSWERED = "This plan was already answered. Showing its state now.";
 const STOP_ASK = "Stop this task? This cancels the task and stops its agents.";
 
 /** True once `end` has been on screen. A browser without IntersectionObserver
@@ -27,7 +28,10 @@ export function useReadToEnd(end: RefObject<Element | null>): boolean {
   useEffect(() => {
     if (seen) return;
     const target = end.current;
-    if (!target) return;
+    if (!target) {
+      setSeen(true); // nothing to watch: never leave Approve stuck
+      return;
+    }
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) setSeen(true);
     });
@@ -59,8 +63,9 @@ export function PlanGateBar({
   const hint = useId();
   const answer = useAnswer(questionId, (error) => {
     sending.current = false;
-    if (error instanceof ApiError && error.status === 409) {
-      setProblem(NEWER_PLAN);
+    const stale = error instanceof ApiError && error.status === 422 && JSON.stringify(error.detail).includes("a newer plan was asked");
+    if (stale || (error instanceof ApiError && error.status === 409)) {
+      setProblem(stale ? NEWER_PLAN : ANSWERED);
       setSheet(false);
       void client.invalidateQueries({ queryKey: [...keys.task(taskId), "plan", "composed"] });
     } else setProblem(answerErrorMessage(error));

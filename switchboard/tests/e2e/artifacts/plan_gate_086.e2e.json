@@ -48,7 +48,7 @@
       ]
     },
     "status": 409,
-    "step": "4 v1 approved over the API"
+    "step": "4 v1 approve after v1 was answered"
   },
   {
     "after": {
@@ -63,7 +63,22 @@
       ]
     },
     "answer": "Already answered by user via api.",
-    "step": "5 Telegram tap on v1 Approve"
+    "step": "5 Telegram tap on v1 Approve after it was answered"
+  },
+  {
+    "after": {
+      "approved_at_set": false,
+      "approved_by": null,
+      "asking": false,
+      "open_points": 1,
+      "plan_version": 2,
+      "states": [
+        "replaced",
+        "recorded"
+      ]
+    },
+    "status": 422,
+    "step": "6 v2 approve while a newer plan was asked"
   },
   {
     "after": {
@@ -77,6 +92,6 @@
         "approved"
       ]
     },
-    "step": "6 v2 approved"
+    "step": "7 v2 approved"
   }
 ]
