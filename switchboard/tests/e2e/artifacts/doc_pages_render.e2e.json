@@ -7,10 +7,10 @@
       "sha256": "04e4607431df5c7826c87d188bbf476848f2b0ccc7c7dd2d5706a32fe3ddaf97"
     },
     "questions.html": {
-      "bytes": 25695,
+      "bytes": 25736,
       "figures": 1,
       "sanitiser_reasons": [],
-      "sha256": "8c4c40c96133c6a796020cf10c4ed75273f1db2375080a046f159282b9055df2"
+      "sha256": "0649483c2d4f2962e3a2e8167038e2036b5cf2ae9863a341526a60cb6c7d4abc"
     },
     "questions.md": {
       "bytes": 2560,
@@ -19,16 +19,16 @@
       "sha256": "e368951ad816a7738ab1e60e26d9224aa417e2a1089c4214479fcdd72d7736e8"
     },
     "review.html": {
-      "bytes": 86542,
+      "bytes": 86616,
       "figures": 6,
       "sanitiser_reasons": [],
-      "sha256": "4b7d9f50f55164408c9fcfc3644f637b1a6626576c68d4acafc12e188ea4e673"
+      "sha256": "9d3be730b67a31c9397f7cc4f381d6bcb621d05aea4e7be7f81e7cd9c27b355d"
     },
     "spec.html": {
-      "bytes": 48034,
+      "bytes": 48078,
       "figures": 3,
       "sanitiser_reasons": [],
-      "sha256": "0390a30d1e476f4d25e665324c92d712a8e51e87e00bae1714e20ef0886ced8c"
+      "sha256": "264dc2513229e2c5b481be39e19a63013df0e760aca460afddc917022c1cb18b"
     }
   },
   "schema": "switchboard.e2e/doc_pages_render/1"

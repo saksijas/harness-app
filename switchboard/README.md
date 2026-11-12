@@ -1597,6 +1597,31 @@ There is no key generator command; HOW-IT-WORKS "Operator UX (086)" has a by-han
 recipe. A key that does not match `vapid_public_key` refuses startup.
 <!-- end 086 T9 -->
 
+<!-- 087 T9 -->
+**Doc pages** (087, off by default) make a briefing, a spec page, a review and a questions
+brief from a composed task's plan when it is asked for approval, and from a jam output when
+it is published. Turn them on in `switchboard.yaml` and opt a repo in, in `repos.yaml`:
+
+```yaml
+# switchboard.yaml
+doc_pages:
+  enabled: true
+  daily_usd: 3.0         # every doc's calls in a UTC day; then pages wait until midnight
+  per_version_usd: 1.5   # one doc version; then its remaining pages are skipped
+
+# repos.yaml, on the repo
+doc_pages:
+  enabled: true
+  customers: [Example Customer]   # the brief's own customer is fine; any other is held back
+  deny_terms: [Zephyrline]        # never in a brief
+```
+
+The pages are on the dashboard at `/app/docs/<doc id>` (linked from the task page, the jam's
+outputs and the one Telegram notice). `switchboard doc-pages export PAGE_ID --out ~/Desktop`
+re-checks a ready page and writes it; then ask Claude Code to publish the file as a claude.ai
+artifact. Switchboard never publishes a page itself. HOW-IT-WORKS "Doc pages (087)" has the rest.
+<!-- end 087 T9 -->
+
 ## PR review from Slack
 
 Someone mentions the bot with a PR link in your review channel. Switchboard reviews the PR and posts a review on GitHub under the daemon's `gh` login: a COMMENT by default, or, with `review_event: verdict`, an approval or a change request. It replaces the Harness Slack reviewer (`com.josystem.harness-pr-review`); the cutover steps are in [the 077 cutover runbook](../docs/superpowers/plans/2026-11-11-077-cutover.md). Design: [spec](../docs/superpowers/specs/2026-11-11-077-pr-reviewer-bot-design.md).
@@ -2020,6 +2045,8 @@ switchboard improve bucket show|edit|sync | ingest SOURCE  # the learning loop's
 switchboard eval check|freeze|refreeze|harvest|accept|run|report|list|cite|outcomes|gate ...  # evals (Phase 3; `eval run` spends quota; 031 Task 12: `run --workflow b`, `gate`)
 switchboard doctor --config DIR [--env-file FILE] [--daemon-user USER] [--python PATH] [--canary]
 switchboard openapi [--out FILE]                   # the API schema for web-ui
+switchboard doc-pages list [--task T | --jam J]    # 087: doc pages by doc, state and whether export takes each
+switchboard doc-pages export PAGE_ID --out DIR     # 087: re-check a ready page and write it (and questions.md) to DIR
 ```
 
 Every subcommand's `--config` defaults to `$SWITCHBOARD_CONFIG`, else `/etc/switchboard`

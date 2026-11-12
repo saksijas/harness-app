@@ -640,6 +640,18 @@ def _plan_n(core: Core, task_id: str, version: str) -> int | None:
     return None
 
 
+# 087 T9
+def version_label(core: Core, first: store.DocPage) -> str:
+    """The notice's version words ("plan v2", "spec v3"), for the web UI."""
+    if first.source_kind == "plan":
+        n = _plan_n(core, first.source_id, first.version)
+        return f"plan v{n}" if n else "plan"
+    return f"{first.doc_kind} v{first.version}"
+
+
+# end 087 T9
+
+
 def _brief_audience(core: Core, root: Path, row: store.DocPage) -> str | None:
     data = _page_json(core, root, row)
     aud = (data or {}).get("audience")

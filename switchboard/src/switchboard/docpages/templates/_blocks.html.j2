@@ -7,8 +7,11 @@
 {% if id in refs %}<a href="#ref-{{ id }}">{{ id }}</a>{% else %}{{ id }}{% endif %}
 {%- endmacro %}
 
-{% macro table(columns, rows, caption=None) %}
-<div class="tablewrap" tabindex="0" role="region" aria-label="{{ caption or 'Table' }}">
+{#- 087 T9: each scrolling table's region needs its own name (axe
+    landmark-unique): the caption, else the example's title, else the
+    columns. -#}
+{% macro table(columns, rows, caption=None, label=None) %}
+<div class="tablewrap" tabindex="0" role="region" aria-label="{{ caption or label or ('Table: ' ~ (columns|join(', '))) }}">
 <table>
 {% if caption %}
 <caption>{{ caption|marks }}</caption>
@@ -33,7 +36,7 @@
 </dl>
 {% endif %}
 {% if b.table %}
-{{ table(b.table.columns, b.table.rows) }}
+{{ table(b.table.columns, b.table.rows, label='Example: ' ~ b.title) }}
 {% endif %}
 {% if b.rule %}
 <p class="rule">{{ b.rule|marks }}</p>

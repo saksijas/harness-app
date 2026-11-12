@@ -231,7 +231,7 @@
   },
   {
     "refusals": {
-      "found again": "refused: the scan found 11 (kind and place: denied term in questions.html text line 36, denied term in questions.html text line 39, denied term in questions.html text line 52, denied term in questions.html text line 55, denied term in questions.html text line 58, denied term in questions.md line 35, denied term in questions.md line 39, denied term in questions.md line 48, denied term in questions.md line 49, denied term in questions.md line 50)",
+      "found again": "refused: the scan found 12 (kind and place: denied term in questions.html text line 36, denied term in questions.html text line 39, denied term in questions.html text line 41, denied term in questions.html text line 52, denied term in questions.html text line 55, denied term in questions.html text line 58, denied term in questions.md line 35, denied term in questions.md line 39, denied term in questions.md line 48, denied term in questions.md line 49)",
       "half export": "nothing left",
       "hash mismatch": "refused: the stored page cannot be trusted: the stored copy changed (sha256)",
       "md hash mismatch": "refused: the stored page cannot be trusted: the stored copy changed (sha256)",

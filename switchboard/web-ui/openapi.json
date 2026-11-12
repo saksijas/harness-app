@@ -3276,8 +3276,18 @@
             "title": "Doc Kind",
             "type": "string"
           },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
           "latest": {
             "title": "Latest",
+            "type": "boolean"
+          },
+          "makeable": {
+            "default": false,
+            "title": "Makeable",
             "type": "boolean"
           },
           "pages": {
@@ -3352,6 +3362,17 @@
       },
       "DocPageOut": {
         "properties": {
+          "banner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banner"
+          },
           "export": {
             "title": "Export",
             "type": "boolean"
@@ -3500,6 +3521,28 @@
             },
             "title": "Docs",
             "type": "array"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
+          },
+          "repo_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Enabled"
           }
         },
         "required": [

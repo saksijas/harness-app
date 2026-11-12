@@ -88,3 +88,21 @@ The words 086 added, by surface. Core's words (the monitor's checks, the lane's 
 
 **Web push (086 T8).** Settings › General: "Notify this device", "Stop notifying this device", an "On" badge, "A notification says only how many things need you, and opens the inbox.", "Add Switchboard to your Home Screen first." ("Then open it from the Home Screen and come back here to turn on notifications."), "This browser cannot show notifications.", "Web push is not set up in the config file.", and Core's refusal "At most 20 devices. Stop notifying one first." The push itself: title "Switchboard", body "1 needs you" / "N need you".
 <!-- end 086 T9 -->
+
+<!-- 087 T9 -->
+## 087 words (doc pages)
+
+The docs page (`/app/docs/:docId`, `pages/DocPages.tsx`) and its links. Core's words (the reasons, the banner, the export refusals, the share line, the paused sentence, "plan v2") come from the API and are shown as text.
+
+**Rows.** Page names: "Briefing", "Spec", "Review", "Questions brief". States, an icon and a word each: "Ready", "Making", "Queued", "Waiting" (a reason that starts "waiting:"), "Paused" (the job is paused), "Failed", "Skipped", "Held back". Under the name: "Made {relative time}", Core's reason ("waiting: today's cap", "waiting: no Claude account is free", "the version's cap", "a newer version", "no outside questions", the validator's reasons), "Held back: N findings", "Waits until the job runs again." "Open" (a new tab; its name "Open the briefing in a new tab"). Findings: a badge per kind ("internal host", "secret", …) and "{kind} in {place}" (never the matched text); a soft-flagged brief also shows Core's banner ("Not for sharing yet: 1 finding (internal host in Q1 context)").
+
+**Header.** The doc's title, then "{plan v2} · {repo} · ${usd}" and " · older version". The one primary action: "Make pages" (only when Core says `make` takes the version). "This is an older version." with "Open the latest". Paused: "Doc pages are paused", Core's sentence, "Agents settings".
+
+**Share.** "Share", "Export writes the page to a folder after checking it again. Then ask Claude Code to publish the file as a claude.ai artifact. Switchboard never publishes a page itself.", then per ready page Core's line ("To share: ask Claude Code to publish page dp_… (`switchboard doc-pages export dp_… --out ~/Desktop`)") with "Copy command" / "Copied", or the "Export refused" badge and Core's refusal.
+
+**Versions.** "Versions", "This version · latest", "This version · older version", "Latest", "Older version".
+
+**Empty and error.** "No pages yet" ("Pages are made when a plan is asked for approval or a jam output is published. Make pages asks for them now." or "Doc pages are off for this repo."), "Doc pages are off" ("Turn them on with doc_pages.enabled in the config, and doc_pages: {enabled: true} on the repo." with "Back to the task" / "Back to the jam"), "Could not load the pages", "Could not make the pages", "Not a doc" ("This link does not name a doc's pages.", "Go to Tasks"). The toast: "Pages asked for. They are made in the background."
+
+**Links.** The task page: "Pages · briefing · review · questions" (the ready pages of the latest plan version with pages; " (plan v1, older version)" when they are older). A jam output, per version: the same line ("Pages · not ready yet" before any is ready), or "Make pages" on a draft, then "Pages asked for".
+<!-- end 087 T9 -->

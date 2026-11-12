@@ -39,7 +39,8 @@ from pydantic import BaseModel, Field
 from switchboard.config import Config, repo_doc_pages
 from switchboard.core import plan_keep
 from switchboard.core.service import Core
-from switchboard.docpages import handoff, render, store
+from switchboard.docpages import handoff, leak_scan, render, store
+from switchboard.docpages.job import PAUSED_KEY, version_label  # 087 T9
 from switchboard.docpages.store import DocPage
 from switchboard.web.auth import check_same_origin
 from switchboard.web.mockups_api import CSP as MOCKUP_CSP
@@ -75,6 +76,9 @@ class DocPageOut(BaseModel):
     url: str | None
     markdown_url: str | None
     ready_at: str | None
+    # 087 T9: Core's banner over a soft-flagged brief (kind and place only)
+    banner: str | None = None
+    # end 087 T9
 
 
 class DocOut(BaseModel):
@@ -89,10 +93,20 @@ class DocOut(BaseModel):
     latest: bool
     usd: float
     pages: list[DocPageOut]
+    # 087 T9: whether `make` would take this version now (the latest version,
+    # nothing ready or running, a failed page or a cap skip to put back)
+    makeable: bool = False
+    label: str = ""  # "plan v2", "spec v3": the notice's words
+    # end 087 T9
 
 
 class DocPagesOut(BaseModel):
     docs: list[DocOut]
+    # 087 T9: why the job waits (kv `doc_pages.paused`, the Diagrammer
+    # persona archived or missing), and whether the source's repo opted in
+    paused: str | None = None
+    repo_enabled: bool | None = None
+    # end 087 T9
 
 
 class MakePagesIn(BaseModel):
@@ -139,7 +153,33 @@ def page_out(row: DocPage) -> DocPageOut:
             else None
         ),
         ready_at=row.ready_at,
+        # 087 T9
+        banner=_banner(row) if ready and row.page == "questions" else None,
+        # end 087 T9
     )
+
+
+# 087 T9
+def _banner(row: DocPage) -> str | None:
+    found = [
+        leak_scan.Finding(
+            kind=str(f.get("kind", "")),
+            location=str(f.get("location", "")),
+            hard=bool(f.get("hard", False)),
+        )
+        for f in row.findings
+        if isinstance(f, dict)
+    ]
+    return leak_scan.banner(found) if found else None
+
+
+def _makeable(g: list[DocPage], latest: bool) -> bool:
+    if not latest or any(p.state in ("ready", "running") for p in g):
+        return False
+    return any(handoff.requeueable(p) for p in g)
+
+
+# end 087 T9
 
 
 def docs_out(conn: sqlite3.Connection, rows: list[DocPage]) -> DocPagesOut:
@@ -170,6 +210,7 @@ def docs_out(conn: sqlite3.Connection, rows: list[DocPage]) -> DocPagesOut:
                     page_out(p)
                     for p in sorted(g, key=lambda p: store.PAGES.index(p.page))
                 ],
+                makeable=_makeable(g, n == 0),  # 087 T9
             )
         )
     return DocPagesOut(docs=docs)
@@ -221,8 +262,10 @@ def doc_pages_router(
         conn = core.conn
         if task_id is not None:
             rows = store.for_task(conn, task_id)
+            repo = _repo_of(conn, "task", task_id)  # 087 T9
         elif jam_id is not None:
             rows = store.for_jam(conn, jam_id)
+            repo = _repo_of(conn, "jam", jam_id)  # 087 T9
         else:
             m = handoff.DOC_ID.fullmatch(doc_id or "")
             if m is None:
@@ -231,7 +274,24 @@ def doc_pages_router(
             rows = _rows(
                 core, "source_kind = ? AND source_id = ?", (m.group(1), m.group(2))
             )
-        return docs_out(conn, rows)
+            # 087 T9
+            repo = (
+                rows[0].repo
+                if rows
+                else _repo_of(
+                    conn, "task" if m.group(1) == "plan" else "output", m.group(2)
+                )
+            )
+            # end 087 T9
+        out = docs_out(conn, rows)
+        # 087 T9
+        for d in out.docs:
+            first = next(r for r in rows if r.doc_id == d.doc_id)
+            d.label = version_label(core, first)
+        out.paused = core.get_kv(PAUSED_KEY)
+        out.repo_enabled = None if repo is None else repo_doc_pages(config(), repo)
+        # end 087 T9
+        return out
 
     @router.get(
         "/doc-pages/{page_id}",
@@ -346,6 +406,22 @@ def _rows(core: Core, where: str, args: tuple[str, ...]) -> list[DocPage]:
     got = core.conn.execute(f"SELECT id FROM doc_pages WHERE {where}", args).fetchall()
     rows = (store.get(core.conn, str(r["id"])) for r in got)
     return [r for r in rows if r is not None]
+
+
+# 087 T9
+def _repo_of(conn: sqlite3.Connection, kind: str, source_id: str) -> str | None:
+    """The repo of a task, a jam or a jam output; None when it is unknown."""
+    sql = {
+        "task": "SELECT repo FROM tasks WHERE id = ?",
+        "jam": "SELECT repo FROM jams WHERE jam_id = ?",
+        "output": "SELECT j.repo FROM jam_outputs o JOIN jams j ON j.jam_id = o.jam_id"
+        " WHERE o.output_id = ? LIMIT 1",
+    }[kind]
+    r = conn.execute(sql, (source_id,)).fetchone()
+    return None if r is None else str(r["repo"])
+
+
+# end 087 T9
 
 
 def _page_id(page_id: str) -> str:
