@@ -173,7 +173,9 @@ def _extra(kept: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict]
     out: list[dict[str, Any]] = []
     for f in kept:
         text = str(f.get("text") or "")
-        if any(review_postfilter.is_nit(p) for p in _parts(text)):
+        # the plain summary (or the text) only, and only a Minor finding
+        severe = f.get("severity") != "Minor"
+        if review_postfilter.is_nit(text.split(DETAILS, 1)[0], severe=severe):
             removed.append({"text": text, "reason": "nit"})
             continue
         if not f.get("path"):

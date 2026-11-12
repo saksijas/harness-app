@@ -69,16 +69,23 @@ def test_pr_review_drops_nits_and_duplicates_before_verifying(
         line=None,
         lenderExample=None,
     )
+    # fix round 1: a blocking finding titled "Nit:" is kept (and verified)
+    severe_nit = fx.finding(
+        title="Nit: the retry loop never ends",
+        category="correctness",
+        lenderExample=None,
+    )
+    found = fx.candidates(nit, fx.finding(), twin, unanchored, severe_nit)
     fakes.models.respond(
-        reviewer=[{"structured": fx.candidates(nit, fx.finding(), twin, unanchored)}],
+        reviewer=[{"structured": found}],
         verifier=[{"structured": fx.CONFIRMED}],
     )
     mention(fakes, f"please review <{fx.PR_URL}>", ts=THREAD)
     serve(w, 1)
 
-    # 3 two verifier calls, not four: the nit and the twin cost none
+    # 3 three verifier calls, not five: the nit and the twin cost none
     roles = [r["role"] for r in fakes.models.records()]
-    assert roles == ["reviewer", "verifier", "verifier"], roles
+    assert roles == ["reviewer", "verifier", "verifier", "verifier"], roles
     [record] = runs(w)
     coverage = json.loads(record["coverage_json"])
     filtered = [d for d in coverage["dropped"] if d["source"] == "post-filter"]
@@ -90,10 +97,11 @@ def test_pr_review_drops_nits_and_duplicates_before_verifying(
     # 4 the path-less finding is anchored in the repo, so it is inline
     [posted] = fakes.gh.posted
     where = sorted((c["path"], c["line"]) for c in posted["comments"])
-    assert where == [("src/pricing/fee.ts", 3), ("src/pricing/fee.ts", 3)], where
+    assert where == [("src/pricing/fee.ts", 3)] * 3, where
     findings = json.loads(record["findings_json"])
     got = sorted((f["severity"], f["title"]) for f in findings)
     assert got == [
+        ("blocking", severe_nit["title"]),
         ("blocking", fx.finding()["title"]),
         ("non-blocking", unanchored["title"]),
     ], got
@@ -136,6 +144,8 @@ def test_cc4_drops_nits_and_duplicates_and_anchors(tmp_path, monkeypatch):
             "findings": [
                 {**real, "proven": True, "confidence": 0.9},
                 {**real, "severity": "Important", "confidence": 0.8},
+                {"severity": "Important", "path": "app/login.py", "line": 1,
+                 "text": "Nit: the retry loop never ends", "confidence": 0.9},
                 {"severity": "Minor", "text": "Nit: two blank lines",
                  "confidence": 0.9},
                 {"severity": "Important", "plain": "The unit test never runs.",
@@ -145,7 +155,7 @@ def test_cc4_drops_nits_and_duplicates_and_anchors(tmp_path, monkeypatch):
         assert "reported to the orchestrator" in said, said
         vl = verdict_lines(w, t, r)
         assert vl[-2:] == [
-            f"{r} review pipeline: 2 passes, 2 kept, 0 dropped (confidence below"
+            f"{r} review pipeline: 2 passes, 3 kept, 0 dropped (confidence below"
             " 0.5), 0 capped at Important, 1 nit and 1 duplicate dropped",
             f"{r} review: changes",
         ], vl
@@ -155,6 +165,9 @@ def test_cc4_drops_nits_and_duplicates_and_anchors(tmp_path, monkeypatch):
         summary = [x for k, x in lines(w, t) if k == "summary"][-1]
         assert "- Critical · app/login.py:2 — login() returns True" in summary
         assert "- Important · app/login.py:1 — The unit test never runs." in summary
+        assert (
+            "- Important · app/login.py:1 — Nit: the retry loop never ends" in summary
+        )
         w.record("1 filtered", lines=vl[-2:], removed=reasons, summary=summary)
         write_world_artifact(w, ARTIFACT, "cc4_filter")
     finally:
@@ -184,6 +197,37 @@ def test_cc4_zero_findings_on_code_asks_for_three_defects_once(tmp_path, monkeyp
         assert vl[-1] == f"{r} review: approve", vl
         w.record("1 zero findings on code: pass 3 once", told=said, lines=vl)
         write_world_artifact(w, ARTIFACT, "cc4_zero")
+    finally:
+        w.stop()
+
+
+def test_cc4_all_refuted_in_pass_2_gets_the_zero_finding_ask(tmp_path, monkeypatch):
+    w = world(tmp_path, monkeypatch)
+    try:
+        t, r = reviewed(w)
+        weak = {"severity": "Important", "path": "app/login.py", "line": 2,
+                "text": "login() may skip the password check"}  # fmt: skip
+        said = w.agents.tool(r, "verdict", {
+            "kind": "changes", "text": "One.", "findings": [weak],
+            "checked": checked(*ITEMS),
+        })  # fmt: skip
+        assert said.startswith(rp.SECOND_PASS), said
+        # the reviewer refutes its only finding: nothing is left on code
+        said = w.agents.tool(r, "verdict", {
+            "kind": "approve", "text": "Refuted it.", "checked": checked(*ITEMS),
+        })  # fmt: skip
+        assert said.startswith(rp.ZERO_HEAD), said
+        assert "3 most likely defects" in said
+        said = w.agents.tool(r, "verdict", {
+            "kind": "approve", "text": "None of three holds.",
+            "checked": checked(*ITEMS),
+        })  # fmt: skip
+        assert "reported to the orchestrator" in said, said
+        assert [e["pass"] for e in w.events(kind=rp.PASS)] == [2, 3]
+        vl = verdict_lines(w, t, r)
+        assert vl[-1] == f"{r} review: approve", vl
+        w.record("1 all refuted in pass 2: the zero-finding ask", lines=vl)
+        write_world_artifact(w, ARTIFACT, "cc4_refuted")
     finally:
         w.stop()
 

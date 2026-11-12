@@ -165,46 +165,52 @@ def gate_findings(t: Triage) -> list[Finding]:
 
 
 # 080 (spec 2026-11-12-080): control-center's post-filter rules 077 lacked.
-def post_filter(
-    findings: tuple[Finding, ...],
+def _filter_drop(f: Finding, reason: str) -> dict[str, str]:
+    return {
+        "id": f.id,
+        "title": f.title,
+        "reason": reason,
+        "source": "post-filter",
+        "category": f.category,
+        "severity": f.severity,
+    }
+
+
+def pre_filter(
+    findings: tuple[Finding, ...], changed: frozenset[str]
 ) -> tuple[tuple[Finding, ...], list[dict[str, str]]]:
-    """(kept, dropped): a nit title dropped; a path-less finding anchored at
-    its first evidence step's ``file:line``; duplicates dropped, the blocking
-    one (then the one with a ``prior_id``) kept. Never adds or rewrites text."""
+    """(kept, dropped): a non-blocking finding titled as a nit dropped; a
+    path-less finding anchored at its first evidence step's ``file:line``
+    when that file is one the PR changed. Never adds or rewrites text."""
 
     dropped: list[dict[str, str]] = []
-
-    def drop(f: Finding, reason: str) -> None:
-        dropped.append(
-            {
-                "id": f.id,
-                "title": f.title,
-                "reason": reason,
-                "source": "post-filter",
-                "category": f.category,
-                "severity": f.severity,
-            }
-        )
-
-    anchored: list[Finding] = []
+    kept: list[Finding] = []
     for f in findings:
-        if review_postfilter.is_nit(f.title):
-            drop(f, "nit")
+        if review_postfilter.is_nit(f.title, severe=f.severity == "blocking"):
+            dropped.append(_filter_drop(f, "nit"))
             continue
         if f.path is None and f.evidence:
-            at = review_postfilter.anchor_of(f.evidence[0])
+            at = review_postfilter.anchor_of(f.evidence[0], changed)
             if at is not None:
                 f = replace(f, path=at[0], line=at[1])
-        anchored.append(f)
+        kept.append(f)
+    return tuple(kept), dropped
+
+
+def dedupe_findings(
+    findings: tuple[Finding, ...],
+) -> tuple[tuple[Finding, ...], list[dict[str, str]]]:
+    """(kept, dropped): duplicates dropped, the blocking one (then the one
+    with a ``prior_id``) kept. Runs after the repository rules, so a twin a
+    rule would drop never outlives the one it would keep."""
+
     kept, removed = review_postfilter.dedupe(
-        anchored,
+        findings,
         title=lambda f: f.title,
         where=lambda f: f"{f.path}:{f.line or ''}" if f.path else None,
         rank=lambda f: (-severity_rank(f.severity), f.prior_id is not None),
     )
-    for twin, survivor in removed:
-        drop(twin, f"duplicate of {survivor.id}")
-    dropped.sort(key=lambda item: _by_id(item["id"]))
+    dropped = [_filter_drop(t, f"duplicate of {s.id}") for t, s in removed]
     return tuple(kept), dropped
 
 
@@ -345,8 +351,13 @@ def run_pipeline(
     )
     filtered: list[dict[str, str]] = []  # 080
     if postfilter:
-        linked, filtered = post_filter(linked)
+        changed = frozenset(f.path for f in t.files)
+        linked, filtered = pre_filter(linked, changed)
     rules_result = apply_repo_rules(lender, linked)
+    if postfilter:  # 080: dedupe what the rules kept, before the verifiers
+        deduped, twins = dedupe_findings(rules_result.kept)
+        rules_result = replace(rules_result, kept=deduped)
+        filtered = sorted([*filtered, *twins], key=lambda item: _by_id(item["id"]))
     carried: list[Finding] = []
     fresh: list[Finding] = []
     for finding in rules_result.kept:
