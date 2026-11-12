@@ -90,7 +90,7 @@ PAGES_FOR = {
 # Core's words (R25, R33, R35)
 WAIT_DAY = "waiting: today's cap"
 WAIT_ACCOUNT = "waiting: no Claude account is free"
-SKIP_VERSION_CAP = "the version's cap"
+SKIP_VERSION_CAP = handoff.SKIP_CAP  # T8's make requeues these
 SKIP_NEWER = "a newer version"
 SKIP_NO_OUTSIDE = "no outside questions"
 SKIP_OPTED_OUT = "the repo is not opted in"
