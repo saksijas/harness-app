@@ -4517,8 +4517,18 @@ export interface components {
             doc_id: string;
             /** Doc Kind */
             doc_kind: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
             /** Latest */
             latest: boolean;
+            /**
+             * Makeable
+             * @default false
+             */
+            makeable: boolean;
             /** Pages */
             pages: components["schemas"]["DocPageOut"][];
             /** Repo */
@@ -4546,6 +4556,8 @@ export interface components {
         };
         /** DocPageOut */
         DocPageOut: {
+            /** Banner */
+            banner?: string | null;
             /** Export */
             export: boolean;
             /** Export Refused */
@@ -4583,6 +4595,10 @@ export interface components {
         DocPagesOut: {
             /** Docs */
             docs: components["schemas"]["DocOut"][];
+            /** Paused */
+            paused?: string | null;
+            /** Repo Enabled */
+            repo_enabled?: boolean | null;
         };
         /**
          * DocsPrIn

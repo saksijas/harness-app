@@ -16,6 +16,11 @@ import {
   type JamOutput,
 } from "../../api/jams";
 import { Markdown } from "../../lib/markdown";
+/* 087 T9 */
+import { Link } from "react-router";
+import { Button } from "../ui";
+import { docHref, pagesLineText, useDocPages, useMakePages, type DocPagesList } from "../../api/docPages";
+/* end 087 T9 */
 import { useConfirm } from "../ConfirmDialog";
 import { ErrorNotice } from "../Notice";
 import { chipText, diffLines } from "./jamText";
@@ -37,16 +42,48 @@ function findingsOf(error: unknown): { text: string; digest: string } | null {
     : null;
 }
 
+/* 087 T9 (R26): one output version's doc pages: a line to them, or Make
+ * pages on a draft (a draft gets none until asked, R23). Nothing while doc
+ * pages are off (`docs` null) or the repo is not opted in. */
+function DocPagesLine({ docs, shown, readOnly }: { docs: DocPagesList | null | undefined; shown: JamOutput; readOnly: boolean }) {
+  const make = useMakePages();
+  if (!docs || docs.repo_enabled === false) return null;
+  const doc = docs.docs.find((d) => d.source_id === shown.output_id && d.version === String(shown.version));
+  if (doc)
+    return (
+      <p className="dp-line">
+        <Link to={docHref(doc.doc_id)}>{pagesLineText(doc) ?? "Pages · not ready yet"} ›</Link>
+      </p>
+    );
+  if (readOnly || shown.status !== "draft" || shown.unformatted) return null;
+  const asked = make.isSuccess;
+  return (
+    <div className="dp-line">
+      <Button
+        loading={make.isPending}
+        disabled={asked}
+        onClick={() => make.mutate({ source_kind: "jam", source_id: shown.output_id, version: String(shown.version) })}
+      >
+        {asked ? "Pages asked for" : "Make pages"}
+      </Button>
+      {make.isError && <ErrorNotice error={make.error} title="Could not make the pages" />}
+    </div>
+  );
+}
+/* end 087 T9 */
+
 function Draft({
   jamId,
   output,
   readOnly,
   onRevise,
+  docs, // 087 T9
 }: {
   jamId: string;
   output: JamOutput;
   readOnly: boolean;
   onRevise: (o: JamOutput) => void;
+  docs?: DocPagesList | null; // 087 T9
 }) {
   const versions = useJamVersions(jamId, output.output_id);
   const all = versions.data ?? [output];
@@ -145,6 +182,7 @@ function Draft({
           </button>
         </div>
       )}
+      <DocPagesLine docs={docs} shown={shown} readOnly={readOnly} /> {/* 087 T9 */}
       {publish.isError && !findingsOf(publish.error) && (
         <ErrorNotice error={publish.error} title="Could not publish" />
       )}
@@ -163,6 +201,7 @@ export function OutputsPanel({
   onRevise: (o: JamOutput) => void;
 }) {
   const distil = useJamDistil(jam.jam.jam_id);
+  const docs = useDocPages({ jam_id: jam.jam.jam_id }); /* 087 T9 */
   const readOnly = Boolean(jam.jam.archived_at);
   const answering = jam.state === "running" || jam.state === "quiet" || jam.state === "waiting";
   return (
@@ -188,7 +227,7 @@ export function OutputsPanel({
         <p className="muted small">No drafts yet. Ask for one when the idea is ready.</p>
       )}
       {[...jam.outputs].reverse().map((o) => (
-        <Draft key={o.output_id} jamId={jam.jam.jam_id} output={o} readOnly={readOnly} onRevise={onRevise} />
+        <Draft key={o.output_id} jamId={jam.jam.jam_id} output={o} readOnly={readOnly} onRevise={onRevise} docs={docs.data} /* 087 T9 */ />
       ))}
     </aside>
   );

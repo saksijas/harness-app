@@ -136,6 +136,7 @@ jobs:
               playwright.config.ts playwright.m4r.config.ts
               playwright.attachments.config.ts
               playwright.mockups.config.ts playwright.p2c.config.ts
+              playwright.docpages.config.ts
     defaults:
       run:
         working-directory: switchboard/web-ui

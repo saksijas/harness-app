@@ -71,3 +71,6 @@
 /* 081: the CI table on the task page */
 @import "./areas/ci-table.css" layer(features);
 /* end 081 */
+/* 087 T9: the doc pages route and its links */
+@import "./areas/doc-pages.css" layer(features);
+/* end 087 T9 */

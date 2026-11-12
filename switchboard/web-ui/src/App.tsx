@@ -38,6 +38,7 @@ const Workspace = page(() => import("./pages/Workspace"), "Workspace"); // works
 const Jam = page(() => import("./pages/Jam"), "Jam"); // 047 Task 8
 const DevGallery = page(() => import("./pages/DevGallery"), "DevGallery"); // 083 T3
 const Changes = page(() => import("./pages/Changes"), "Changes"); /* 086 T3 */
+const DocPages = page(() => import("./pages/DocPages"), "DocPages"); /* 087 T9 */
 // end 083
 
 // repolish Task 4
@@ -81,6 +82,7 @@ export function App() {
         {/* 047 Task 8: Jam, two panes (a new jam, or a stored one) */}
         <Route path="/jam" element={<Jam />} />
         <Route path="/jam/:jamId" element={<Jam />} />
+        <Route path="/docs/:docId" element={<DocPages />} /> {/* 087 T9 */}
         <Route path="/inbox" element={<Redirect to="/" />} />
         <Route path="/questions" element={<Redirect to="/" />} />
         {/* end P2e Task 5 */}
