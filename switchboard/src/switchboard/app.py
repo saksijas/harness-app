@@ -895,6 +895,27 @@ def build(
         job_runner, config, gh_runner=gh_runner or run_cmd
     )
     # end 054 Task 3
+    # 086 T7: the notification monitor, every minute; its one notice (on a
+    # change to fail while sends go out) is a Core notice to Telegram
+    from switchboard.core import notify_watch
+
+    def post_monitor_notice(text: str) -> None:
+        with core.tx():
+            message_id = prwatch_notices.record_notice_tx(core, text)
+        prwatch_notices.post(core, message_id)
+
+    async def run_notify_watch(job_core: Any, now: Any) -> None:
+        notify_watch.run_job(
+            job_core,
+            now,
+            presence=presence,
+            configured=telegram is not None,
+            base_url=settings.base_url,
+            post=post_monitor_notice,
+        )
+
+    job_runner.register(Job(notify_watch.JOB, notify_watch.EVERY, run_notify_watch))
+    # end 086 T7
 
     async def tick_forever() -> None:
         while True:

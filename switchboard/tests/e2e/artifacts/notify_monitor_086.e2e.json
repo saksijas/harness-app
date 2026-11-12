@@ -1,0 +1,509 @@
+{
+  "worlds": {
+    "focus_unrouted": [
+      {
+        "item": "compose.plan_ready",
+        "step": "1 a plan question while the operator watches its task: not unsent",
+        "telegram_sent": 0,
+        "unsent": {
+          "id": "unsent",
+          "since": "2026-10-05T09:00:30+00:00",
+          "status": "ok",
+          "words": "Nothing is waiting to be sent"
+        }
+      },
+      {
+        "banner": true,
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "ok",
+              "Telegram replies are being read"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "fail",
+              "1 question never reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "fail"
+        },
+        "step": "2 the operator left (the held item sent); the item deleted: unrouted"
+      }
+    ],
+    "healthy": [
+      {
+        "banner": false,
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "ok",
+              "Telegram replies are being read"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "ok"
+        },
+        "step": "1 healthy"
+      },
+      {
+        "step": "1b twenty polls, no beat write; 30 s on, one",
+        "writes": 1
+      },
+      {
+        "buttons": null,
+        "inbox_item": 0,
+        "item": {
+          "closed": 1,
+          "decision": "interrupt",
+          "event_kind": "notify.test",
+          "outcome": "sent",
+          "sent": 1,
+          "task_id": null
+        },
+        "last_test": {
+          "late": false,
+          "outcome": "sent",
+          "seconds": 0.0
+        },
+        "second": 429,
+        "step": "2 Send a test: through the gate, sent; a second within a minute: 429",
+        "telegram": "Switchboard test: notifications reach you."
+      },
+      {
+        "banner": false,
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "ok",
+              "Telegram replies are being read"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "warn",
+              "Telegram refused 1 message today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "warn"
+        },
+        "item": {
+          "closed": 1,
+          "decision": "interrupt",
+          "event_kind": "notify.test",
+          "outcome": "rejected",
+          "sent": 1,
+          "task_id": null
+        },
+        "step": "3 a 400 rejection: outcome rejected, warn, no banner"
+      },
+      {
+        "item": {
+          "closed": 0,
+          "decision": "interrupt",
+          "event_kind": "notify.test",
+          "outcome": "dropped",
+          "sent": 0,
+          "task_id": null
+        },
+        "rejected": "Telegram refused 2 messages today",
+        "resent_at_restart": true,
+        "step": "3b send_loop raised: outcome dropped, unsent, counted"
+      },
+      {
+        "plan": [
+          "SEARCH attention_items USING INDEX attention_items_unsent (decision=? AND sent_at=? AND closed_at=?)",
+          "USE TEMP B-TREE FOR ORDER BY"
+        ],
+        "step": "4 the unsent check's query plan"
+      }
+    ],
+    "monitor_off": [
+      {
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "ok",
+              "Telegram replies are being read"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "fail",
+              "The notification monitor is not running"
+            ]
+          ],
+          "status": "fail"
+        },
+        "step": "1 the monitor job stopped for 6 min"
+      },
+      {
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "info",
+              "Telegram is off"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "ok"
+        },
+        "step": "2 Telegram off: info only, ok; Send a test is 409",
+        "test": 409
+      }
+    ],
+    "reading": [
+      {
+        "banner": true,
+        "changes": [
+          {
+            "before": "ok",
+            "failing": [
+              "reading"
+            ],
+            "status": "fail"
+          }
+        ],
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "fail",
+              "Telegram replies are not being read (last read 4 min ago)"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "fail"
+        },
+        "notices": [
+          "Switchboard: notifications are not going out: Telegram replies are not being read (last read 4 min ago). Check them: https://box.ts.net/app/settings/integrations"
+        ],
+        "step": "1 polls failing for 4 min: fail reading, the banner, one notice"
+      },
+      {
+        "changes": [
+          {
+            "before": "ok",
+            "failing": [
+              "reading"
+            ],
+            "status": "fail"
+          },
+          {
+            "before": "fail",
+            "failing": [],
+            "status": "ok"
+          }
+        ],
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "ok",
+              "Telegram replies are being read"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "ok"
+        },
+        "notices": [
+          "Switchboard: notifications are not going out: Telegram replies are not being read (last read 4 min ago). Check them: https://box.ts.net/app/settings/integrations"
+        ],
+        "step": "2 a minute later: still one notice; polls back: ok"
+      }
+    ],
+    "sending": [
+      {
+        "banner": true,
+        "changes": [
+          {
+            "before": "ok",
+            "failing": [
+              "sending"
+            ],
+            "status": "fail"
+          }
+        ],
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "ok",
+              "Telegram replies are being read"
+            ],
+            [
+              "sending",
+              "fail",
+              "Telegram sends are failing (network)"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "fail"
+        },
+        "notices": [],
+        "step": "1 Telegram unreachable for 3 min: fail sending, the banner, no notice"
+      },
+      {
+        "changes": [
+          {
+            "before": "ok",
+            "failing": [
+              "sending"
+            ],
+            "status": "fail"
+          },
+          {
+            "before": "fail",
+            "failing": [],
+            "status": "ok"
+          }
+        ],
+        "health": {
+          "checks": [
+            [
+              "configured",
+              "ok",
+              "Telegram is on"
+            ],
+            [
+              "reading",
+              "ok",
+              "Telegram replies are being read"
+            ],
+            [
+              "sending",
+              "ok",
+              "Telegram sends go out"
+            ],
+            [
+              "unsent",
+              "ok",
+              "Nothing is waiting to be sent"
+            ],
+            [
+              "unrouted",
+              "ok",
+              "Every question reached the notifier"
+            ],
+            [
+              "rejected",
+              "ok",
+              "Telegram refused nothing today"
+            ],
+            [
+              "monitor",
+              "ok",
+              "The notification monitor is running"
+            ]
+          ],
+          "status": "ok"
+        },
+        "item": {
+          "closed": 1,
+          "decision": "interrupt",
+          "event_kind": "notify.test",
+          "outcome": "sent",
+          "sent": 1,
+          "task_id": null
+        },
+        "step": "2 Telegram back: the test sent, ok, still no notice",
+        "telegram": [
+          "Switchboard test: notifications reach you."
+        ]
+      }
+    ]
+  }
+}

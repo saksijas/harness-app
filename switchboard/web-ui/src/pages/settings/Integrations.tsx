@@ -10,6 +10,10 @@ import { GithubLogin } from "../../components/GithubLogin"; // M3c github login
 import { LinearCard } from "../../components/LinearCard"; // M4L Task 12
 import { ErrorNotice } from "../../components/Notice";
 import { SnapshotStatus } from "../../components/SnapshotStatus"; // 083 S2
+// 086 T7
+import { useNotifyHealth, useSendTest, testLine, tooSoon, type NotifyCheck } from "../../api/notify";
+import { Badge, Button, type Tone } from "../../components/ui";
+// end 086 T7
 
 const PUSH = { yes: "Can push", no: "Cannot push", unknown: "Unknown" } as const;
 const PROTECTION = { protected: "Protected", unprotected: "Not protected", unreadable: "Could not read" } as const;
@@ -188,6 +192,62 @@ function QuestionRouting() {
 }
 // end orchestrator first
 
+/* 086 T7 (spec §7, R48, R49): Telegram's health, from Core's checks, the last
+   test and "Send a test" (one a minute; Core answers 429 sooner). */
+const CHECK_TONE: Record<NotifyCheck["status"], Tone> = {
+  ok: "success",
+  info: "info",
+  warn: "attention",
+  fail: "danger",
+};
+const CHECK_WORD: Record<NotifyCheck["status"], string> = {
+  ok: "OK",
+  info: "Info",
+  warn: "Warning",
+  fail: "Failing",
+};
+
+function TelegramHealth() {
+  const send = useSendTest();
+  const q = useNotifyHealth();
+  const h = q.data;
+  const line = testLine(h?.last_test);
+  const off = h?.checks.some((c) => c.id === "configured" && c.status === "info") ?? false;
+  return (
+    <div className="notify-health">
+      <h3 id="notify-health-heading">Notifications</h3>
+      {q.isError && <ErrorNotice tone="info" error={q.error} prefix="Notification health could not be read: " />}
+      {h && (
+        <ul className="notify-checks" aria-labelledby="notify-health-heading">
+          {h.checks.map((c) => (
+            <li key={c.id} className="notify-check">
+              <Badge tone={CHECK_TONE[c.status]}>{CHECK_WORD[c.status]}</Badge>
+              <span>{c.words}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {line && <p className="muted small notify-last-test">Last test: {line}</p>}
+      {h && !off && (
+        <div className="notify-test">
+          <Button loading={send.isPending} onClick={() => send.mutate()}>
+            Send a test
+          </Button>
+          {send.isError &&
+            (tooSoon(send.error) ? (
+              <p className="muted small" role="status">
+                One test a minute. Try again shortly.
+              </p>
+            ) : (
+              <ErrorNotice tone="info" error={send.error} prefix="The test was not sent: " />
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+/* end 086 T7 */
+
 export function Integrations() {
   const q = useIntegrations();
   const refresh = useRefreshIntegrations(); // 083 S2
@@ -224,6 +284,7 @@ export function Integrations() {
             <p className="muted small">Last message sent: {ago(data.telegram.last_sent_at)}</p>
           </>
         )}
+        <TelegramHealth /> {/* 086 T7 */}
       </section>
       <section aria-labelledby="mcp-heading" className="card mcp-status">
         <h2 id="mcp-heading">MCP servers</h2>

@@ -1791,6 +1791,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notify/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notify Health */
+        get: operations["notify_health_api_notify_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notify/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Notify Test */
+        post: operations["notify_test_api_notify_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/overview": {
         parameters: {
             query?: never;
@@ -6097,6 +6131,56 @@ export interface components {
             id: string;
             /** Text */
             text: string;
+        };
+        /** NotifyCheckOut */
+        NotifyCheckOut: {
+            /** Id */
+            id: string;
+            /** Since */
+            since?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "info" | "warn" | "fail";
+            /** Words */
+            words: string;
+        };
+        /** NotifyHealthOut */
+        NotifyHealthOut: {
+            /** Checks */
+            checks: components["schemas"]["NotifyCheckOut"][];
+            /** Job Last Run */
+            job_last_run?: string | null;
+            last_test?: components["schemas"]["NotifyTestOut"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "fail";
+        };
+        /** NotifyTestAcceptedOut */
+        NotifyTestAcceptedOut: {
+            /** Item Id */
+            item_id: string;
+        };
+        /** NotifyTestOut */
+        NotifyTestOut: {
+            /** At */
+            at: string;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Late
+             * @default false
+             */
+            late: boolean;
+            /** Outcome */
+            outcome?: string | null;
+            /** Seconds */
+            seconds?: number | null;
+            /** Sent At */
+            sent_at?: string | null;
         };
         /** OfferOut */
         OfferOut: {
@@ -12818,6 +12902,82 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    notify_health_api_notify_health_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyHealthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notify_test_api_notify_test_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyTestAcceptedOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

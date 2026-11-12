@@ -157,3 +157,81 @@ test("a failed refresh keeps the age and says why", async () => {
   expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
 });
+
+// 086 T7 (spec §7): Telegram's health panel. Ways it can fail, written first:
+// 1. a check missing, or its status shown by colour alone (no word);
+// 2. a check's words rendered as HTML;
+// 3. "Send a test" not reaching Core, or tappable twice while it is sent;
+// 4. a 429 shown as a failure instead of "one a minute";
+// 5. the last test's time and seconds missing, or a late test shown as sent;
+// 6. "Send a test" offered while Telegram is off (Core answers 409).
+const BASE = { "GET /api/integrations": () => json(DATA), "GET /api/github": () => json({ configured: true, signed_in: true, login: "octo", fix: null }) };
+const CHECKS = [
+  { id: "configured", status: "ok", words: "Telegram is on", since: null },
+  { id: "reading", status: "fail", words: `Telegram replies are not being read (last read 4 min ago)${HOSTILE}`, since: null },
+  { id: "sending", status: "ok", words: "Telegram sends go out", since: null },
+  { id: "rejected", status: "warn", words: "Telegram refused 1 message today", since: null },
+  { id: "monitor", status: "ok", words: "The notification monitor is running", since: null },
+];
+const notifyHealth = (last_test: unknown = null, checks = CHECKS) => ({ status: "fail", checks, last_test, job_last_run: null });
+
+test("the Telegram panel lists each check with a word, and the last test", async () => {
+  const sent = { item_id: "at_1", at: "2026-11-12T12:01:03+00:00", sent_at: "2026-11-12T12:01:04+00:00", seconds: 1.2, outcome: "sent", late: false };
+  mockApi({ ...BASE, "GET /api/notify/health": () => json(notifyHealth(sent)) });
+  renderPage(<Integrations />);
+  const list = await screen.findByRole("list", { name: "Notifications" });
+  const rows = within(list).getAllByRole("listitem");
+  expect(rows.map((r) => r.textContent)).toEqual([
+    "OKTelegram is on",
+    `FailingTelegram replies are not being read (last read 4 min ago)${HOSTILE}`,
+    "OKTelegram sends go out",
+    "WarningTelegram refused 1 message today",
+    "OKThe notification monitor is running",
+  ]);
+  expect(list.querySelector("img")).toBeNull();
+  expect(rows[1]!.querySelector(".ui-badge svg")).not.toBeNull(); // an icon with the word
+  const at = new Date(sent.sent_at).toLocaleTimeString("en-GB", { hour12: false });
+  expect(screen.getByText(`Last test: Sent ${at} (1.2 s)`)).toBeInTheDocument();
+});
+
+test("a late test says so", async () => {
+  const late = { item_id: "at_1", at: "2026-11-12T12:01:03+00:00", sent_at: null, seconds: null, outcome: null, late: true };
+  mockApi({ ...BASE, "GET /api/notify/health": () => json(notifyHealth(late)) });
+  renderPage(<Integrations />);
+  expect(await screen.findByText("Last test: Not sent after 60 s")).toBeInTheDocument();
+});
+
+test("Send a test posts once, is busy while it goes, and a 429 says one a minute", async () => {
+  let answer = () => json({ item_id: "at_2" }, 202);
+  let release: () => void = () => {};
+  const calls = mockApi({
+    ...BASE,
+    "GET /api/notify/health": () => json(notifyHealth()),
+    "POST /api/notify/test": () =>
+      new Promise<Response>((resolve) => {
+        release = () => resolve(answer());
+      }),
+  });
+  renderPage(<Integrations />);
+  const button = await screen.findByRole("button", { name: "Send a test" });
+  await userEvent.click(button);
+  await waitFor(() => expect(button).toHaveAttribute("aria-busy", "true"));
+  await userEvent.click(button); // busy: ignored
+  release();
+  await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
+  expect(calls.filter((c) => c.method === "POST" && c.path === "/api/notify/test")).toHaveLength(1);
+  answer = () => json({ detail: "One test a minute. Try again shortly." }, 429);
+  await userEvent.click(button);
+  release();
+  expect(await screen.findByText("One test a minute. Try again shortly.")).toBeInTheDocument();
+  expect(screen.queryByText(/The test was not sent/)).toBeNull();
+});
+
+test("Telegram off: info only, no Send a test", async () => {
+  const off = [{ id: "configured", status: "info", words: "Telegram is off", since: null }];
+  mockApi({ ...BASE, "GET /api/notify/health": () => json({ ...notifyHealth(null, off), status: "ok" }) });
+  renderPage(<Integrations />);
+  const list = await screen.findByRole("list", { name: "Notifications" });
+  expect(list).toHaveTextContent("InfoTelegram is off");
+  expect(screen.queryByRole("button", { name: "Send a test" })).toBeNull();
+});
