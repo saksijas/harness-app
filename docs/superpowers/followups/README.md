@@ -844,7 +844,7 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
 | 079 | Reviewer wiki: sourced fact pages per repo, picked per PR | idea | L | 077, CC7 |
-| 080 | Review post-filter and a second pass | idea | S–M | 077, CC4 |
+| 080 | Review post-filter and a second pass | shipped; removed, see Done | S–M | 077, CC4 |
 | 081 | CI watcher with saved failure logs and CircleCI holds | idea | M | 017, 071 |
 | 082 | Ticket judge (duplicate tickets) and a launch guard | idea | M | M4L, 010 |
 
@@ -862,20 +862,6 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 **Why.** CC7 holds only rules. The wiki holds facts that come with sources, so reviews and builds get better over time.
 
 **Start with:** the pages, selection per PR, and the commit gate. The lint and the UI come later.
-
-### 080 — Review post-filter and a second pass
-
-**Status:** idea. **Size:** S–M. **Added:** 2026-11-11 (operator). **Source:** control-center `jobs/postfilter.ts`, `jobs/second-pass.ts`, `checked-defects.ts`.
-
-**What.**
-- **Post-filter.**
-  - Drop nits, and drop findings with confidence under 0.5.
-  - A "high" finding with no tool evidence is capped at medium.
-  - A finding with no anchor becomes a draft.
-  - Duplicates are removed.
-- **Second pass, in the same session.** It finishes unchecked checklist items, tries to refute each finding, and names the 3 most likely defects when a code PR has zero findings.
-
-**First step.** Diff these rules against what 077's ported pipeline and CC4 already do. Port only the gaps.
 
 ### 081 — CI watcher with saved failure logs and CircleCI holds
 
@@ -1668,3 +1654,4 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **028 Failures classified against the base commit:** shipped (PR #161). A failed check is re-run at the base commit and classed as a regression, inherited, flaky, a broken command or unclassified. Only regressions read as failures to fix; the operator is told once about inherited failures and broken commands. [Spec](../specs/2026-11-03-028-failure-classes-design.md), [execution record](../plans/2026-11-03-028-execution.md).
 - **030 Context hand-off before auto-compact:** shipped (PR #162). At 60% context use the builder commits, writes a resume note and ends its turn; it then continues in a new run with a fresh session, recorded as a `rotate:context` stop. It works for Claude and for Codex's main thread. [Spec](../specs/2026-11-03-030-context-handoff-design.md), [execution record](../plans/2026-11-03-030-execution.md).
 - **053 Look specs green:** shipped (PR #163, plus #164 for two vitest failures). The Look specs went from 33 failures to 0 and pass in any order. It fixed 8 product bugs: keyboard access to scrollable tables, heading levels, diff line numbers, messages to old runs, a confirm dialog answering on an outside click, the Details panel overflow, Chat on a phone, and the issues cache.
+- **080 Review post-filter and a second pass:** shipped (off by default; `pr-review.yaml` `postfilter`, `review.postfilter`). Nits and duplicates dropped and path-less findings anchored on the 077 PR reviewer (before its verifiers) and on CC4's task review; CC4's forced third pass also asks a code change with no findings for its 3 most likely defects. The gap table against 077 and CC4 is in the [spec](../specs/2026-11-12-080-review-postfilter-design.md); 077's same-session pass waits on session resume.

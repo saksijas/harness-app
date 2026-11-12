@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from switchboard import review_postfilter  # 080
 from switchboard.pr_review.config import (
     ExecutionProfile,
     LimitsConfig,
@@ -163,6 +164,53 @@ def gate_findings(t: Triage) -> list[Finding]:
     return out
 
 
+# 080 (spec 2026-11-12-080): control-center's post-filter rules 077 lacked.
+def post_filter(
+    findings: tuple[Finding, ...],
+) -> tuple[tuple[Finding, ...], list[dict[str, str]]]:
+    """(kept, dropped): a nit title dropped; a path-less finding anchored at
+    its first evidence step's ``file:line``; duplicates dropped, the blocking
+    one (then the one with a ``prior_id``) kept. Never adds or rewrites text."""
+
+    dropped: list[dict[str, str]] = []
+
+    def drop(f: Finding, reason: str) -> None:
+        dropped.append(
+            {
+                "id": f.id,
+                "title": f.title,
+                "reason": reason,
+                "source": "post-filter",
+                "category": f.category,
+                "severity": f.severity,
+            }
+        )
+
+    anchored: list[Finding] = []
+    for f in findings:
+        if review_postfilter.is_nit(f.title):
+            drop(f, "nit")
+            continue
+        if f.path is None and f.evidence:
+            at = review_postfilter.anchor_of(f.evidence[0])
+            if at is not None:
+                f = replace(f, path=at[0], line=at[1])
+        anchored.append(f)
+    kept, removed = review_postfilter.dedupe(
+        anchored,
+        title=lambda f: f.title,
+        where=lambda f: f"{f.path}:{f.line or ''}" if f.path else None,
+        rank=lambda f: (-severity_rank(f.severity), f.prior_id is not None),
+    )
+    for twin, survivor in removed:
+        drop(twin, f"duplicate of {survivor.id}")
+    dropped.sort(key=lambda item: _by_id(item["id"]))
+    return tuple(kept), dropped
+
+
+# end 080
+
+
 def _by_id(identifier: str) -> tuple[str, int]:
     head = identifier.rstrip("0123456789")
     tail = identifier[len(head) :]
@@ -205,6 +253,7 @@ def run_pipeline(
     rules: RepoRules | None = None,
     clock: Callable[[], float] = time.monotonic,
     prior: PriorReview | None = None,
+    postfilter: bool = False,  # 080
 ) -> PipelineResult:
     """``sessions(role)`` returns the session for ``reviewer``/``verifier``.
     ``rules`` is the repository's configured review rules (domain passes and
@@ -294,6 +343,9 @@ def run_pipeline(
         f if f.prior_id in known_prior else replace(f, prior_id=None)
         for f in candidates.findings
     )
+    filtered: list[dict[str, str]] = []  # 080
+    if postfilter:
+        linked, filtered = post_filter(linked)
     rules_result = apply_repo_rules(lender, linked)
     carried: list[Finding] = []
     fresh: list[Finding] = []
@@ -449,6 +501,7 @@ def run_pipeline(
         escalations=candidates.escalations,
         findings=[*gate_findings(t), *verified],
         dropped=[
+            *filtered,  # 080
             *({**item, "source": "repo-rule"} for item in rules_result.dropped),
             *verifier_dropped,
         ],

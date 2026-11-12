@@ -35,6 +35,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 073 -->[5s. Human QA before the merge](#5s-human-qa-before-the-merge)<!-- end 073 -->
   - <!-- 069 -->[5t. The review loop guard](#5t-the-review-loop-guard)<!-- end 069 -->
   - <!-- 076 -->[5u. A PR opens only on a reviewed head](#5u-a-pr-opens-only-on-a-reviewed-head)<!-- end 076 -->
+  - <!-- 080 -->[5v. The review post-filter](#5v-the-review-post-filter)<!-- end 080 -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1649,6 +1650,23 @@ Every verdict Core records for a composed review agent writes `review_gate.verdi
 - **Not gated:** Core's plan tasks (013, reviewed on GitHub after their PR opens; follow-up 076b); `finish(pr)` on a head pushed after the PR opened (follow-up 076c). The operator's own message does not skip it: turn the setting off.
 
 <!-- end 076 -->
+<!-- 080 -->
+## 5v. The review post-filter
+
+Spec: `docs/superpowers/specs/2026-11-12-080-review-postfilter-design.md` (its gap table says what each surface already had). Off by default, one flag per surface.
+
+control-center's post-filter rules that Switchboard lacked, written once in `review_postfilter.py` (pure) and applied to both review surfaces:
+
+- **Nits:** a finding whose title (077) or text (CC4) starts as a nit (`Nit:`, `nitpick`, `(nit)`, `Style:`, `typo —`) is dropped. "unit" or "a nit in ..." is not a nit.
+- **Anchors:** a finding with no path takes the `file:line` its first evidence step (077) or its text (CC4) starts with, never outside the repository. One with none is kept as before.
+- **Duplicates:** the same title, or the same `path:line` with titles that share half their words, are one finding; the more severe is kept (077: then the one carrying a re-review's `priorId`).
+
+Where each runs:
+
+- **077 PR reviewer** (`pr-review.yaml` `postfilter: true`): after the reviewer's output is read and before the repository rules and the verifiers (`pr_review/pipeline.post_filter`), so a nit or a duplicate costs no verifier call. Each one dropped is in the run's `coverage_json.dropped` with `source: post-filter` and its reason; `pr-review learn` reads only verifier drops. Confidence and a same-session second pass are not added: 077 has no confidence field, its verifier refutes every candidate in its own session, and its sessions cannot be resumed (follow-up).
+- **CC4 task review** (`review.postfilter: true`, with `review.pipeline`): inside the pipeline's post-filter, after the confidence drop and the Critical cap. The RESULT event lists them under `removed`; the Core line adds "N nits and N duplicates dropped". A code change (a triage bucket other than docs) with no findings left gets the forced third pass once, asking for the 3 most likely defects, each checked with a tool; its answer is recorded as it is. A docs-only change is accepted at once.
+
+<!-- end 080 -->
 
 ## 6. Safety: the Rule of Two
 

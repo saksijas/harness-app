@@ -430,6 +430,7 @@ def run_review(
                 profile=profile,
                 sessions=sessions,
                 limits=config.limits,
+                postfilter=config.postfilter,  # 080
                 context_files=tuple(context_files),
                 rules=rules,
                 prior=prior,

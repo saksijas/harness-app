@@ -91,6 +91,11 @@ default_profile: auto
 # Reviews post as your gh login, so an approval counts as yours.
 review_event: comment
 
+# 080: before the verifiers, drop findings titled as nits ("Nit: ..."),
+# drop duplicates (the blocking one kept), and anchor a path-less finding
+# at its first evidence step's file:line. Off until judged.
+postfilter: false
+
 # More profiles (or overrides of the built-in "claude" and "mixed"):
 # profiles:
 #   opus-sonnet:

@@ -8,6 +8,12 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **080 review post-filter** (off by default: `pr-review.yaml` `postfilter`, `review.postfilter`).
+  control-center's post-filter rules that Switchboard lacked, on both review surfaces: a nit is
+  dropped, a duplicate is dropped (the more severe kept), and a finding with no path is anchored
+  at the `file:line` its evidence or text starts with. On the 077 PR reviewer this runs before the
+  verifiers, so neither costs a verifier call. On CC4's task review, a code change with no findings
+  gets the forced third pass, which asks for the 3 most likely defects.
 - **073 Human QA hand-off** (off by default, `repos.yaml` `qa`: testers with GitHub logins,
   an optional `preview_url` template). `finish(pr)` asks the testers on the PR (one comment
   @mentioning them, with the PR and preview links) and waits. The task card shows
