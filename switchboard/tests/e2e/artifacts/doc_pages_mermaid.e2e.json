@@ -7,11 +7,18 @@
     ],
     "hostile_script_ran_and_loaded_nothing": true,
     "hostile_sources": {
+      "class_def": "refused",
       "click_call": "inert",
       "click_href": "refused",
       "html_label": "inert",
-      "init_loose": "refused",
-      "seq_link": "refused"
+      "seq_link": "refused",
+      "style": "refused"
+    },
+    "init_directives": {
+      "font_family": "drawn_without_it",
+      "html_labels": "drawn_without_it",
+      "theme_css": "drawn_without_it",
+      "theme_variables": "drawn_without_it"
     },
     "kinds_drawn": [
       "erDiagram",
@@ -49,15 +56,20 @@
     },
     "refused": {
       "cut": true,
+      "directive": true,
       "empty": true,
       "error": true,
       "fail": true,
+      "figure_number_bool": true,
+      "figure_number_zero": true,
       "foreign_object": true,
+      "nested_svg": true,
       "none": true,
       "not_svg": true,
       "script": true,
       "source_over_cap": true,
       "too_big": true,
+      "two_roots": true,
       "unknown_kind": true,
       "wrong": true
     },

@@ -31,9 +31,7 @@ It also writes `tests/e2e/fixtures/doc_pages/figure-<kind>.svg` (one per
 kind, for 087 T3 and T5) when `SWITCHBOARD_UPDATE_ARTIFACTS=1`. Both parts
 write their facts to `tests/e2e/artifacts/doc_pages_mermaid.e2e.json`.
 
-The sanitiser seam: the SVG check is 087 T3's `sanitise.check_svg` when it is
-importable, else this file's stand-in (`_stand_in_check`). Production fails
-closed without T3 (`mermaid._default_check`).
+Every SVG is checked with the real sanitiser (`sanitise.check_svg`, 087 T3).
 """
 
 import asyncio
@@ -51,7 +49,7 @@ from types import SimpleNamespace
 import pytest
 
 from switchboard.core import mockup_render
-from switchboard.docpages import mermaid
+from switchboard.docpages import mermaid, sanitise
 from switchboard.docpages.mermaid import ChromeMermaid
 
 HERE = Path(__file__).parent
@@ -72,23 +70,7 @@ def record(part: str, facts: dict) -> None:
         assert facts == saved[part], f"{part} differs from the committed artifact"
 
 
-_REFUSED = re.compile(
-    r"<\s*(script|foreignObject|iframe|object|embed|image|use|a|animate\w*|set)\b"
-    r"|\son\w+\s*=|javascript:|(?:xlink:)?href\s*=|@import|url\((?!#)",
-    re.IGNORECASE,
-)
-
-
-def _stand_in_check(svg: str) -> list[str]:
-    """Until T3's sanitiser exists: a few of R18's refusals."""
-    return [m.group(0) for m in _REFUSED.finditer(svg)]
-
-
 def check_svg(svg: str) -> list[str]:
-    try:
-        from switchboard.docpages import sanitise  # 087 T3
-    except ImportError:
-        return _stand_in_check(svg)
     return list(sanitise.check_svg(svg))
 
 
@@ -99,7 +81,10 @@ def run(coro):
 # --- the fence, with a stand-in browser ------------------------------------------
 
 FAKE_JS = "/* a stand-in for Mermaid */ window.mermaid = {};"
-GOOD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g></g></svg>'
+GOOD_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" id="fig-1" viewBox="0 0 10 10">'
+    "<g></g></svg>"
+)
 BROWSER = r"""#!/bin/sh
 LOG={log}
 env > "$LOG/env.txt"
@@ -155,13 +140,14 @@ class StandIn:
         return {k: v for k, v in pairs if k not in SHELL_VARS}
 
 
-def test_the_fence(tmp_path, monkeypatch) -> None:
+def test_the_fence(tmp_path, monkeypatch, caplog) -> None:
     monkeypatch.setenv("SWITCHBOARD_TELEGRAM_TOKEN", "123:secret")
     stand_in = StandIn(tmp_path)
     r = ChromeMermaid(stand_in.path, FAKE_JS, check=check_svg, timeout=10)
     # 3. a source that tries to close the script and the textarea
     hostile = 'flowchart LR\n  A["</script><script>alert(1)</script></textarea>"] --> B'
-    svg = run(r.render("flowchart", hostile))
+    assert check_svg(GOOD_SVG) == []
+    svg = run(r.render("flowchart", hostile, 1))
     assert svg == GOOD_SVG
     argv = stand_in.read("argv.txt").splitlines()
     env = stand_in.env()
@@ -200,24 +186,34 @@ def test_the_fence(tmp_path, monkeypatch) -> None:
     refused = {}
     for mode in ("wrong", "error", "none", "empty", "fail", "cut"):
         stand_in.mode(mode)
-        refused[mode] = run(r.render("flowchart", f"flowchart LR\n  {mode} --> X"))
+        refused[mode] = run(r.render("flowchart", f"flowchart LR\n  {mode} --> X", 1))
     # Chrome's teardown watchdog: exit 2 after a full dump is still a render
     stand_in.mode("late")
-    late = run(r.render("flowchart", "flowchart LR\n  late --> exit"))
+    late = run(r.render("flowchart", "flowchart LR\n  late --> exit", 1))
     assert late == GOOD_SVG
     stand_in.mode("ok")
     for name, bad in {
         "script": GOOD_SVG.replace("<g></g>", "<script>alert(1)</script>"),
         "foreign_object": GOOD_SVG.replace("<g></g>", "<foreignObject/>"),
         "not_svg": "<div>hi</div>",
+        "two_roots": GOOD_SVG + GOOD_SVG.replace("fig-1", "fig-2"),
+        "nested_svg": GOOD_SVG.replace("<g></g>", GOOD_SVG.replace("fig-1", "fig-9")),
         "too_big": GOOD_SVG.replace("<g></g>", "<g>" + "x" * mermaid.MAX_SVG + "</g>"),
     }.items():
         stand_in.svg(bad)
-        refused[name] = run(r.render("flowchart", f"flowchart LR\n  {name} --> Y"))
+        refused[name] = run(r.render("flowchart", f"flowchart LR\n  {name} --> Y", 1))
     stand_in.svg(GOOD_SVG)
-    refused["unknown_kind"] = run(r.render("pie", "pie\n  'a': 1"))
+    refused["unknown_kind"] = run(r.render("pie", "pie\n  'a': 1", 1))
+    # I1: a directive is refused before any browser starts
+    stand_in.forget()
+    refused["directive"] = run(
+        r.render("flowchart", '%%{init: {"htmlLabels": true}}%%\nflowchart LR\n A', 1)
+    )
+    assert not stand_in.started()
+    refused["figure_number_zero"] = run(r.render("flowchart", "flowchart LR\n A", 0))
+    refused["figure_number_bool"] = run(r.render("flowchart", "flowchart LR\n A", True))
     refused["source_over_cap"] = run(
-        r.render("flowchart", "flowchart LR\n" + "a" * 9000)
+        r.render("flowchart", "flowchart LR\n" + "a" * 9000, 1)
     )
     assert set(refused.values()) == {None}, refused
 
@@ -234,7 +230,7 @@ def test_the_fence(tmp_path, monkeypatch) -> None:
     stand_in.mode("hang")
     quick = ChromeMermaid(stand_in.path, FAKE_JS, check=check_svg, timeout=1)
     began = time.monotonic()
-    hung = run(quick.render("flowchart", "flowchart LR\n  hang --> Z"))
+    hung = run(quick.render("flowchart", "flowchart LR\n  hang --> Z", 1))
     took = time.monotonic() - began
     child = int(stand_in.read("child.pid"))
     time.sleep(0.2)
@@ -247,29 +243,37 @@ def test_the_fence(tmp_path, monkeypatch) -> None:
     cache = tmp_path / "state" / "doc-pages" / "_svg"
     cached = ChromeMermaid(stand_in.path, FAKE_JS, cache_dir=cache, check=check_svg)
     source = "sequenceDiagram\n  A->>B: hi"
-    first = run(cached.render("sequenceDiagram", source))
+    first = run(cached.render("sequenceDiagram", source, 1))
     stand_in.forget()
-    again = run(cached.render("sequenceDiagram", source))
+    again = run(cached.render("sequenceDiagram", source, 1))
     reused = not stand_in.started() and cached.starts == 1
-    entry = cache / f"{mermaid.cache_key('sequenceDiagram', source)}.svg"
+    entry = cache / f"{mermaid.cache_key('sequenceDiagram', source, 1)}.svg"
     modes = {
         "cache": oct(cache.stat().st_mode & 0o777),
         "doc_pages_dir": oct(cache.parent.stat().st_mode & 0o777),
         "entry": oct(entry.stat().st_mode & 0o777),
     }
     entry.write_text(GOOD_SVG.replace("<g></g>", "<script>x</script>"))
-    healed = run(cached.render("sequenceDiagram", source))
+    healed = run(cached.render("sequenceDiagram", source, 1))
     assert first == again == healed == GOOD_SVG and reused and stand_in.started()
     assert entry.read_text() == GOOD_SVG and cached.starts == 2
-    # the key covers the version, the kind, the source and the theme
+    # the key covers the version, the kind, the source, the number and the theme
     keys = {
-        mermaid.cache_key("flowchart", "flowchart LR\n A"),
-        mermaid.cache_key("flowchart", "flowchart LR\n B"),
-        mermaid.cache_key("sequenceDiagram", "flowchart LR\n A"),
+        mermaid.cache_key("flowchart", "flowchart LR\n A", 1),
+        mermaid.cache_key("flowchart", "flowchart LR\n B", 1),
+        mermaid.cache_key("sequenceDiagram", "flowchart LR\n A", 1),
+        mermaid.cache_key("flowchart", "flowchart LR\n A", 2),
     }
     monkeypatch.setitem(mermaid.THEME_VARIABLES, "lineColor", "#000000")
-    keys.add(mermaid.cache_key("flowchart", "flowchart LR\n A"))
-    assert len(keys) == 4
+    keys.add(mermaid.cache_key("flowchart", "flowchart LR\n A", 1))
+    assert len(keys) == 5
+    # M3: Mermaid's error is logged by its first line only
+    nonce = "sb" + "0" * 32
+    error = 'Parse error on line 2:\nA["secret text"]'
+    dom = f'<textarea id="sb-out">{nonce}!{error}</textarea>'
+    with caplog.at_level("WARNING", logger="switchboard.docpages.mermaid"):
+        assert mermaid.extract(dom, nonce) is None
+    assert "Parse error on line 2:" in caplog.text and "secret text" not in caplog.text
     record(
         "fence",
         {
@@ -444,10 +448,12 @@ def chrome(tmp_path_factory) -> ChromeMermaid:
     for path in paths:
         for extra in ((), ("--single-process", "--no-zygote")):
             r = ChromeMermaid(path, js, check=check_svg, timeout=30, extra_args=extra)
-            if run(r.render("flowchart", "flowchart LR\n  a --> b")) is not None:
+            if run(r.render("flowchart", "flowchart LR\n  a --> b", 1)) is not None:
                 return r
+    # A browser was found, so a render that gives nothing is a failure: a
+    # skip here would hide a broken renderer behind "no browser".
     names = ", ".join(str(p) for p in paths)
-    pytest.skip(f"no browser can start here ({names}; also tried as one process)")
+    pytest.fail(f"a browser was found but drew nothing ({names}; also as one process)")
 
 
 class Beacon:
@@ -513,11 +519,12 @@ def test_a_real_browser(chrome, beacon, tmp_path) -> None:
 
     # Each kind renders to one SVG that passes the sanitiser.
     drawn = {}
-    for kind, source in FIGURES.items():
-        svg = run(chrome.render(kind, source))
+    for n, (kind, source) in enumerate(FIGURES.items(), 1):
+        svg = run(chrome.render(kind, source, n))
         assert svg is not None, kind
         assert check_svg(svg) == [], (kind, check_svg(svg)[:5])
         assert "foreignObject" not in svg and "<script" not in svg
+        assert f'id="fig-{n}"' in svg
         drawn[kind] = svg
         if UPDATE:
             FIXTURES.mkdir(parents=True, exist_ok=True)
@@ -532,25 +539,57 @@ def test_a_real_browser(chrome, beacon, tmp_path) -> None:
         "html_label": f"flowchart LR\n  A[\"<img src='{beacon.url}/label'>\"] --> B",
         "click_href": f'flowchart LR\n  A --> B\n  click A href "{beacon.url}/href"',
         "click_call": "flowchart LR\n  A --> B\n  click A call alert(1)",
-        "init_loose": (
-            '%%{init: {"securityLevel": "loose", "htmlLabels": true,'
-            ' "flowchart": {"htmlLabels": true}}}%%\n'
-            f"flowchart LR\n  A[\"<img src='{beacon.url}/init'>\"] --> B\n"
-            f"  click A href \"javascript:fetch('{beacon.url}/js')\""
+        "class_def": (
+            f"flowchart LR\n A-->B\n classDef x fill:url({beacon.url}/cd)\n class A x"
         ),
+        "style": f"flowchart LR\n A-->B\n style A fill:url({beacon.url}/st)",
         "seq_link": f"sequenceDiagram\n  A->>B: hi\n  link A: Docs @ {beacon.url}/link",
     }
     outcome = {}
     for name, source in hostile.items():
-        svg = run(
-            chrome.render(
-                "flowchart" if name != "seq_link" else "sequenceDiagram", source
-            )
-        )
+        kind = "flowchart" if name != "seq_link" else "sequenceDiagram"
+        svg = run(chrome.render(kind, source, 5))
         outcome[name] = "refused" if svg is None else "inert"
         if svg is not None:
             assert check_svg(svg) == [], (name, check_svg(svg)[:5])
             assert "foreignObject" not in svg and "<img" not in svg
+            assert "url(http" not in svg
+
+    # I1: init directives. render() refuses `%%{` before any browser starts;
+    # past that check (`_render`, as if it were missed), CONFIG's `secure`
+    # keys still hold: the SVG is drawn with no foreignObject, no <img> and
+    # no url(http…) in its style.
+    inits = {
+        "html_labels": (
+            '%%{init: {"securityLevel": "loose", "htmlLabels": true,'
+            ' "flowchart": {"htmlLabels": true}}}%%\n'
+            f"flowchart LR\n  A[\"<b>b</b><img src='{beacon.url}/init'>\"] --> B"
+        ),
+        "theme_css": (
+            '%%{init: {"themeCSS": ".node rect{fill:url(' + beacon.url + '/css)}"}}%%'
+            "\nflowchart LR\n A-->B"
+        ),
+        "font_family": (
+            '%%{init: {"fontFamily": "x;background:url(' + beacon.url + '/ff)"}}%%'
+            "\nflowchart LR\n A-->B"
+        ),
+        "theme_variables": (
+            '%%{init: {"themeVariables": {"primaryColor":'
+            ' "red;background-image:url(' + beacon.url + '/tv)"}}}%%'
+            "\nflowchart LR\n A-->B"
+        ),
+    }
+    held = {}
+    for name, source in inits.items():
+        starts = chrome.starts
+        assert run(chrome.render("flowchart", source, 6)) is None
+        assert chrome.starts == starts  # refused before the browser
+        svg = run(chrome._render(source, 6))
+        assert svg is not None, name
+        assert "foreignObject" not in svg and "<img" not in svg, name
+        assert "url(http" not in svg and beacon.url not in svg, name
+        assert check_svg(svg) == [], (name, check_svg(svg)[:5])
+        held[name] = "drawn_without_it"
 
     # 2: the render page's own script turned hostile (a changed Mermaid):
     # the CSP and the dead proxy stop every load, and the script did run.
@@ -562,7 +601,8 @@ def test_a_real_browser(chrome, beacon, tmp_path) -> None:
         f" const s = document.createElement('script'); s.src = '{beacon.url}/s.js';"
         " document.head.appendChild(s);"
         " await new Promise(r => setTimeout(r, 500));"
-        " return {svg: '<svg xmlns=\"http://www.w3.org/2000/svg\"><g></g></svg>'}; }};"
+        ' return {svg: \'<svg xmlns="http://www.w3.org/2000/svg" id="fig-1">'
+        "<g></g></svg>'}; }};"
     )
     evil = ChromeMermaid(
         chrome.browser,
@@ -571,7 +611,7 @@ def test_a_real_browser(chrome, beacon, tmp_path) -> None:
         timeout=30,
         extra_args=chrome.extra_args,
     )
-    ran = run(evil.render("flowchart", "flowchart LR\n  x --> y"))
+    ran = run(evil.render("flowchart", "flowchart LR\n  x --> y", 1))
     time.sleep(1.0)  # anything late would have arrived by now
     assert ran is not None and ran.startswith("<svg")  # the script ran
     assert beacon.hits == [], beacon.hits
@@ -583,7 +623,7 @@ def test_a_real_browser(chrome, beacon, tmp_path) -> None:
         extra_args=chrome.extra_args,
     )  # fmt: skip
     began = time.monotonic()
-    killed = run(slow.render("flowchart", "flowchart LR\n  slow --> page"))
+    killed = run(slow.render("flowchart", "flowchart LR\n  slow --> page", 1))
     took = time.monotonic() - began
     assert killed is None and took < 5 and not slow.last_dir.exists()
 
@@ -593,8 +633,8 @@ def test_a_real_browser(chrome, beacon, tmp_path) -> None:
         chrome.browser, chrome.mermaid_js, cache_dir=cache, check=check_svg,
         extra_args=chrome.extra_args,
     )  # fmt: skip
-    one = run(cached.render("erDiagram", FIGURES["erDiagram"]))
-    two = run(cached.render("erDiagram", FIGURES["erDiagram"]))
+    one = run(cached.render("erDiagram", FIGURES["erDiagram"], 3))
+    two = run(cached.render("erDiagram", FIGURES["erDiagram"], 3))
     assert one is not None and one == two and cached.starts == 1
     record(
         "chrome",
@@ -602,6 +642,7 @@ def test_a_real_browser(chrome, beacon, tmp_path) -> None:
             "control_without_the_fence": control,
             "kinds_drawn": sorted(drawn),
             "hostile_sources": outcome,
+            "init_directives": held,
             "beacon_requests": len(beacon.hits),
             "hostile_script_ran_and_loaded_nothing": True,
             "slow_page": {"result": killed, "within_timeout": took < 5},

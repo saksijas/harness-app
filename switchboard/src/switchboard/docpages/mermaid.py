@@ -15,21 +15,24 @@ The figure source is model output, so it is untrusted:
   (`web-ui/dist/vendor/mermaid-<version>.min.js`, written by
   `scripts/vendor-mermaid.mjs`), read from the dashboard dir and refused when
   its sha256 is not MERMAID_SHA256;
-- `securityLevel: "strict"` (no click handlers, labels encoded, no init
-  directive may loosen it) and `htmlLabels: false` (labels are SVG text, no
-  `foreignObject`);
+- `securityLevel: "strict"` (no click handlers, labels encoded) and
+  `htmlLabels: false` (labels are SVG text, no `foreignObject`), with every
+  key that shapes the output in CONFIG's `secure` list, so an init directive
+  cannot change them; a source with a directive (`%%{`) is refused before
+  any of this;
 - the source goes in as a JSON string (with `<` escaped, so it cannot close
   the script), never as markup;
 - the SVG comes out through `--dump-dom` as the text of Core's textarea,
   between markers made from a per-render nonce the source cannot know;
-- the result must be one `<svg>…</svg>` of at most MAX_SVG bytes, and it
-  must pass the sanitiser's `check_svg` (docpages/sanitise.py, 087 T3).
-  Without the sanitiser no SVG is returned (fail closed).
+- the root's id is `fig-<n>` (the figure's number on its page);
+- the result must be exactly one `<svg>…</svg>` of at most MAX_SVG bytes,
+  and it must pass the sanitiser's `check_svg` (docpages/sanitise.py).
 A render that fails in any way is None and a log line, never an exception;
 the page then shows the figure's source (R17).
 
 Results are cached as `<doc_pages_dir>/_svg/<key>.svg`, where the key is the
-sha256 of (Mermaid version, kind, source, render config: the theme), and a
+sha256 of (Mermaid version, kind, source, figure number, render config:
+the theme), and a
 cached SVG is checked again before it is used.
 """
 
@@ -50,6 +53,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from switchboard.core import mockup_render, mockups
+from switchboard.docpages import sanitise
 
 if TYPE_CHECKING:
     from switchboard.config import Settings
@@ -107,7 +111,30 @@ CONFIG = {
     "flowchart": {"htmlLabels": False},
     "theme": "base",
     "themeVariables": THEME_VARIABLES,
+    # Keys a source's `%%{init}` directive may not change (Mermaid's own
+    # defaults first). An init that re-enabled HTML labels or set themeCSS or
+    # a font could put foreignObject, <img> or url(http…) into the SVG.
+    "secure": [
+        "secure",
+        "securityLevel",
+        "startOnLoad",
+        "maxTextSize",
+        "suppressErrorRendering",
+        "maxEdges",
+        "htmlLabels",
+        "flowchart",
+        "sequence",
+        "er",
+        "state",
+        "themeCSS",
+        "themeVariables",
+        "fontFamily",
+        "altFontFamily",
+        "theme",
+        "darkMode",
+    ],
 }
+MAX_FIGURE = 999  # a page holds at most 40 (R12)
 
 _OUT_OPEN = '<textarea id="sb-out">'
 _RUNNER = """
@@ -128,8 +155,9 @@ Check = Callable[[str], list[str]]
 
 
 class Renderer(Protocol):
-    async def render(self, kind: str, source: str) -> str | None:
-        """The SVG of one figure (`kind` from KINDS), or None."""
+    async def render(self, kind: str, source: str, n: int) -> str | None:
+        """The SVG of figure `n` of a page (`kind` from KINDS; the root's id
+        is `fig-<n>`, the sanitiser's rule), or None."""
         ...
 
 
@@ -139,16 +167,21 @@ def _js(value: object) -> str:
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def cache_key(kind: str, source: str) -> str:
-    """sha256 of (Mermaid version, kind, source, render config)."""
-    data = json.dumps([MERMAID_VERSION, kind, source, CONFIG], sort_keys=True)
+def cache_key(kind: str, source: str, n: int) -> str:
+    """sha256 of (Mermaid version, kind, source, figure number, render
+    config). The number is in the SVG (its ids), so it is in the key."""
+    data = json.dumps([MERMAID_VERSION, kind, source, n, CONFIG], sort_keys=True)
     return hashlib.sha256(data.encode()).hexdigest()
 
 
 def prepared(kind: str, source: str) -> str | None:
     """The source to render, with the kind's header when it has none; None
-    for an unknown kind or a source over MAX_SOURCE."""
+    for an unknown kind, a source over MAX_SOURCE, or one with a directive
+    (`%%{`: the validator refuses it too, R12; CONFIG's `secure` is the
+    third line)."""
     if kind not in KINDS or len(source.encode("utf-8")) > MAX_SOURCE:
+        return None
+    if "%%{" in source:
         return None
     for line in source.splitlines():
         words = line.split()
@@ -160,13 +193,13 @@ def prepared(kind: str, source: str) -> str | None:
     return f"{kind}\n{source}"
 
 
-def page(mermaid_js: str, kind: str, source: str, nonce: str) -> str:
+def page(mermaid_js: str, source: str, n: int, nonce: str) -> str:
     """Core's render page: the CSP meta first, Core's textarea, then the one
     inline script (Mermaid, then the runner) the CSP allows by hash."""
     runner = _RUNNER % {
         "nonce": _js(nonce),
         "config": _js(CONFIG),
-        "svg_id": _js(f"sb-fig-{cache_key(kind, source)[:12]}"),
+        "svg_id": _js(f"fig-{n}"),
         "source": _js(source),
     }
     script = mermaid_js.replace("</script", "<\\/script") + runner
@@ -196,7 +229,12 @@ def extract(dom: str, nonce: str) -> str | None:
     head, tail = nonce + "<", ">" + nonce
     if not (text.startswith(head) and text.endswith(tail)):
         if text.startswith(nonce + "!"):
-            log.warning("mermaid could not draw the figure: %s", text[len(nonce) + 1 :])
+            # The first line only ("Parse error on line 3:"): the lines after
+            # it quote the model's source.
+            first = text[len(nonce) + 1 :].splitlines()[:1]
+            log.warning(
+                "mermaid could not draw the figure: %s", (first or [""])[0][:120]
+            )
         return None
     svg = text[len(head) : -len(tail)].strip()
     if svg.count(nonce):
@@ -208,11 +246,6 @@ _SVG_SHAPE = re.compile(r"\A<svg[\s>].*</svg>\Z", re.DOTALL)
 
 
 def _default_check(svg: str) -> list[str]:
-    """087 T3's sanitiser. The seam: until it exists every SVG is refused."""
-    try:
-        from switchboard.docpages import sanitise
-    except ImportError:
-        return ["no sanitiser (docpages/sanitise.py) to check the SVG"]
     return list(sanitise.check_svg(svg))
 
 
@@ -220,8 +253,8 @@ def acceptable(svg: str, check: Check) -> list[str]:
     """Why `svg` may not be used (empty: it may)."""
     if len(svg.encode("utf-8")) > MAX_SVG:
         return [f"over {MAX_SVG} bytes"]
-    if not _SVG_SHAPE.match(svg):
-        return ["not one <svg> element"]
+    if not _SVG_SHAPE.match(svg) or svg.count("<svg") != 1:
+        return ["not exactly one <svg> element"]
     return check(svg)
 
 
@@ -273,18 +306,21 @@ class ChromeMermaid:
         self.last_dir: Path | None = None  # the temp dir of the last render (tests)
         self.starts = 0  # browser starts (tests)
 
-    async def render(self, kind: str, source: str) -> str | None:
+    async def render(self, kind: str, source: str, n: int) -> str | None:
         src = prepared(kind, source)
-        if src is None:
+        if src is None or type(n) is not int or not 1 <= n <= MAX_FIGURE:
             log.warning(
-                "mermaid figure refused: kind %r or a source over the cap", kind
+                "mermaid figure %r refused: its kind %r, a directive, or a source"
+                " over the cap",
+                n,
+                kind,
             )
             return None
-        key = cache_key(kind, src)
+        key = cache_key(kind, src, n)
         if (svg := await self._cached(key)) is not None:
             return svg
         async with self._one:
-            svg = await self._render(kind, src)
+            svg = await self._render(src, n)
         if svg is None:
             return None
         if problems := await asyncio.to_thread(acceptable, svg, self.check):
@@ -322,7 +358,7 @@ class ChromeMermaid:
                 os.mkdir(parent, 0o700)
         mockups.keep(self.cache_dir, svg.encode("utf-8"), key, ".svg")
 
-    async def _render(self, kind: str, source: str) -> str | None:
+    async def _render(self, source: str, n: int) -> str | None:
         tmp = Path(await asyncio.to_thread(tempfile.mkdtemp, prefix="sb-mermaid-"))
         self.last_dir = tmp
         nonce = "sb" + secrets.token_hex(16)
@@ -330,7 +366,7 @@ class ChromeMermaid:
         try:
             await asyncio.to_thread(
                 (tmp / "page.html").write_text,
-                page(self.mermaid_js, kind, source, nonce),
+                page(self.mermaid_js, source, n, nonce),
                 "utf-8",
             )
             env = {
@@ -351,7 +387,7 @@ class ChromeMermaid:
                 start_new_session=True,
             )
             try:
-                out, err = await asyncio.wait_for(proc.communicate(), self.timeout)
+                out, _ = await asyncio.wait_for(proc.communicate(), self.timeout)
             except TimeoutError:
                 log.warning(
                     "mermaid render timed out after %.0fs; killed", self.timeout
@@ -365,11 +401,10 @@ class ChromeMermaid:
             # is this render's nonce on both sides of one complete SVG.
             svg = extract(out.decode("utf-8", "replace"), nonce) if out else None
             if svg is None:
-                tail = (err or b"")[-400:].decode("utf-8", "replace")
+                # Never stderr: the console can echo the model's source.
                 log.warning(
-                    "mermaid render gave no SVG between Core's markers (exit %s): %s",
+                    "mermaid render gave no SVG between Core's markers (exit %s)",
                     proc.returncode,
-                    tail,
                 )
             elif proc.returncode != 0:
                 log.info("mermaid render exited %s after a full dump", proc.returncode)
