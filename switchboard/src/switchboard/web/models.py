@@ -872,6 +872,9 @@ class LinearStatusOut(BaseModel):
     # rejected key, or no poll yet).
     waiting: int = 0
     next_poll_at: str | None = None
+    # 082 fix round 1: linear.ticket_judge, so the New task form shows Check
+    # Linear only while the judge is on
+    ticket_judge: bool = False
 
 
 class LinearOpOut(BaseModel):

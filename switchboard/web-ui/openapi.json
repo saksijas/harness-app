@@ -7413,6 +7413,11 @@
             "title": "Skipped",
             "type": "array"
           },
+          "ticket_judge": {
+            "default": false,
+            "title": "Ticket Judge",
+            "type": "boolean"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"

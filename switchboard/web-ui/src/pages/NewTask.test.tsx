@@ -440,7 +440,7 @@ test("Check Linear shows the ticket choice and Start sends it", async () => {
   const calls = mockApi({
     "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
     "GET /api/personas": () => json([]),
-    "GET /api/linear": () => json(linearStatus()),
+    "GET /api/linear": () => json(linearStatus({ ticket_judge: true })),
     "POST /api/tasks/ticket-preview": () =>
       json({
         state: "judged",
@@ -469,7 +469,7 @@ test("an edit after Check Linear drops the previewed choice", async () => {
   const calls = mockApi({
     "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
     "GET /api/personas": () => json([]),
-    "GET /api/linear": () => json(linearStatus()),
+    "GET /api/linear": () => json(linearStatus({ ticket_judge: true })),
     "POST /api/tasks/ticket-preview": () =>
       json({ state: "no_candidates", choice: "new", reason: "nothing matches", candidates: [] }),
     "POST /api/tasks": () => json(task({ id: "t_new" }), 201),
@@ -485,5 +485,42 @@ test("an edit after Check Linear drops the previewed choice", async () => {
   await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/tasks/t_new"));
   const sent = calls.filter((c) => c.method === "POST" && c.path === "/api/tasks");
   expect(sent[0]?.body).not.toHaveProperty("ticket");
+});
+
+// 082 fix round 1: the judge off (linear.ticket_judge false) adds nothing:
+// no button, no preview, no Linear read beyond From Linear's own status
+test("with the ticket judge off there is no Check Linear and no extra fetch", async () => {
+  const calls = mockApi({
+    "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
+    "GET /api/linear": () => json(linearStatus({ ticket_judge: false })),
+  });
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.type(screen.getByLabelText("Title"), "Fix the login crash");
+  await screen.findByRole("heading", { name: "From Linear" }); // the status is in
+  expect(screen.queryByRole("button", { name: "Check Linear" })).toBeNull();
+  expect(calls.filter((c) => c.path === "/api/linear")).toHaveLength(1);
+  expect(calls.some((c) => c.path.startsWith("/api/tasks/ticket-preview"))).toBe(false);
+});
+
+// 075d: the check can take a minute, so the button says it is working
+test("Check Linear shows it is working until the preview answers", async () => {
+  let answer: (r: Response) => void = () => {};
+  mockApi({
+    "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
+    "GET /api/linear": () => json(linearStatus({ ticket_judge: true })),
+    "POST /api/tasks/ticket-preview": () => new Promise<Response>((r) => (answer = r)),
+  });
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.type(screen.getByLabelText("Title"), "Dark mode");
+  const check = await screen.findByRole("button", { name: "Check Linear" });
+  await userEvent.click(check);
+  await waitFor(() => expect(check).toHaveAttribute("aria-busy", "true"));
+  answer(json({ state: "no_candidates", choice: "new", reason: "nothing matches", candidates: [] }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Creates a new Linear ticket");
+  expect(check).not.toHaveAttribute("aria-busy");
 });
 // end 082

@@ -483,6 +483,29 @@ async def apply(
     return outcome
 
 
+# 082 fix round 1: after the task exists nothing here may fail its caller
+APPLY_FAILED = "the Linear ticket step failed; the task runs without a ticket"
+
+
+async def apply_or_note(
+    intake: Any, task_id: str, p: Plan, *, repo: str, title: str, body: str
+) -> dict[str, Any]:
+    """`apply`, but any exception (a bug, the database) is logged with a
+    fixed phrase and answered as "no ticket", never raised: the task
+    already exists, so its creator must not see a failure."""
+    try:
+        return await apply(intake, task_id, p, repo=repo, title=title, body=body)
+    except Exception as exc:  # the task exists: never fail its creator
+        log.warning(
+            "ticket judge: the ticket step failed after task %s was created (%s)",
+            task_id, type(exc).__name__,
+        )  # fmt: skip
+        return {"choice": p.choice, "ticket": None, "note": APPLY_FAILED}
+
+
+# end 082
+
+
 async def _link_or_create(
     intake: Any, task_id: str, p: Plan, repo: str, title: str, body: str
 ) -> dict[str, Any]:
@@ -551,8 +574,13 @@ async def _create(
     except LinearUncertain:
         try:  # reconcile once by the id Switchboard chose; never sent twice
             return (await client.issue(issue_id)).summary
-        except LinearRejected:
-            return "Linear's answer to the create was lost and no ticket is there"
+        except LinearError:
+            # checked once only (no re-check on poll): the note, which becomes
+            # the task's notebook line, names the id a late ticket would have
+            return (
+                "Linear's answer to the create was lost and no ticket was found;"
+                f" a ticket may still appear in Linear with id {issue_id}"
+            )
 
 
 def _link(

@@ -11,14 +11,17 @@ Ways it can fail, written before the code:
 3. a false refusal: a task's second agent (its own parallel work), a task on
    another PR, or the first of the two tasks is refused;
 4. the kill switch (`compose.launch_guard: false`) does not turn it off;
-5. a refusal names a branch (GitHub's text) instead of task ids.
+5. a refusal names a branch (GitHub's text) instead of task ids;
+6. (fix round 1) the last check, made after the claim, refuses only after
+   the agent's worktree was made, leaving a checkout behind.
 """
 
 import asyncio
 import json
+from pathlib import Path
 
 from switchboard.compose import records
-from switchboard.core import launch_guard
+from switchboard.core import launch_guard, worktrees
 from switchboard.workflow import targets
 from tests.e2e.compose_harness import REPO, ComposeWorld
 from tests.e2e.m4_harness import write_world_artifact
@@ -131,6 +134,44 @@ def test_launch_guard(tmp_path, monkeypatch):
         assert [e["subject_id"] for e in refusals] == [agent_b], refusals
         w.record("2 the second task's agent is refused", refused=text)
 
+        # 6 the last check (after the claim): the conflict appears while the
+        # launch awaits the git config guard; refused, and no worktree made
+        c = w.open_composed("Login thrice", "Finish the login PR a third time")
+        real_guard = worktrees.guard_git_config
+        armed = [True]
+
+        async def guard_then_collide(*args, **kwargs):
+            if armed and armed.pop():
+                with w.core.tx():
+                    for table in ("workflows", "composed_tasks"):
+                        w.core.conn.execute(
+                            f"UPDATE {table} SET branch = ? WHERE task_id = ?",
+                            (branch, c),
+                        )
+            return await real_guard(*args, **kwargs)
+
+        made: list[str] = []  # worktrees made (an ended agent's are removed)
+        real_make = worktrees.ensure_worktree_at
+
+        def make(repo, root, task_id, *args, **kwargs):
+            made.append(task_id)
+            return real_make(repo, root, task_id, *args, **kwargs)
+
+        monkeypatch.setattr(worktrees, "guard_git_config", guard_then_collide)
+        monkeypatch.setattr(worktrees, "ensure_worktree_at", make)
+        late = w.spawn_raw(c, "build", "claude")
+        monkeypatch.setattr(worktrees, "guard_git_config", real_guard)
+        monkeypatch.setattr(worktrees, "ensure_worktree_at", real_make)
+        assert not armed, "the launch never reached the last check"
+        assert made == [], made  # 6 refused before the worktree was made
+        assert late["is_error"], late
+        assert launch_guard.DUPLICATE.format(other=a) in late["result"], late
+        (agent_c,) = [x.agent_id for x in w.call(records.agents, w.core, c)]
+        root = Path(w.config.settings.worktree_root) / w.config.repo(REPO).alias
+        assert not (root / agent_c).exists()  # 6 no worktree left
+        assert runs_of(w, agent_c) == 0
+        w.record("6 the last check: refused, no worktree", worktree=False)
+
         # 3 no false refusal: A (admitted first) runs, then its second agent
         a1 = w.spawn(a, "build", "claude")
         a2 = w.spawn(a, "review", "claude")
@@ -151,7 +192,8 @@ def test_launch_guard(tmp_path, monkeypatch):
         w.config.settings.compose.launch_guard = False
         b1 = w.spawn(b, "read", "claude")
         assert w.agent(b1).state != "stopped"
-        assert len(w.events(kind="launch.refused")) == 2  # B's two, nothing since
+        # B's two and C's, nothing since
+        assert len(w.events(kind="launch.refused")) == 3
         w.record("4 launch_guard off: the second task starts", agent=b1)
         write_world_artifact(w, ARTIFACT, "guard")
     finally:

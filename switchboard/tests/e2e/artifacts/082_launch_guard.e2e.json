@@ -11,6 +11,10 @@
         "step": "2 the second task's agent is refused"
       },
       {
+        "step": "6 the last check: refused, no worktree",
+        "worktree": false
+      },
+      {
         "agents": [
           "t3",
           "t4",

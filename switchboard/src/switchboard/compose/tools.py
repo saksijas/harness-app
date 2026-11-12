@@ -381,6 +381,14 @@ class ComposeTools:
 
         ticket_plan = None
         if target is None:
+            # fix round 1: admission's cheap refusals first (no model call,
+            # no Linear read for a task that would be refused)
+            why = admit.precheck(
+                self.core, self.manager.config, repo=repo, goal=goal,
+                plan=plan, wake=self.wake,
+            )  # fmt: skip
+            if why is not None:  # as admit_composed's refusal below
+                return _error(f"task not opened: {why}")
             ticket_plan = await ticket_judge.decide_for(
                 self.linear, repo=repo, title=title, body=goal, choice=None
             )
@@ -400,7 +408,7 @@ class ComposeTools:
         if plan == "skip":  # direct mode
             out["plan"] = WAIVED_NOTE
         if ticket_plan is not None:  # 082: tell the operator which ticket
-            got_ticket = await ticket_judge.apply(
+            got_ticket = await ticket_judge.apply_or_note(
                 self.linear, task_id, ticket_plan, repo=repo, title=title, body=goal
             )
             out["ticket"] = {

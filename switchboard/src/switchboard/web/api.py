@@ -494,6 +494,11 @@ def api_router(
 
         judged = linear() if linear is not None else None
         text = body.body or body.title
+        # fix round 1: admission's cheap refusals first, so a refused task
+        # spends no model call and no Linear read
+        if (why := admit.precheck(core, engine.config, repo=body.repo,
+                                  goal=text)) is not None:  # fmt: skip
+            raise HTTPException(422, wapi.refusal(admit.refused(why)))
         try:
             ticket_plan = await ticket_judge.decide_for(
                 judged, repo=body.repo, title=body.title, body=text,
@@ -513,12 +518,17 @@ def api_router(
             )  # fmt: skip
         except intake.AdmissionRefused as exc:
             raise HTTPException(422, wapi.refusal(exc)) from exc
+        note = None
         if ticket_plan is not None:  # 082: linked or created, never refused
-            await ticket_judge.apply(
+            got = await ticket_judge.apply_or_note(
                 judged, admitted.task.id, ticket_plan, repo=body.repo,
                 title=body.title, body=text,
             )  # fmt: skip
-        return CreatedTaskOut(**task_out(core, core.get_task(admitted.task.id)))
+            if got["note"] == ticket_judge.APPLY_FAILED:
+                note = got["note"]
+        return CreatedTaskOut(
+            **task_out(core, core.get_task(admitted.task.id)), note=note
+        )
 
     # 082 (spec 2026-11-12-082 D7): read-only; nothing is created
     @router.post("/tasks/ticket-preview")

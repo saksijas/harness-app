@@ -2380,6 +2380,12 @@ class RunManager:
             except worktrees.GitConfigRefused as exc:
                 raise RuntimeUnavailable(str(exc)) from exc
             # end M4S Task 13
+            # 082 (D8; fix round 1): the last check, synchronous (no await
+            # between its reads), made before the workspace so a refused
+            # launch leaves no worktree; the awaits after it (the workspace,
+            # the setup, the crew join) are the narrow window left
+            self._launch_guard(task.id)
+            # end 082
             # M4 Task 8: a step runs in its own checkout (never
             # ensure_worktree, never repointing the task's worktree).
             if launch is not None:
@@ -2440,9 +2446,6 @@ class RunManager:
                     task, crew_role, account, branch or None, repo.github, gate=False
                 )
             try:
-                # 082 (D8): the last check, with no await before the row
-                self._launch_guard(task.id)
-                # end 082
                 run = self.core.create_run(
                     task.id,
                     runtime,

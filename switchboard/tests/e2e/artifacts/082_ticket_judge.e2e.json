@@ -230,6 +230,29 @@
           "key": "ENG-11",
           "note": "created ENG-11: no open ticket shares two keywords"
         }
+      },
+      {
+        "chat": "task not opened: the goal is empty; say what the task is for",
+        "step": "11 refused before the judge",
+        "web": 422
+      },
+      {
+        "step": "12 lost create, nothing found: the id noted",
+        "task": {
+          "decided": {
+            "candidates": [],
+            "choice": "new",
+            "state": "no_candidates",
+            "ticket": null
+          },
+          "linear_id": null,
+          "linked": [],
+          "notebook": "- Core: No ticket: Linear's answer to the create was lost and no ticket was found; a ticket may still appear in Linear with id <issue id>"
+        }
+      },
+      {
+        "note": "the Linear ticket step failed; the task runs without a ticket",
+        "step": "13 ticket step error: created, no ticket"
       }
     ]
   }

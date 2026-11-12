@@ -811,8 +811,9 @@ ticket before it starts, so the work does not get a second ticket next to an ope
 must never work on one branch. `open_task {target}` checks the branch before its awaited
 GitHub reads, so two calls at once could both pass; `admit_composed` now checks again
 inside its own transaction and refuses the second ("another open delivery (t_...) already
-uses that branch"). And just before a run's row is written (`RunManager._start`, no await
-in between), `core/launch_guard.py` refuses a run whose task (or, for an agent, its
+uses that branch"). And when a run starts (`RunManager._start`: before the claim and again
+just before its workspace is made, each check synchronous, so a refused launch leaves no
+worktree), `core/launch_guard.py` refuses a run whose task (or, for an agent, its
 composed task) shares its repo and branch with another open task that has a live run or
 was admitted first: `DuplicateLaunch`, a `launch.refused` event, the claim released, and a
 spawn ends the agent "could not start". One task's own agents are never compared with

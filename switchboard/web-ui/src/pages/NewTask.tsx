@@ -12,6 +12,7 @@ import { StackRequestForm } from "../components/StackRequestForm"; // M4b Task 1
 import { EMPTY_DRAFT, type NewTaskDraft } from "../lib/newTaskDraft"; // 083 F1/T1
 import { MODES, type Mode, READ_ONLY_MODES, modeRole, personasForMode } from "../lib/modes";
 import { ErrorNotice, plainError } from "../components/Notice";
+import { Button } from "../components/ui"; // 082 fix round 1
 
 // 082: the ticket judge's preview (spec 2026-11-12-082 D7)
 type TicketPreview = components["schemas"]["TicketPreviewOut"];
@@ -360,15 +361,15 @@ export function NewTask({
             value={body} onChange={(event) => setBody(event.target.value)} />
         </label>
         {/* 082: which Linear ticket a Deliver task gets, before Start */}
-        {deliver && linearOn(linearStatus.data) && (
+        {deliver && linearOn(linearStatus.data) && linearStatus.data?.ticket_judge && (
           <p className="muted small">
-            <button
-              type="button"
-              disabled={!ready || checkTicket.isPending}
+            <Button
+              disabled={!ready}
+              loading={checkTicket.isPending}
               onClick={() => checkTicket.mutate(checkKey)}
             >
               Check Linear
-            </button>{" "}
+            </Button>{" "}
             {ticketPreview && <span role="status">{ticketLine(ticketPreview)}</span>}
             {checkTicket.error && <span role="alert">{plainError(checkTicket.error)}</span>}
           </p>

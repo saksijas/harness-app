@@ -6,7 +6,11 @@ Two open tasks must never work on one branch. Admission refuses it
 transaction), but a check made before slow awaited work can be stale by the
 time a session starts: control-center's jobs 931 and 959 were created five
 seconds apart for one PR and both launched. So `RunManager._start` asks
-`conflict` immediately before `create_run`, with no await in between.
+`conflict` before the claim and again after it, just before the run's
+workspace is made (a refused launch leaves no worktree). Each check is
+synchronous (no await between its reads); it is not in `create_run`'s
+transaction, so the workspace and setup awaits after the last check are a
+narrow window (a follow-up).
 
 The run's workflow is its task's, or, for a composed agent (a child task),
 its composed task's. It conflicts with another open workflow (draft, active,

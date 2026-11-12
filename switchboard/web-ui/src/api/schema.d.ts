@@ -5605,6 +5605,11 @@ export interface components {
             signed_in: boolean;
             /** Skipped */
             skipped: string[];
+            /**
+             * Ticket Judge
+             * @default false
+             */
+            ticket_judge: boolean;
             /** Truncated */
             truncated: boolean;
             /** Viewer */

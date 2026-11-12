@@ -17,7 +17,13 @@ Ways it can fail, written before the code (spec D5):
    issue is there;
 7. a secret in the pasted text reaches Linear;
 8. chat `open_task` does not say which ticket it chose;
-9. an operator's key choice reuses someone else's ticket.
+9. an operator's key choice reuses someone else's ticket;
+10. (fix round 1) a task admission refuses anyway (compose off) still costs
+    a model call and a Linear read;
+11. a create whose answer is lost and whose reconcile finds nothing leaves
+    the operator no way to find a late ticket;
+12. an unexpected error in the ticket step after the task exists answers
+    500 (the operator retries and makes a second task).
 """
 
 import json
@@ -120,7 +126,7 @@ def short(p: dict) -> dict:
     }
 
 
-def test_ticket_judge(w):
+def test_ticket_judge(w, monkeypatch):
     fake, judge = w.linear_fake, w.judge
     crash = w.issue(
         "Login page crashes on an empty password",
@@ -261,6 +267,56 @@ def test_ticket_judge(w):
     out = json.loads(rec["result"])
     assert out["ticket"]["choice"] == "new" and out["ticket"]["key"], out
     w.record("10 chat open_task", ticket=out["ticket"])
+
+    # 11 admission's cheap refusals come first: no model call, no Linear read
+    w.config.settings.compose.enabled = False
+    reads, calls = len(fake.requests), len(judge.prompts)
+    r = w.client.post("/api/tasks", headers=H, json={
+        "title": "Refused anyway", "repo": REPO, "body": "Compose is off.",
+        "mode": "deliver",
+    })  # fmt: skip
+    assert r.status_code == 422, r.text
+    w.config.settings.compose.enabled = True
+    # chat: a blank goal is refused by admission, before the judge
+    rec = w.brain_call(
+        "open_task", {"repo": REPO, "title": "Refused too", "goal": "   "}
+    )
+    assert rec["is_error"] and "task not opened" in rec["result"], rec
+    assert len(fake.requests) == reads and len(judge.prompts) == calls
+    w.record("11 refused before the judge", web=r.status_code, chat=rec["result"])
+
+    # 12 the create's answer is lost and the reconcile finds nothing: the
+    # notebook names the id a late ticket would have
+    fake.fail("SbIssueCreate", "timeout")
+    t = create(w, "Session timeout setting", "Make the session timeout configurable.")
+    got = facts(w, t)
+    (tried,) = [
+        e for e in w.events(kind=ticket_judge.CREATE_ATTEMPTED) if e["subject_id"] == t
+    ]
+    assert got["linear_id"] is None, got
+    assert f"may still appear in Linear with id {tried['issue_id']}" in (
+        got["notebook"]
+    ), got
+    got["notebook"] = got["notebook"].replace(tried["issue_id"], "<issue id>")
+    w.record("12 lost create, nothing found: the id noted", task=got)
+
+    # 13 an unexpected error after the task exists: 201, no ticket, a note
+    async def broken(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("a bug " + FakeLinearCanary)
+
+    real_link = ticket_judge._link_or_create
+    monkeypatch.setattr(ticket_judge, "_link_or_create", broken)
+    r = w.client.post("/api/tasks", headers=H, json={
+        "title": "Broken ticket step", "repo": REPO, "body": "Anything.",
+        "mode": "deliver",
+    })  # fmt: skip
+    monkeypatch.setattr(ticket_judge, "_link_or_create", real_link)
+    assert r.status_code == 201, r.text
+    out = r.json()
+    w.add_ref("tasks", out["id"])
+    assert out["linear_id"] is None and out["note"] == ticket_judge.APPLY_FAILED
+    assert FakeLinearCanary not in r.text
+    w.record("13 ticket step error: created, no ticket", note=out["note"])
     write_world_artifact(w, ARTIFACT, "judge")
 
 
