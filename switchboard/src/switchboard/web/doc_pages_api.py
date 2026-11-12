@@ -310,12 +310,27 @@ def doc_pages_router(
         busy = sorted({r.state for r in rows} & {"ready", "running"})
         if busy:
             raise HTTPException(409, f"this version has pages {' and '.join(busy)}")
+        if rows:
+            source = _rows(
+                core,
+                "source_kind = ? AND source_id = ?",
+                (body.source_kind, body.source_id),
+            )
+            newest = max(source, key=lambda r: (r.created_at, r.version))
+            if newest.version != body.version:
+                raise HTTPException(409, "a newer version of this doc has pages")
         now = core.clock()
         if store.day_usd(conn, now) >= cfg.settings.doc_pages.daily_usd:
             raise HTTPException(
                 429,
                 "today's doc pages cap is spent; pages wait until midnight UTC",
             )
+        if (
+            rows
+            and store.version_usd(conn, rows[0])
+            >= cfg.settings.doc_pages.per_version_usd
+        ):
+            raise HTTPException(429, "this version's doc pages cap is spent")
         with core.tx() as tx:
             if rows:
                 return MakePagesOut(

@@ -94,6 +94,7 @@ def write_doc(
     *,
     source_kind: str = "plan",
     findings: dict[str, list[dict[str, Any]]] | None = None,
+    reasons: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """One doc version's rows: each page in `states`; a `ready` page gets
     its rendered file (a brief also its Markdown and kv record)."""
@@ -136,7 +137,8 @@ def write_doc(
                 store.set_state_tx(
                     conn, pid, state, now=now, file_sha256=file_sha,
                     findings=findings.get(page),
-                    reason=FAILED if state == "failed" else None,
+                    reason=(reasons or {}).get(page)
+                    or (FAILED if state == "failed" else None),
                 )  # fmt: skip
                 if md_sha:
                     handoff.set_brief_tx(
@@ -335,10 +337,12 @@ def _scenario(w: ComposeWorld, tmp_path: Path) -> None:
     )  # fmt: skip
     d = write_doc(
         w, task.id, v1 + "-3",
-        {"briefing": "failed", "review": "skipped", "questions": "withheld"},
+        {"briefing": "failed", "spec": "skipped", "review": "skipped",
+         "questions": "withheld"},
         findings={"questions": [
             {"kind": "secret", "location": "Q2 example", "hard": True}
         ]},
+        reasons={"spec": "a newer version", "review": handoff.SKIP_CAP},
     )  # fmt: skip
     listed = w.api("GET", f"/api/doc-pages?task_id={task.id}").json()
     assert [x["version"] for x in listed["docs"]] == [
@@ -423,9 +427,21 @@ def _scenario(w: ComposeWorld, tmp_path: Path) -> None:
     })  # fmt: skip
     assert states == {
         "briefing": ("queued", 0),
+        "spec": ("skipped", 0),  # a "newer version" skip is never requeued
         "review": ("queued", 0),
         "questions": ("withheld", 0),
     }
+    # an older version is never requeued; the version's own cap is a 429
+    e = write_doc(w, task.id, v1 + "-0", {"briefing": "failed"})
+    made["older version"] = make("plan", task.id, v1 + "-0").status_code
+    assert w.call(store.get, w.core.conn, e["briefing"]).state == "failed"
+    w.call(lambda: w.core.conn.execute(
+        "UPDATE doc_pages SET usd = 1.5 WHERE id = ?", (d["briefing"],)
+    ))  # fmt: skip
+    made["version cap"] = make("plan", task.id, v1 + "-3").status_code
+    w.call(lambda: w.core.conn.execute(
+        "UPDATE doc_pages SET usd = 0 WHERE id = ?", (d["briefing"],)
+    ))  # fmt: skip
     made["no such version"] = make("plan", task.id, "20990101T000000Z").status_code
     made["no such task"] = make("plan", "t_nope", v1).status_code
     w.clock.advance(timedelta(minutes=1))
@@ -475,7 +491,7 @@ def _scenario(w: ComposeWorld, tmp_path: Path) -> None:
     assert made == {
         "ready": 409, "running": 409, "no such version": 404, "no such task": 404,
         "jam draft": 202, "jam repo off": 409, "jam no version": 404,
-        "past the cap": 429,
+        "past the cap": 429, "older version": 409, "version cap": 429,
     }, made  # fmt: skip
     w.record(
         "make", statuses=made, requeued=len(requeued.json()["queued"]),
@@ -539,6 +555,43 @@ def _scenario(w: ComposeWorld, tmp_path: Path) -> None:
     spec_file.symlink_to(moved)
     assert get(w, f"/api/doc-pages/{a['spec']}/spec.html").status_code == 410
     refused("symlink", a["spec"])
+    # the repo opted out, or gone from repos.yaml: no customers or deny terms
+    # to scan against, so nothing is written
+    w.edit_repo(doc_pages={"enabled": False})
+    refused("repo off", a["briefing"])
+    w.edit_repo(doc_pages={
+        "enabled": True, "customers": ["Example Customer", "Globex"],
+        "deny_terms": ["Zephyrline"],
+    }, alias="gone")  # fmt: skip
+    refused("repo gone", a["briefing"])
+    w.edit_repo(alias="app")
+    # the destination: a symlink there, --out a file, a half export
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    (dest / f"{a['briefing']}-briefing.html").symlink_to(victim)
+    code_s, _, err_s = run_cli(
+        "doc-pages", "export", a["briefing"], "--out", str(dest), *cfg
+    )
+    assert code_s == 1 and victim.read_text() == "keep", err_s
+    assert (dest / f"{a['briefing']}-briefing.html").is_symlink()
+    refusals["symlink at destination"] = "cannot write" in err_s
+    a_file = tmp_path / "a-file"
+    a_file.write_text("x")
+    code_f, _, err_f = run_cli(
+        "doc-pages", "export", a["briefing"], "--out", str(a_file), *cfg
+    )
+    assert code_f == 1 and a_file.read_text() == "x", err_f
+    refusals["out is a file"] = "cannot write" in err_f
+    half = tmp_path / "half"
+    brief = write_doc(w, task.id, v1 + "-9", {"questions": "ready"})["questions"]
+    (half / f"{brief}-questions.html").mkdir(parents=True)  # the page write fails
+    code_h, _, err_h = run_cli("doc-pages", "export", brief, "--out", str(half), *cfg)
+    assert code_h == 1 and "cannot write" in err_h, err_h
+    # the Markdown written first is removed again: no half export
+    assert sorted(p.name for p in half.iterdir()) == [f"{brief}-questions.html"]
+    refusals["half export"] = "nothing left"
     code_u, _, _ = run_cli(
         "doc-pages", "export", "dp_000000000000", "--out", str(out), *cfg
     )
@@ -575,7 +628,11 @@ def test_dashboard_does_not_serve_the_vendored_mermaid(tmp_path):
     client = TestClient(app)
     login = {"Tailscale-User-Login": "me@example.com"}
     assert client.get("/app/assets/app.js", headers=login).status_code == 200
-    assert (
-        client.get("/app/vendor/mermaid-11.4.1.min.js", headers=login).status_code
-        == 404
-    )
+    for path in (
+        "/app/vendor/mermaid-11.4.1.min.js",
+        "/app/VENDOR/mermaid-11.4.1.min.js",  # macOS paths ignore case
+        "/app/Vendor/mermaid-11.4.1.min.js",
+        "/app/./vendor/mermaid-11.4.1.min.js",
+        "/app/assets/../vendor/mermaid-11.4.1.min.js",
+    ):
+        assert client.get(path, headers=login).status_code == 404, path

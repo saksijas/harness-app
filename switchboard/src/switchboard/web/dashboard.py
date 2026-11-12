@@ -35,6 +35,17 @@ def _inside(root: Path, path: str) -> Path | None:
     return None
 
 
+# 087 T8
+def _vendored(root: Path, file: Path) -> bool:
+    """Whether `file` (resolved, inside `root`) is under `root/vendor`, in
+    any letter case."""
+    parts = file.relative_to(root).parts
+    return len(parts) > 1 and parts[0].casefold() == "vendor"
+
+
+# end 087 T8
+
+
 def dashboard_router(dist: Path, settings: Settings) -> APIRouter:
     root = dist.resolve()
     router = APIRouter(
@@ -56,7 +67,8 @@ def dashboard_router(dist: Path, settings: Settings) -> APIRouter:
         file = _inside(root, path) if path else None
         # 087 T8: dist/vendor/ holds the Mermaid build for Core's headless
         # renderer (docpages/mermaid.py), never a dashboard file: not served
-        if file is not None and (root / "vendor") in file.parents:
+        # (by case-folded first part: macOS paths are case-insensitive)
+        if file is not None and _vendored(root, file):
             raise HTTPException(404, "not found")
         # end 087 T8
         if file is not None and file.name != "index.html":

@@ -85,6 +85,10 @@ if (pushOnly) {
   if (files.size === 0) problems.push("no JS or CSS files found to check against the precache");
   if (missing.length) problems.push(`not in the precache (offline would break): ${missing.join(", ")}`);
 }
+/* 087 T8 */
+// dist/vendor/ is Core's headless Mermaid build, never served or cached.
+if (/["'`]\/?vendor\//.test(sw)) problems.push("sw.js must not precache vendor/ (the Mermaid build)");
+/* end 087 T8 */
 if (precacheOnly) {
   if (problems.length) {
     console.error(`dist/sw.js: ${problems.join("; ")}`);

@@ -17,7 +17,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from switchboard.config import Config, add_config_argument
+from switchboard.config import Config, add_config_argument, repo_doc_pages
 
 ASK = (
     "Ask Claude Code to publish {path} as a claude.ai artifact"
@@ -94,14 +94,20 @@ def export(args: argparse.Namespace, config: Config) -> int:
         except store.Unverified as exc:
             return _refuse(f"the stored page cannot be trusted: {exc}")
         repo = next((r for r in config.repos if r.alias == row.repo), None)
+        # fail closed: without the repo's entry (and its opt-in) there are no
+        # customers or deny terms to scan against
+        if repo is None:
+            return _refuse(handoff.REFUSE_REPO_GONE.format(repo=row.repo))
+        if not repo_doc_pages(config, row.repo):
+            return _refuse(handoff.REFUSE_REPO_OFF.format(repo=row.repo))
         try:
             found = handoff.rescan(
                 row,
                 html,
                 md,
-                repo=repo.doc_pages if repo else None,
+                repo=repo.doc_pages,
                 hosts=leak_scan.brief_hosts(
-                    config.settings.web_base_url, repo.egress.hosts if repo else ()
+                    config.settings.web_base_url, repo.egress.hosts
                 ),
                 audience_customer=meta.audience_customer if meta else None,
             )
@@ -111,10 +117,20 @@ def export(args: argparse.Namespace, config: Config) -> int:
             kinds = ", ".join(f.label() for f in found[:10])
             return _refuse(f"the scan found {len(found)} (kind and place: {kinds})")
         out = args.out.expanduser()
-        out.mkdir(parents=True, exist_ok=True)
-        written = [_write(out, f"{row.id}-{row.page}.html", html)]
-        if md is not None:
-            written.append(_write(out, f"{row.id}-questions.md", md))
+        names = [(f"{row.id}-{row.page}.html", html)]
+        if md is not None:  # the Markdown first: a failed page write removes it
+            names.insert(0, (f"{row.id}-questions.md", md))
+        written: list[Path] = []
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            for name, data in names:
+                written.append(_write(out, name, data))
+        except OSError as exc:
+            for path in written:
+                with contextlib.suppress(OSError):
+                    path.unlink()
+            return _refuse(f"cannot write into {out}: {exc.strerror or exc}")
+        written.reverse()  # the page first
         for path in written:
             print(f"wrote {path}")
         print(ASK.format(path=written[0]))
