@@ -51,6 +51,9 @@
   --ease: cubic-bezier(.2,.8,.2,1); --dur-fast: 120ms; --dur: 180ms; --dur-sheet: 280ms;
   --ease-out: cubic-bezier(0,0,.2,1); --ease-in: cubic-bezier(.4,0,1,1); /* 083 T1: out on enter, in on exit */
   --tap: 44px;
+  /* 086 T6 */
+  --bar-h: 4px;
+  /* end 086 T6 */
   /* CLI Chat Task 1 */
   --gutter: var(--s4); --line-gap: var(--s1); --turn-gap: var(--s3);
   --glyph-col: 2ch; --footer-h: var(--tap); --drawer-w: var(--panel-w);

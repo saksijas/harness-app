@@ -31,6 +31,9 @@
 @import "./primitives/stepper.css" layer(primitives);
 @import "./primitives/stale-banner.css" layer(primitives);
 @import "./primitives/gallery.css" layer(primitives);
+/* 086 T6 */
+@import "./primitives/spend-bar.css" layer(primitives);
+/* end 086 T6 */
 /* end 083 T3 */
 @import "./areas/cards.css" layer(features);
 @import "./areas/chat.css" layer(features);

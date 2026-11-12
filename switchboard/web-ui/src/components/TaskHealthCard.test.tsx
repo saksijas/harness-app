@@ -51,7 +51,7 @@ function meters(): Record<string, [string | null, string | null, string]> {
     out[name] = [
       m.getAttribute("aria-valuenow"),
       m.getAttribute("aria-valuemax"),
-      (m.querySelector(".fill") as HTMLElement | null)?.style.width ?? "",
+      (m.querySelector(".ui-spend-fill") as HTMLElement | null)?.style.width ?? "",
     ];
   }
   return out;
@@ -61,9 +61,9 @@ test("a task with nothing recorded reads zeros against its caps", async () => {
   mockApi({ [PATH]: () => json(health()) });
   renderPage(<TaskHealthCard taskId="t_1" />);
   const card = await screen.findByRole("region", { name: "Health" });
-  expect(within(card).getByText("Agent time: 0 of 180 min")).toBeInTheDocument();
-  expect(within(card).getByText("Tokens: 0 of 20.0M")).toBeInTheDocument();
-  expect(within(card).getByText("Cost: $0.00 of $60.00")).toBeInTheDocument();
+  expect(within(card).getByText("0 min of 180 min")).toBeInTheDocument();
+  expect(within(card).getByText("0 of 20.0M")).toBeInTheDocument();
+  expect(within(card).getByText("$0.00 of $60.00")).toBeInTheDocument();
   expect(meters()).toEqual({
     "Agent time": ["0", "180", "0%"],
     Tokens: ["0", "20000000", "0%"],
@@ -99,14 +99,14 @@ test("used, caps in force, extensions, an off cap and an incomplete cost", async
   });
   renderPage(<TaskHealthCard taskId="t_1" />);
   const card = await screen.findByRole("region", { name: "Health" });
-  expect(within(card).getByText("Agent time: 190.5 of 180 min")).toBeInTheDocument();
-  expect(within(card).getByText("Tokens: 1.3M of 30.0M (extended by 10.0M)")).toBeInTheDocument();
-  expect(within(card).getByText("Cost: $6.20 (no cap)")).toBeInTheDocument();
+  expect(within(card).getByText("190.5 min of 180 min")).toBeInTheDocument();
+  expect(within(card).getByText("1.3M of 30.0M (extended by 10.0M)")).toBeInTheDocument();
+  expect(within(card).getByText("$6.20 · no cap")).toBeInTheDocument();
   expect(within(card).getByText("cost incomplete: Codex unpriced")).toBeInTheDocument();
   const m = meters();
   expect(m["Agent time"]).toEqual(["190.5", "180", "100%"]);
-  expect(screen.getByRole("meter", { name: "Agent time" })).toHaveClass("over");
-  expect(m.Tokens).toEqual(["1260000", "30000000", "4.2%"]);
+  expect(within(card).getByText("Over cap")).toBeInTheDocument();
+  expect(m.Tokens).toEqual(["1260000", "30000000", "4%"]);
   expect(m.Cost).toBeUndefined(); // no cap, no bar
   const link = within(card).getByRole("link", { name: "The cap question is waiting" });
   expect(link).toHaveAttribute("href", "/questions/q_9");

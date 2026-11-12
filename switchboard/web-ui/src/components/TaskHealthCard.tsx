@@ -7,7 +7,8 @@ import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { useTaskHealth } from "../api/queries";
 import type { BudgetPart, HookRun, StallRow, TaskBudget, TaskHealth, TopRun } from "../api/types";
-import { type CapKind, alias, amount, pair, stepWord, tokens } from "../lib/m4r";
+import { type CapKind, alias, amount, stepWord, tokens } from "../lib/m4r";
+import { SpendBar } from "./ui"; // 086 T6
 
 const BARS: [CapKind, string][] = [
   ["minutes", "Agent time"],
@@ -44,7 +45,7 @@ function Health({ health }: { health: TaskHealth }) {
     <section className="card health" aria-labelledby="health-heading">
       <h3 id="health-heading">Health</h3>
       {BARS.map(([kind, label]) => (
-        <Bar key={kind} kind={kind} label={label} part={budget[kind]} />
+        <Bar key={kind} kind={kind} label={label} part={budget[kind]} budget={budget} />
       ))}
       <CostAndCap budget={budget} />
       {health.top_runs.length > 0 && <TopRuns runs={health.top_runs} />}
@@ -79,37 +80,19 @@ function Health({ health }: { health: TaskHealth }) {
   );
 }
 
-function Bar({ kind, label, part }: { kind: CapKind; label: string; part: BudgetPart }) {
+// 086 T6: one SpendBar per cap (R42); the extension and an incomplete cost ride on it.
+function Bar({ kind, label, part, budget }: { kind: CapKind; label: string; part: BudgetPart; budget: TaskBudget }) {
   const { used, cap, extended } = part;
-  const extra = extended > 0 ? ` (extended by ${kind === "tokens" ? tokens(extended) : amount(kind, extended)})` : "";
-  const capped = typeof cap === "number" && cap > 0;
-  const share = capped ? Math.min(100, Math.round((used / cap) * 1000) / 10) : 0;
-  return (
-    <div className="bar-row">
-      <p className="small">
-        {label}: {pair(kind, used, cap, false)}
-        {extra}
-      </p>
-      {capped && (
-        <div
-          role="meter"
-          aria-label={label}
-          aria-valuemin={0}
-          aria-valuemax={cap}
-          aria-valuenow={used}
-          className={`bar${used >= cap ? " over" : ""}`}
-        >
-          <div className="fill" style={{ width: `${share}%` }} />
-        </div>
-      )}
-    </div>
-  );
+  const extra = extended > 0 ? `(extended by ${kind === "tokens" ? tokens(extended) : amount(kind, extended)})` : null;
+  const fmt = (n: number) => (kind === "tokens" ? tokens(n) : amount(kind, n));
+  const incomplete = kind === "cost_usd" && !budget.cost_complete ? (budget.cost_note ?? "cost incomplete") : false;
+  return <SpendBar label={label} used={used} cap={cap} format={fmt} note={extra} incomplete={incomplete} />;
 }
+// end 086 T6
 
 function CostAndCap({ budget }: { budget: TaskBudget }) {
   return (
     <>
-      {!budget.cost_complete && <p className="small warn">{budget.cost_note ?? "cost incomplete"}</p>}
       {budget.cap_question_id && (
         <p className="small">
           <Link to={`/questions/${budget.cap_question_id}`}>The cap question is waiting</Link>

@@ -5,13 +5,10 @@
 import { Link } from "react-router";
 import { type BudgetMode, MODE_TEXT, type SpendControls, usd, useLiftCap, useSetBudgetMode, useSpendControls } from "../../api/spend";
 import { plainError } from "../../lib/plainError";
+import { SpendBar } from "../ui"; // 086 T6
 
 const MODES: BudgetMode[] = ["frugal", "normal", "wild"];
 const LABEL: Record<BudgetMode, string> = { frugal: "Frugal", normal: "Normal", wild: "Wild" };
-
-function against(used: number, cap: number): string {
-  return cap > 0 ? `${usd(used)} of ${usd(cap)}` : `${usd(used)} · no cap`;
-}
 
 // 057 D7: today's task wakes, what each cost on average, and the events
 // that were folded into another wake or woke nothing
@@ -50,15 +47,11 @@ export function SpendCard() {
             </button>
           </div>
         )}
+        {/* 086 T6: bars where a cap exists */}
+        <SpendBar label="Today" used={c.today_usd} cap={c.daily_usd} format={usd} />
+        <SpendBar label="This week" used={c.week_usd} cap={c.weekly_usd} format={usd} />
+        {/* end 086 T6 */}
         <dl className="scorecard-rows">
-          <div>
-            <dt>Today</dt>
-            <dd>{against(c.today_usd, c.daily_usd)}</dd>
-          </div>
-          <div>
-            <dt>This week</dt>
-            <dd>{against(c.week_usd, c.weekly_usd)}</dd>
-          </div>
           {c.wakes && (
             <div>
               <dt>Orchestrator wakes</dt>
