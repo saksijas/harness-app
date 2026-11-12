@@ -212,9 +212,12 @@ test("a grant is one row with Allow; the row opens to the full card", async () =
   await userEvent.click(row);
   expect(row).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByRole("button", { name: "Deny" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Always allow reading code/ })).toBeInTheDocument();
+  // 086 T2: Always sits behind "More options", closed by default
+  expect(screen.getByRole("button", { name: "More options" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: /Always allow/ })).toBeNull();
   expect(screen.getAllByText(/cat docs\/ledger/).length).toBeGreaterThan(0);
-  expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(1); // no second Allow beside the open card
+  expect(screen.getAllByRole("button", { name: "Allow once" })).toHaveLength(1); // 086 T2
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull(); // no second Allow beside the open card
   await userEvent.click(row);
   await userEvent.click(screen.getByRole("button", { name: "Allow" }));
   await waitFor(() => expect(calls).toHaveLength(1));
@@ -300,7 +303,7 @@ test("a cut-off command gets Review, not Allow", async () => {
     expect(await screen.findByRole("button", { name: "Review" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Review" }));
-    expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument(); // the full card's own
+    expect(screen.getByRole("button", { name: "Allow once" })).toBeInTheDocument(); // the full card's own (086 T2)
   } finally {
     restore();
   }
@@ -381,7 +384,7 @@ test("a path grant with lines (an edit) is Review only, however short", async ()
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Review" }));
   expect(screen.getByText(/\+ x = 2/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Allow" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Allow once" })).toBeInTheDocument(); // 086 T2
 });
 
 test("a path with no lines (a read) keeps Allow", () => {

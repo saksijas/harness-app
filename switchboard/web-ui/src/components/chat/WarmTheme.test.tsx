@@ -59,10 +59,10 @@ test("Deny and Allow on two cards answer their own question ids", async () => {
   );
   expect(
     within(screen.getByTestId("b")).getAllByRole("button").map((b) => b.textContent),
-  ).toEqual(["DenyD", "AllowA", "Always allow reading code for Planner on app"]);
+  ).toEqual(["DenyD", "Allow onceA", "More options"]); // 086 T2: Always behind More options
   await userEvent.click(within(screen.getByTestId("b")).getByRole("button", { name: "Deny" }));
   await waitFor(() => expect(calls).toHaveLength(1));
-  await userEvent.click(within(screen.getByTestId("a")).getByRole("button", { name: "Allow" }));
+  await userEvent.click(within(screen.getByTestId("a")).getByRole("button", { name: "Allow once" }) /* 086 T2 */);
   await waitFor(() => expect(calls).toHaveLength(2));
   expect(calls.map((c) => [c.path, (c.body as { answer: { allow: boolean } }).answer.allow])).toEqual([
     ["/api/questions/q_b/answer", false],

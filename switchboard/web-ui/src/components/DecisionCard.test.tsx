@@ -68,16 +68,17 @@ describe("ApprovalCard through the frame (repolish Task 19)", () => {
     mockApi({});
     renderPage(<ApprovalCard card={approvalCard()} />);
     expect(screen.getByText(/\$ cat docs\/ledger\.md/)).toHaveTextContent("$ cat docs/ledger.md $ grep -n TODO src/a.py");
+    // 086 T2: Deny, Allow once, then Always behind "More options"
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "DenyD",
-      "AllowA",
-      "Always allow reading code for Planner on app",
+      "Allow onceA",
+      "More options",
     ]);
   });
   it("a 409 (answered elsewhere) shows the server's reason", async () => {
     mockApi({ "POST /api/questions/q_1/answer": () => json({ detail: "question q_1 is already answered" }, 409) });
     renderPage(<ApprovalCard card={approvalCard()} />);
-    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await userEvent.click(screen.getByRole("button", { name: "Allow once" })); // 086 T2
     expect(await screen.findByRole("alert")).toHaveTextContent("question q_1 is already answered");
   });
 });

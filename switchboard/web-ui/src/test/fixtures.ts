@@ -38,6 +38,7 @@ export function approvalCard(overrides: Partial<ApprovalCardData> = {}): Approva
     group: '["read","planner","app","claude",["read","bash_read"]]',
     note: "",
     grant_id: null,
+    destructive: false, // 086 T2
     ...overrides,
   };
 }

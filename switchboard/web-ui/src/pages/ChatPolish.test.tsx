@@ -94,7 +94,7 @@ test("the card: title from Core's kind, subtitle, outside pill, keys inside the 
   expect(screen.getByTestId("path-short")).toBeInTheDocument();
   const deny = screen.getByRole("button", { name: "Deny" });
   expect(within(deny).getByText("D")).toHaveAttribute("aria-hidden", "true");
-  expect(within(screen.getByRole("button", { name: "Allow" })).getByText("A")).toHaveAttribute(
+  expect(within(screen.getByRole("button", { name: "Allow once" /* 086 T2 */ })).getByText("A")).toHaveAttribute(
     "aria-hidden",
     "true",
   );

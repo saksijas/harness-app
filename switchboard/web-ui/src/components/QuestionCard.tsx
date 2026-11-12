@@ -8,7 +8,7 @@ import type { Question } from "../api/types";
 import actionLabels from "../../../src/switchboard/channels/action_labels.json";
 import { type HotkeyInfo, useHotkeys } from "../lib/hotkeys";
 // repolish final fix
-const QUESTION_KEYS: HotkeyInfo = { scope: "question", labels: { a: "Allow this question", d: "Deny this question" } };
+const QUESTION_KEYS: HotkeyInfo = { scope: "question", labels: { a: "Allow this question once", d: "Deny this question" } }; // 086 T2: once
 // end repolish final fix
 import { type CompactRow, DecisionCard, MAX_CHOICES, resolvedText } from "./DecisionCard"; // repolish Task 19; Pair Task 26: CompactRow
 // M4R Task 13
@@ -31,6 +31,7 @@ import { plainError } from "./Notice";
 // end M4R Task 13
 import { Mockups, mockupsAt, shownCount } from "./Mockups"; // mockups Task 6
 import { useNow } from "./PresetPicker"; // 075c: the deadline countdown
+import { PermissionPrompt } from "./PermissionPrompt"; // 086 T2
 import type { Mockup } from "../api/types"; // mockups Task 6
 
 // Answer shapes follow RunManager.validate_answer and the M1 page/Telegram:
@@ -232,7 +233,21 @@ export function QuestionCard({
         )}
         {/* end M4 Task 9 */}
       </header>
-      {yesNo && <ToolRequest body={body} />}
+      {/* 086 T2: the permission prompt, from Core's card (Deny, Allow once,
+          Always behind "More options"); a and d stay Allow once and Deny. */}
+      {yesNo && (
+        <PermissionPrompt
+          question={question}
+          fallback={<ToolRequest body={body} />}
+          pending={pending}
+          busy={busy}
+          focused={focused}
+          note={reason}
+          onNote={setReason}
+          onDecide={decide}
+        />
+      )}
+      {/* end 086 T2 */}
       {/* M4R Task 13: a stall or cap question reads its facts; a hook
           question adds its output tail or the hooks it refused (as text). */}
       {failure && !m4r && <Failure body={body} />}
@@ -276,35 +291,6 @@ export function QuestionCard({
             ? "Cancelled."
             : `Answered by ${question.answered_by ?? "?"} via ${question.answered_via ?? "?"}.`}
         </p>
-      )}
-      {pending && yesNo && (
-        <>
-          <input
-            type="text"
-            aria-label="Reason (optional)"
-            placeholder="Reason (optional)"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-          />
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              disabled={busy}
-              onClick={() => decide(true)}
-            >
-              Allow{focused && <kbd>a</kbd>}
-            </button>
-            <button
-              type="button"
-              className="danger"
-              disabled={busy}
-              onClick={() => decide(false)}
-            >
-              Deny{focused && <kbd>d</kbd>}
-            </button>
-          </div>
-        </>
       )}
       {pending && failure && !workflow && (
         <FailureActions body={body} busy={busy} onSend={send} />
