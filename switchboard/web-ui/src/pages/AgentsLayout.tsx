@@ -19,7 +19,7 @@ export function AgentsLayout() {
   return (
     <>
       <SectionTabs
-        label="Agents sections"
+        label="Runs sections" // 086 T4: the tab and the page agree (R29)
         tabs={[
           { to: "/agents", label: "All agents", active: all }, // 048 Task 5
           { to: "/agents/spend", label: "Spend", active: spend }, // 056 Task 6

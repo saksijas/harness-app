@@ -176,7 +176,7 @@ test("Done sent during the Undo window survives leaving the page", async ({ page
     await expect((await details(page)).getByRole("button", { name: "Done", exact: true })).toBeDisabled();
     if (info.project.name === "phone") await page.keyboard.press("Escape"); // close the sheet
     if (how === "app link") {
-      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }).first().click(); // P2e Task 5: Home
+      await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }).first().click(); // 086 T4: the Inbox tab
     } else {
       // A synthetic pagehide: a real unload drops the test world's injected Tailscale header, so the
       // server would refuse the request (production has it from tailscale serve).
@@ -376,10 +376,12 @@ async function homeWorld(request: APIRequestContext): Promise<Record<string, str
   return control(request, "/_test/home_world", {});
 }
 
-// nav reorganize: on a phone Jam and Settings are behind the bar's More button; Tasks is inside Agents
+// nav reorganize: on a phone Chat, Jam and Settings are behind the bar's More button (086 T4);
+// Tasks is inside Runs; Home is the Inbox tab
 const mainTab = (page: Page, name: string) => {
-  if (name === "Tasks") name = "Agents";
-  const behindMore = ["Jam", "Settings"].includes(name) && (page.viewportSize()?.width ?? 0) < 1024;
+  if (name === "Tasks") name = "Runs"; // 086 T4
+  if (name === "Home") name = "Inbox"; // 086 T4
+  const behindMore = ["Chat", "Jam", "Settings"].includes(name) && (page.viewportSize()?.width ?? 0) < 1024;
   return page
     .getByRole("navigation", { name: "Main" })
     .getByRole(behindMore ? "button" : "link", { name: new RegExp(`^${behindMore ? "More" : name}`) });
@@ -458,11 +460,11 @@ test("home is a board of the world's tasks", async ({ page, request }, info) => 
   if (project === "desktop") {
     await expect(page.getByRole("button", { name: "New task" }).first()).toBeVisible();
   } else {
-    // the floating New task button sits above the tab bar
-    const fab = page.locator(".new-task-fab");
-    const bar = await page.locator(".tabbar").boundingBox();
-    const box = await fab.boundingBox();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
+    // 086 T4: New is a tab in the bar (no floating button), at least 44 px each way
+    await expect(page.locator(".new-task-fab")).toHaveCount(0);
+    const tab = page.locator(".tabbar").getByRole("button", { name: "New task" });
+    const box = (await tab.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
   const { match, rendered } = await control(request, "/_test/finish_home", { project, steps });
   expect(match, rendered).toBe(true);
@@ -522,7 +524,7 @@ test("redirects: old links land in the right place", async ({ page, request }) =
   const cases: [string, RegExp, string][] = [
     ["/app/inbox", /\/app\/?$/, "Home"],
     ["/app/agents", /\/app\/agents$/, "Tasks"],
-    ["/app/feed", /\/app\/\?view=activity$/, "Home"],
+    ["/app/feed", /\/app\/\?view=activity$/, "Activity"], // 086 T4
     ["/app/questions", /\/app\/?$/, "Home"],
     ["/app/chat", /\/app\/chat$/, "Chat"],
     [`/app/runs/${runId}`, new RegExp(`/app/runs/${runId}$`), "Tasks"],

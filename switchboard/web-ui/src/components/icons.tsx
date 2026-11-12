@@ -106,7 +106,8 @@ export type IconName =
   | "info" | "copy" | "pr" | "merged" | "back" // P2e Task 4
   | "feed" | "issues" | "worktree" | "more" // Pair Task 25
   | "workspace" // workspace Task 5
-  | "lightbulb"; // nav reorganize: Jam
+  | "lightbulb" // nav reorganize: Jam
+  | "plus"; // 086 T4: the phone's New tab
 
 export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }) {
   switch (name) {
@@ -165,6 +166,14 @@ export function NamedIcon({ name, size = 14 }: { name: IconName; size?: number }
       );
     // end Pair Task 25
     // nav reorganize: Jam's lightbulb
+    /* 086 T4 */
+    case "plus":
+      return (
+        <Icon size={size}>
+          <path d="M12 5v14M5 12h14" />
+        </Icon>
+      );
+    /* end 086 T4 */
     case "lightbulb":
       return (
         <Icon size={size}>

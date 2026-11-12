@@ -62,7 +62,7 @@ describe("command palette", () => {
     });
     await screen.findByRole("navigation", { name: "Main" });
     const dialog = await open(user);
-    const names = ["Home", "Tasks", "Chat", "General", "Repositories", "Accounts", "Integrations", "Advanced"]; // P2e Task 5 + Task 9
+    const names = ["Inbox", "Runs", "Activity", "Tasks", "Chat", "General", "Repositories", "Accounts", "Integrations", "Advanced"]; // P2e Task 5 + Task 9; 086 T4: Inbox and Runs
     for (const name of names) expect(within(dialog).getAllByText(name).length).toBeGreaterThan(0);
     expect(await within(dialog).findByText("Tidy the docs")).toBeInTheDocument();
     expect(await within(dialog).findByText("Builder has a question")).toBeInTheDocument();
@@ -160,7 +160,7 @@ describe("keyboard map", () => {
     expect(within(map).queryByText("Clear item")).toBeNull();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull());
-    await user.click(screen.getByRole("link", { name: /Home/ }));
+    await user.click(screen.getByRole("link", { name: /Inbox/ })); // 086 T4
     await screen.findByRole("heading", { level: 1, name: "Home" });
     await user.keyboard("?");
     map = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });

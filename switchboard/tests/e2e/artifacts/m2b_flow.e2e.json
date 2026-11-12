@@ -149,9 +149,9 @@
     "inbox_on_screen_after_personas": true,
     "more_on_screen": true,
     "nav_on_screen": {
-      "Agents": true,
-      "Chat": true,
-      "Home": true
+      "Activity": true,
+      "Inbox": true,
+      "Runs": true
     },
     "overflow_px": {
       "delivery_timeline": 0,

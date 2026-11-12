@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { checkPage, needChromium, seed, shoot } from "./look";
 
-// Pair Task 25: the navigation. A rail of five places (nav reorganize) on a desktop; a bar of
-// Home, Agents, Chat and More on a phone (More holds Jam and Settings). Each project acts on its own two tasks
+// Pair Task 25: the navigation. 086 T4: a rail of Inbox, Runs, Activity, Chat, Jam and Settings
+// on a desktop; a bar of Inbox, Runs, New, Activity and More on a phone (More holds Chat, Jam
+// and Settings). Each project acts on its own two tasks
 // (tests/e2e/look_server.py, /_test/nav_world).
 //
 // Ways it can fail, written first:
@@ -15,16 +16,17 @@ needChromium();
 
 type Ids = Record<"running" | "runningTitle" | "unread" | "unreadTitle", string>;
 
-// nav reorganize: five places; 048 Task 5: Agents opens its All agents tab
+// 086 T4: the rail's places; 048 Task 5: Runs opens its All agents tab
 const PLACES = [
-  { label: "Home", path: "/app/", h1: "Home" },
-  { label: "Agents", path: "/app/agents", h1: "All agents" }, // 048 Task 5
+  { label: "Inbox", path: "/app/", h1: "Home" },
+  { label: "Runs", path: "/app/agents", h1: "All agents" }, // 048 Task 5
+  { label: "Activity", path: "/app/?view=activity", h1: "Feed" },
   { label: "Chat", path: "/app/chat", h1: "Orchestrator" },
   { label: "Jam", path: "/app/jam", h1: "New jam" },
   { label: "Settings", path: "/app/settings", h1: /^(Settings|General)$/ },
 ] as const;
-const PHONE_BAR = ["Home", "Agents", "Chat", "More"];
-const BEHIND_MORE = ["Jam", "Settings"];
+const PHONE_BAR = ["Inbox", "Runs", "New", "Activity", "More"]; // 086 T4
+const BEHIND_MORE = ["Chat", "Jam", "Settings"];
 
 const main = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
@@ -46,16 +48,16 @@ test("every place opens its page, is current alone, and the bar never covers con
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
     const items = main(page).locator("a, button");
     if (phone) {
-      // 1. the bar holds four items, More among them
+      // 1. the bar holds five items, New and More among them
       await expect(items).toHaveText(PHONE_BAR.map((l) => new RegExp(`^${l}`)));
       await expect(main(page).getByRole("button", { name: /^More/ })).toHaveAttribute("aria-haspopup", "dialog");
-      // 4. every tap target is at least 44 px
-      for (const box of await items.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height)))
-        expect(box).toBeGreaterThanOrEqual(44);
+      // 4. every tap target is at least 44 px each way (086 T4: wide too)
+      for (const box of await items.evaluateAll((els) => els.map((e) => e.getBoundingClientRect())))
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     } else {
       await expect(items).toHaveText(PLACES.map((p) => new RegExp(`^${p.label}`)));
     }
-    // the badges: Home carries the unread count, Agents pulses while a run is live
+    // the badges: Activity carries the unread count, Runs pulses while a run is live
     await expect(main(page).getByLabel(/\d+ unread/)).toBeVisible();
     await expect(main(page).getByLabel("Tasks moving")).toBeVisible();
     await checkPage(page, `nav-${scheme}`);
@@ -81,7 +83,10 @@ test("every place opens its page, is current alone, and the bar never covers con
       await main(page).getByRole("link", { name: new RegExp(`^${place.label}`) }).click();
     }
     await expect(page.getByRole("heading", { level: 1, name: place.h1 })).toBeVisible();
-    expect(new URL(page.url()).pathname.replace(/\/$/, "")).toMatch(new RegExp(`^${place.path.replace(/\/$/, "")}`));
+    const url = new URL(page.url()); // 086 T4: Activity is Home's ?view=activity
+    const [path, query = ""] = place.path.split("?");
+    expect(url.pathname.replace(/\/$/, "")).toMatch(new RegExp(`^${path!.replace(/\/$/, "")}`));
+    if (query) expect(url.search).toBe(`?${query}`);
     if (phone) {
       // More is current on the pages it holds, and the bar's own items are not
       const behindMore = BEHIND_MORE.includes(place.label);
