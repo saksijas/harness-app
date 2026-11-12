@@ -26,7 +26,15 @@ from __future__ import annotations
 import bisect
 import html
 import re
+import sys
 from html.parser import HTMLParser
+
+# CPython before 3.13.6 accepts `=+` as the attribute value indicator, so
+# `title=="x onclick=alert(1)"` reads as one title where a browser sees an
+# onclick. The raw-tag grammar below refuses it on any version; this guard
+# keeps the parser this module was reviewed against.
+if sys.version_info < (3, 13, 6):  # pragma: no cover - the pinned runtime is newer
+    raise RuntimeError("docpages.sanitise needs CPython 3.13.6 or newer")
 
 PAGE_CAP = 2 * 1024 * 1024
 MAX_REASONS = 50
@@ -35,7 +43,8 @@ MAX_REASONS = 50
 # and `frame-ancestors`, which a <meta> CSP ignores). Templates use this
 # constant; a <meta> CSP with any other value is refused.
 META_CSP = (
-    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;"
+    " base-uri 'none'; form-action 'none'"
 )
 
 SIBLING_PAGES = ("briefing", "spec", "review", "questions")
@@ -96,6 +105,21 @@ SVG_XMLNS = {
 }
 
 _ID = r"[A-Za-z0-9_][A-Za-z0-9_.:-]*"
+# The raw text of every tag, independent of what the parser made of it: a
+# name, then attributes separated by HTML whitespace, each bare or with a
+# double-quoted value. Core's autoescape and Mermaid's serialiser both emit
+# exactly this; `==`, unquoted or single-quoted values, `<p/onclick>` and
+# attributes on end tags do not match.
+_HWS = "[ \t\n\f\r]"
+_RAW_START = re.compile(
+    rf'<[A-Za-z][A-Za-z0-9-]*(?:{_HWS}+[A-Za-z_:][A-Za-z0-9_:.-]*(?:="[^"]*")?)*'
+    rf"{_HWS}*/?>"
+)
+_RAW_END = re.compile(rf"</[A-Za-z][A-Za-z0-9-]*{_HWS}*>")
+_FIG_ID = re.compile(r"fig-[0-9]+")
+_ROOT_STYLE = re.compile(r"\s*(?:max-width:\s*[0-9]+(?:\.[0-9]+)?px;?\s*)?")
+# Refused in figure CSS: a figure must not lift itself over the page.
+FIGURE_CSS_DENY = ("position", "z-index", "inset")
 _HREF = re.compile(rf"(?:(?:{'|'.join(SIBLING_PAGES)})\.html(?:#{_ID})?|#{_ID})")
 _URL_REF = re.compile(rf"\s*url\(#{_ID}\)\s*")
 _ARIA_DATA = re.compile(r"(?:aria|data)-[a-z0-9-]+")
@@ -148,13 +172,25 @@ def _css(text: str, *, sheet: bool = False) -> list[str]:
     return [f"style holds {b!r}" for b in out]
 
 
+def _figure_css(text: str) -> list[str]:
+    out = []
+    for form in dict.fromkeys((text, html.unescape(text))):
+        squeezed = _WS.sub("", form.lower())
+        out += [f"figure style holds {b!r}" for b in FIGURE_CSS_DENY if b in squeezed]
+    return list(dict.fromkeys(out))
+
+
 def _svg_scope(text: str, svg_id: str | None) -> str | None:
-    """None when every rule of an SVG <style> is scoped to `#svg_id`."""
+    """None when every rule of an SVG <style> is scoped to `#svg_id` and
+    reaches only the figure's own descendants."""
     if svg_id is None:
         return "svg style without an svg id"
-    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", svg_id):
+    if not _FIG_ID.fullmatch(svg_id):
         return "svg style under an svg id it cannot be scoped to"
-    bare = _CSS_COMMENT.sub("", html.unescape(text))
+    decoded = html.unescape(text)
+    if "/*" in text or "/*" in decoded:
+        return "svg style holds a comment"
+    bare = decoded
     if "@" in bare:
         return "svg style holds an at-rule"
     head = re.compile(rf"#{re.escape(svg_id)}(?![A-Za-z0-9_\-])")
@@ -163,10 +199,20 @@ def _svg_scope(text: str, svg_id: str | None) -> str | None:
             continue
         if chunk.count("{") != 1:
             return "svg style is malformed"
-        selectors = chunk.split("{", 1)[0]
+        selectors, body = chunk.split("{", 1)
+        if any(c in selectors for c in "~+\"'"):
+            return "svg style selector reaches outside the figure"
         for sel in selectors.split(","):
-            if not head.match(sel.strip()):
+            sel = sel.strip()
+            if not head.match(sel):
                 return "svg style rule is not scoped to the svg id"
+            # A rule on the figure root itself (no descendant or child
+            # combinator after the id) must not lift it over the page.
+            # Descendants are SVG shapes, where position and z-index do
+            # nothing (Mermaid styles its tooltip classes with them).
+            rest = sel[head.match(sel).end() :]
+            if not re.search(r"[\s>]", rest) and _figure_css(body):
+                return "svg style positions the figure root"
     return None
 
 
@@ -183,6 +229,10 @@ class _Walker(HTMLParser):
         self.root_closed = False
         self.svg_id: str | None = None
         self.style: list[str] | None = None
+        self.text = text
+        self.html_ids: set[str] = set()
+        self.svg_ids: set[str] = set()
+        self.head_first_csp: bool | None = None
         self._lines = [0] + [m.end() for m in re.finditer("\n", text)]
 
     # -- bookkeeping
@@ -211,11 +261,17 @@ class _Walker(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         self._mark()
+        self._raw_start()
         self._start(tag, attrs, closed=False)
 
     def handle_startendtag(self, tag, attrs):
         self._mark()
+        self._raw_start()
         self._start(tag, attrs, closed=True)
+
+    def _raw_start(self) -> None:
+        if not _RAW_START.fullmatch(self.get_starttag_text() or ""):
+            self.refuse("a tag outside the plain tag grammar")
 
     def _start(self, tag, attrs, *, closed):
         tag_n = self._name(tag)
@@ -247,6 +303,14 @@ class _Walker(HTMLParser):
                 return
         if new_ns == "svg" and tag == "svg" and ns != "svg":
             self.svg_id = dict(attrs).get("id")
+            self._figure_root(attrs)
+        if parent == "head" and self.head_first_csp is None:
+            got = dict(attrs)
+            self.head_first_csp = tag == "meta" and set(got) == {
+                "http-equiv",
+                "content",
+            }
+        self._ids(attrs, new_ns, root=new_ns == "svg" and tag == "svg" and ns != "svg")
         self._attrs(tag, attrs, new_ns)
         if tag == "style":
             self.style = []
@@ -259,6 +323,26 @@ class _Walker(HTMLParser):
         if new_ns == "html" and tag in VOID:
             return
         self.stack.append((tag, new_ns))
+
+    def _figure_root(self, attrs) -> None:
+        got = dict(attrs)
+        if not _FIG_ID.fullmatch(got.get("id") or ""):
+            self.refuse("figure <svg> id is not fig-<n>")
+        if not _ROOT_STYLE.fullmatch(got.get("style") or ""):
+            self.refuse("figure <svg style> other than max-width")
+
+    def _ids(self, attrs, ns: str, *, root: bool) -> None:
+        for name, value in attrs:
+            if name != "id" or value is None:
+                continue
+            if value in self.html_ids or (
+                (ns == "html" or root) and value in self.svg_ids
+            ):
+                self.refuse("a repeated id")
+            # Ids inside figures may repeat across figures: Mermaid names its
+            # sequence markers `arrowhead` in every figure. They may not
+            # repeat a page id, or a figure root id.
+            (self.html_ids if ns == "html" or root else self.svg_ids).add(value)
 
     def _in_body(self) -> bool:
         return any(t == "body" for t, _ in self.stack)
@@ -304,6 +388,8 @@ class _Walker(HTMLParser):
                 + (f"<{self._name(top)}>" if top else "an open element")
             )
             return
+        if not _RAW_END.match(self.text, self._at()):
+            self.refuse("an end tag outside the plain tag grammar")
         _, ns = self.stack.pop()
         if tag == "style":
             self._end_style(ns)
@@ -341,11 +427,14 @@ class _Walker(HTMLParser):
                 self.refuse(f"attribute {where} holds a control character")
             if name in SVG_XMLNS and ns == "svg":
                 continue
-            if _scheme(value):
+            if name == "href" and _scheme(value):
                 self.refuse(f"attribute {where} holds a script or data URL")
             if name == "style":
                 for why in _css(value):
                     self.refuse(f"attribute {where} {why[6:]}")
+                if ns == "svg":
+                    for why in _figure_css(value):
+                        self.refuse(f"attribute {where} {why}")
             elif "url(" in _WS.sub("", value.lower()) and not self._url_ref(
                 name, value, ns
             ):
@@ -446,6 +535,8 @@ def _walk(text: str, *, figure: bool) -> list[str]:
         walker.refuse("no <svg> root" if figure else "no <html> root")
     if not figure and not walker.seen_doctype:
         walker.refuse("no <!doctype html>")
+    if not figure and not walker.head_first_csp:
+        walker.refuse("<head> does not open with Core's CSP <meta>")
     lines = walker._lines
     for m in re.finditer("<", text):
         if m.start() not in walker.starts:

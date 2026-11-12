@@ -96,16 +96,16 @@ BODY = (
 def page(body: str = BODY, head: str = "", style: str = GOOD_STYLE) -> str:
     return (
         '<!doctype html>\n<html lang="en"><head>'
+        f'<meta http-equiv="Content-Security-Policy" content="{sanitise.META_CSP}">'
         '<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f'<meta http-equiv="Content-Security-Policy" content="{sanitise.META_CSP}">'
         f"<title>Plan 087 &mdash; briefing</title>{head}"
         f"<style>{style}</style></head><body>{body}</body></html>"
     )
 
 
 def svg(inner: str, attrs: str = "") -> str:
-    return f'<svg xmlns="http://www.w3.org/2000/svg" id="fig-x"{attrs}>{inner}</svg>'
+    return f'<svg xmlns="http://www.w3.org/2000/svg" id="fig-9"{attrs}>{inner}</svg>'
 
 
 # -- 7. no false refusal ----------------------------------------------------
@@ -234,7 +234,7 @@ REFUSED_BODY = {
     "target": '<a href="#x" target="_blank">x</a>',
     "unknown_attribute": '<p contenteditable="true">x</p>',
     "xmlns_other": svg("", attrs=' xmlns:x="https://evil.example/"'),
-    "svg_xmlns_wrong": '<svg xmlns="https://evil.example/" id="fig-x"></svg>',
+    "svg_xmlns_wrong": '<svg xmlns="https://evil.example/" id="fig-9"></svg>',
     # style attribute (row 7)
     "style_url": '<p style="background:url(https://x/a.png)">x</p>',
     "style_url_case": '<p style="background:URL(https://x/a.png)">x</p>',
@@ -251,9 +251,6 @@ REFUSED_BODY = {
     "style_image_set": "<p style=\"background:image-set('x.png' 1x)\">x</p>",
     "style_svg_url_attr": svg('<rect style="fill:url(#a)"/>'),
     # any value (row 8)
-    "title_js": '<p title="javascript:alert(1)">x</p>',
-    "class_vbscript": '<p class="VBScript:x">x</p>',
-    "data_attr_data_url": '<p data-x="data:text/html,x">x</p>',
     "svg_fill_url_external": svg('<rect fill="url(https://x/a.svg#p)"/>'),
     "svg_fill_url_js": svg('<rect fill="url(javascript:alert(1))"/>'),
     "svg_marker_url_other_attr": svg('<rect x="url(#a)"/>'),
@@ -273,16 +270,16 @@ REFUSED_BODY = {
         "<style></style><img src=x onerror=alert(1)><style></style>"
     ),
     "svg_style_entity_lt": svg("<style>&lt;img src=x onerror=alert(1)&gt;</style>"),
-    "svg_style_entity_url": svg("<style>#fig-x{fill:&#117;rl(x)}</style>"),
-    "svg_style_entity_backslash": svg("<style>#fig-x{fill:&#92;75 rl(x)}</style>"),
+    "svg_style_entity_url": svg("<style>#fig-9{fill:&#117;rl(x)}</style>"),
+    "svg_style_entity_backslash": svg("<style>#fig-9{fill:&#92;75 rl(x)}</style>"),
     "svg_title_breakout": svg('<title><img src=x onerror="alert(1)"></title>'),
     "svg_desc_breakout": svg('<desc><p onclick="alert(1)">x</p></desc>'),
-    "svg_desc_style": svg("<desc><style>#fig-x{fill:red}</style></desc>"),
+    "svg_desc_style": svg("<desc><style>#fig-9{fill:red}</style></desc>"),
     "svg_desc_svg": svg("<desc><svg><text>x</text></svg></desc>"),
     "svg_title_tspan": svg("<title><tspan>x</tspan></title>"),
     "svg_style_unscoped": svg("<style>body .banner{display:none}</style>"),
-    "svg_style_unscoped_second": svg("<style>#fig-x{fill:red},.banner{x:y}</style>"),
-    "svg_style_prefix_id": svg("<style>#fig-xy{fill:red}</style>"),
+    "svg_style_unscoped_second": svg("<style>#fig-9{fill:red},.banner{x:y}</style>"),
+    "svg_style_prefix_id": svg("<style>#fig-91{fill:red}</style>"),
     "svg_style_at_rule": svg("<style>@font-face{src:local(x)}</style>"),
     "svg_style_dotted_id": (
         '<svg xmlns="http://www.w3.org/2000/svg" id="fig.x">'
@@ -309,6 +306,68 @@ REFUSED_BODY = {
 }
 
 
+# The 087 T3 security review's payloads, one row each.
+REVIEW_REFUSED = {
+    # 1: `=+` as the value indicator (CPython < 3.13.6 reads one title)
+    "eq_eq_value": '<p title=="x onclick=alert(1)">y</p>',
+    "eq_space_eq_value": '<p title= ="x" onclick="alert(1)">y</p>',
+    "unquoted_value": "<p title=x>y</p>",
+    "single_quoted_value": "<p title='x'>y</p>",
+    "slash_separated_attr": "<p/onclick=alert(1)>y</p>",
+    "ff_separated_unquoted": "<p title=x\x0conclick=alert(1)>y</p>",
+    "nbsp_separated_unquoted": "<p title=x\u00a0onclick=alert(1)>y</p>",
+    "end_tag_attribute": '<p>x</p title="a">',
+    # 2: svg style reaching outside the figure
+    "svg_style_sibling": svg("<style>#fig-9 ~ *{display:none}</style>"),
+    "svg_style_adjacent": svg("<style>#fig-9+*{display:none}</style>"),
+    "svg_style_not_sibling": svg("<style>#fig-9:not(#x) ~ main{display:none}</style>"),
+    "svg_style_comment_in_string": svg(
+        '<style>#fig-9 a{content:"/*"} body{display:none} /*"}</style>'
+    ),
+    "svg_style_comment_in_string2": svg(
+        '<style>#fig-9 a{content:"/*"}body *{visibility:hidden}#fig-9{x:"*/"}</style>'
+    ),
+    "svg_style_entity_comment": svg(
+        '<style>#fig-9 a{content:"&#47;*"} body{display:none} /*"}</style>'
+    ),
+    "svg_style_comment": svg("<style>#fig-9{fill:red} /* x */</style>"),
+    "svg_style_quote_in_selector": svg('<style>#fig-9 [x="}"]{fill:red}</style>'),
+    "svg_style_attr_selector_list": svg("<style>#fig-9,[id]{display:none}</style>"),
+    "svg_style_is_list": svg("<style>#fig-9 :is(a,body){x:y}</style>"),
+    "svg_style_nested": svg("<style>#fig-9{& ~ *{display:none}}</style>"),
+    "svg_style_entity_brace": svg(
+        "<style>#fig-9 a{x:y}&#125;body{display:none}</style>"
+    ),
+    "svg_style_root": svg("<style>:root{display:none}</style>"),
+    "svg_style_media": svg("<style>@media all{body{display:none}}</style>"),
+    # 3: a figure covering the page
+    "figure_root_fixed": svg(
+        "<g></g>",
+        attrs=' style="position:fixed;inset:0;z-index:2147483647;'
+        'background:white;width:100vw;height:100vh"',
+    ),
+    "figure_root_width": svg("<g></g>", attrs=' style="width:100vw"'),
+    "figure_scoped_fixed": svg("<style>#fig-9{position:fixed}</style>"),
+    "figure_scoped_z_index": svg("<style>#fig-9{z-index:9}</style>"),
+    "figure_scoped_inset": svg("<style>#fig-9{inset:0}</style>"),
+    "figure_inner_style_position": svg('<g style="position:absolute"></g>'),
+    "figure_entity_position": svg("<style>#fig-9{&#112;osition:fixed}</style>"),
+    "figure_root_hover_fixed": svg("<style>#fig-9:hover{position:fixed}</style>"),
+    "figure_root_class_z": svg("<style>#fig-9.a{z-index:9}</style>"),
+    # 4: ids
+    "figure_id_page_id": (
+        '<svg xmlns="http://www.w3.org/2000/svg" id="tab-decisions">'
+        "<style>#tab-decisions{display:none}</style></svg>"
+    ),
+    "figure_id_not_fig_n": '<svg xmlns="http://www.w3.org/2000/svg" id="fig-a"></svg>',
+    "figure_without_id": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    "duplicate_page_id": '<p id="tab-decisions">x</p>',
+    "duplicate_figure_id": FIGURE,
+    "figure_inner_id_is_page_id": svg('<g id="tab-decisions"></g>'),
+}
+REFUSED_BODY.update(REVIEW_REFUSED)
+
+
 @pytest.mark.parametrize("name", sorted(REFUSED_BODY))
 def test_refused_in_body(name):
     text = page(body=BODY + REFUSED_BODY[name])
@@ -317,8 +376,16 @@ def test_refused_in_body(name):
     assert all(isinstance(r, str) and r for r in reasons)
 
 
+PAGE_ONLY = {"duplicate_figure_id", "figure_inner_id_is_page_id"}
+
+
 @pytest.mark.parametrize(
-    "name", sorted(n for n, v in REFUSED_BODY.items() if v.startswith("<svg"))
+    "name",
+    sorted(
+        n
+        for n, v in REFUSED_BODY.items()
+        if v.startswith("<svg") and n not in PAGE_ONLY
+    ),
 )
 def test_refused_as_figure(name):
     assert sanitise.check_svg(REFUSED_BODY[name]), name
@@ -340,14 +407,12 @@ VARIANT_ROWS = {
     "href_javascript": ('<a href="{v}alert(1)">x</a>', "javascript:"),
     "href_vbscript": ('<a href="{v}x">x</a>', "vbscript:"),
     "href_data": ('<a href="{v},x">x</a>', "data:text/html"),
-    "title_javascript": ('<p title="{v}x">x</p>', "javascript:"),
-    "data_attr_data": ('<p data-k="{v}x">x</p>', "data:"),
     "style_attr_url": ('<p style="background:{v}x)">x</p>', "url("),
     "style_attr_expression": ('<p style="width:{v}1)">x</p>', "expression("),
     "style_attr_moz_binding": ('<p style="{v}:x">x</p>', "-moz-binding"),
     "style_attr_import": ("<p style=\"{v} 'x'\">x</p>", "@import"),
     "svg_fill_url": (svg('<rect fill="{v}https://x/a#b)"/>'), "url("),
-    "svg_style_url": (svg("<style>#fig-x{{fill:{v}x)}}</style>"), "url("),
+    "svg_style_url": (svg("<style>#fig-9{{fill:{v}x)}}</style>"), "url("),
     "svg_style_import": (svg("<style>{v} 'x';</style>"), "@import"),
     "head_style_url": ("<style>p{{background:{v}x)}}</style>", "url("),
     "head_style_expression": ("<style>p{{width:{v}1)}}</style>", "expression("),
@@ -385,6 +450,45 @@ def test_variant_refused(row, variant):
     assert sanitise.check(text), (row, variant, fragment)
     if fragment.startswith("<svg"):
         assert sanitise.check_svg(fragment), (row, variant, fragment)
+
+
+def test_values_outside_href_may_say_data_or_javascript():
+    """R18 row 8 holds for `href`; elsewhere such a value is inert text."""
+    body = BODY + (
+        '<p title="Raw data: rows">a</p><p title="javascript: the language">b</p>'
+        '<p class="vbscript:x" data-k="data:text/html,x">c</p>'
+    )
+    assert sanitise.check(page(body=body)) == []
+
+
+def test_figure_descendant_rules_may_position_shapes():
+    """Mermaid's own tooltip classes; position does nothing on SVG shapes."""
+    css = "#fig-9 .tip{position:absolute;z-index:100}#fig-9>g{z-index:1}"
+    assert sanitise.check_svg(svg(f"<style>{css}</style>")) == []
+
+
+def test_figure_ids_may_repeat_inside_figures():
+    """Mermaid names sequence markers `arrowhead` in every figure."""
+    one = svg('<defs><marker id="arrowhead"></marker></defs>').replace("fig-9", "fig-7")
+    two = svg('<defs><marker id="arrowhead"></marker></defs>').replace("fig-9", "fig-8")
+    assert sanitise.check(page(body=BODY + one + two)) == []
+
+
+def test_two_real_figures_on_one_page_pass():
+    figures = "".join(p.read_text() for p in MERMAID)
+    assert sanitise.check(page(body=f"<figure>{figures}</figure>")) == []
+
+
+def test_csp_meta_must_open_head():
+    csp = f'<meta http-equiv="Content-Security-Policy" content="{sanitise.META_CSP}">'
+    late = page().replace(csp, "").replace("</title>", "</title>" + csp)
+    assert sanitise.check(late)
+    assert sanitise.check(page().replace(csp, ""))
+
+
+def test_meta_csp_closes_base_and_forms():
+    assert "base-uri 'none'" in sanitise.META_CSP
+    assert "form-action 'none'" in sanitise.META_CSP
 
 
 # -- <head>, meta and the page frame (rows 9 and 1) ---------------------------
