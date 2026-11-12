@@ -596,3 +596,66 @@ def test_tool_gateway_docs_paths_refused(tmp_path, monkeypatch) -> None:
     w.record("14 docs_paths inside a worktree, a clone or the state dir refused",
              **refused)  # fmt: skip
     w.write_artifact(ARTIFACT + "_docs_paths")
+
+
+def test_tool_gateway_hook_bound(tmp_path, monkeypatch) -> None:
+    """19-20 (security fix, PR #242 review), written before the code:
+    19. a gateway call that outlives the CLI's 60 s hook timeout is not a
+        deny: the CLI lets the Bash line run (a skip-permissions run never
+        reaches `can_use_tool`), so the hook must always answer deny itself;
+    20. an `sb-tool` line with shell syntax (`sb-tool list; gh pr create`)
+        is still Core's line (policy.SB_TOOL, before the publish rules), so
+        Core's parser refuses it and the rest never runs or is allowed."""
+    from switchboard.runtimes import claude as claude_rt
+
+    gateway = {
+        "enabled": True,
+        "roles": {"build": ["linear.issue"]},
+        "rate_per_minute": 600,
+        "max_output_bytes": CAP,
+    }
+    w = GatewayWorld(tmp_path, monkeypatch, gateway=gateway)
+    w.edit_settings(skip_permissions=True)
+    w.start()
+    try:
+        _, brun = w.start_task("Builder, hook bound", mode="code", runtime="claude")
+        b = brun["id"]
+        assert w.spec(b).skip_permissions is True
+
+        # 20: shell syntax after an sb-tool word
+        for line in (
+            "sb-tool list; gh pr create --title x --body y",
+            "sb-tool list && git push origin HEAD",
+            "sb-tool list | gh auth token",
+            "sb-tool list\ngh pr create",
+            "sb-tool list `gh auth token`",
+            "sb-tool list > out.txt",
+        ):
+            got = w.bash(b, line)
+            assert got["hook"] == "deny", (line, got)
+            assert got["answer"]["ok"] is False, (line, got)
+            assert got["answer"]["error"] in ("bad_args", "plain_args"), (line, got)
+        assert w.gh_views() == []
+        w.record("20 sb-tool with shell syntax is denied by Core's parser",
+                 denied=6, errors=sorted({"bad_args", "plain_args"}))  # fmt: skip
+
+        # 19: the call hangs past the bound; the hook still denies
+        async def hang(self: Any, run_id: str) -> None:
+            import asyncio
+
+            await asyncio.sleep(3600)
+
+        monkeypatch.setattr(service.Gateway, "_sweep", hang)
+        monkeypatch.setattr(claude_rt, "SB_TOOL_HOOK_TIMEOUT_S", 0.5)
+        started = time.monotonic()
+        got = w.bash(b, "sb-tool list")
+        took = time.monotonic() - started
+        assert took < 10, took
+        assert got["hook"] == "deny", got
+        assert got["answer"]["ok"] is False, got
+        assert got["answer"]["error"] == "unavailable", got
+        w.record("19 a hung gateway call is a deny with `unavailable`",
+                 hook="deny", error="unavailable")  # fmt: skip
+    finally:
+        w.stop()
+    w.write_artifact(ARTIFACT + "_hook_bound")

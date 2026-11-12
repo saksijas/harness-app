@@ -267,6 +267,11 @@ def _grant_gh(
 # end agents gh
 
 
+# 012: the hook always answers an sb-tool line within this, inside the
+# CLI's 60 s hook timeout
+SB_TOOL_HOOK_TIMEOUT_S = 45.0
+
+
 # M4S Task 6
 def _capability_hooks(
     spec: RunSpec,
@@ -368,14 +373,28 @@ def _capability_hooks(
         # 012: Core answers an sb-tool line. 012 hardening: here, as the
         # hook's deny reason (the CLI shows it to the model, and the line
         # never runs whether or not `can_use_tool` is called); a hook built
-        # without the callback still hands it to `can_use_tool`. The gateway
-        # answers within BACKEND_TIMEOUT_S + 5, inside the hook's 60 s.
+        # without the callback still hands it to `can_use_tool`. The hook
+        # always answers deny within SB_TOOL_HOOK_TIMEOUT_S (45 s).
         if d.kind == "allow" and d.reason == SB_TOOL:
             if sb_tool is not None:
                 tool_input = data.get("tool_input")
-                answer = await sb_tool(
-                    tool_input if isinstance(tool_input, dict) else {}
-                )
+                # Bounded: past the CLI's 60 s hook timeout the CLI does not
+                # deny (and a skip-permissions run never reaches
+                # `can_use_tool`), so the line would run. Always deny.
+                try:
+                    answer = await asyncio.wait_for(
+                        sb_tool(tool_input if isinstance(tool_input, dict) else {}),
+                        SB_TOOL_HOOK_TIMEOUT_S,
+                    )
+                except Exception:  # TimeoutError too; CancelledError propagates
+                    log.exception("sb-tool hook of %s failed", spec.run_id)
+                    from switchboard.gateway import registry
+
+                    answer = registry.error_answer(
+                        registry.GatewayError(
+                            "unavailable", "the tool gateway failed; go on"
+                        )
+                    )
                 return {
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
