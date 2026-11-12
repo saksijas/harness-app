@@ -1,5 +1,5 @@
 
-/* 083 T8: `button:where(:not(.ui-b))` — this rule is in `features`, which beats the `primitives` layer, so a bare `button` here reset the colour of every Button (primary label --text on --accent: 2.4:1 in light) */
+/* 083 fix wave I1: .ui-b buttons take colour and type from primitives/button.css; a bare `button` here, in a later layer, would beat it */
 button:where(:not(.ui-b)),
 .button,
 input,

@@ -1,4 +1,3 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { needChromium } from "./look";
 
@@ -8,7 +7,9 @@ import { needChromium } from "./look";
 // 2. a focused Tile or Button has no 2px --accent ring with a 2px offset;
 // 3. the page scrolls sideways on a phone (a long Row title or meta line wraps wide);
 // 4. a toned tile loses its tint (the ::before layer) or any text is lost in a theme.
-// 5. (083 T8) axe finds a violation, or the picture changes (a baseline per theme and width).
+// 5. (fix wave I1) a bare `button` rule in a later layer beats the Button's own colour and
+//    type: a variant's text falls under 4.5:1 or renders at 16px/400 (jsdom has no layers).
+// 6. (083 T8) axe finds a violation, or the picture changes (a baseline per theme and width).
 
 needChromium();
 
@@ -81,26 +82,47 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-// 083 T8 (controller): the label of every Button variant on its own fill is AA, by the
-// computed colours (a later layer once reset `color` to --text: 1.4 to 2.8:1).
+// 083 fix wave I1: every Button variant, both themes, in the real cascade.
 for (const scheme of ["light", "dark"] as const) {
-  test(`every Button variant has 4.5:1 text on its fill, ${scheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+  test(`Button variants keep their colour and type, ${scheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
     await open(page);
+    await page.evaluate((s) => document.documentElement.setAttribute("data-theme", s), scheme);
     const rows = await page.evaluate(() => {
-      const lum = (rgb: string) => {
-        const c = (rgb.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => Number(v) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-        return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+      const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+      const lum = (c: number[]) => {
+        const [r = 0, g = 0, b = 0] = c;
+        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
       };
-      return ["primary", "secondary", "ghost", "danger"].map((v) => {
-        const el = document.querySelector(`button.ui-btn[data-variant="${v}"]:not(:disabled):not([aria-busy])`)!;
+      // the colour behind a button: its own, else the nearest ancestor's that is not transparent
+      const behind = (el: Element | null): number[] => {
+        for (; el; el = el.parentElement) {
+          const c = parse(getComputedStyle(el).backgroundColor);
+          if (c.length >= 3 && (c[3] ?? 1) > 0.99) return c;
+        }
+        return [255, 255, 255];
+      };
+      const probe = document.createElement("span");
+      probe.style.fontSize = "var(--fs-sm)";
+      document.body.append(probe);
+      const fsSm = getComputedStyle(probe).fontSize;
+      probe.remove();
+      return ["primary", "secondary", "ghost", "danger"].map((variant) => {
+        const el = document.querySelector(`.ui-btn[data-variant="${variant}"]:not(:disabled):not([aria-busy])`) as HTMLElement;
         const cs = getComputedStyle(el);
-        // a transparent fill (ghost) sits on the page
-        const bg = cs.backgroundColor === "rgba(0, 0, 0, 0)" ? getComputedStyle(document.body).backgroundColor : cs.backgroundColor;
-        const [hi, lo] = [lum(cs.color), lum(bg)].sort((a, b) => b - a);
-        return { v, color: cs.color, bg, ratio: (hi! + 0.05) / (lo! + 0.05) };
+        const fg = lum(parse(cs.color));
+        const bgc = parse(cs.backgroundColor);
+        const bg = lum((bgc[3] ?? 1) < 0.99 ? behind(el.parentElement) : bgc);
+        const hi = Math.max(fg, bg);
+        const lo = Math.min(fg, bg);
+        return { variant, ratio: (hi + 0.05) / (lo + 0.05), size: cs.fontSize, weight: cs.fontWeight, fsSm };
       });
     });
-    for (const r of rows) expect(r.ratio, `${scheme} ${r.v}: ${r.color} on ${r.bg}`).toBeGreaterThanOrEqual(4.5);
+    for (const r of rows) {
+      expect(r.ratio, `${r.variant} contrast`).toBeGreaterThanOrEqual(4.5);
+      expect(r.size, `${r.variant} font size`).toBe(r.fsSm);
+      expect(r.weight, `${r.variant} font weight`).toBe("500");
+    }
   });
 }

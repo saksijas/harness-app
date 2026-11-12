@@ -18,6 +18,7 @@ const NewTask = lazy(() => import("../pages/NewTask").then((m) => ({ default: m.
 import { Drawer } from "vaul";
 import type { Mode } from "../lib/modes"; // repolish Task 24
 import { EMPTY_DRAFT, type NewTaskDraft } from "../lib/newTaskDraft"; // 083 F1/T1
+import { ChunkErrorBoundary } from "./ChunkErrorBoundary"; // 083 fix wave I2
 import { RouteFallback } from "./RouteFallback"; // 083 F1/T1
 import { useIsDesktop } from "./AppShell";
 
@@ -66,9 +67,11 @@ export function NewTaskSheet({
         >
           <Drawer.Title className="sheet-title">New task</Drawer.Title>
           <div className="sheet-body">
-            <Suspense fallback={<RouteFallback />}>
-              <NewTask draft={draft} setDraft={setDraft} onDone={onDone} />
-            </Suspense>
+            <ChunkErrorBoundary>
+              <Suspense fallback={<RouteFallback />}>
+                <NewTask draft={draft} setDraft={setDraft} onDone={onDone} />
+              </Suspense>
+            </ChunkErrorBoundary>
           </div>
         </Drawer.Content>
       </Drawer.Portal>

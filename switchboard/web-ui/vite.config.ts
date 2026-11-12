@@ -83,8 +83,9 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//, /^\/auth\//],
         runtimeCaching: [],
         cleanupOutdatedCaches: true,
-        // A new build takes over at once (the shell is one bundle, so an open
-        // page keeps working); the next navigation loads the new shell.
+        // A new build takes over at once and drops the old precache. An open tab
+        // that then asks for an old lazy chunk fails; ChunkErrorBoundary (routes,
+        // New task, More) shows Reload, the palette and key map just stay shut.
         skipWaiting: true,
         clientsClaim: true,
       },
