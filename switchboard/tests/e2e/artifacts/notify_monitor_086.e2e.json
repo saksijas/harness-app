@@ -193,8 +193,7 @@
       },
       {
         "plan": [
-          "SEARCH attention_items USING INDEX attention_items_unsent (decision=? AND sent_at=? AND closed_at=?)",
-          "USE TEMP B-TREE FOR ORDER BY"
+          "SEARCH attention_items USING INDEX attention_items_unsent (created_at<?)"
         ],
         "step": "4 the unsent check's query plan"
       }
