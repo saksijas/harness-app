@@ -86,6 +86,14 @@
         "role": "plan",
         "runtime": "claude",
         "warnings": []
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Diagrammer",
+        "role": "plan",
+        "runtime": "claude",
+        "warnings": []
       }
     ],
     "plugins": [
@@ -125,6 +133,7 @@
       "Pair Author",
       "Pair Reviewer",
       "Jam",
+      "Diagrammer",
       "Fast Builder"
     ],
     "patched_effort": "xhigh",
@@ -333,6 +342,7 @@
       "Pair Author",
       "Pair Reviewer",
       "Jam",
+      "Diagrammer",
       "Fast Builder"
     ],
     "named_run_persona": "Builder",
@@ -351,9 +361,9 @@
   },
   {
     "archived_is_error": true,
-    "archived_text": "persona Builder is archived; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Jam, Fast Builder",
+    "archived_text": "persona Builder is archived; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Jam, Diagrammer, Fast Builder",
     "bad_is_error": true,
-    "bad_text": "unknown persona 'Wizard'; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Jam, Fast Builder",
+    "bad_text": "unknown persona 'Wizard'; personas: Planner, Reviewer, Stack Reviewer, Helper Reviewer, Helper Researcher, Jam, Diagrammer, Fast Builder",
     "ok": {
       "mode": "plan",
       "persona": "Planner",

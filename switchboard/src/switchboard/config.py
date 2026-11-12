@@ -16,7 +16,7 @@ from collections.abc import (  # fullaccess: Callable
 )
 from functools import partial  # fullaccess
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import (
@@ -25,6 +25,7 @@ from pydantic import (
     Field,
     PrivateAttr,  # M3c Task 9
     StrictBool,  # local binding
+    StringConstraints,  # 087 T1
     ValidationError,  # M4S final fix B
     field_validator,
     model_validator,
@@ -936,6 +937,26 @@ class QaConfig(BaseModel):
 # end 073
 
 
+# 087 T1
+_DocPagesList = Annotated[
+    list[Annotated[str, StringConstraints(max_length=80)]], Field(max_length=200)
+]
+
+
+class RepoDocPages(BaseModel):
+    """A repo's opt-in to doc pages (spec 087 R1). `customers` and
+    `deny_terms` guard the questions brief and never reach the model (R32)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    customers: _DocPagesList = Field(default_factory=list)
+    deny_terms: _DocPagesList = Field(default_factory=list)
+
+
+# end 087 T1
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -952,6 +973,7 @@ class RepoConfig(BaseModel):
     github: str | None = None  # owner/name; a trailing .git is stripped
     validation: ValidationConfig | None = None
     review: ReviewConfig = Field(default_factory=ReviewConfig)
+    doc_pages: RepoDocPages | None = None  # 087 T1
     publish: PublishConfig = Field(default_factory=PublishConfig)
     # M4L Task 1: with linear_team, routes a Linear issue to this repo (an
     # issue in that project; None: any project of the team). linear_team keeps
@@ -1796,6 +1818,27 @@ class TelegramSettings(BaseModel):
 # end 086 T5
 
 
+# 087 T1
+class DocPagesSettings(BaseModel):
+    """Doc pages (spec 087 R1): diagrams, briefings and question briefs made
+    from a doc. Off by default; a repo also needs `doc_pages: {enabled: true}`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    model: str = "claude-sonnet-5-5"
+    daily_usd: float = Field(default=3.0, ge=0)
+    per_version_usd: float = Field(default=1.5, ge=0)
+    kinds: list[str] = Field(
+        default_factory=lambda: ["spec", "plan", "note", "roadmap"]
+    )
+    max_tokens: int = Field(default=24000, ge=1)
+    timeout_s: int = Field(default=300, ge=1)
+
+
+# end 087 T1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1826,6 +1869,7 @@ class Settings(BaseModel):
         default_factory=ToolGatewaySettings
     )
     # end 031 Task 1
+    doc_pages: DocPagesSettings = Field(default_factory=DocPagesSettings)  # 087 T1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
     tasks: TasksSettings = Field(default_factory=TasksSettings)  # 050 Task 4
@@ -2187,6 +2231,15 @@ class Settings(BaseModel):
         return self.worktree_root / "_attachments"
 
     # end attachments Task 1
+
+    # 087 T1
+    @property
+    def doc_pages_dir(self) -> Path:
+        """The doc pages Core made (docpages/store.py): the daemon's state
+        dir, 0700, never readable by workers."""
+        return self.db_path.parent / "doc-pages"
+
+    # end 087 T1
 
     # mockups Task 4
     @property
@@ -2711,6 +2764,19 @@ def check_new_repo_paths(candidate: Config, repos: list[RepoConfig]) -> None:
 
 
 # end M3c Task 9 fixes
+
+
+# 087 T1
+def repo_doc_pages(config: "Config", alias: str) -> bool:
+    """True when doc pages are on globally and the repo's entry opts in.
+    False for an unknown alias."""
+    if not config.settings.doc_pages.enabled:
+        return False
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    return bool(repo and repo.doc_pages and repo.doc_pages.enabled)
+
+
+# end 087 T1
 
 
 # Pair Task 20

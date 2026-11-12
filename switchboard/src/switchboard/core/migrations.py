@@ -1447,6 +1447,31 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 086 T7
+    # 087 T1: doc pages (docpages/store.py). One row per page of one doc
+    # version; the unique index makes a page once (spec R21). `findings` is
+    # JSON: kind and location only, never matched text (R29).
+    (
+        52,
+        (
+            "CREATE TABLE doc_pages(id TEXT PRIMARY KEY,"
+            " source_kind TEXT NOT NULL CHECK (source_kind IN ('plan', 'jam')),"
+            " source_id TEXT NOT NULL, version TEXT NOT NULL,"
+            " doc_kind TEXT NOT NULL, repo TEXT NOT NULL,"
+            " base_sha TEXT NOT NULL, doc_sha256 TEXT NOT NULL,"
+            " title TEXT NOT NULL,"
+            " page TEXT NOT NULL CHECK"
+            " (page IN ('briefing', 'spec', 'review', 'questions')),"
+            " state TEXT NOT NULL CHECK (state IN ('queued', 'running',"
+            " 'ready', 'failed', 'skipped', 'withheld')),"
+            " reason TEXT, findings TEXT, attempts INTEGER NOT NULL DEFAULT 0,"
+            " usd REAL NOT NULL DEFAULT 0, file_sha256 TEXT,"
+            " created_at TEXT NOT NULL, ready_at TEXT)",
+            "CREATE UNIQUE INDEX doc_pages_once"
+            " ON doc_pages(source_kind, source_id, version, page)",
+            "CREATE INDEX doc_pages_state ON doc_pages(state, created_at)",
+        ),
+    ),
+    # end 087 T1
 ]
 
 
