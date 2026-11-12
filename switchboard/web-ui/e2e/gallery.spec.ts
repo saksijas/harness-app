@@ -7,6 +7,8 @@ import { needChromium } from "./look";
 // 2. a focused Tile or Button has no 2px --accent ring with a 2px offset;
 // 3. the page scrolls sideways on a phone (a long Row title or meta line wraps wide);
 // 4. a toned tile loses its tint (the ::before layer) or any text is lost in a theme.
+// 5. (fix wave I1) a bare `button` rule in a later layer beats the Button's own colour and
+//    type: a variant's text falls under 4.5:1 or renders at 16px/400 (jsdom has no layers).
 // GALLERY_SHOTS=<dir> also writes phone and desktop shots in both themes.
 
 needChromium();
@@ -77,3 +79,48 @@ test("shots, both themes, phone and desktop", async ({ page }) => {
     }
   }
 });
+
+// 083 fix wave I1: every Button variant, both themes, in the real cascade.
+for (const scheme of ["light", "dark"] as const) {
+  test(`Button variants keep their colour and type, ${scheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open(page);
+    await page.evaluate((s) => document.documentElement.setAttribute("data-theme", s), scheme);
+    const rows = await page.evaluate(() => {
+      const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+      const lum = (c: number[]) => {
+        const [r = 0, g = 0, b = 0] = c;
+        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      // the colour behind a button: its own, else the nearest ancestor's that is not transparent
+      const behind = (el: Element | null): number[] => {
+        for (; el; el = el.parentElement) {
+          const c = parse(getComputedStyle(el).backgroundColor);
+          if (c.length >= 3 && (c[3] ?? 1) > 0.99) return c;
+        }
+        return [255, 255, 255];
+      };
+      const probe = document.createElement("span");
+      probe.style.fontSize = "var(--fs-sm)";
+      document.body.append(probe);
+      const fsSm = getComputedStyle(probe).fontSize;
+      probe.remove();
+      return ["primary", "secondary", "ghost", "danger"].map((variant) => {
+        const el = document.querySelector(`.ui-btn[data-variant="${variant}"]:not(:disabled):not([aria-busy])`) as HTMLElement;
+        const cs = getComputedStyle(el);
+        const fg = lum(parse(cs.color));
+        const bgc = parse(cs.backgroundColor);
+        const bg = lum((bgc[3] ?? 1) < 0.99 ? behind(el.parentElement) : bgc);
+        const hi = Math.max(fg, bg);
+        const lo = Math.min(fg, bg);
+        return { variant, ratio: (hi + 0.05) / (lo + 0.05), size: cs.fontSize, weight: cs.fontWeight, fsSm };
+      });
+    });
+    for (const r of rows) {
+      expect(r.ratio, `${r.variant} contrast`).toBeGreaterThanOrEqual(4.5);
+      expect(r.size, `${r.variant} font size`).toBe(r.fsSm);
+      expect(r.weight, `${r.variant} font weight`).toBe("500");
+    }
+  });
+}
