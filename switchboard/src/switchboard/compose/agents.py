@@ -40,6 +40,7 @@ from switchboard.core.models import ACTIVE_RUN_STATUSES, Run  # 031 Task 6 fix
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
 from switchboard.runtimes import worker_tools
+from switchboard.wiki.select import WikiScope  # 079
 from switchboard.workflow import control, plan_paths
 from switchboard.workflow.prompting import fence
 
@@ -441,6 +442,28 @@ def _prefs_parts(core: Any, agent: Agent) -> list[str]:
 # end 033 Task 3
 
 
+# 079: the reviewer wiki's pages for a build agent's brief (fenced as data)
+WIKI_LABEL = "reviewer_wiki"
+WIKI_CAPABILITIES = ("build",)
+
+
+def _wiki_parts(core: Any, agent: Agent, wiki: WikiScope | None) -> list[str]:
+    from switchboard.wiki import select
+
+    if wiki is None or agent.capability not in WIKI_CAPABILITIES:
+        return []
+    child = core.get_task(agent.agent_id)
+    block = select.for_build(
+        wiki.root, repos=wiki.repos, title=child.title or "", brief=child.body or ""
+    )
+    if not block.text:
+        return []
+    return [select.HEAD, fence(WIKI_LABEL, block.text)]
+
+
+# end 079
+
+
 def prompt_for(
     core: Core,
     agent: Agent,
@@ -448,6 +471,7 @@ def prompt_for(
     push: bool = False,
     notes: str | None = None,  # 063: the repo's agent_notes
     prefs: bool = False,  # 033 Task 3: improve.prefs_enabled
+    wiki: WikiScope | None = None,  # 079: wiki.builder on
 ) -> str:
     """The agent's first prompt: Core's role text, the brief fenced as
     `orchestrator_brief`, then each message sent while it had no run, fenced
@@ -470,6 +494,7 @@ def prompt_for(
         # end 033 Task 3
         fence(BRIEF_LABEL, child.body or ""),
         *_docs_parts(core, agent),  # 015: the review documents, fenced
+        *_wiki_parts(core, agent, wiki),  # 079
     ]
     # CC4 Task 4: Core's triage and the checked list it asks for
     from switchboard.compose import review_pipeline

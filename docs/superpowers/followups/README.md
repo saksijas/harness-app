@@ -843,25 +843,21 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 
 | ID | Item | Status | Size | Depends on |
 | --- | --- | --- | --- | --- |
-| 079 | Reviewer wiki: sourced fact pages per repo, picked per PR | idea | L | 077, CC7 |
+| 079 | Reviewer wiki: sourced fact pages per repo, picked per PR | stage 1 shipped, see Done; the rest is 079b | L | 077, CC7 |
+| 079b | Reviewer wiki, stage 2: upkeep, weekly lint, Wiki tab | idea | M–L | 079 |
 | 080 | Review post-filter and a second pass | shipped; removed, see Done | S–M | 077, CC4 |
 | 081 | CI watcher with saved failure logs and CircleCI holds | idea | M | 017, 071 |
 | 082 | Ticket judge (duplicate tickets) and a launch guard | idea | M | M4L, 010 |
 
-### 079 — Reviewer wiki
+### 079b — Reviewer wiki, stage 2
 
-**Status:** idea. **Size:** L. **Added:** 2026-11-11 (operator). **Source:** control-center `app/src/server/wiki/` (`select.ts`, `maintain.ts`, `feed.ts`, `lint.ts`, `validate.ts`, `weekly.ts`) and `pages/Wiki.tsx`.
+**Status:** idea. **Size:** M–L. **Added:** 2026-11-12 (079 stage 1). **Source:** control-center `app/src/server/wiki/` (`maintain.ts`, `feed.ts`, `lint.ts`, `weekly.ts`) and `pages/Wiki.tsx`. Stage 1 (pages, selection, the commit gate) is in Done.
 
 **What.**
-- **Pages.** Dated fact pages per repo and product (lenders, flags, past decisions), each with its sources.
-- **Selection.** Up to 5 pages are picked for a PR by its paths, keywords and lenders, and go into the reviewer's and builder's prompts.
-- **Upkeep.** A maintainer turn feeds in redacted findings, jobs, Linear and decision files as reviews settle. Eight code checks gate every wiki commit and roll it back on failure.
-- **Weekly lint.** It finds contradictions, stale facts (by re-running a `verify:` query) and dismissal drift.
+- **Upkeep.** A maintainer turn fed redacted 077 findings, runs, Linear and decision files as reviews settle. Design note in the [079 spec](../specs/2026-11-12-079-reviewer-wiki-design.md#out-of-scope-follow-ups): a composed build agent on the wiki repository, started after a run settles, with Core running `switchboard wiki commit` at its idle so the stage-1 gate rolls back a bad turn; the operator-line fence (control-center's check 2b) comes with it.
+- **Weekly lint.** Contradictions, stale facts (by re-running a `verify:` query) and dismissal drift.
 - **Wiki tab.** Edit, regenerate and accept.
-
-**Why.** CC7 holds only rules. The wiki holds facts that come with sources, so reviews and builds get better over time.
-
-**Start with:** the pages, selection per PR, and the commit gate. The lint and the UI come later.
+- **More readers.** CC4 review agents and 077's verifier; an eval to measure the gain (CC5's lesson).
 
 ### 081 — CI watcher with saved failure logs and CircleCI holds
 
@@ -1655,3 +1651,4 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **030 Context hand-off before auto-compact:** shipped (PR #162). At 60% context use the builder commits, writes a resume note and ends its turn; it then continues in a new run with a fresh session, recorded as a `rotate:context` stop. It works for Claude and for Codex's main thread. [Spec](../specs/2026-11-03-030-context-handoff-design.md), [execution record](../plans/2026-11-03-030-execution.md).
 - **053 Look specs green:** shipped (PR #163, plus #164 for two vitest failures). The Look specs went from 33 failures to 0 and pass in any order. It fixed 8 product bugs: keyboard access to scrollable tables, heading levels, diff line numbers, messages to old runs, a confirm dialog answering on an outside click, the Details panel overflow, Chat on a phone, and the issues cache.
 - **080 Review post-filter and a second pass:** shipped (off by default; `pr-review.yaml` `postfilter`, `review.postfilter`). Nits and duplicates dropped and path-less findings anchored on the 077 PR reviewer (before its verifiers) and on CC4's task review; CC4's forced third pass also asks a code change with no findings for its 3 most likely defects. The gap table against 077 and CC4 is in the [spec](../specs/2026-11-12-080-review-postfilter-design.md); 077's same-session pass waits on session resume.
+- **079 Reviewer wiki, stage 1:** shipped (off by default; `pr-review.yaml` `wiki`, `switchboard.yaml` `wiki.builder`). Dated, sourced fact pages in `<state>/pr-review/data/wiki` (its own git repository); up to 5 pages (4,000 characters) picked per PR by paths, keywords and named entities, fenced into the 077 reviewer's and composed build agents' prompts from the committed HEAD only; `switchboard wiki commit` runs eight code checks and commits or stashes the change. [Spec](../specs/2026-11-12-079-reviewer-wiki-design.md). Upkeep, lint and the tab are 079b.

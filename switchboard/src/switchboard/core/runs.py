@@ -880,6 +880,24 @@ class RunManager:
 
     # end 063
 
+    # 079
+    def _agent_wiki(self, agent: Any) -> Any:
+        """The wiki scope of a composed agent's first prompt (None: wiki.builder
+        off, or the task's repository is unknown)."""
+        if not self.config.settings.wiki.builder:
+            return None
+        from switchboard.wiki import select, store
+
+        try:
+            repo = self.config.repo(self.core.get_task(agent.agent_id).repo)
+        except Exception:
+            return None
+        names = (repo.alias, *((repo.github,) if repo.github else ()))
+        root = store.wiki_dir(self.config.settings.db_path.parent)
+        return select.WikiScope(root, names)
+
+    # end 079
+
     # agents push
     def agent_pushes(self, agent: Any) -> bool:
         """A composed Claude build agent of a repo with `agents_push` on:
@@ -1761,6 +1779,7 @@ class RunManager:
                         self.core, agent, push=push,
                         notes=self._repo_agent_notes(agent),  # 063
                         prefs=self.config.settings.improve.prefs_enabled,  # 033
+                        wiki=self._agent_wiki(agent),  # 079
                     )  # fmt: skip
                     text = f"{first}\n\n{text}"
                 # end 031 Task 6
@@ -2499,6 +2518,7 @@ class RunManager:
                 self.core, agent, push=self.agent_pushes(agent),  # agents push
                 notes=self._repo_agent_notes(agent),  # 063
                 prefs=self.config.settings.improve.prefs_enabled,  # 033 Task 3
+                wiki=self._agent_wiki(agent),  # 079
             )
             # 030: the first run after a context hand-off gets its text
             if (handoff := self._pending_handoff(task.id, run.id)) is not None:

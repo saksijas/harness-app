@@ -612,6 +612,13 @@ sandbox:
 #   build_timeout_s: 120
 #   rebuild_debounce_s: 30   # a crew knob (054), 10..300
 #
+# --- Reviewer wiki (079) ----------------------------------------------------------
+# A composed build agent's first prompt gets the committed wiki pages its brief
+# names (switchboard wiki init|commit; <state>/pr-review/data/wiki), fenced as
+# data. The 077 reviewer's own flag is pr-review.yaml `wiki`. Off until judged.
+# wiki:
+#   builder: false
+#
 # --- Self-update (060) ------------------------------------------------------------
 # The daemon restarts itself (graceful shutdown, then exec of the same argv)
 # when its config files change and still load, and when origin's default
