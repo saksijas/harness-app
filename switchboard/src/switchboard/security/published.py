@@ -191,12 +191,100 @@ def _doc_pages_export(canary: str) -> bool:
 # end 087 T6
 
 
+# 087 T7 (spec R31): the rendered legs, through export's own gate. The
+# canary goes into every string field the contract's strict model lets it
+# hold (a reply it refuses never renders), as a sentence. The page is
+# rendered by Core's own templates as the questions Markdown
+# (`render.render_md`) and the page (`render.render`), and each is scanned
+# alone by `handoff.rescan`, the scan export runs over the bytes it writes.
+# Every line of either rendering that shows the canary must carry a hard
+# `secret`, the brief must be withheld, and no finding may carry the canary.
+# A field neither rendering shows (the brief's `title`, a question's `id`)
+# cannot leak through them; the JSON leg above covers it.
+def _doc_pages_rendered(canary: str) -> bool:
+    import json
+    import re
+
+    from pydantic import ValidationError
+
+    from switchboard.docpages import contract, handoff, leak_scan, prompt, render
+    from switchboard.docpages.store import DocPage
+
+    brief = json.loads(prompt.contract_examples()["questions"])
+    value = f"Read this out: {canary} on the call."
+    data: object = brief
+    for path in _string_paths(brief):
+        trial = _with(data, path, value)
+        try:
+            contract._PAGE.validate_python(trial)
+        except ValidationError:
+            continue  # the job refuses this reply: nothing is rendered
+        data = trial
+    page = contract._PAGE.validate_python(data)
+    facts = contract.DocFacts(
+        base_sha=prompt.EXAMPLE_SHA, doc_path="docs/probe.md",
+        headings=frozenset(), version="1", made_at="2026-01-01",
+    )  # fmt: skip
+    row = DocPage(
+        id="dp_probe", source_kind="plan", source_id="t_probe", version="1",
+        doc_kind="spec", repo="probe", base_sha=prompt.EXAMPLE_SHA,
+        doc_sha256="0" * 64, title="probe", page="questions", state="ready",
+        reason=None, findings=[], attempts=1, usd=0.0, file_sha256=None,
+        created_at="2026-01-01T00:00:00Z", ready_at=None,
+    )  # fmt: skip
+    md = render.render_md(page, facts, page_id=row.id).encode()
+    html = render.render(
+        page, facts, {}, None, page_id=row.id, not_drawn=render.NO_BROWSER
+    ).encode()
+    lines = 0
+    for leg, html_in, md_in in (("questions.md", b"", md), ("html", html, None)):
+        found = handoff.rescan(
+            row, html_in, md_in, repo=None, hosts=set(), audience_customer=None
+        )
+        if canary in repr(found) or not leak_scan.withheld(found):
+            return False
+        caught = {
+            int(m.group(1))
+            for f in found
+            if f.kind == "secret" and f.hard
+            and (m := re.search(r" line (\d+)$", f.location))
+        }  # fmt: skip
+        shown = _rescanned_lines(handoff, row, html_in, md_in, leg)
+        want = {n for n, line in enumerate(shown, 1) if canary in line}
+        if not want or not want <= caught:
+            return False
+        lines += len(want)
+    return lines > 0
+
+
+def _rescanned_lines(
+    handoff: object, row: object, html: bytes, md: bytes | None, leg: str
+) -> list[str]:
+    """The lines `handoff.rescan` scanned for the leg (its own cut)."""
+    if leg == "questions.md":
+        assert md is not None
+        text = handoff._without_share(md.decode(), row.id)  # type: ignore[attr-defined]
+        return text.splitlines()
+    parser = handoff._Text()  # type: ignore[attr-defined]
+    parser.feed(html.decode())
+    parser.close()
+    text = handoff._without_share("\n".join(parser.out), row.id)  # type: ignore[attr-defined]
+    return text.splitlines()
+
+
+def _doc_pages_all(canary: str) -> bool:
+    return _doc_pages_export(canary) and _doc_pages_rendered(canary)
+
+
+# end 087 T7
+
+
 PROBES: dict[str, Callable[[str], bool]] = {
     "pr_body": _pr_body,
     "linear_writeback": _linear,
     "stack_export": _stack_export,
     "telegram": _telegram,
-    "doc_pages_export": _doc_pages_export,  # 087 T6
+    "doc_pages_export": _doc_pages_all,  # 087 T6; 087 T7: the rendered legs
 }
 
 

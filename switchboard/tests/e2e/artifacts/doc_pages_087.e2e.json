@@ -1,0 +1,550 @@
+{
+  "worlds": {
+    "account": [
+      {
+        "rows": [
+          {
+            "attempts": 2,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": "the model call failed (TimeoutError)",
+            "state": "failed"
+          }
+        ],
+        "step": "no account, then timeouts"
+      }
+    ],
+    "brief": [
+      {
+        "notice": [
+          "questions brief held back (3 findings)"
+        ],
+        "rows": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [
+              "secret"
+            ],
+            "page": "review",
+            "reason": "held back: secret",
+            "state": "withheld"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [
+              "secret"
+            ],
+            "page": "questions",
+            "reason": "held back: secret",
+            "state": "withheld"
+          }
+        ],
+        "step": "1 a token: withheld"
+      },
+      {
+        "findings": [
+          "code_term",
+          "internal_host"
+        ],
+        "refusal": "Export refuses a questions brief with findings (internal host, code term).",
+        "step": "2 an internal host: banner"
+      },
+      {
+        "row": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [
+              "scan_error"
+            ],
+            "page": "questions",
+            "reason": "held back: scan_error",
+            "state": "withheld"
+          }
+        ],
+        "step": "3 the scan raised: withheld"
+      }
+    ],
+    "contract": [
+      {
+        "notice_tail": [
+          "1 page failed"
+        ],
+        "rows": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": "no valid switchboard.doc_page/1 object: page: Unable to extract tag using discriminator 'page'",
+            "state": "failed"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": null,
+            "state": "ready"
+          }
+        ],
+        "step": "retry and failed"
+      }
+    ],
+    "day_cap": [
+      {
+        "after": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": null,
+            "state": "ready"
+          }
+        ],
+        "step": "day cap",
+        "waited": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 0,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": "waiting: today's cap",
+            "state": "queued"
+          },
+          {
+            "attempts": 0,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": null,
+            "state": "queued"
+          }
+        ]
+      }
+    ],
+    "jam": [
+      {
+        "note": [
+          {
+            "attempts": 1,
+            "doc_kind": "note",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "note",
+            "findings": [],
+            "page": "questions",
+            "reason": null,
+            "state": "ready"
+          }
+        ],
+        "spec": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": "no outside questions",
+            "state": "skipped"
+          }
+        ],
+        "step": "jam"
+      }
+    ],
+    "opt_out": [
+      {
+        "rows": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": "the repo is not opted in",
+            "state": "skipped"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": "the repo is not opted in",
+            "state": "skipped"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": "the repo is not opted in",
+            "state": "skipped"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": "the repo is not opted in",
+            "state": "skipped"
+          }
+        ],
+        "step": "opt-out"
+      }
+    ],
+    "persona": [
+      {
+        "rows": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": null,
+            "state": "ready"
+          }
+        ],
+        "step": "paused, then made"
+      }
+    ],
+    "plan": [
+      {
+        "pages": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": null,
+            "state": "ready"
+          }
+        ],
+        "step": "1 a spec + plan asked: four pages made in order"
+      },
+      {
+        "brief_prior": [
+          "Q1",
+          "Q2",
+          "T1"
+        ],
+        "cites_commit": true,
+        "step": "2 the calls",
+        "tools": []
+      },
+      {
+        "figures": [
+          "erDiagram",
+          "erDiagram",
+          "flowchart",
+          "flowchart",
+          "flowchart",
+          "flowchart",
+          "sequenceDiagram",
+          "erDiagram",
+          "stateDiagram",
+          "flowchart"
+        ],
+        "files": [
+          "briefing.html",
+          "briefing.json",
+          "questions.html",
+          "questions.json",
+          "questions.md",
+          "review.html",
+          "review.json",
+          "spec.html",
+          "spec.json"
+        ],
+        "step": "3 the files"
+      },
+      {
+        "step": "4 the notice",
+        "text": "Pages for \"Scheduled report exports\" (plan v1): briefing, spec, review, questions for customer. https://box.ts.net/app/docs/DOC_ID"
+      },
+      {
+        "calls": 4,
+        "rows": 4,
+        "step": "5 the same bytes again"
+      }
+    ],
+    "restarts": [
+      {
+        "calls": 2,
+        "row": [
+          {
+            "attempts": 3,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": "the daemon stopped during its call 2 times: not tried again",
+            "state": "failed"
+          }
+        ],
+        "step": "restarts mid-call"
+      }
+    ],
+    "version_cap": [
+      {
+        "rows": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": "the version's cap",
+            "state": "skipped"
+          },
+          {
+            "attempts": 0,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": "the version's cap",
+            "state": "skipped"
+          }
+        ],
+        "step": "version cap"
+      }
+    ],
+    "versions": [
+      {
+        "step": "v1 replaced while queued",
+        "v1": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 0,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": "a newer version",
+            "state": "skipped"
+          },
+          {
+            "attempts": 0,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": "a newer version",
+            "state": "skipped"
+          },
+          {
+            "attempts": 0,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": "a newer version",
+            "state": "skipped"
+          }
+        ],
+        "v2": [
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "briefing",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "spec",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "review",
+            "reason": null,
+            "state": "ready"
+          },
+          {
+            "attempts": 1,
+            "doc_kind": "spec",
+            "findings": [],
+            "page": "questions",
+            "reason": null,
+            "state": "ready"
+          }
+        ]
+      }
+    ]
+  }
+}
