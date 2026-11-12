@@ -626,6 +626,21 @@ sandbox:
 # wiki:
 #   builder: false
 #
+# --- Tool gateway (012) ----------------------------------------------------------
+# Agents call `sb-tool list | search | call` in Bash; Core runs the call on the
+# host with its own credentials, writes the result under .switchboard/tools/
+# and records it on the task's timeline. Claude runs only. Every tool starts
+# disabled: list the tools each role may call (persona roles plan, build,
+# review, review_stack, qa; composed agents build, review, read, research).
+# tool_gateway:
+#   enabled: false
+#   roles:
+#     build: [linear.issue, gh.pr.view]
+#     plan: [linear.issue, gh.pr.view, docs.search]
+#   rate_per_minute: 20          # per run
+#   max_output_bytes: 262144     # 1 KiB .. 1 MiB
+#   docs_paths: []               # absolute dirs docs.search reads
+#
 # --- Self-update (060) ------------------------------------------------------------
 # The daemon restarts itself (graceful shutdown, then exec of the same argv)
 # when its config files change and still load, and when origin's default

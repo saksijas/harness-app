@@ -593,6 +593,8 @@ class RunManager:
         # agents push: the gh runner of Core's push of an agent's branch
         # (app.build sets it; None: core.github.run_cmd)
         self.gh_runner: Any = None
+        # 012: the tool gateway (gateway/service), built on first use
+        self._gateway: Any = None
         # Connectors Task 3: the orchestrator's connector write approvals
         # (core/connector_approvals.ConnectorApprovals, set by app.build).
         self.connector_approvals: Any = None
@@ -877,6 +879,10 @@ class RunManager:
             gh=gh,  # agents gh
             gh_fallback=gh_fallback,  # agents gh
             agents_push=self.agent_pushes(agent),  # agents push
+            # 012: by the agent's capability (RunSpec narrows it again)
+            sb_tool=run.runtime == "claude"
+            and "Bash" in ceiling.tools
+            and bool(self.config.settings.tool_gateway.tools_for(agent.capability)),
         )
 
     # 063 agent notes
@@ -1507,7 +1513,36 @@ class RunManager:
             and repo_skip_permissions(self.config, task.repo),
             gh=gh,  # agents gh
             gh_fallback=gh_fallback,  # agents gh
+            # 012: by the persona's role, through Bash (RunSpec narrows it:
+            # never a helper, a study or a Codex run)
+            sb_tool=run.runtime == "claude"
+            and not scout_run
+            and "Bash" in (snap.tools or ("Bash",))
+            and bool(self.config.settings.tool_gateway.tools_for(snap.role)),
         )
+
+    # 012: the tool gateway
+    def sb_tool_names(self, run: Run) -> tuple[str, ...]:
+        """The gateway tools `run` may call now (read at every call, so a
+        revoke reaches a live run): its composed agent's capability, else
+        its persona snapshot's role; none while the gateway is off."""
+        gw = self.config.settings.tool_gateway
+        if not gw.enabled:
+            return ()
+        agent = self._compose_agent(run.task_id)
+        role = agent.capability if agent is not None else self._snapshot(run).role
+        return gw.tools_for(role)
+
+    async def sb_tool(self, run_id: str, command: str) -> str:
+        """RuntimeCallbacks: Core's answer to an sb-tool line of `run_id`
+        (runtimes/policy.SB_TOOL). Never raises."""
+        from switchboard.gateway.service import Gateway
+
+        if self._gateway is None:
+            self._gateway = Gateway(self)
+        return await self._gateway.handle(run_id, command)
+
+    # end 012
 
     # agents gh
     def _gh_of(
@@ -2624,6 +2659,12 @@ class RunManager:
                 if text.startswith(core_text):
                     text = lined + text[len(core_text) :]
             # end agents gh
+            # 012: the gateway's line, once, at a fresh session
+            if spec.sb_tool and not resume:
+                from switchboard.workflow.prompting import SB_TOOL_LINE
+
+                text = f"{text}\n\n{SB_TOOL_LINE}"
+            # end 012
             if spec.full_access:
                 self.core.record_event(
                     "run", run.id, FULL_ACCESS_EVENT, on=True,
@@ -5672,6 +5713,11 @@ class RunManager:
         stopped = self.core.set_run_status(run_id, "stopped", **why)
         # end 050 Task 1
         await self.runtimes[run.runtime].close(run_id)
+        # 012 hardening: the gateway's per-run state goes (its sweep drops a
+        # run that ended another way)
+        if self._gateway is not None:
+            await self._gateway.forget(run_id)
+        # end 012 hardening
         # M4 Task 8: the delivery engine fails the step of a stopped step run.
         stopped_data: dict[str, Any] = {"run_id": run_id}
         if reason is not None:  # w1b I4b

@@ -319,17 +319,27 @@ def _same_file(fd: int, name: str, sha256: str) -> bool:
         return hashlib.sha256(fh.read(MAX_BYTES + 1)).hexdigest() == sha256
 
 
-def copy_into(workspace: Path, file_name: str, data: bytes, sha256: str) -> bool:
+def copy_into(
+    workspace: Path,
+    file_name: str,
+    data: bytes,
+    sha256: str,
+    *,
+    subdir: str = "attachments",  # 012: the gateway's "tools"
+) -> bool:
     """Write `data` to `<workspace>/.switchboard/attachments/<file_name>`
     (blocking). The worker owns `.switchboard/`, so every level is opened
     relative to its parent's fd with O_NOFOLLOW (as outputs.ensure_out_dir
     does) and the file is written beside it, then renamed over. A copy that
-    already holds `sha256` is left alone: False."""
+    already holds `sha256` is left alone: False. (012) `subdir`: the
+    directory under `.switchboard/` (one plain name)."""
     if file_name in ("", ".", "..") or "/" in file_name or "\0" in file_name:
         raise ValueError(f"{file_name[:40]!r} is not a single file name")
+    if subdir in ("", ".", "..") or "/" in subdir or "\0" in subdir:  # 012
+        raise ValueError(f"{subdir[:40]!r} is not a single directory name")
     fds = [os.open(workspace, _DIR_FLAGS)]
     try:
-        for part in (".switchboard", "attachments"):
+        for part in (".switchboard", subdir):  # 012
             with contextlib.suppress(FileExistsError):
                 os.mkdir(part, 0o775, dir_fd=fds[-1])
             try:

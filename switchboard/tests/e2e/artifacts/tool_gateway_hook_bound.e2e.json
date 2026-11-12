@@ -1,0 +1,15 @@
+[
+  {
+    "denied": 6,
+    "errors": [
+      "bad_args",
+      "plain_args"
+    ],
+    "step": "20 sb-tool with shell syntax is denied by Core's parser"
+  },
+  {
+    "error": "unavailable",
+    "hook": "deny",
+    "step": "19 a hung gateway call is a deny with `unavailable`"
+  }
+]

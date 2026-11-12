@@ -1665,6 +1665,51 @@ class WikiSettings(BaseModel):
 # end 079
 
 
+# 012: the tool gateway (spec 2026-11-12-012 D3, D4). Off by default; a tool
+# starts disabled for every role and the operator enables it per role.
+GATEWAY_ROLES = (*ROLES, "read", "research")  # persona roles, compose capabilities
+
+
+class ToolGatewaySettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    roles: dict[str, list[str]] = Field(default_factory=dict)
+    rate_per_minute: int = Field(default=20, ge=1, le=600)
+    max_output_bytes: int = Field(default=256 * 1024, ge=1024, le=1024 * 1024)
+    docs_paths: list[Path] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _known(self) -> Self:
+        from switchboard.gateway.registry import TOOLS
+
+        for role, tools in self.roles.items():
+            if role not in GATEWAY_ROLES:
+                raise ValueError(
+                    f"tool_gateway.roles: unknown role {role!r}; one of "
+                    + ", ".join(GATEWAY_ROLES)
+                )
+            for name in tools:
+                if name not in TOOLS:
+                    raise ValueError(
+                        f"tool_gateway.roles.{role}: unknown tool {name!r}; one of "
+                        + ", ".join(TOOLS)
+                    )
+        for p in self.docs_paths:
+            if not p.is_absolute():
+                raise ValueError(f"tool_gateway.docs_paths: {p} is not absolute")
+        return self
+
+    def tools_for(self, role: str | None) -> tuple[str, ...]:
+        """The tools `role` may call (none while the gateway is off)."""
+        if not self.enabled or role is None:
+            return ()
+        return tuple(dict.fromkeys(self.roles.get(role, ())))
+
+
+# end 012
+
+
 # 042 Task 1: the code graph (spec 2026-11-04-042 addendum A2). graphify's
 # own MCP server, pinned per repo; Core rebuilds the graph (A7).
 class CodeGraphSettings(BaseModel):
@@ -1756,6 +1801,9 @@ class Settings(BaseModel):
     turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
     wiki: WikiSettings = Field(default_factory=WikiSettings)  # 079
+    tool_gateway: ToolGatewaySettings = Field(  # 012
+        default_factory=ToolGatewaySettings
+    )
     # end 031 Task 1
     mockups: MockupSettings = Field(default_factory=MockupSettings)  # mockups Task 4
     agents: AgentsSettings = Field(default_factory=AgentsSettings)  # 048 Task 4
@@ -2168,6 +2216,33 @@ class Settings(BaseModel):
         return self.stall_minutes
 
     # end M4R Task 1
+
+    # 012 hardening: a docs dir is the operator's, never a tree a worker or
+    # Core writes (a worktree, a repo clone, the state dir), in either
+    # direction (a docs dir holding one is refused too)
+    @model_validator(mode="after")
+    def _docs_paths_outside_workspaces(self) -> Self:
+        def real(p: Path) -> Path:
+            return Path(os.path.realpath(p))
+
+        guarded = {
+            "the worktree root": self.worktree_root,
+            "the state dir": self.db_path.parent,
+        }
+        if self.repos_root is not None:
+            guarded["the repos root"] = self.repos_root
+        for docs in self.tool_gateway.docs_paths:
+            d = real(docs)
+            for name, where in guarded.items():
+                w = real(where)
+                if d == w or d.is_relative_to(w) or w.is_relative_to(d):
+                    raise ValueError(
+                        f"tool_gateway.docs_paths: {docs} overlaps {name} ({where}); "
+                        "list a folder of your own notes outside Switchboard's"
+                    )
+        return self
+
+    # end 012 hardening
 
 
 class Config(BaseModel):
