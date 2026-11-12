@@ -193,7 +193,7 @@ test("M4b: request a stack review -> results -> export -> stale -> rerun", async
   const exportText = await exported.inputValue();
   await head.getByRole("button", { name: "Export" }).click();
   // repolish Task 15: the one Inbox list; the review is a row under "Ready to review"
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Inbox/ }) /* 086 T4: the Inbox tab */.click();
   // gate: a stack review has no task, so the board lists it under Needs you's "Not on a task"
   const reviewRow = page
     .getByRole("region", { name: "Not on a task" })

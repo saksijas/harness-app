@@ -19,11 +19,12 @@ import { NamedIcon } from "./icons";
 import { Kbd } from "./Kbd";
 import { useNewTask } from "./NewTaskSheet";
 
-// nav reorganize: the five places, then the tabs inside Home and Agents (Settings pages follow)
+// nav reorganize: the places, then the tabs inside Runs (Settings pages follow)
+// 086 T4: Inbox and Runs are the tabs' words (R29)
 const PLACES = [
-  { to: "/", label: "Home", keys: "g h" },
+  { to: "/", label: "Inbox", keys: "g h" }, // 086 T4
   { to: "/?view=activity", label: "Activity", keys: "g f" },
-  { to: "/agents", label: "Agents", keys: "g a" },
+  { to: "/agents", label: "Runs", keys: "g a" }, // 086 T4
   { to: "/tasks", label: "Tasks", keys: "g t" },
   { to: "/workspace", label: "Sessions", keys: "" },
   { to: "/worktrees", label: "Worktrees", keys: "g w" },

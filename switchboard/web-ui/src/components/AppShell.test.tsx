@@ -5,14 +5,20 @@ import { json, latestSource, mockMatchMedia, renderApp } from "../test/utils"; /
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("AppShell (repolish Task 4)", () => {
-  // nav reorganize: five places on a desktop rail; Home, Agents, Chat and More on the phone
-  it("the desktop rail lists the five places in order", async () => {
+describe("AppShell (repolish Task 4; 086 T4)", () => {
+  // 086 T4: one Tab table. Rail: Inbox, Runs, Activity, Chat, Jam, Settings.
+  // Phone: Inbox, Runs, New, Activity, More (Chat, Jam, Settings).
+  // Failure modes (spec §4): two tabs active at once or none on a detail page;
+  // a badge moves, is lost or doubled; New navigates away or opens the sheet
+  // twice; Chat in More loses its key; a floating New stays on a phone.
+  const main = () => screen.findByRole("navigation", { name: "Main" });
+  const labels = (nav: HTMLElement) => Array.from(nav.querySelectorAll(":scope > a, :scope > button")).map((a) => a.querySelector("span")?.textContent);
+  const current = (nav: HTMLElement) => Array.from(nav.querySelectorAll("[aria-current='page']")).map((a) => a.querySelector("span")?.textContent);
+  it("the desktop rail lists Inbox, Runs, Activity, Chat, Jam and Settings in order", async () => {
     mockMatchMedia(true);
     renderApp(<App />, { route: "/" });
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    const links = Array.from(nav.querySelectorAll("a")).map((a) => a.querySelector("span")?.textContent);
-    expect(links).toEqual(["Home", "Agents", "Chat", "Jam", "Settings"]);
+    const nav = await main();
+    expect(labels(nav)).toEqual(["Inbox", "Runs", "Activity", "Chat", "Jam", "Settings"]);
     expect(nav.querySelector("button")).toBeNull();
     expect(document.querySelector(".nav-rail nav")).not.toBeNull();
     expect(document.querySelector(".tabbar")).toBeNull();
@@ -23,60 +29,119 @@ describe("AppShell (repolish Task 4)", () => {
     const jam = await screen.findByRole("link", { name: /Jam/ });
     expect(jam.querySelector("svg path[d^='M12 3a6 6']")).not.toBeNull();
   });
-  it("the phone bar has exactly Home, Agents, Chat and More", async () => {
+  it("the phone bar has exactly Inbox, Runs, New, Activity and More", async () => {
     mockMatchMedia(false);
     renderApp(<App />, { route: "/" });
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    const items = Array.from(nav.querySelectorAll("a, button")).map((a) => a.querySelector("span")?.textContent);
-    expect(items).toEqual(["Home", "Agents", "Chat", "More"]);
-    expect(screen.getByRole("button", { name: /More/ })).toHaveAttribute("aria-haspopup", "dialog");
+    const nav = await main();
+    expect(labels(nav)).toEqual(["Inbox", "Runs", "New", "Activity", "More"]);
+    expect(within(nav).getByRole("button", { name: /More/ })).toHaveAttribute("aria-haspopup", "dialog");
+    expect(within(nav).getByRole("button", { name: "New task" })).not.toHaveAttribute("aria-current");
     expect(document.querySelector(".tabbar")).not.toBeNull();
   });
-  it("More lists Jam and Settings, and is current on those pages", async () => {
+  it.each([
+    ["/", true, "Inbox"],
+    ["/?view=activity", true, "Activity"],
+    ["/agents", true, "Runs"],
+    ["/tasks/t1", true, "Runs"],
+    ["/chat", true, "Chat"],
+    ["/", false, "Inbox"],
+    ["/?view=activity", false, "Activity"],
+    ["/agents", false, "Runs"],
+    ["/tasks/t1", false, "Runs"],
+    ["/chat", false, "More"],
+  ])("exactly one tab is current on %s (desktop %s): %s", async (route, desktop, tab) => {
+    mockMatchMedia(desktop);
+    renderApp(<App />, { route });
+    const nav = await main();
+    await waitFor(() => expect(current(nav)).toEqual([tab]));
+  });
+  it("New opens the New task sheet once, over the page, and leaves the URL alone", async () => {
+    mockMatchMedia(false);
+    const { router } = renderApp(<App />, { route: "/agents" });
+    const nav = await main();
+    const before = router.location.pathname + router.location.search;
+    fireEvent.click(within(nav).getByRole("button", { name: "New task" }));
+    expect(await screen.findByRole("dialog", { name: "New task" })).toBeInTheDocument();
+    fireEvent.click(within(nav).getByRole("button", { name: "New task", hidden: true }));
+    expect(screen.getAllByRole("dialog", { name: "New task" })).toHaveLength(1);
+    expect(router.location.pathname + router.location.search).toBe(before);
+    expect(within(nav).getByRole("link", { name: /Runs/, hidden: true })).toHaveAttribute("aria-current", "page");
+  });
+  it("no floating New task button on a phone; the header button on desktop", async () => {
+    mockMatchMedia(false);
+    const phone = renderApp(<App />, { route: "/" });
+    await main();
+    await screen.findByRole("heading", { level: 1, name: "Home" });
+    expect(document.querySelector(".new-task-fab")).toBeNull();
+    expect(document.querySelector(".new-task-button")).toBeNull();
+    phone.unmount();
+    vi.unstubAllGlobals();
+    mockMatchMedia(true);
+    renderApp(<App />, { route: "/" });
+    await screen.findByRole("heading", { level: 1, name: "Home" });
+    expect(document.querySelector(".new-task-button")).not.toBeNull();
+  });
+  it("More lists Chat, Jam and Settings, and is current on those pages", async () => {
     mockMatchMedia(false);
     const { router } = renderApp(<App />, { route: "/jam" });
-    const more = await screen.findByRole("button", { name: /More/ });
+    const nav = await main();
+    const more = within(nav).getByRole("button", { name: /More/ });
     expect(more).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: /Home/ })).not.toHaveAttribute("aria-current");
+    expect(current(nav)).toEqual(["More"]);
     fireEvent.click(more);
     const sheet = await screen.findByRole("dialog", { name: "More" });
     const names = within(sheet).getAllByRole("link").map((a) => a.textContent);
-    expect(names).toEqual(["Jam", "Settings"]);
+    expect(names).toEqual(["Chat", "Jam", "Settings"]);
     expect(within(sheet).getByRole("link", { name: "Jam" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(within(sheet).getByRole("link", { name: "Settings" }));
     await waitFor(() => expect(router.location.pathname).toBe("/settings"));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "More" })).toBeNull());
   });
-  it.each(["/workspace/s/r_1", "/worktrees", "/issues"])("Agents is current on %s (its own tab, shown inside Agents)", async (route) => {
+  it.each(["/workspace/s/r_1", "/worktrees", "/issues"])("Runs is current on %s (its own tab, shown inside Runs)", async (route) => {
     mockMatchMedia(true);
     renderApp(<App />, { route });
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: /Agents/ })).toHaveAttribute("aria-current", "page");
-    expect(within(nav).getByRole("link", { name: /Home/ })).not.toHaveAttribute("aria-current");
-    expect(await screen.findByRole("navigation", { name: "Agents sections" })).toBeInTheDocument();
+    const nav = await main();
+    expect(current(nav)).toEqual(["Runs"]);
+    expect(await screen.findByRole("navigation", { name: "Runs sections" })).toBeInTheDocument();
   });
-  it("More is not current on Home, Agents or Chat", async () => {
+  it("More is not current on Inbox, Runs or Activity", async () => {
     mockMatchMedia(false);
     renderApp(<App />, { route: "/?view=activity" });
-    expect(await screen.findByRole("button", { name: /More/ })).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("link", { name: /Home/ })).toHaveAttribute("aria-current", "page");
+    const nav = await main();
+    expect(within(nav).getByRole("button", { name: /More/ })).not.toHaveAttribute("aria-current");
+    expect(within(nav).getByRole("link", { name: /Activity/ })).toHaveAttribute("aria-current", "page");
   });
-  it("shows the Activity unread badge on Home, beside the Needs-you count", async () => {
-    mockMatchMedia(true);
+  it.each([true, false])("the needs-you badge is Inbox's and the unread badge Activity's (desktop %s), once each", async (desktop) => {
+    mockMatchMedia(desktop);
     renderApp(<App />, {
       route: "/",
       overview: { pending_questions: 5, needs_you: 3 },
       routes: { "GET /api/feed/unread": () => json({ unread: 4 }) },
     });
-    const home = await screen.findByRole("link", { name: /Home/ });
-    await waitFor(() => expect(within(home).getByLabelText("4 unread")).toHaveTextContent("4"));
-    expect(within(home).getByLabelText("3 need you")).toHaveTextContent("3");
+    const nav = await main();
+    const inbox = within(nav).getByRole("link", { name: /Inbox/ });
+    const activity = within(nav).getByRole("link", { name: /Activity/ });
+    await waitFor(() => expect(within(activity).getByLabelText("4 unread")).toHaveTextContent("4"));
+    await waitFor(() => expect(within(inbox).getByLabelText("3 need you")).toHaveTextContent("3"));
+    expect(within(inbox).queryByLabelText("4 unread")).toBeNull();
+    expect(within(activity).queryByLabelText("3 need you")).toBeNull();
+    expect(nav.querySelectorAll(".count")).toHaveLength(2);
   });
-  it("Agents carries the tasks-moving pulse", async () => {
+  it("Runs carries the tasks-moving pulse", async () => {
     mockMatchMedia(true);
     renderApp(<App />, { route: "/", overview: { runs: [{ id: "r_1", status: "running" }] as never } });
-    const agents = await screen.findByRole("link", { name: /Agents/ });
-    await waitFor(() => expect(within(agents).getByLabelText("Tasks moving")).toBeInTheDocument());
+    const runs = await screen.findByRole("link", { name: /Runs/ });
+    await waitFor(() => expect(within(runs).getByLabelText("Tasks moving")).toBeInTheDocument());
+  });
+  it("the g keys keep their letters and read the tabs' words", async () => {
+    mockMatchMedia(true);
+    renderApp(<App />, { route: "/" });
+    await main();
+    act(() => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true })));
+    const map = await screen.findByRole("dialog");
+    for (const label of ["Go to Inbox", "Go to Runs", "Go to Activity", "Go to Chat"]) expect(within(map).getByText(label)).toBeInTheDocument();
+    expect(within(map).queryByText("Go to Home")).toBeNull();
+    expect(within(map).queryByText("Go to Agents")).toBeNull();
   });
   it.each([
     ["h", "/"],
@@ -94,7 +159,7 @@ describe("AppShell (repolish Task 4)", () => {
     for (const k of ["g", key]) act(() => void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
     await waitFor(() => expect(router.location.pathname).toBe(to));
   });
-  it("g f goes to Activity on Home", async () => {
+  it("g f goes to Activity", async () => {
     mockMatchMedia(true);
     const { router } = renderApp(<App />, { route: "/issues" });
     await screen.findByRole("navigation", { name: "Main" });
@@ -111,9 +176,9 @@ describe("AppShell (repolish Task 4)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Feed" })).toBeInTheDocument();
     expect(within(tabs).getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
   });
-  it("Agents has the tabs All agents, Spend, Tasks, Sessions, Worktrees, Issues and PR reviews", async () => {
+  it("Runs has the tabs All agents, Spend, Tasks, Sessions, Worktrees, Issues and PR reviews", async () => {
     const { router } = renderApp(<App />, { route: "/agents" });
-    const tabs = await screen.findByRole("navigation", { name: "Agents sections" });
+    const tabs = await screen.findByRole("navigation", { name: "Runs sections" });
     expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["All agents", "Spend", "Tasks", "Sessions", "Worktrees", "Issues", "PR reviews"]); // 056 Task 6: Spend
     expect(router.location.pathname).toBe("/agents");
     expect(within(tabs).getByRole("link", { name: "All agents" })).toHaveAttribute("aria-current", "page"); // 048 Task 5
@@ -149,29 +214,28 @@ describe("AppShell (repolish Task 4)", () => {
     expect(router.location.search).toBe("?view=moving");
   });
   it("Chat lives at /chat", async () => {
-    mockMatchMedia(false);
+    mockMatchMedia(true); // 086 T4: Chat is a rail place; on a phone it is in More
     const { router } = renderApp(<App />, { route: "/chat" });
     const chat = await screen.findByRole("link", { name: /Chat/ });
     expect(chat).toHaveAttribute("aria-current", "page");
     expect(router.location.pathname).toBe("/chat");
     expect(document.querySelector(".chat-page")).not.toBeNull();
   });
-  it.each(["/runs/r_1", "/tasks/t_1", "/tasks", "/stack-reviews/s_1"])("keeps Agents active on %s", async (route) => {
+  it.each(["/runs/r_1", "/tasks/t_1", "/tasks", "/stack-reviews/s_1"])("keeps Runs active on %s", async (route) => {
     mockMatchMedia(true);
     renderApp(<App />, { route });
-    const tasks = await screen.findByRole("link", { name: /Agents/ });
-    expect(tasks).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: /Home/ })).not.toHaveAttribute("aria-current");
+    const nav = await main();
+    await waitFor(() => expect(current(nav)).toEqual(["Runs"]));
   });
-  it("keeps Home active on a question page", async () => {
+  it("keeps Inbox active on a question page", async () => {
     renderApp(<App />, { route: "/questions/q_1" });
-    expect(await screen.findByRole("link", { name: /Home/ })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("link", { name: /Inbox/ })).toHaveAttribute("aria-current", "page");
   });
-  it("/tasks/new opens the New task sheet over Home; closing it goes to Home", async () => {
+  it("/tasks/new opens the New task sheet over Home; Inbox stays current; closing it goes to /", async () => {
     const { router } = renderApp(<App />, { route: "/tasks/new" });
     const sheet = await screen.findByRole("dialog", { name: "New task" });
     expect(sheet).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Home/, hidden: true })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /Inbox/, hidden: true })).toHaveAttribute("aria-current", "page");
     act(() => {
       sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
@@ -179,15 +243,15 @@ describe("AppShell (repolish Task 4)", () => {
   });
   // repolish Task 15: the badge and the tab title read `needs_you` (R5), not
   // `pending_questions` (which counts snoozed and routine questions too).
-  it("shows the Needs-you count on Home", async () => {
+  it("shows the Needs-you count on Inbox", async () => {
     renderApp(<App />, { route: "/", overview: { pending_questions: 5, needs_you: 3 } });
-    const inbox = await screen.findByRole("link", { name: /Home/ });
+    const inbox = await screen.findByRole("link", { name: /Inbox/ });
     await waitFor(() => expect(inbox.querySelector(".count")).toHaveTextContent("3"));
     await waitFor(() => expect(document.title).toBe("(3) Switchboard"));
   });
   it("hides a zero badge", async () => {
     renderApp(<App />, { route: "/", overview: { pending_questions: 2, needs_you: 0 } });
-    const inbox = await screen.findByRole("link", { name: /Home/ });
+    const inbox = await screen.findByRole("link", { name: /Inbox/ });
     await waitFor(() => expect(document.title).toBe("Switchboard"));
     expect(inbox.querySelector(".count")).toBeNull();
   });

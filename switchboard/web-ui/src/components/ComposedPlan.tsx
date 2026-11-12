@@ -6,15 +6,14 @@
 // the blob check) sit outside the text, so a plan cannot make itself look
 // approved. Phone first: one column, versions folded, the actions at the end
 // of the read.
-import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
-import { keys, useComposedPlan, useQuestion } from "../api/queries";
+import { useComposedPlan } from "../api/queries";
 import type { components } from "../api/schema";
 import { ago } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { ErrorNotice, Notice } from "./Notice";
-import { QuestionCard } from "./QuestionCard";
+import { PlanGateBar } from "./PlanGateBar"; // 086 T1
 import { CardSkeleton } from "./Skeleton";
 import { Fold } from "./StageCard";
 
@@ -63,10 +62,11 @@ export function ComposedPlan({ taskId, title }: { taskId: string; title: string 
   const count = data?.versions.length ?? 0;
   const shown = data ? data.versions[data.version - 1] : undefined;
   const latest = data != null && data.version === count;
+  const end = useRef<HTMLDivElement>(null); // 086 T1: the sentinel after the last block
   const asking = latest ? (data?.question_id ?? null) : null;
 
   return (
-    <div className="plan-page composed-plan">
+    <div className={`plan-page composed-plan${asking ? " with-bar" : ""}`}>
       <section aria-labelledby="plan-heading">
         <p className="small">
           <Link to={`/tasks/${taskId}`}>{title}</Link>
@@ -126,7 +126,10 @@ export function ComposedPlan({ taskId, title }: { taskId: string; title: string 
               </Fold>
             )}
             {body}
-            {asking && <AskedPlan taskId={taskId} questionId={asking} />}
+            {/* 086 T1 */}
+            <div ref={end} className="plan-end" data-testid="plan-end" aria-hidden="true" />
+            {asking && <PlanGateBar taskId={taskId} questionId={asking} end={end} />}
+            {/* end 086 T1 */}
             {!latest && (
               <p>
                 <Link className="read-plan" to={`/tasks/${taskId}/plan`}>
@@ -139,20 +142,6 @@ export function ComposedPlan({ taskId, title }: { taskId: string; title: string 
       </section>
     </div>
   );
-}
-
-/** The pending plan question, below the text: Approve, Comment and Stop come
- * at the end of the read. Once answered, the plan's state is read again. */
-function AskedPlan({ taskId, questionId }: { taskId: string; questionId: string }) {
-  const question = useQuestion(questionId);
-  const client = useQueryClient();
-  const answered = question.data != null && question.data.status !== "pending";
-  useEffect(() => {
-    if (answered) void client.invalidateQueries({ queryKey: [...keys.task(taskId), "plan", "composed"] });
-  }, [answered, client, taskId]);
-  if (question.isPending) return <CardSkeleton label="Loading the question" />;
-  if (!question.data) return <ErrorNotice error={question.error} onRetry={() => void question.refetch()} />;
-  return <QuestionCard question={question.data} showRunLink={false} planLink={false} />;
 }
 
 /** The task page's small Plan card: path, state, how many versions, and the

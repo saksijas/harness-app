@@ -371,6 +371,9 @@ class FileChangeOut(BaseModel):
     added: int | None
     deleted: int | None
     untracked: bool
+    # 086 T3: not named by the approved plan (advisory); None: no approved plan
+    outside_plan: bool | None = None
+    # end 086 T3
 
 
 class FilesOut(BaseModel):

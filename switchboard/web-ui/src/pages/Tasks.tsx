@@ -266,7 +266,7 @@ export function Tasks() {
       {list.isPending && <ListSkeleton rows={4} />}
       {watching && <PrWatchList />}
       {list.isSuccess && rows.length === 0 && (
-        <EmptyState size="page" title="No tasks yet." body="Start one and follow it here." action={<NewTaskButton />} />
+        <EmptyState size="page" title="No tasks yet." body="Start one and follow it here." action={desktop ? <NewTaskButton /> : undefined} /> /* 086 T4: New is a phone tab */
       )}
       {list.isSuccess && rows.length > 0 && shown.length === 0 && (
         <EmptyState

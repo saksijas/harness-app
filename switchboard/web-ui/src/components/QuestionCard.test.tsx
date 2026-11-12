@@ -30,6 +30,10 @@ import { QuestionCard, questionLabel } from "./QuestionCard"; // final fix: ques
 
 const ANSWER = "POST /api/questions/q_1/answer";
 const DENIED = "Denied by the operator.";
+// 086 T2: a permission prompt reads Core's card (GET /api/approvals/{id});
+// the answers are every other call.
+const answers = <T extends { path: string }>(calls: T[]) =>
+  calls.filter((c) => !c.path.startsWith("/api/approvals/"));
 
 test("agent text is shown as text, never as HTML", () => {
   const evil = "<img src=x onerror=alert(1)>";
@@ -60,8 +64,8 @@ test("permission: buttons and a/d shortcuts on the focused card", async () => {
   expect(screen.getByText("Claude wants to push")).toBeInTheDocument();
   expect(screen.getByText("Bash")).toBeInTheDocument();
   await userEvent.keyboard("a");
-  await waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls[0]).toMatchObject({
+  await waitFor(() => expect(answers(calls)).toHaveLength(1));
+  expect(answers(calls)[0]).toMatchObject({
     method: "POST",
     path: "/api/questions/q_1/answer",
     body: { answer: { allow: true, message: "" } },
@@ -72,23 +76,23 @@ test("permission: d and the Deny button deny the focused card", async () => {
   const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
   const first = renderPage(<QuestionCard question={question()} focused />);
   await userEvent.keyboard("d");
-  await waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls[0]?.body).toEqual({ answer: { allow: false, message: DENIED } });
+  await waitFor(() => expect(answers(calls)).toHaveLength(1));
+  expect(answers(calls)[0]?.body).toEqual({ answer: { allow: false, message: DENIED } });
   first.unmount();
   renderPage(<QuestionCard question={question()} />);
   await userEvent.click(screen.getByRole("button", { name: /Deny/ }));
-  await waitFor(() => expect(calls).toHaveLength(2));
-  expect(calls[1]?.body).toEqual({ answer: { allow: false, message: DENIED } });
+  await waitFor(() => expect(answers(calls)).toHaveLength(2));
+  expect(answers(calls)[1]?.body).toEqual({ answer: { allow: false, message: DENIED } });
 });
 
 test("the optional reason goes with the answer and typing it fires no shortcut", async () => {
   const calls = mockApi({ [ANSWER]: () => json(question()) });
   renderPage(<QuestionCard question={question({ kind: "approval" })} focused />);
-  await userEvent.type(screen.getByLabelText("Reason (optional)"), "not on main, a d");
-  expect(calls).toHaveLength(0);
+  await userEvent.type(screen.getByLabelText("Note to the agent (optional)") /* 086 T2 */, "not on main, a d");
+  expect(answers(calls)).toHaveLength(0);
   await userEvent.click(screen.getByRole("button", { name: /Deny/ }));
-  await waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls[0]?.body).toEqual({ answer: { allow: false, message: "not on main, a d" } });
+  await waitFor(() => expect(answers(calls)).toHaveLength(1));
+  expect(answers(calls)[0]?.body).toEqual({ answer: { allow: false, message: "not on main, a d" } });
 });
 
 test("shortcuts do nothing on an unfocused card or while typing", async () => {
@@ -101,7 +105,7 @@ test("shortcuts do nothing on an unfocused card or while typing", async () => {
   );
   await userEvent.keyboard("a");
   await userEvent.type(screen.getByLabelText("elsewhere"), "ad");
-  expect(calls).toHaveLength(0);
+  expect(answers(calls)).toHaveLength(0);
 });
 
 test("shortcuts do nothing on a focused decision or failure card", async () => {
@@ -273,11 +277,11 @@ test("no second answer after a successful one, before the refetch lands", async 
   const calls = mockApi({ [ANSWER]: () => json(question({ status: "answered" })) });
   renderPage(<QuestionCard question={question()} focused />);
   await userEvent.keyboard("a");
-  await waitFor(() => expect(calls).toHaveLength(1));
+  await waitFor(() => expect(answers(calls)).toHaveLength(1));
   await waitFor(() => expect(screen.getByRole("button", { name: /Deny/ })).toBeDisabled());
   await userEvent.keyboard("d");
   await userEvent.click(screen.getByRole("button", { name: /Deny/ }));
-  expect(calls).toHaveLength(1);
+  expect(answers(calls)).toHaveLength(1);
 });
 
 test("decision items with the same question text are kept apart", async () => {
@@ -483,7 +487,7 @@ test("agent-config gate lists its paths and answers with actions, never allow/de
     ".claude/settings.json +3 −1",
     "AGENTS.md",
   ]);
-  expect(screen.queryByRole("textbox", { name: "Reason (optional)" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Note to the agent (optional)" }) /* 086 T2 */).toBeNull();
   await userEvent.keyboard("a");
   expect(calls).toHaveLength(0);
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([

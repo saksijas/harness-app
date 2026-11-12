@@ -1184,12 +1184,14 @@ class AuthConfig(BaseModel):
 
 
 class PushConfig(BaseModel):
-    """UNUSED: Web Push (VAPID), dropped in M2b (user decision: Telegram is
-    the notification channel).
+    """Web Push (VAPID) as a pointer (086 T8, spec §5; M2b's "no Web Push"
+    is superseded by the operator's 086 item).
 
-    Kept, not deleted. Its only runtime effect is app.build's startup check
-    that refuses a `push` block without SWITCHBOARD_VAPID_PRIVATE_KEY; no push
-    is ever sent and `switchboard vapid-keys` does not exist.
+    Off unless configured: with this block and SWITCHBOARD_VAPID_PRIVATE_KEY
+    (whose public key must be `vapid_public_key`), `app.build` binds
+    `core/web_push.Pusher`, the `/api/push/*` routes answer and the
+    `push_notify` job runs. A push says only "N need you" and links the
+    inbox. A block without the key refuses startup.
     """
 
     # base64url (no padding) of the uncompressed P-256 point: what browsers
@@ -1775,6 +1777,25 @@ class CrewSettings(BaseModel):
 # end 052 Task 1
 
 
+# 086 T5
+class TelegramSettings(BaseModel):
+    """Telegram button behaviour (086 §5), both off by default.
+
+    - `merge_button`: a composed task's "PR ready" notice carries Merge
+      (`mg:<task>:<head>`), which presses the merge lane at that head.
+    - `always_behind_more`: an approval card shows Deny and Allow once, then
+      "More…"; "Always allow ..." appears only after More.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    merge_button: bool = False
+    always_behind_more: bool = False
+
+
+# end 086 T5
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1882,6 +1903,7 @@ class Settings(BaseModel):
     bind_socket: Path | None = None
     web_base_url: str = "http://localhost:8700"
     telegram_chat_id: int | None = None
+    telegram: TelegramSettings = Field(default_factory=TelegramSettings)  # 086 T5
     # P1 Task 10: the operator's first Telegram message after this many hours
     # of silence gets the work digest before the reply.
     digest_after_silence_hours: int = Field(default=8, ge=1)

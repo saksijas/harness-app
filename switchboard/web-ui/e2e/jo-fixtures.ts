@@ -125,6 +125,6 @@ export async function openPage(page: Page, path: string, scheme: "dark" | "light
  * shot, so it is hidden; the live-updates dot is masked (its colour is the
  * stream's state, not the look). */
 export async function fullPageShot(page: Page) {
-  await page.addStyleTag({ content: ".tabbar,.new-task-fab{visibility:hidden!important}" });
+  await page.addStyleTag({ content: ".tabbar{visibility:hidden!important}" /* 086 T4: no floating New task */ });
   return { fullPage: true, mask: [page.locator(".conn-dot")] };
 }

@@ -47,9 +47,7 @@
 .tasks-fold { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0; border: 0; background: transparent;
   color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; }
 .tasks-fold .fold-mark { margin-left: var(--s2); }
-.new-task-fab { position: fixed; right: var(--s4); bottom: calc(var(--tabbar-h) + var(--safe-b) + var(--s4)); z-index: var(--z-tabbar);
-  min-height: var(--tap); border-radius: var(--r-pill); box-shadow: var(--shadow-overlay); }
-.shell-phone .home-page, .shell-phone .tasks-page { --fab-clear: calc(var(--tap) + var(--s5)); padding-bottom: var(--fab-clear); }
+/* 086 T4: the floating New task button and its clearance are gone (New is a phone tab) */
 .segmented { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s2); padding: 0; border: 0; min-width: 0; }
 .segmented legend { padding: 0; margin-bottom: var(--s2); font-weight: 600; }
 .segment { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 0 var(--s3);

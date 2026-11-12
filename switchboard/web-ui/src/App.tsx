@@ -37,6 +37,7 @@ const Worktrees = page(() => import("./pages/Worktrees"), "Worktrees"); // Pair 
 const Workspace = page(() => import("./pages/Workspace"), "Workspace"); // workspace Task 5
 const Jam = page(() => import("./pages/Jam"), "Jam"); // 047 Task 8
 const DevGallery = page(() => import("./pages/DevGallery"), "DevGallery"); // 083 T3
+const Changes = page(() => import("./pages/Changes"), "Changes"); /* 086 T3 */
 // end 083
 
 // repolish Task 4
@@ -73,6 +74,7 @@ export function App() {
           <Route path="/tasks/:taskId" element={<TaskDetail />} />
           <Route path="/tasks/:taskId/plan" element={<PlanPage />} /> {/* M4 Task 19 */}
           <Route path="/tasks/:taskId/report" element={<ReportPage />} /> {/* P1 Task 10 */}
+          <Route path="/tasks/:taskId/changes" element={<Changes />} /> {/* 086 T3 */}
           <Route path="/stack-reviews/:reviewId" element={<StackReviewPage />} /> {/* M4b Task 16 */}
         </Route>
         <Route path="/_dev/gallery" element={<DevGallery />} /> {/* 083 T3: dev-only, unlinked; in the build so `vite preview` serves it */}

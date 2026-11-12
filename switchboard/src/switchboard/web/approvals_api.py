@@ -3,6 +3,8 @@
 - `GET /api/approvals`: the cards (pending permission questions and the
   ones answered in the last day, collapsed), the groups of pending cards
   that share a kind, role and repo, and the "Always allow" confirmations.
+- `GET /api/approvals/{question_id}`: one card (086 T2, the permission
+  prompt's read), 404 when the question is not found or not a card.
 - `POST /api/approvals/answer`: Allow all / Deny all of exactly the ids
   given (a single card uses `POST /api/questions/{id}/answer`).
 - `POST /api/approvals/{question_id}/always`: the operator's "Always allow"
@@ -17,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from switchboard.core import approvals, grants
 from switchboard.core.runs import RunManager
+from switchboard.core.service import NotFound
 from switchboard.web.grants_api import GrantOut
 
 VIA = "api"
@@ -51,6 +54,7 @@ class CardOut(BaseModel):
     group: str | None
     note: str
     grant_id: str | None
+    destructive: bool  # 086 T2: Core's mark (R14), style only
 
 
 class GroupOut(BaseModel):
@@ -101,6 +105,19 @@ def approvals_router(manager: RunManager) -> APIRouter:
     @router.get("/approvals")
     async def list_approvals() -> ApprovalsOut:
         return ApprovalsOut(**approvals.feed(manager))
+
+    # 086 T2 (spec §2, R11): the permission prompt reads Core's card.
+    @router.get("/approvals/{question_id}", responses={404: {}})
+    async def get_card(question_id: str) -> CardOut:
+        try:
+            q = manager.core.get_question(question_id)
+            if not approvals.is_card(q):
+                raise HTTPException(404, f"{question_id} is not an approval card")
+            return CardOut(**approvals.card(manager, q).to_json())
+        except NotFound as exc:
+            raise HTTPException(404, f"no question {question_id}") from exc
+
+    # end 086 T2
 
     @router.post("/approvals/answer")
     async def answer_many(body: AnswerManyIn) -> AnswerManyOut:

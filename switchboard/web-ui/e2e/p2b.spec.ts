@@ -108,7 +108,7 @@ test("P2b: a teammate's GitHub issue -> Start -> the task names the issue", asyn
   });
 
   // 2. Alice labels an issue; a poll puts it under Needs you, live.
-  await nav.getByRole("link", { name: /^Home/ }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // 086 T4
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await control(request, "/_test/github/issue", {
     number,
@@ -145,7 +145,7 @@ test("P2b: a teammate's GitHub issue -> Start -> the task names the issue", asyn
   const badgeText = await badge.locator("> p").first().innerText();
   await shot(page, "task", project);
   await closeDetails(page);
-  await nav.getByRole("link", { name: /^Home/ }).click();
+  await nav.getByRole("link", { name: /^Inbox/ }).click(); // 086 T4
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await expect(fromGitHub).toHaveCount(0); // started: the issue left the list
   await checkPage(page, "home after Start", pages);

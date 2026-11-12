@@ -142,7 +142,7 @@ test("shows the login, capacity, account states, repositories and version", asyn
   expect(screen.getByText(/^Switchboard \d+\.\d+\.\d+/)).toBeInTheDocument();
 });
 
-test("never shows config paths and offers no sign-out or push", async () => {
+test("never shows config paths and offers no sign-out; push off shows no button", async () => {
   mockApi({
     "GET /api/me": () => json({ email: "me@example.com", auth_enabled: false }),
     "GET /api/accounts": () => json(accounts()),
@@ -170,7 +170,10 @@ test("never shows config paths and offers no sign-out or push", async () => {
     "Check claude-c now",
     "Check codex-a now",
   ]);
-  expect(container.textContent).not.toMatch(/sign out|push/i /* P2e Task 9: General now has a Notifications note */);
+  expect(container.textContent).not.toMatch(/sign out/i /* P2e Task 9: General now has a Notifications note */);
+  // 086 T8: push off in the config (GET /api/push/config 404): a line, no button
+  expect(await screen.findByText("Web push is not set up in the config file.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Notify this device" })).toBeNull();
 });
 
 test("a failing endpoint only blanks its own section", async () => {

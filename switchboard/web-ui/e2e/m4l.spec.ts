@@ -101,7 +101,7 @@ test("M4L: a teammate's Linear issue -> Start -> the task names the issue", asyn
 
   // 2. Ana labels an issue assigned to the operator; a poll puts it under
   //    "Needs you" live (no reload), waiting for Start.
-  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
+  await nav.getByRole("link", { name: /^Inbox/ }) /* 086 T4: the Inbox tab */.click(); // repolish Task 5
   await expect(page.getByRole("heading", { name: "Home", level: 1 }) /* P2e Task 5 */).toBeVisible();
   const issue = await control(page.request, "/_test/linear/issue", {
     title: TITLE,
@@ -142,7 +142,7 @@ test("M4L: a teammate's Linear issue -> Start -> the task names the issue", asyn
     badge: await badge.locator("> p").first().innerText(),
   };
   await closeDetails(page); // P2e Task 4
-  await nav.getByRole("link", { name: /^Home/ }) /* P2e Task 5: the Inbox is Home */.click(); // repolish Task 5
+  await nav.getByRole("link", { name: /^Inbox/ }) /* 086 T4: the Inbox tab */.click(); // repolish Task 5
   // Started: the issue left the Linear list.
   await expect(fromLinear).toHaveCount(0);
   await checkPage(page, "inbox after Start", pages);

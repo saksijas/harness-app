@@ -11,13 +11,20 @@
 // 4. With a modal open, the "g" chord still navigates away under it (B-I1).
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { App } from "../App";
 import { approvalCard, question } from "../test/fixtures";
 import { json, mockMatchMedia, renderApp } from "../test/utils";
 import { registerHotkey } from "./hotkeys";
 
 afterEach(() => vi.unstubAllGlobals());
+
+// 086 T2: the routes are lazy chunks; the first test's cold import of them
+// ran inside its findBy wait (about 1 s) and timed out now and then. Load
+// them once before the tests, so each test waits only for its own render.
+beforeAll(async () => {
+  await Promise.all([import("../pages/ChatPage"), import("../pages/Questions"), import("../pages/Agents")]);
+});
 
 const conversation = {
   messages: [],
