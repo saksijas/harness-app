@@ -18,6 +18,8 @@ Ways it could fail, written before the code (spec §3):
 
 import time
 
+import pytest
+
 from switchboard.compose import plan_scope as ps
 
 
@@ -60,7 +62,7 @@ def test_suffix_only_on_a_component_boundary():  # 2
 
 
 def test_folders_and_globs():  # 1
-    s = scope("docs/", "src/components", "web-ui/src/**/*.test.tsx", "*.css")
+    s = scope("docs/", "src/components", "web-ui/src/**/*.test.tsx", "styles/*.css")
     assert (
         flagged(
             s,
@@ -81,6 +83,42 @@ def test_folders_and_globs():  # 1
         "src/component/A.tsx",
         "a.cssx",
     ) == ["mydocs/x.md", "docs", "web-ui/src/A.tsx", "src/component/A.tsx", "a.cssx"]
+
+
+@pytest.mark.parametrize(
+    ("token", "kept"),
+    [
+        ("*.py", None),  # every file of a kind (R19's `*`, widened)
+        ("**/*.py", None),
+        ("**/*.d.ts", None),
+        ("*/*.py", None),
+        ("src/*.py", "src/*.py"),
+        ("src/a.py#L12", "src/a.py"),
+        ("src/a.py#L12-L30", "src/a.py"),
+        ("src/a.py:12:5-9", "src/a.py"),
+        ("src/a.py.", "src/a.py"),
+        ("src/a.py,", "src/a.py"),
+        ("(src/a.py)", None),  # a leading bracket is not stripped
+        ("src/a.py):", "src/a.py"),
+        ("docs/;", "docs/"),
+        ("Makefile", "Makefile"),
+        ("Dockerfile", "Dockerfile"),
+        ("README", "README"),
+        ("LICENSE", "LICENSE"),
+        ("Readme", None),  # only the known names, as written
+    ],
+)
+def test_pattern_table(token, kept):  # 1, 3, 4
+    assert ps._pattern(token) == kept
+
+
+def test_bare_names_are_files_not_folders():  # 1, 2
+    s = scope("Makefile", "LICENSE")
+    assert s.files == {"Makefile", "LICENSE"} and s.folders == set()
+    assert flagged(s, "Makefile", "sub/Makefile", "Makefile/x.py", "LICENSE.md") == [
+        "Makefile/x.py",
+        "LICENSE.md",
+    ]
 
 
 def test_broad_patterns_are_dropped():  # 3
@@ -117,6 +155,30 @@ def test_bounds_on_hostile_text():  # 5
     s2 = scope("**/a/**/a/**/a/**/b.py")
     assert ps.outside(s2, "/".join(["a"] * 200) + "/c.py") is True
     assert time.perf_counter() - start < 0.05
+
+    # a deep path against deep folders and files: bounded by the plan's depth
+    deep = scope(
+        *(f"{'/'.join(['a'] * 31)}/f{i}/" for i in range(250)),
+        *(f"{'/'.join(['a'] * 31)}/g{i}.py" for i in range(250)),
+    )
+    assert deep.depth == 32
+    start = time.perf_counter()
+    assert ps.outside(deep, "/".join(["a"] * 255) + "/x.py") is True
+    assert ps.outside(deep, "/".join(["a"] * 2000) + "/x.py") is True  # past 256
+    assert ps.outside(deep, "/".join(["a"] * 40) + "/f7/x.py") is False
+    assert time.perf_counter() - start < 0.05
+    assert scope("/".join(["d"] * 33) + ".py").patterns == 0  # over 32 parts
+    # many hostile globs over a deep path: the cell budget stops the work
+    globs = scope(*(f"**/a/**/a/**/{i}*" for i in range(500)))
+    start = time.perf_counter()
+    assert ps.outside(globs, "/".join(["a"] * 255) + "/9x") is False
+    assert ps.outside(globs, "/".join(["a"] * 255) + "/zz") is True
+    # every glob past its anchor: the budget runs out, the file is flagged
+    costly = scope(*(f"**/b{i}/**/a/*" for i in range(500)))
+    path = "/".join(["a"] * 250 + ["b499", "a", "x"])
+    assert ps.outside(costly, path) is True  # b499 matches, but too late
+    assert ps.outside(scope("**/b499/**/a/*"), path) is False
+    assert time.perf_counter() - start < 0.2
 
     assert scope("*a*b*c*d*e.py").patterns == 0  # five wildcards
     assert scope("src/" + "x" * 200 + ".py").patterns == 0  # over 200 chars

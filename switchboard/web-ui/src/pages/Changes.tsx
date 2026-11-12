@@ -6,7 +6,7 @@
 // remembered per browser (every storage read and write in try/catch).
 import { useMemo, useState } from "react";
 import { useParams } from "react-router";
-import { filesText, outsideCount, useChanges, useFileDiff, type ChangedFile } from "../api/changes";
+import { filesText, outsideCount, outsideText, useChanges, useFileDiff, type ChangedFile } from "../api/changes";
 import { useIsDesktop } from "../components/AppShell";
 import { DiffView, type DiffMode } from "../components/DiffView";
 import { NamedIcon } from "../components/icons";
@@ -82,7 +82,7 @@ export function Changes() {
           {outside !== null && (
             <>
               {" · "}
-              <strong>{`${filesText(outside)} outside the plan`}</strong>
+              <strong>{outsideText(d, outside, { unit: true })}</strong>
             </>
           )}
         </p>
@@ -109,14 +109,14 @@ export function Changes() {
         <VirtualList
           className="chg-files"
           label="Changed files"
-          items={d.files}
+          items={d.files.map((file, index) => ({ file, index }))}
           estimate={52}
-          render={(f) => <FileRow key={f.path} taskId={taskId} file={f} mode={shown} />}
+          render={({ file, index }) => <FileRow key={file.path} taskId={taskId} file={file} index={index} mode={shown} />}
         />
       ) : (
         <ul className="chg-files" aria-label="Changed files">
-          {d.files.map((f) => (
-            <FileRow key={f.path} taskId={taskId} file={f} mode={shown} />
+          {d.files.map((f, i) => (
+            <FileRow key={f.path} taskId={taskId} file={f} index={i} mode={shown} />
           ))}
         </ul>
       )}
@@ -127,9 +127,9 @@ export function Changes() {
   );
 }
 
-function FileRow({ taskId, file, mode }: { taskId: string; file: ChangedFile; mode: DiffMode }) {
+function FileRow({ taskId, file, index, mode }: { taskId: string; file: ChangedFile; index: number; mode: DiffMode }) {
   const [open, setOpen] = useState(false);
-  const body = `chg-body-${file.path}`;
+  const body = `chg-body-${index}`; // a path is agent text: never an id
   return (
     <li className="chg-file" data-outside={file.outside_plan === true || undefined}>
       <button type="button" className="ui-b chg-file-head" aria-expanded={open} aria-controls={open ? body : undefined} onClick={() => setOpen((o) => !o)}>

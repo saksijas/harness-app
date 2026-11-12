@@ -34,10 +34,17 @@ export function outsideCount(d: WorktreeDetail): number | null {
 
 const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 
+/** "… outside the plan", and "in the first 200" when Core cut the list
+ * (worktrees.MAX_CHANGED_FILES): the count is of the listed files only. */
+export function outsideText(d: WorktreeDetail, out: number, { unit = false } = {}): string {
+  const cut = d.total > d.files.length ? ` in the first ${d.files.length}` : "";
+  return `${unit ? files(out) : out} outside the plan${cut}`;
+}
+
 /** "Changes · 12 files · 2 outside the plan" (R24); no plan: "Changes · 12 files". */
 export function changesLinkText(d: WorktreeDetail): string {
   const out = outsideCount(d);
-  return ["Changes", files(d.total), out === null ? null : `${out} outside the plan`].filter(Boolean).join(" · ");
+  return ["Changes", files(d.total), out === null ? null : outsideText(d, out)].filter(Boolean).join(" · ");
 }
 
 export { files as filesText };

@@ -96,6 +96,7 @@ describe("Changes (086 T3)", () => {
     expect(screen.queryByRole("group", { name: "Diff layout" })).not.toBeInTheDocument();
     await userEvent.click(row);
     expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(row).toHaveAttribute("aria-controls", "chg-body-2"); // the row index, not the path
     const region = await screen.findByRole("region", { name: "Diff of src/b.py" });
     expect(region).toHaveAttribute("data-mode", "unified");
     expect(within(region).getByText("+ new line")).toBeInTheDocument();
@@ -134,7 +135,17 @@ describe("Changes (086 T3)", () => {
 describe("the task page's link (6)", () => {
   it("carries the counts, and drops the plan part with no plan", async () => {
     const { changesLinkText } = await import("../api/changes");
-    expect(changesLinkText(detail({ total: 12 }) as never)).toBe("Changes · 12 files · 1 outside the plan");
+    expect(changesLinkText(detail() as never)).toBe("Changes · 3 files · 1 outside the plan");
     expect(changesLinkText(detail({ plan: null, total: 1 }) as never)).toBe("Changes · 1 file");
+  });
+
+  it("says the count is of the first files when Core cut the list (1)", async () => {
+    const { changesLinkText } = await import("../api/changes");
+    expect(changesLinkText(detail({ total: 250 }) as never)).toBe("Changes · 250 files · 1 outside the plan in the first 3");
+    open(detail({ total: 250 }));
+    expect(await screen.findByTestId("changes-summary")).toHaveTextContent(
+      "250 files · 1 file outside the plan in the first 3",
+    );
+    expect(screen.getByText("Showing the first 3 of 250 files.")).toBeInTheDocument();
   });
 });

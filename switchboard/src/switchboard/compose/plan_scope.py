@@ -23,6 +23,9 @@ MAX_TEXT = 1024 * 1024  # the kept copy's cap (plan_keep.MAX_PLAN_BYTES)
 MAX_PATTERNS = 500
 MAX_PATTERN_LEN = 200
 MAX_WILDCARDS = 4
+MAX_PATTERN_PARTS = 32  # components in one pattern
+MAX_PATH_PARTS = 256  # a deeper changed file is outside, unmatched
+MAX_GLOB_CELLS = 20_000  # one file's glob table cells, all globs together
 CACHE_SIZE = 32
 
 # R23: generated churn, never flagged
@@ -39,7 +42,16 @@ ALWAYS = (
 
 _TOKEN = re.compile(r"`([^`\s]+)`")  # one inline code span, no whitespace
 _CHARS = re.compile(r"[A-Za-z0-9_.\-/*@+~]+")
-_LINE = re.compile(r":\d+(?:-\d+|:\d+)?$")  # :12, :12-30, :12:5
+_LINE = re.compile(r":\d+(?:[-:]\d+){0,2}$")  # :12, :12-30, :12:5, :12:5-9
+_ANCHOR = re.compile(r"#L\d+(?:-L?\d+)?$")  # GitHub's #L12, #L12-L30
+_PUNCT = ".,;:!?)]}'\""  # prose around a token: `src/a.py`. or `a.py`,
+# top-level files with no extension that plans name bare
+NAMES = frozenset(
+    {"Makefile", "Dockerfile", "Containerfile", "Justfile", "Procfile",
+     "Gemfile", "Rakefile", "Vagrantfile", "README", "LICENSE", "NOTICE",
+     "CHANGELOG", "CODEOWNERS", "AUTHORS"}
+)  # fmt: skip
+_EXT_ONLY = re.compile(r"\*+\.[A-Za-z0-9_.-]+")  # `*.py`, `**.d.ts`
 _EXT = re.compile(r"\.[A-Za-z][A-Za-z0-9_-]{0,15}$")
 _STARS = re.compile(r"\*+")
 
@@ -50,6 +62,8 @@ class Scope:
     folders: frozenset[str]  # without the trailing "/"
     globs: tuple[tuple[str, ...], ...]  # components; "**" spans any number
     patterns: int  # how many patterns were kept (at most MAX_PATTERNS)
+    depth: int = 0  # the most components in any file or folder
+    heads: frozenset[str] = frozenset()  # their first components
 
 
 def _pattern(token: str) -> str | None:
@@ -57,7 +71,8 @@ def _pattern(token: str) -> str | None:
     repo-relative path or is too broad to mean anything."""
     if len(token) > MAX_PATTERN_LEN:
         return None
-    token = _LINE.sub("", token)
+    token = token.rstrip(_PUNCT)
+    token = _LINE.sub("", _ANCHOR.sub("", token)).rstrip(_PUNCT)
     while token.startswith("./"):
         token = token[2:]
     if not token or not _CHARS.fullmatch(token):
@@ -70,12 +85,14 @@ def _pattern(token: str) -> str | None:
     folder = token.endswith("/")
     body = token.rstrip("/")
     parts = body.split("/")
-    if any(p in ("", ".", "..") for p in parts):
+    if any(p in ("", ".", "..") for p in parts) or len(parts) > MAX_PATTERN_PARTS:
         return None
-    if "/" not in token and not _EXT.search(parts[-1]):
+    if "/" not in token and not _EXT.search(parts[-1]) and token not in NAMES:
         return None  # a bare word: not a path
     if not body.replace("*", "").replace("/", ""):
         return None  # only `*`, `**`, `/`: matches everything
+    if all(p == "**" or p == "*" or _EXT_ONLY.fullmatch(p) for p in parts):
+        return None  # `*.py`, `**/*.py`: every file of a kind
     literal = [p for p in parts if "*" not in p]
     if len(parts[0]) == 1 and literal == parts[:1] and (folder or len(parts) > 1):
         return None  # a top-level folder of one character (`a/`, `a/**`)
@@ -98,9 +115,14 @@ def _build(patterns: list[str]) -> Scope:
             folders.add(body)
         else:
             files.add(body)
-            if not _EXT.search(body.rsplit("/", 1)[-1]):
+            if body not in NAMES and not _EXT.search(body.rsplit("/", 1)[-1]):
                 folders.add(body)  # `src/components`: a folder too
-    return Scope(frozenset(files), frozenset(folders), tuple(globs), len(patterns))
+    named = [x.split("/") for x in files | folders]
+    return Scope(
+        frozenset(files), frozenset(folders), tuple(globs), len(patterns),
+        depth=max((len(x) for x in named), default=0),
+        heads=frozenset(x[0] for x in named),
+    )  # fmt: skip
 
 
 def extract(text: str) -> Scope:
@@ -139,15 +161,24 @@ def _star_match(pattern: str, name: str) -> bool:
     return p == len(pattern)
 
 
-def _glob_match(glob: tuple[str, ...], parts: list[str]) -> bool:
+class _Spent(Exception):
+    """One file's glob budget (MAX_GLOB_CELLS) ran out."""
+
+
+def _glob_match(glob: tuple[str, ...], parts: list[str], budget: list[int]) -> bool:
     """Whether the components `glob` match `parts` whole ("**": zero or more
     components). A table over (glob index, path index), filled from the end:
-    O(len(glob) * len(parts)) component matches, whatever the pattern."""
+    O(len(glob) * len(parts)) component matches, charged to `budget`."""
     if sum(1 for g in glob if g != "**") > len(parts):
         return False
+    if glob[-1] != "**" and not _star_match(glob[-1], parts[-1]):
+        return False  # the last component is anchored at the end
     n = len(parts)
     below = [False] * n + [True]  # row len(glob): only the end matches the end
     for g in reversed(glob):
+        budget[0] -= n + 1
+        if budget[0] < 0:
+            raise _Spent
         row = [False] * (n + 1)
         for j in range(n, -1, -1):
             if g == "**":
@@ -158,31 +189,42 @@ def _glob_match(glob: tuple[str, ...], parts: list[str]) -> bool:
     return below[0]
 
 
-def _in(scope: Scope, path: str) -> bool:
-    parts = path.split("/")
-    n = len(parts)
-    for i in range(n):  # a plain path ending F on a component boundary
-        if "/".join(parts[i:]) in scope.files:
+def _in(scope: Scope, parts: list[str], budget: list[int]) -> bool:
+    """Whether `scope` covers the path `parts`. Every run of components
+    checked is at most scope.depth long and starts at a known first
+    component, so a deep path costs O(len(parts) * depth)."""
+    n, depth = len(parts), scope.depth
+    for i in range(max(0, n - depth), n):  # a plain path ending F
+        if parts[i] in scope.heads and "/".join(parts[i:]) in scope.files:
             return True
     if scope.folders:  # a folder that is a prefix of F or of a suffix of F
         for i in range(n - 1):
-            for k in range(i + 1, n):
+            if parts[i] not in scope.heads:
+                continue
+            for k in range(i + 1, min(n, i + depth + 1)):
                 if "/".join(parts[i:k]) in scope.folders:
                     return True
     # a glob matching F or a suffix of F: as if it began with "**"
     return any(
-        _glob_match(g if g[:1] == ("**",) else ("**", *g), parts) for g in scope.globs
+        _glob_match(g if g[:1] == ("**",) else ("**", *g), parts, budget)
+        for g in scope.globs
     )
 
 
-_ALWAYS = _build([p for p in (_pattern(a) for a in ALWAYS) if p is not None])
+_ALWAYS = _build(list(ALWAYS))  # trusted: not through _pattern's drops
 
 
 def outside(scope: Scope, path: str) -> bool:
     """True when the plan names nothing that covers `path` (and it is not
     generated churn, R23)."""
-    path = path.strip("/")
-    return not (_in(_ALWAYS, path) or _in(scope, path))
+    parts = path.strip("/").split("/")
+    if len(parts) > MAX_PATH_PARTS:
+        return True  # deeper than any real tree: flagged, never matched
+    budget = [MAX_GLOB_CELLS]
+    try:
+        return not (_in(_ALWAYS, parts, budget) or _in(scope, parts, budget))
+    except _Spent:
+        return True  # too costly to tell: flagged for a look (advisory)
 
 
 # R20: a plan blob's scope, compiled once

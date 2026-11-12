@@ -79,10 +79,13 @@ class PlanScopeOut(BaseModel):
     path: str  # the plan file, repo-relative
 
 
-def _approved(core: Core, task_id: str) -> tuple[str, str, str, list[Path]] | None:
-    """(composed task id, plan blob, plan path, kept copies newest first)
-    when `task_id` is a composed task or one of its build agents and its
-    plan is approved (auto-approved counts); else None (Core only)."""
+def _approved(
+    core: Core, task_id: str
+) -> tuple[str, str, str, list[tuple[Path, str | None]]] | None:
+    """(composed task id, plan blob, plan path, kept copies oldest first, each
+    with the blob its `task.plan_saved` event recorded) when `task_id` is a
+    composed task or one of its build agents and its plan is approved
+    (auto-approved counts); else None (Core only)."""
     from switchboard.compose import records as compose_records
     from switchboard.web.compose_api import _saved
 
@@ -96,22 +99,30 @@ def _approved(core: Core, task_id: str) -> tuple[str, str, str, list[Path]] | No
     c = compose_records.get(core, composed)
     if c.plan_approved_at is None or not (c.plan_blob and c.plan_ref):
         return None
-    kept = [s.path for s in _saved(core, composed)]
+    kept = [(s.path, s.blob) for s in _saved(core, composed)]
     return composed, c.plan_blob, c.plan_ref.partition(":")[2], kept
 
 
 def _scope_flags(
-    composed: str, blob: str, plan_path: str, kept: list[Path], paths: list[str]
+    composed: str,
+    blob: str,
+    plan_path: str,
+    kept: list[tuple[Path, str | None]],
+    paths: list[str],
 ) -> tuple[int, list[bool]] | None:
-    """(the approved version, each path's flag), from the newest kept copy
-    whose bytes hash to the approved blob; None when no copy does. Blocking
-    (file reads): a thread."""
+    """(the approved version, each path's flag) from the approved copy: the
+    newest whose event recorded the approved blob, and only that one is read;
+    with none, an older event's copies (no blob recorded), newest first. The
+    bytes must hash to the blob; None when no copy does. Blocking (file
+    reads): a thread."""
     from switchboard.compose import plan_scope
     from switchboard.core import plan_keep
     from switchboard.web.compose_api import _blob_sha
 
-    for n in range(len(kept), 0, -1):
-        path = kept[n - 1]
+    newest_first = list(reversed(list(enumerate(kept, 1))))
+    tagged = [(n, p) for n, (p, b) in newest_first if b == blob]
+    candidates = tagged[:1] or [(n, p) for n, (p, b) in newest_first if b is None]
+    for n, path in candidates:
         data = plan_keep.read_saved_bytes(path.parents[2], composed, path.name)
         if data is None or _blob_sha(data) != blob:
             continue
