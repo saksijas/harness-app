@@ -846,6 +846,34 @@ export const usePrWatchAction = () => {
 };
 // end P2 Task 4
 
+// 081: the CI watcher's table of one watch, and its Poll now / Re-watch
+export const ciKeys = { of: (id: string) => ["pr-watches", id, "ci"] as const };
+
+export const useCi = (id: string) =>
+  useQuery({
+    queryKey: ciKeys.of(id),
+    queryFn: () => unwrap(api.GET("/api/pr-watches/{watch_id}/ci", { params: { path: { watch_id: id } } })),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+  });
+
+export const useCiAction = (id: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (verb: "poll" | "rewatch") => {
+      if (verb === "poll") {
+        await unwrap(api.POST("/api/pr-watches/{watch_id}/check", { params: { path: { watch_id: id } } }));
+        return;
+      }
+      await unwrap(api.POST("/api/pr-watches/{watch_id}/ci/rewatch", { params: { path: { watch_id: id } } }));
+    },
+    onSettled: () => {
+      for (const queryKey of [ciKeys.of(id), prWatchKeys.all, keys.tasks]) void client.invalidateQueries({ queryKey });
+    },
+  });
+};
+// end 081
+
 // 071: the operator's Merge press (at the head the row shows) and its cancel
 export const usePrMerge = () => {
   const client = useQueryClient();

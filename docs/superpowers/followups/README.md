@@ -845,7 +845,7 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 | --- | --- | --- | --- | --- |
 | 079 | Reviewer wiki: sourced fact pages per repo, picked per PR | idea | L | 077, CC7 |
 | 080 | Review post-filter and a second pass | shipped; removed, see Done | S–M | 077, CC4 |
-| 081 | CI watcher with saved failure logs and CircleCI holds | idea | M | 017, 071 |
+| 081 | CI watcher with saved failure logs and CircleCI holds | shipped; removed, see Done | M | 017, 071 |
 | 082 | Ticket judge (duplicate tickets) and a launch guard | idea | M | M4L, 010 |
 
 ### 079 — Reviewer wiki
@@ -862,20 +862,6 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 **Why.** CC7 holds only rules. The wiki holds facts that come with sources, so reviews and builds get better over time.
 
 **Start with:** the pages, selection per PR, and the commit gate. The lint and the UI come later.
-
-### 081 — CI watcher with saved failure logs and CircleCI holds
-
-**Status:** idea. **Size:** M. **Added:** 2026-11-11 (operator). **Source:** control-center `ci/watcher.ts`, `ci/checks.ts`.
-
-**What.**
-- **Per-check buckets,** with `ci.ignore_checks`.
-- **Saved failure logs.** The failing step's log is saved per check (`ci/<sha7>-<check>.log`) and shown in a CI table on the task.
-- **States** `ci_watching` and `ci_fixing`, with Poll now and Re-watch.
-- **CircleCI holds.** Approval holds are approved through the API (opt-in per repo).
-
-**Why.** Green-CI delivery without the operator reading CI pages.
-
-**Overlap.** It builds on 017's watcher, 028's failure classification and 071's merge lane.
 
 ### 082 — Ticket judge and launch guard
 
@@ -1655,3 +1641,4 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **030 Context hand-off before auto-compact:** shipped (PR #162). At 60% context use the builder commits, writes a resume note and ends its turn; it then continues in a new run with a fresh session, recorded as a `rotate:context` stop. It works for Claude and for Codex's main thread. [Spec](../specs/2026-11-03-030-context-handoff-design.md), [execution record](../plans/2026-11-03-030-execution.md).
 - **053 Look specs green:** shipped (PR #163, plus #164 for two vitest failures). The Look specs went from 33 failures to 0 and pass in any order. It fixed 8 product bugs: keyboard access to scrollable tables, heading levels, diff line numbers, messages to old runs, a confirm dialog answering on an outside click, the Details panel overflow, Chat on a phone, and the issues cache.
 - **080 Review post-filter and a second pass:** shipped (off by default; `pr-review.yaml` `postfilter`, `review.postfilter`). Nits and duplicates dropped and path-less findings anchored on the 077 PR reviewer (before its verifiers) and on CC4's task review; CC4's forced third pass also asks a code change with no findings for its 3 most likely defects. The gap table against 077 and CC4 is in the [spec](../specs/2026-11-12-080-review-postfilter-design.md); 077's same-session pass waits on session resume.
+- **081 CI watcher with saved failure logs and CircleCI holds:** shipped (off by default; `pr_watch.ci.enabled`, per repo `ci.ignore_checks` and `ci.approve_holds`). A CI table on the task page per check, the failing step's log saved redacted and capped per check, `ci_watching` / `ci_fixing` / `ci_green` with Poll now and Re-watch, and listed CircleCI holds approved head-guarded. The what-exists table against 017, 028 and 071 is in the [spec](../specs/2026-11-12-081-ci-watcher-design.md).
