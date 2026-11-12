@@ -3,7 +3,7 @@
 #   *.css        -> stylelint <file>
 #   *.ts, *.tsx  -> tsc --noEmit (first 40 lines of output)
 # Findings go to stderr with exit 2 (Claude Code feeds that back to the agent).
-# Missing node_modules: skip note, exit 0. Anything else: exit 0.
+# Missing node_modules or lint binary: skip note, exit 0. Anything else: exit 0.
 # SB_WEBUI_DIR overrides the web-ui directory (used by the test).
 
 input="$(cat)"
@@ -39,6 +39,15 @@ if [ ! -d "$web/node_modules" ]; then
 fi
 
 cd "$web" || exit 0
+# the checkout's node_modules may predate the lint tools: skip with a note
+if [ "$kind" = css ] && [ ! -x node_modules/.bin/stylelint ]; then
+  echo "after-edit: stylelint not installed, lint skipped (pnpm install in switchboard/web-ui)" >&2
+  exit 0
+fi
+if [ "$kind" = ts ] && [ ! -x node_modules/.bin/tsc ]; then
+  echo "after-edit: tsc not installed, lint skipped (pnpm install in switchboard/web-ui)" >&2
+  exit 0
+fi
 if [ "$kind" = css ]; then
   out="$(node_modules/.bin/stylelint "$file" 2>&1)" && exit 0
   printf '%s\n' "$out" | head -40 >&2

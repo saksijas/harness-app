@@ -6,6 +6,7 @@ const CommandPalette = lazy(() => import("./CommandPalette").then((m) => ({ defa
 const KeyboardMap = lazy(() => import("./KeyboardMap").then((m) => ({ default: m.KeyboardMap })));
 const MoreSheet = lazy(() => import("./MoreSheet").then((m) => ({ default: m.MoreSheet })));
 import { useFeedUnread, useOverview } from "../api/queries"; // Pair Task 25
+import { ChunkErrorBoundary } from "./ChunkErrorBoundary"; // 083 fix wave I2
 import { StaleBanner } from "./ui"; // 083 T4
 import { useLiveStatus } from "../live/LiveEvents";
 import { NamedIcon, type IconName } from "./icons";
@@ -95,9 +96,11 @@ function Tabs({ phone = false }: { phone?: boolean }) {
             <span>More</span>
           </button>
           {more && (
-            <Suspense fallback={null}>
-              <MoreSheet open={more} onOpenChange={setMore} />
-            </Suspense>
+            <ChunkErrorBoundary>
+              <Suspense fallback={null}>
+                <MoreSheet open={more} onOpenChange={setMore} />
+              </Suspense>
+            </ChunkErrorBoundary>
           )}
         </>
       )}
@@ -171,10 +174,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     <NewTaskProvider>
     {/* repolish Task 25 */}
     <GoToKeys />
-    <Suspense fallback={null}>
-      <CommandPalette />
-      <KeyboardMap />
-    </Suspense>
+    <ChunkErrorBoundary quiet>
+      <Suspense fallback={null}>
+        <CommandPalette />
+      </Suspense>
+    </ChunkErrorBoundary>
+    <ChunkErrorBoundary quiet>
+      <Suspense fallback={null}>
+        <KeyboardMap />
+      </Suspense>
+    </ChunkErrorBoundary>
     {/* end repolish Task 25 */}
     <div className={desktop ? "shell shell-desktop" : "shell shell-phone"}>
       {/* a div, not <aside>: the Chat page's agents panel is the page's only "complementary" */}

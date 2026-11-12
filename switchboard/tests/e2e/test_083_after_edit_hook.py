@@ -71,6 +71,19 @@ def test_after_edit_hook(tmp_path: Path) -> None:
     assert r.returncode == 0 and r.stderr == ""
     steps.append({"case": "python file", "exit": r.returncode})
 
+    # node_modules without the lint binaries (a checkout older than 083): skip, exit 0
+    old = _web(tmp_path / "old", modules=False)
+    (old / "node_modules").mkdir()
+    ocss = old / "src" / "a.css"
+    ocss.write_text(".a { padding: 18px; }\n")
+    r = _run(old, _payload(ocss))
+    assert r.returncode == 0 and "stylelint not installed" in r.stderr
+    ots = old / "src" / "a.ts"
+    ots.write_text("export const a: number = 'x';\n")
+    r = _run(old, _payload(ots))
+    assert r.returncode == 0 and "tsc not installed" in r.stderr
+    steps.append({"case": "node_modules without stylelint or tsc", "exit": 0, "note": "skipped"})
+
     if not (REAL_WEB / "node_modules" / ".bin" / "stylelint").exists():
         pytest.skip("web-ui/node_modules not installed: run pnpm install")
     web = _web(tmp_path / "linked", modules=True)
@@ -96,5 +109,21 @@ def test_after_edit_hook(tmp_path: Path) -> None:
     assert r.returncode == 2 and "color-no-hex" in r.stderr
     assert "declaration-no-important" in r.stderr
     steps.append({"case": "hex and important", "exit": r.returncode})
+
+    # the tsc branch: a type error in a .ts file blocks, a clean .tsx passes
+    (web / "tsconfig.json").write_text(
+        json.dumps({"compilerOptions": {"noEmit": True, "strict": True, "jsx": "preserve"}, "include": ["src"]})
+    )
+    bad_ts = web / "src" / "bad.ts"
+    bad_ts.write_text("export const a: number = 'x';\n")
+    r = _run(web, _payload(bad_ts))
+    assert r.returncode == 2 and "TS2322" in r.stderr, r.stderr
+    steps.append({"case": "type error in .ts", "exit": r.returncode, "code": "TS2322"})
+    bad_ts.unlink()
+    ok_tsx = web / "src" / "ok.tsx"
+    ok_tsx.write_text("export const b: number = 1;\n")
+    r = _run(web, _payload(ok_tsx))
+    assert r.returncode == 0, r.stderr
+    steps.append({"case": "clean .tsx", "exit": r.returncode})
 
     write_steps_artifact("083_after_edit_hook", steps)

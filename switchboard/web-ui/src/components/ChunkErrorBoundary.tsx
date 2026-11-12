@@ -11,6 +11,8 @@ interface Props {
   children: ReactNode;
   /** A new value (the route) clears the error. */
   resetKey?: string;
+  /** A piece with no room for a notice (the palette, the key map) shows nothing when its chunk is gone. */
+  quiet?: boolean;
 }
 
 export class ChunkErrorBoundary extends Component<Props, { failed: boolean }> {
@@ -27,6 +29,7 @@ export class ChunkErrorBoundary extends Component<Props, { failed: boolean }> {
 
   render() {
     if (!this.state.failed) return this.props.children;
+    if (this.props.quiet) return null;
     return (
       <div role="alert" className="sb-notice" data-tone="warning">
         <p>This page was updated. Reload to get the new version.</p>

@@ -1,5 +1,6 @@
 
-button,
+/* 083 fix wave I1: .ui-b buttons take colour and type from primitives/button.css; a bare `button` here, in a later layer, would beat it */
+button:where(:not(.ui-b)),
 .button,
 input,
 select,

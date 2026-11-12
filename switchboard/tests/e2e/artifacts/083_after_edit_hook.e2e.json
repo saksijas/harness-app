@@ -13,6 +13,11 @@
     "exit": 0
   },
   {
+    "case": "node_modules without stylelint or tsc",
+    "exit": 0,
+    "note": "skipped"
+  },
+  {
     "case": "padding 18px",
     "exit": 2,
     "names_line": "3"
@@ -24,5 +29,14 @@
   {
     "case": "hex and important",
     "exit": 2
+  },
+  {
+    "case": "type error in .ts",
+    "code": "TS2322",
+    "exit": 2
+  },
+  {
+    "case": "clean .tsx",
+    "exit": 0
   }
 ]
