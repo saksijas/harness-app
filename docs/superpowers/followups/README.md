@@ -20,7 +20,7 @@ The plan for everything after the first release (v1.0.0, which is M1 to M5). Thi
 | [Next](#next-up-operator-priority-2026-11-03) | Operator priority | CC4 → 068–070 → 058 → 035 → 002a/071 (held since 2026-11-04) | M to L | 056, 055, 052, 054, 057, 038, CC8, 029, 042, 013, 015 shipped by 2026-11-07 |
 | [0](#phase-0-prove-v100-live) | Prove v1.0.0 live | L-M4S, L-M4R, L-M5, L-P1, L-P2, L-P2b, L-P2e, L-P3, L-P2c, L-P5a | S (spends quota) | pending the operator |
 | [2](#phase-2-the-pr-loop) | The PR loop | 2a, 2b, 2c and 2e shipped | M | done |
-| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–075 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030, CC4, 032, 035, 037, 068, 069, 070, 073, 074, 075 shipped; 016 salvage built; 071, 072 idea |
+| [4](#phase-4-better-reviews-and-builders) | Better reviews and builders | 015, CC4, CC8, 029, 042, 013, 016 salvage, 002a, 068–083, 086 | S to L | 015, CC8, 029, 038, 042, 013, 028, 030, CC4, 032, 035, 037, 068–071, 073–082 and 083 (UI) shipped; 016 salvage built; 072 in #221; 086 planned |
 | [5](#phase-5-the-learning-loop) | The learning loop | 004, CC3, CC6, CC7, 009, 003, 043, 044, 045, 046 | L | 5a built; the rest planned |
 | [6](#phase-6-security-and-tools) | Security and tools | CC11, 014, 012, 002b | S to L | 012 ready; CC11, 014, 002b idea |
 | [7](#phase-7-salvage-and-leftovers) | Salvage and leftovers | 016, 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 | S each | 016 ready; 002c, 019, 020, 021, 022, 023, 024, 025, 026, 027, 039, 040 idea |
@@ -860,6 +860,21 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **More readers.** CC4 review agents and 077's verifier; an eval to measure the gain (CC5's lesson).
 
 
+### 086 — Operator UX: the behaviour half of the UI research
+
+**Status:** planned. **Size:** L. **Added:** 2026-11-11 (operator, decision U11 of [plan 083](../plans/2026-11-11-083-jo-look-plan.md); first numbered 084, renumbered because 084 and 085 are the Hetzner items). **Builds on:** 083's `src/components/ui/` kit and DESIGN.md.
+
+**What.**
+- **Plan gate as a document**, with a sticky Approve / Request changes bar.
+- **Permission prompts** show the exact command, with Deny and Allow once; Always sits behind a disclosure.
+- **A diff view**: a file list with +/− counts, unified on phone and split on desktop. Files outside the plan are flagged.
+- **Phone layout**: bottom tabs (Inbox, Runs, New, Activity, More), a left rail at 1024px and up, sheets, and a sticky action bar.
+- **Telegram inline buttons** for one-tap approvals. PWA push points to the inbox.
+- **Spend bars** against caps.
+- **An end-to-end monitor** of the notification pipeline.
+
+**Order.** After the operator's verdict on 083's look, so the behaviour work starts from an accepted look.
+
 ---
 
 ## Phase 5: the learning loop
@@ -1629,6 +1644,7 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **028 Failures classified against the base commit:** shipped (PR #161). A failed check is re-run at the base commit and classed as a regression, inherited, flaky, a broken command or unclassified. Only regressions read as failures to fix; the operator is told once about inherited failures and broken commands. [Spec](../specs/2026-11-03-028-failure-classes-design.md), [execution record](../plans/2026-11-03-028-execution.md).
 - **030 Context hand-off before auto-compact:** shipped (PR #162). At 60% context use the builder commits, writes a resume note and ends its turn; it then continues in a new run with a fresh session, recorded as a `rotate:context` stop. It works for Claude and for Codex's main thread. [Spec](../specs/2026-11-03-030-context-handoff-design.md), [execution record](../plans/2026-11-03-030-execution.md).
 - **053 Look specs green:** shipped (PR #163, plus #164 for two vitest failures). The Look specs went from 33 failures to 0 and pass in any order. It fixed 8 product bugs: keyboard access to scrollable tables, heading levels, diff line numbers, messages to old runs, a confirm dialog answering on an outside click, the Details panel overflow, Chat on a phone, and the issues cache.
+- **083 UI refactor: fast pages, the Jo look, enforced UI rules:** shipped (#235, follow-up #238). The slow reads were fixed (worktree cards only for worktrees on disk, snapshot reads with `as_of`, the batched scorecard). The bundle went from one 912 KB file to a 172 KB entry chunk. The platform Jo tokens and the `ui/` kit are applied on every page. Enforcement: `.claude/rules`, an after-edit hook, Stylelint that blocks the build, and 32 deterministic baselines with axe. [Plan](../plans/2026-11-11-083-jo-look-plan.md).
 - **080 Review post-filter and a second pass:** shipped (off by default; `pr-review.yaml` `postfilter`, `review.postfilter`). Nits and duplicates dropped and path-less findings anchored on the 077 PR reviewer (before its verifiers) and on CC4's task review; CC4's forced third pass also asks a code change with no findings for its 3 most likely defects. The gap table against 077 and CC4 is in the [spec](../specs/2026-11-12-080-review-postfilter-design.md); 077's same-session pass waits on session resume.
 - **081 CI watcher with saved failure logs and CircleCI holds:** shipped (off by default; `pr_watch.ci.enabled`, per repo `ci.ignore_checks` and `ci.approve_holds`). A CI table on the task page per check, the failing step's log saved redacted and capped per check, `ci_watching` / `ci_fixing` / `ci_green` with Poll now and Re-watch, and listed CircleCI holds approved head-guarded. The what-exists table against 017, 028 and 071 is in the [spec](../specs/2026-11-12-081-ci-watcher-design.md).
 - **079 Reviewer wiki, stage 1:** shipped (off by default; `pr-review.yaml` `wiki`, `switchboard.yaml` `wiki.builder`). Dated, sourced fact pages in `<state>/pr-review/data/wiki` (its own git repository); up to 5 pages (4,000 characters) picked per PR by paths, keywords and named entities, fenced into the 077 reviewer's and composed build agents' prompts from the committed HEAD only; `switchboard wiki commit` runs eight code checks and commits or stashes the change. [Spec](../specs/2026-11-12-079-reviewer-wiki-design.md). Upkeep, lint and the tab are 079b.
