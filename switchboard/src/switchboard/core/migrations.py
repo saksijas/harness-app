@@ -1433,12 +1433,17 @@ MIGRATIONS: list[Migration] = [
     # it), withheld (the exfil notice went instead) or dropped (send_loop
     # raised; sent_at stays NULL, so a restart re-sends it). NULL for older
     # rows. The index serves the unsent check (interrupts never sent, open).
+    # Partial, by time: a plain (decision, ...) index won the Feed's
+    # `unread_tasks` read (decision = 'unread') over attention_items_unread
+    # and scanned every closed unread item; only a query that says
+    # `sent_at IS NULL` can use this one.
     (
         51,
         (
             "ALTER TABLE attention_items ADD COLUMN outcome TEXT",
-            "CREATE INDEX attention_items_unsent"
-            " ON attention_items(decision, sent_at, closed_at)",
+            "CREATE INDEX attention_items_unsent ON attention_items(created_at)"
+            " WHERE decision = 'interrupt' AND sent_at IS NULL"
+            " AND closed_at IS NULL",
         ),
     ),
     # end 086 T7
