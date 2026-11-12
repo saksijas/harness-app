@@ -1395,6 +1395,40 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 077 Task 1
+    # 081: the CI watcher (prwatch/ci_watch.py): one row per check of a
+    # watched PR at a head, with its saved failure log; one row per CircleCI
+    # approval decision (at most one approved per watch, head and hold); the
+    # watch's CI state (its own table: pr_watches rows stay as they were).
+    # 50 to 52 are held by open PRs (58's #218, 080, 082).
+    (
+        53,
+        (
+            "CREATE TABLE ci_checks(watch_id TEXT NOT NULL REFERENCES pr_watches(id),"
+            " head_sha TEXT NOT NULL, name TEXT NOT NULL, base TEXT NOT NULL,"
+            " bucket TEXT NOT NULL, state TEXT, kind TEXT NOT NULL,"
+            " link TEXT, ignored INTEGER NOT NULL DEFAULT 0,"
+            " hold INTEGER NOT NULL DEFAULT 0, approved INTEGER NOT NULL DEFAULT 0,"
+            " started_at TEXT, completed_at TEXT,"
+            " flips INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0,"
+            " log_path TEXT, log_bytes INTEGER, log_step TEXT, log_note TEXT,"
+            " log_tests TEXT, log_key TEXT, log_tries INTEGER NOT NULL DEFAULT 0,"
+            " first_seen_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+            " PRIMARY KEY(watch_id, head_sha, name))",
+            "CREATE TABLE ci_approvals(id TEXT PRIMARY KEY,"
+            " watch_id TEXT NOT NULL REFERENCES pr_watches(id),"
+            " head_sha TEXT NOT NULL, name TEXT NOT NULL, workflow_id TEXT,"
+            " ok INTEGER NOT NULL CHECK (ok IN (0, 1)), status TEXT NOT NULL,"
+            " at TEXT NOT NULL)",
+            "CREATE UNIQUE INDEX ci_approvals_once"
+            " ON ci_approvals(watch_id, head_sha, name) WHERE ok = 1",
+            "CREATE TABLE ci_watches(watch_id TEXT PRIMARY KEY"
+            " REFERENCES pr_watches(id), head_sha TEXT NOT NULL,"
+            " state TEXT NOT NULL CHECK"
+            " (state IN ('ci_watching', 'ci_fixing', 'ci_green')),"
+            " polled_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        ),
+    ),
+    # end 081
 ]
 
 

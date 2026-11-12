@@ -819,6 +819,11 @@ def build(
         auth=github_auth(config),
         runner=gh_runner or run_cmd,
     )
+    # 081: the CI watcher reads the live settings and the repos' ci rules
+    from switchboard.prwatch import ci_watch as prwatch_ci
+
+    prwatch_ci.bind(core, config)
+    # end 081
 
     # P2 Task 9: the merge hook drafts builds through the delivery engine.
     from switchboard.prwatch import merge_next as prwatch_merge_next

@@ -249,6 +249,14 @@ async def _poll(
             await restack.retry_on_pass(core, w, pr, auth=auth, runner=runner, now=now)
         except Exception:
             log.exception("the pending retarget of watch %s failed", w.id)
+        # 081: the CI watcher's step (per-check rows, saved logs, holds)
+        from switchboard.prwatch import ci_watch
+
+        try:
+            await ci_watch.after_pass(core, w.id, auth=auth, runner=runner, now=now)
+        except Exception:
+            log.exception("the CI step of watch %s failed", w.id)
+        # end 081
     return outcome
 
 
@@ -494,8 +502,13 @@ def _record(
                 )
         moved = r.pr.head_sha != current.head_sha
         head_seen_at = now if moved else _when(current.head_seen_at, now)
-        verdict = gh_reads.classify_checks(r.checks)
-        judged = r.checks.required or r.checks.all
+        # 081: the repo's ci.ignore_checks are not judged (CI watcher on)
+        from switchboard.prwatch import ci_watch
+
+        checks_read = ci_watch.drop_ignored(core, w.slug, r.checks)
+        verdict = gh_reads.classify_checks(checks_read)
+        judged = checks_read.required or checks_read.all
+        # end 081
         if verdict == "none":
             grace_end = head_seen_at + timedelta(minutes=s.checks_grace_minutes)
             checks = "waiting" if now < grace_end else "none"
