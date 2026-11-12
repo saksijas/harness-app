@@ -4,7 +4,7 @@
       {
         "gh": 2,
         "linear": 2,
-        "step": "1 asked twice in 61 s"
+        "step": "1 read twice, asked once; Refresh asks again"
       }
     ],
     "lists": [
@@ -149,6 +149,64 @@
       {
         "sent": 0,
         "step": "1 refused"
+      }
+    ],
+    "snapshot_backoff": [
+      {
+        "after_backoff": 3,
+        "fetches_in_backoff": 1,
+        "healed": [
+          null,
+          1
+        ],
+        "refresh_error": "an unexpected error (RuntimeError)",
+        "retry_fetches": 2,
+        "step": "1 a failing first fill: one fetch per backoff, the reason shown"
+      }
+    ],
+    "snapshot_fails": [
+      {
+        "as_of_kept": true,
+        "kept": true,
+        "step": "1 a raising refresh keeps the last list"
+      }
+    ],
+    "snapshot_first": [
+      {
+        "filled": {
+          "problems": [],
+          "rows": [
+            [
+              "github:octo/app#12",
+              "issue",
+              "app",
+              "Fix the login",
+              "Open",
+              true,
+              [
+                "me"
+              ],
+              false
+            ]
+          ]
+        },
+        "first": [
+          [],
+          true,
+          null
+        ],
+        "refreshing": false,
+        "step": "1 first read, then filled"
+      }
+    ],
+    "snapshot_hang": [
+      {
+        "during": [
+          true,
+          true
+        ],
+        "fetches": 1,
+        "step": "1 gh hangs: the read answers from the snapshot; two refreshes, one fetch"
       }
     ],
     "start": [

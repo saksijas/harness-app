@@ -7,6 +7,8 @@
 // `⋯`; cleared Inbox items can still be restored.
 import { useState } from "react";
 import { useBoard, useInboxItems } from "../api/queries";
+import { usd, useSpendControls } from "../api/spend"; // 083 T4
+import { Button, Board as StatBoard, EmptyState, StatCard } from "../components/ui"; // 083 T4
 import { useIsDesktop } from "../components/AppShell";
 import { Board, useShowIdle } from "../components/Board";
 import { CapacityStrip, type CapacityAccount } from "../components/CapacityBar";
@@ -36,9 +38,18 @@ export function Home() {
   const looseRows = useInboxRows(loose, false);
   const looseNeeds = loose.filter((i) => i.section === "needs_you").length;
   const data = board.data;
+  const spent = useSpendControls().data?.today_usd; // 083 T4: a failed read shows a dash
   const shown = data && {
     ...data,
     counts: { ...data.counts, needs_you: data.counts.needs_you + intakeWaiting + looseNeeds },
+  };
+
+  // 083 T4: Waiting = tasks snoozed or held until a time (waiting_until)
+  const waiting = data ? Object.values(data.columns).flat().filter((c) => c.waiting_until).length : 0;
+  const jumpToNeedsYou = () => {
+    const el = document.querySelector<HTMLElement>('[data-column="needs_you"]');
+    el?.scrollIntoView?.({ block: "start" });
+    el?.querySelector<HTMLElement>("a, button")?.focus({ preventScroll: true });
   };
 
   return (
@@ -47,7 +58,16 @@ export function Home() {
         <h1>Home</h1>
         {desktop && <NewTaskButton />}
       </header>
-      {board.isError && <ErrorNotice error={board.error} onRetry={() => void board.refetch()} />}
+      {/* 083 T4: nothing to show yet and the read failed: say so, one next action */}
+      {board.isError && !data && (
+        <EmptyState
+          size="page"
+          title="Home did not load"
+          body="The board could not be read. Your tasks are untouched."
+          action={<Button variant="primary" onClick={() => void board.refetch()}>Retry</Button>}
+        />
+      )}
+      {board.isError && data && <ErrorNotice error={board.error} onRetry={() => void board.refetch()} />}
       {/* an Undo or Restore that failed for an item no longer listed */}
       {looseRows.orphans.map(([key, n]) => (
         <p key={key} role="alert">
@@ -57,6 +77,15 @@ export function Home() {
       {board.isPending && <ListSkeleton rows={4} />}
       {shown && (
         <div className="home-sections" aria-busy={board.isFetching || undefined}>
+          {/* 083 T4: the numbers first; each card opens its list */}
+          <div role="group" aria-label="Overview">
+            <StatBoard min={2}>
+              <StatCard label="Needs you" tone="attention" value={shown.counts.needs_you} onClick={jumpToNeedsYou} />
+              <StatCard label="Working" tone="working" value={shown.counts.working} to="/tasks?view=moving" />
+              <StatCard label="Waiting" value={waiting} to="/tasks?view=snoozed" />
+              <StatCard label="Spent today" value={spent === undefined ? "—" : usd(spent)} to="/agents/spend" />
+            </StatBoard>
+          </div>
           <Board
             data={shown}
             showIdle={showIdle}

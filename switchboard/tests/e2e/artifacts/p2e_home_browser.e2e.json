@@ -7,10 +7,10 @@
       "columns": {
         "Done": [],
         "Needs you": [
-          "ready",
+          "plan_gate",
           "stuck",
-          "pr_failing_checks",
-          "plan_gate"
+          "ready",
+          "pr_failing_checks"
         ],
         "Working": [
           "capacity_blocked",
@@ -36,10 +36,10 @@
       "columns": {
         "Done": [],
         "Needs you": [
-          "ready",
+          "plan_gate",
           "stuck",
-          "pr_failing_checks",
-          "plan_gate"
+          "ready",
+          "pr_failing_checks"
         ],
         "Working": [
           "capacity_blocked",

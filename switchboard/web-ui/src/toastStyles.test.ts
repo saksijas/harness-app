@@ -8,10 +8,10 @@
  * 3. the size is a literal instead of the --tap token;
  * 4. the edit is not fenced.
  */
-import { readFileSync } from "node:fs";
+import { allCss } from "./styles/readCss"; // 083 C1
 import { expect, test } from "vitest";
 
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const css = allCss(); // 083 C1
 const START = "/* repolish final fix: toast buttons";
 const END = "/* end repolish final fix: toast buttons */";
 const SONNER = "[data-sonner-toast][data-styled='true'] [data-button]";

@@ -5907,6 +5907,17 @@
             "title": "Accounts Href",
             "type": "string"
           },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
           "connectors": {
             "default": [],
             "items": {
@@ -5924,6 +5935,22 @@
             },
             "title": "Mcp",
             "type": "array"
+          },
+          "refresh_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Error"
+          },
+          "refreshing": {
+            "default": false,
+            "title": "Refreshing",
+            "type": "boolean"
           },
           "telegram": {
             "$ref": "#/components/schemas/TelegramOut"
@@ -6071,6 +6098,17 @@
       },
       "IssuesOut": {
         "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
           "fetched_at": {
             "title": "Fetched At",
             "type": "string"
@@ -6081,6 +6119,22 @@
             },
             "title": "Problems",
             "type": "array"
+          },
+          "refresh_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Error"
+          },
+          "refreshing": {
+            "default": false,
+            "title": "Refreshing",
+            "type": "boolean"
           },
           "rows": {
             "items": {
@@ -21186,6 +21240,52 @@
         "summary": "Get Integrations"
       }
     },
+    "/api/integrations/refresh": {
+      "post": {
+        "operationId": "refresh_integrations_api_integrations_refresh_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Integrations"
+      }
+    },
     "/api/issues": {
       "get": {
         "operationId": "list_issues_api_issues_get",
@@ -21246,6 +21346,52 @@
           }
         },
         "summary": "List Issues"
+      }
+    },
+    "/api/issues/refresh": {
+      "post": {
+        "operationId": "refresh_issues_api_issues_refresh_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Issues"
       }
     },
     "/api/issues/start": {

@@ -9,7 +9,7 @@ export function GithubLogin() {
   const gh = useGithub();
   const data = gh.data;
   return (
-    <section aria-labelledby="github-heading" className="github-login">
+    <section aria-labelledby="github-heading" className="card github-login">
       <h2 id="github-heading">GitHub</h2>
       {/* repolish Task 22 */}
       {gh.isError && (

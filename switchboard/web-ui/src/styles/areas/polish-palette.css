@@ -1,0 +1,29 @@
+/* repolish Task 25: command palette and keyboard map */
+.palette-overlay { position: fixed; inset: 0; background: var(--scrim); z-index: 60; }
+.palette {
+  position: fixed; z-index: 61; top: 12vh; left: 50%; transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px)); max-height: 70dvh; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--control-border); border-radius: var(--r-md);
+  padding: var(--s2);
+}
+.palette-input { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); color: var(--text-2); }
+.palette-input input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font-size: var(--fs-md); min-height: var(--tap); }
+.palette [cmdk-group-heading] { font-size: var(--fs-xs); color: var(--text-3); padding: var(--s2) var(--s3) var(--s1); }
+.palette [cmdk-item] { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--r-sm); cursor: pointer; color: var(--text); min-height: var(--tap); align-items: center; }
+.palette [cmdk-item][data-selected="true"] { background: var(--surface-3); }
+.palette [cmdk-empty] { padding: var(--s3); color: var(--text-3); }
+.palette-hint { color: var(--text-3); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keymap { padding: var(--s4); }
+.keymap h2 { margin: 0 0 var(--s3); font-size: var(--fs-lg); }
+.keymap h3 { margin: var(--s3) 0 var(--s1); font-size: var(--fs-xs); color: var(--text-3); text-transform: uppercase; }
+.keymap dl { margin: 0; }
+.keymap dl > div { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s1) 0; }
+.keymap dd { margin: 0; display: flex; gap: var(--s1); }
+/* P2e Task 8: key hints inside menu items */
+.kbd-hint { display: inline-flex; gap: var(--s1); margin-left: auto; padding-left: var(--s3); }
+.palette-hint + .kbd-hint { margin-left: var(--s2); }
+.tl-failed { font-weight: 600; }
+/* end P2e Task 8 */
+.palette-search-btn { background: transparent; border: 0; color: var(--text-2); min-width: var(--tap); min-height: var(--tap); }
+/* end repolish Task 25 */
+

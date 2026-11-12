@@ -86,7 +86,7 @@ export function LinearCard() {
   const s = status.data;
   const on = linearOn(s);
   return (
-    <section aria-labelledby="linear-heading" className="linear-card">
+    <section aria-labelledby="linear-heading" className="card linear-card">
       <h2 id="linear-heading">Linear</h2>
       {/* repolish Task 22 */}
       {status.isError && (

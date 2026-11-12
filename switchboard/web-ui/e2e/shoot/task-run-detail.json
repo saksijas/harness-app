@@ -1,0 +1,462 @@
+{
+ "/api/tasks/t_1": {
+  "id": "t_1",
+  "title": "Make the queue lock fair",
+  "short_title": "Make the queue lock fair",
+  "body": "Late waiters can jump the line in core/lock.py.",
+  "repo": "app",
+  "linear_id": null,
+  "parent_id": null,
+  "status": "active",
+  "queue_pos": null,
+  "phase": "build",
+  "default_runtime": "claude",
+  "worktree": null,
+  "branch": "sb/t_1",
+  "created_at": "2026-11-12T10:00:00Z",
+  "mode": "code",
+  "persona_id": null,
+  "workflow": "composed",
+  "stage": {
+   "kind": "delivery",
+   "current": "build",
+   "round": 1,
+   "round_cap": 3,
+   "reason": "building",
+   "states": {
+    "plan": "done",
+    "build": "current",
+    "check": "waiting",
+    "review": "waiting",
+    "pr": "waiting"
+   }
+  },
+  "next_action": {
+   "kind": "open_run",
+   "label": "Open run",
+   "href": "/runs/r_1"
+  },
+  "step": null,
+  "cycle": null,
+  "age_seconds": 0,
+  "unread": false,
+  "runs": [
+   {
+    "id": "r_1",
+    "task_id": "t_1",
+    "runtime": "claude",
+    "role": "build",
+    "account": "claude-a",
+    "worktree": "/wt",
+    "branch": "sb/t_1",
+    "session_id": "s",
+    "status": "idle",
+    "last_activity_at": "2026-11-12T10:05:00Z",
+    "created_at": "2026-11-12T10:00:00Z"
+   }
+  ],
+  "events": [],
+  "delivery": null,
+  "pr_stack": [
+   {
+    "base": "main",
+    "draft": false,
+    "head": "sb/t_1",
+    "number": 42,
+    "position": 0,
+    "url": "https://github.com/o/r/pull/42",
+    "watch_state": "watching"
+   }
+  ]
+ },
+ "/api/tasks/t_1/card": {
+  "task_id": "t_1",
+  "title": "Make the queue lock fair",
+  "state": "working",
+  "dot": "working",
+  "preview": "All tests pass.",
+  "preview_kind": "message",
+  "repo": "app",
+  "branch": "sb/t_1",
+  "age_seconds": 6000,
+  "cost_usd": 1.84,
+  "primary": {
+   "label": "Open",
+   "action": "open",
+   "href": "/tasks/t_1",
+   "question_id": null,
+   "item_key": null
+  },
+  "menu": [],
+  "step": null,
+  "children": [],
+  "unread": false,
+  "settled_at": null
+ },
+ "/api/runs/r_1/activity": {
+  "events": [
+   {
+    "id": 1,
+    "at": "2026-11-12T10:00:00Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.message",
+    "data": {
+     "text": "I'll look at how the queue takes its lock first."
+    },
+    "step": {
+     "kind": "narration",
+     "icon": "say",
+     "text": "I'll look at how the queue takes its lock first.",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 2,
+    "at": "2026-11-12T10:00:02Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.tool",
+    "data": {
+     "tool": "Read",
+     "summary": "/repo/src/core/lock.py",
+     "tool_id": "t2"
+    },
+    "step": {
+     "kind": "tool",
+     "icon": "read",
+     "text": "Read lock.py",
+     "group": "read",
+     "resets_at": null
+    }
+   },
+   {
+    "id": 3,
+    "at": "2026-11-12T10:00:03Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.runtime.tool_result",
+    "data": {
+     "tool_id": "t2",
+     "is_error": false
+    },
+    "step": {
+     "kind": "hidden",
+     "icon": "dot",
+     "text": "",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 4,
+    "at": "2026-11-12T10:00:03Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.tool",
+    "data": {
+     "tool": "Read",
+     "summary": "/repo/src/core/queue.py",
+     "tool_id": "t4"
+    },
+    "step": {
+     "kind": "tool",
+     "icon": "read",
+     "text": "Read queue.py",
+     "group": "read",
+     "resets_at": null
+    }
+   },
+   {
+    "id": 5,
+    "at": "2026-11-12T10:00:04Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.runtime.tool_result",
+    "data": {
+     "tool_id": "t4",
+     "is_error": false
+    },
+    "step": {
+     "kind": "hidden",
+     "icon": "dot",
+     "text": "",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 6,
+    "at": "2026-11-12T10:00:04Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.tool",
+    "data": {
+     "tool": "Read",
+     "summary": "/repo/tests/test_lock.py",
+     "tool_id": "t6"
+    },
+    "step": {
+     "kind": "tool",
+     "icon": "read",
+     "text": "Read test_lock.py",
+     "group": "read",
+     "resets_at": null
+    }
+   },
+   {
+    "id": 7,
+    "at": "2026-11-12T10:00:05Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.runtime.tool_result",
+    "data": {
+     "tool_id": "t6",
+     "is_error": false
+    },
+    "step": {
+     "kind": "hidden",
+     "icon": "dot",
+     "text": "",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 8,
+    "at": "2026-11-12T10:00:08Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.message",
+    "data": {
+     "text": "The lock is not fair: a late waiter can jump the line. I'll add a ticket counter."
+    },
+    "step": {
+     "kind": "narration",
+     "icon": "say",
+     "text": "The lock is not fair: a late waiter can jump the line. I'll add a ticket counter.",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 9,
+    "at": "2026-11-12T10:00:10Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.tool",
+    "data": {
+     "tool": "Edit",
+     "summary": "/repo/src/core/lock.py",
+     "tool_id": "t9"
+    },
+    "step": {
+     "kind": "tool",
+     "icon": "edit",
+     "text": "Edited lock.py",
+     "group": "edit",
+     "resets_at": null
+    }
+   },
+   {
+    "id": 10,
+    "at": "2026-11-12T10:00:12Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.runtime.tool_result",
+    "data": {
+     "tool_id": "t9",
+     "is_error": false
+    },
+    "step": {
+     "kind": "hidden",
+     "icon": "dot",
+     "text": "",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 11,
+    "at": "2026-11-12T10:00:13Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.tool",
+    "data": {
+     "tool": "Bash",
+     "summary": "cargo test --workspace",
+     "tool_id": "t11"
+    },
+    "step": {
+     "kind": "tool",
+     "icon": "run",
+     "text": "Ran the tests",
+     "group": "run",
+     "resets_at": null
+    }
+   },
+   {
+    "id": 12,
+    "at": "2026-11-12T10:00:54Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.runtime.tool_result",
+    "data": {
+     "tool_id": "t11",
+     "is_error": true
+    },
+    "step": {
+     "kind": "hidden",
+     "icon": "dot",
+     "text": "",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 13,
+    "at": "2026-11-12T10:00:56Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.message",
+    "data": {
+     "text": "One test fails on the timeout; fixing the ticket wrap."
+    },
+    "step": {
+     "kind": "narration",
+     "icon": "say",
+     "text": "One test fails on the timeout; fixing the ticket wrap.",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 14,
+    "at": "2026-11-12T10:00:58Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.tool",
+    "data": {
+     "tool": "Edit",
+     "summary": "/repo/src/core/lock.py",
+     "tool_id": "t14"
+    },
+    "step": {
+     "kind": "tool",
+     "icon": "edit",
+     "text": "Edited lock.py",
+     "group": "edit",
+     "resets_at": null
+    }
+   },
+   {
+    "id": 15,
+    "at": "2026-11-12T10:00:59Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.runtime.tool_result",
+    "data": {
+     "tool_id": "t14",
+     "is_error": false
+    },
+    "step": {
+     "kind": "hidden",
+     "icon": "dot",
+     "text": "",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 16,
+    "at": "2026-11-12T10:01:00Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.tool",
+    "data": {
+     "tool": "Bash",
+     "summary": "cargo test --workspace",
+     "tool_id": "t16"
+    },
+    "step": {
+     "kind": "tool",
+     "icon": "run",
+     "text": "Ran the tests",
+     "group": "run",
+     "resets_at": null
+    }
+   },
+   {
+    "id": 17,
+    "at": "2026-11-12T10:01:41Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.runtime.tool_result",
+    "data": {
+     "tool_id": "t16",
+     "is_error": false
+    },
+    "step": {
+     "kind": "hidden",
+     "icon": "dot",
+     "text": "",
+     "group": null,
+     "resets_at": null
+    }
+   },
+   {
+    "id": 18,
+    "at": "2026-11-12T10:01:43Z",
+    "subject_type": "run",
+    "subject_id": "r_1",
+    "kind": "run.message",
+    "data": {
+     "text": "All tests pass."
+    },
+    "step": {
+     "kind": "narration",
+     "icon": "say",
+     "text": "All tests pass.",
+     "group": null,
+     "resets_at": null
+    }
+   }
+  ],
+  "next_before": null
+ },
+ "/api/runs/r_1": {
+  "id": "r_1",
+  "task_id": "t_1",
+  "runtime": "claude",
+  "role": "build",
+  "account": "claude-a",
+  "worktree": "/wt",
+  "branch": "sb/t_1",
+  "session_id": "s",
+  "status": "idle",
+  "last_activity_at": "2026-11-12T10:05:00Z",
+  "created_at": "2026-11-12T10:00:00Z",
+  "events": []
+ },
+ "/api/runs/r_1/files": {
+  "base": "abc",
+  "total": 1,
+  "error": null,
+  "files": [
+   {
+    "path": "src/core/lock.py",
+    "added": 24,
+    "deleted": 6,
+    "untracked": false
+   }
+  ]
+ },
+ "/api/inbox": {
+  "questions": [],
+  "runs": []
+ },
+ "/api/tasks/t_1/notebook": {
+  "entries": []
+ }
+}

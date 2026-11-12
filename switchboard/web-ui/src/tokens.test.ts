@@ -1,17 +1,18 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { allCss } from "./styles/readCss"; // 083 C1
 import { describe, expect, it } from "vitest";
 
-// P2e Task 1: after the token block, styles.css uses the type scale, the radius
+// P2e Task 1: after the token block, the stylesheet uses the type scale, the radius
 // scale and the two breakpoints. Today's offenders are listed in ALLOWED with
 // their counts; each later task deletes the entries it fixes. A new offender,
 // or a fixed one still listed, fails the test.
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const css = allCss(); // 083 C1
 const rest = css.slice(css.indexOf("/* end tokens */")).replace(/\/\*[\s\S]*?\*\//g, "");
 
-const FONT_OK = /^(var\(--fs-(xs|sm|md|lg|xl|chat|mono|term)\)|inherit|1em|max\(16px, 1em\))$/; // CLI Chat Task 1: chat, mono; 048 Task 8: term
-const RADIUS_PART_OK = /^(var\(--r-(sm|md|pill)\)|0|50%|inherit)$/;
+const FONT_OK = /^(var\(--fs-(xs|13|sm|md|lg|xl|chat|mono|term)\)|inherit|1em|max\(16px, 1em\))$/; // CLI Chat Task 1: chat, mono; 048 Task 8: term; 083 T1: 13
+const RADIUS_PART_OK = /^(var\(--r-(sm|md|sheet|pill|round)\)|0|50%|inherit)$/;
 // max queries stop a hair under the min breakpoint, so no width matches both
+// 083 T1: --fs-13 (dense tables and diffs) and --r-sheet (top corners of sheets and dialogs) are the only additions to the scales
 const MEDIA_OK = /^\((min-width: (640|1024)px|max-width: (639\.98|1023\.98)px)\)$/;
 const FEATURE_OK = /^\((prefers-[a-z-]+: [a-z-]+|pointer: (coarse|fine)|hover: (none|hover))\)$/;
 
@@ -45,7 +46,7 @@ function tally(list: string[]): Record<string, number> {
 // P2e Task 10: every page is on the scales, so the allowlist is empty and stays so.
 const ALLOWED: Record<string, number> = {};
 
-describe("styles.css uses the scales", () => {
+describe("the stylesheet uses the scales", () => {
   it("the checker catches a raw size, a raw radius and a stray breakpoint", () => {
     expect(
       offenders(".a{font-size:13px}.b{border-radius:6px}@media (min-width: 700px){.c{}}@media (max-width: 1024px){.d{}}"),
@@ -125,5 +126,50 @@ describe("CLI Chat safe area", () => {
     const composer = [...plain.matchAll(/([^{}]*\.composer[^{}]*)\{([^}]*)\}/g)];
     expect(composer.length).toBeGreaterThan(0);
     expect(composer.filter((m) => m[2]!.includes("safe-area-inset-bottom")).map((m) => m[1]!.trim())).toEqual([]);
+  });
+});
+
+// 083 T1: Jo look tokens. Ways it goes wrong: a token missing in a block, a copy that differs between the
+// two light blocks, the inset highlight coming back, a radius or size other than the brief's,
+// numbers that are not tabular, phone inputs under 16px, touch targets under 44px.
+describe("083 T1 tokens", () => {
+  const fence083 = css.slice(0, css.indexOf("/* end tokens */"));
+  const first083 = fence083.slice(fence083.indexOf(":root {"), fence083.indexOf("@media (prefers-color-scheme: light)"));
+  const lightMedia = fence083.slice(fence083.indexOf("@media (prefers-color-scheme: light)"), fence083.indexOf(':root[data-theme="light"]'));
+  const lightAttr = fence083.slice(fence083.indexOf(':root[data-theme="light"]'), fence083.indexOf("@media (prefers-reduced-motion"));
+  const plain083 = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("defines the border tiers and the scrim in dark and in both light blocks", () => {
+    for (const [name, block] of [["dark", first083], ["light media", lightMedia], ["light attr", lightAttr]] as const)
+      for (const t of ["border-subtle", "border", "border-strong", "scrim"])
+        expect(block, `${name} --${t}`).toMatch(new RegExp(`--${t}:\\s*[^;]+;`));
+  });
+
+  it("has the scales the brief names: 13px, radius 12 and 14 for sheets, motion", () => {
+    expect(first083).toContain("--fs-13: 13px;");
+    expect(first083).toMatch(/--r-md: 12px;/);
+    expect(first083).toMatch(/--r-sheet: 14px;/);
+    expect(first083).toMatch(/--dur-fast: 120ms; --dur: 180ms; --dur-sheet: 280ms;/);
+    expect(first083).toMatch(/--ease-out: [^;]+; --ease-in: [^;]+;/);
+    expect(first083).toMatch(/--shadow-overlay: [^;]+;/);
+    expect(plain083.match(/--r-sheet\)/g) ?? []).toEqual([]); // nothing uses it yet; T-later owns sheets
+  });
+
+  it("is flat: the inset highlight is gone", () => {
+    expect(css).not.toMatch(/--highlight|inset 0 1px 0/);
+  });
+
+  it("uses Inter first in the font stack", () => {
+    expect(first083).toMatch(/--font: "Inter Variable", /);
+  });
+
+  it("makes numbers tabular on .num and on table cells", () => {
+    expect(plain083).toMatch(/\.num, td, th \{ font-variant-numeric: tabular-nums; \}/);
+  });
+
+  it("keeps phone form fields at 16px or more, and touch targets at 44px", () => {
+    expect(plain083).toMatch(/input, textarea, select \{ font-size: max\(16px, 1em\); \}/);
+    expect(first083).toMatch(/--tap: 44px;/);
+    expect(plain083).toMatch(/@media \(pointer: coarse\) \{\s*button, a\.button[^}]*min-height: var\(--tap\);/);
   });
 });

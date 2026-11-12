@@ -1,0 +1,64 @@
+/* repolish C33: the polish wave (tap targets and the visual bugs the rp flow found) */
+/* B. every control is at least 44x44 */
+/* P2e Task 1: the 44px floor applies to coarse pointers; desktop is 32px. */
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea { min-height: 32px; }
+@media (pointer: coarse) {
+  button, a.button, [role="button"], .button { min-height: var(--tap); min-width: var(--tap); }
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea { min-height: var(--tap); }
+  .composer textarea { min-height: var(--tap); }
+}
+/* the Agents rows: the title link is a full-height hit area */
+.agents-page .drafts li > a {
+  display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap);
+}
+/* fix round 1: min-height, not line-height (a wrapped title is not 44px per line) */
+.agents-page .agent-row > a { display: block; min-height: var(--tap); padding-block: var(--sp-10); }
+.run-title a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.messages li.day { padding: 0; }
+.messages li.day button { min-height: var(--tap); }
+
+/* C1. sonner's live region takes no layout room while empty (it was a 30px card column).
+   P5a final: fixed makes it a stacking context of its own, so it needs the toast
+   layer, above the confirm scrim and dialog (sheet 40/41), below the palette. */
+section[aria-label^="Notifications"] {
+  position: fixed; z-index: var(--z-toast); width: 0; height: 0; padding: 0; margin: 0;
+  border: 0; background: none; min-width: 0; overflow: visible;
+}
+
+/* C2. checkboxes and radios at their natural size, inside a 44px label */
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto; min-width: 0; min-height: 0; padding: 0; margin: 0 var(--s2) 0 0;
+  inline-size: 18px; block-size: 18px; flex: none; vertical-align: middle;
+  accent-color: var(--accent);
+}
+label:has(> input[type="checkbox"]):not(.preset-choice),
+label:has(> input[type="radio"]):not(.preset-choice) {
+  display: flex; align-items: center; min-height: var(--tap); min-width: var(--tap); margin: 0;
+}
+.raw-toggle { display: inline-flex; }
+label.preset-choice { display: block; padding-block: var(--sp-11); }
+
+/* C3. the phone Settings list: full-width grouped rows, no underline, chevron right.
+   main sat in a flex column with auto margins, so it shrank to its content. */
+.shell-main > main { width: 100%; }
+.settings-list {
+  display: flex; flex-direction: column; gap: 0; width: 100%;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden;
+}
+.settings-list .settings-row {
+  width: 100%; border: 0; border-radius: 0; color: var(--text); text-decoration: none;
+  padding: 0 var(--s4); min-height: 52px;
+}
+.settings-list .settings-row + .settings-row { border-top: 1px solid var(--border); }
+.settings-list .settings-row > :last-child { color: var(--text-3); }
+
+/* C5. an Inbox title wraps instead of being cut; the detail line may ellipsize */
+.inbox-title > strong { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.inbox-title { padding-block: var(--s1); }
+/* end repolish C33 */
+

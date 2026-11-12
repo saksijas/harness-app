@@ -1,5 +1,5 @@
 // P2e Task 4: the bar of a decision on a phone, pinned above the tab bar
-// (styles.css `.sticky-bar`): the plan gate on the task page and the plan page.
+// (src/styles `.sticky-bar`): the plan gate on the task page and the plan page.
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
 /** P2e final fix: the page's heading, made focusable, takes focus that would fall to <body>. */

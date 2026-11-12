@@ -182,7 +182,7 @@ export function AccountsCard({ checkPoll }: Props = {}) {
   const capacityOf = (alias: string) => accounts.data?.capacity?.find((c) => c.alias === alias);
 
   return (
-  <section aria-labelledby="capacity-heading">
+  <section className="card" aria-labelledby="capacity-heading">
     <h2 id="capacity-heading">Accounts</h2>
     {accounts.isError && <ErrorNotice error={accounts.error} onRetry={() => void accounts.refetch()} />}
     {accounts.data && (

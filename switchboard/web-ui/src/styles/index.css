@@ -1,0 +1,66 @@
+/* 083 C1: file ownership for the page tasks. A task edits only the files it owns;
+   "shared" files take fenced edits only (an "083 Tn" comment pair around each edit).
+     T4 Home          areas/home-tasks, inbox, action-card-queue, home-board
+     T5 Agents, Tasks, Worktrees, PR reviews
+                      areas/agents (its terminal-look block is shared), worktrees, polish-prs
+     T6 Task and Run detail, Chat, Sessions/workspace
+                      areas/task-page, delivery-plan, action-card-run, action-card-working,
+                      action-card-chatpage, chat, chat-rows, attachments, workspace, jam
+     T7 Settings, Integrations, Issues
+                      areas/settings, integrations, issues, action-card-presets, polish-settings
+     T3 primitives    primitives/* (tile, stat-card, board, badge, button, row, stepper, stale-banner, gallery)
+     shared           tokens, reset, base, areas/cards, controls, status, feedback, fleet,
+                      task-card, action-card-frame, action-card-templates, polish-palette,
+                      polish-wave, polish-toast
+   The areas/*.css order below is the old styles.css order; do not reorder. */
+/* 083 C1: the stylesheet, layered. Source order is kept: every area file sits in
+   `features` in the order the old styles.css had, so no rule changes winner. */
+@layer reset, tokens, base, primitives, patterns, features, utilities;
+
+@import "./tokens.css" layer(tokens);
+@import "./reset.css" layer(reset);
+@import "./base.css" layer(base);
+/* 083 T3: the shared components */
+@import "./primitives/tile.css" layer(primitives);
+@import "./primitives/stat-card.css" layer(primitives);
+@import "./primitives/board.css" layer(primitives);
+@import "./primitives/badge.css" layer(primitives);
+@import "./primitives/button.css" layer(primitives);
+@import "./primitives/row.css" layer(primitives);
+@import "./primitives/stepper.css" layer(primitives);
+@import "./primitives/stale-banner.css" layer(primitives);
+@import "./primitives/gallery.css" layer(primitives);
+/* end 083 T3 */
+@import "./areas/cards.css" layer(features);
+@import "./areas/chat.css" layer(features);
+@import "./areas/controls.css" layer(features);
+@import "./areas/settings.css" layer(features);
+@import "./areas/delivery-plan.css" layer(features);
+@import "./areas/integrations.css" layer(features);
+@import "./areas/status.css" layer(features);
+@import "./areas/attachments.css" layer(features);
+@import "./areas/home-tasks.css" layer(features);
+@import "./areas/inbox.css" layer(features);
+@import "./areas/action-card-frame.css" layer(features);
+@import "./areas/action-card-templates.css" layer(features);
+@import "./areas/action-card-run.css" layer(features);
+@import "./areas/action-card-presets.css" layer(features);
+@import "./areas/action-card-queue.css" layer(features);
+@import "./areas/action-card-working.css" layer(features);
+@import "./areas/action-card-chatpage.css" layer(features);
+@import "./areas/polish-palette.css" layer(features);
+@import "./areas/polish-wave.css" layer(features);
+@import "./areas/polish-settings.css" layer(features);
+@import "./areas/polish-toast.css" layer(features);
+@import "./areas/polish-prs.css" layer(features);
+@import "./areas/feedback.css" layer(features);
+@import "./areas/task-page.css" layer(features);
+@import "./areas/task-card.css" layer(features);
+@import "./areas/issues.css" layer(features);
+@import "./areas/worktrees.css" layer(features);
+@import "./areas/home-board.css" layer(features);
+@import "./areas/chat-rows.css" layer(features);
+@import "./areas/workspace.css" layer(features);
+@import "./areas/jam.css" layer(features);
+@import "./areas/agents.css" layer(features);
+@import "./areas/fleet.css" layer(features);

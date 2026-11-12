@@ -1100,8 +1100,29 @@ export const useIntegrations = () =>
     queryKey: keys.integrations,
     queryFn: () => unwrap(api.GET("/api/integrations")),
     staleTime: 30_000,
+    refetchInterval: (q) => (q.state.data?.refreshing ? SNAPSHOT_POLL_MS : false), // 083 S2
   });
 // end Pair Task 24
+/* 083 S2: Integrations and Issues read a server snapshot. While it refreshes
+ * the page asks again every SNAPSHOT_POLL_MS; Refresh starts one. */
+export const SNAPSHOT_POLL_MS = 2_000;
+
+export const useRefreshIntegrations = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/integrations/refresh")),
+    onSuccess: (data) => client.setQueryData(keys.integrations, data),
+  });
+};
+
+export const useRefreshIssues = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/issues/refresh")),
+    onSettled: () => void client.invalidateQueries({ queryKey: ["issues"] }),
+  });
+};
+/* end 083 */
 // orchestrator first: who workers' questions ended with (last 7 days)
 export const useQuestionRouting = () =>
   useQuery({
@@ -1118,7 +1139,8 @@ export const useIssues = (tab: IssueTab) =>
     queryKey: keys.issues(tab),
     queryFn: () => unwrap(api.GET("/api/issues", { params: { query: { tab } } })),
     placeholderData: keepPreviousData,
-    staleTime: 30_000, // the server caches the sources for 60 s
+    staleTime: 30_000,
+    refetchInterval: (q) => (q.state.data?.refreshing ? SNAPSHOT_POLL_MS : false), // 083 S2
   });
 
 /** Start work: the operator's own chat message to the orchestrator. */
