@@ -699,7 +699,9 @@ def test_rendered_fixture_pages_pass(kind, figures):
 def test_rendered_hostile_page_is_inert_and_passes(kind):
     from switchboard.docpages import render
 
-    html = render.render(hostile_page(kind), doc_facts(), {}, None)
+    html = render.render(
+        hostile_page(kind), doc_facts(), {}, None, not_drawn=render.NO_BROWSER
+    )
     assert sanitise.check(html) == []
     assert "<script" not in html and "<img" not in html
 

@@ -249,7 +249,9 @@ class Md(str):
 
 
 _MD_ESCAPE = re.compile(r"([\\<>\[\]|&])")
-_MD_LEAD = re.compile(r"\A([#>+=-])")
+# A leading block marker: a heading, quote, list, rule, or a ``` / ~~~ fence.
+# A leading `**` (bold) and a single backtick (code) stay marks.
+_MD_LEAD = re.compile(r"\A([#>+=\-~]|\*(?!\*)|`(?=``))")
 _MD_LEAD_NUM = re.compile(r"\A(\d+)([.)])")
 
 
@@ -342,7 +344,7 @@ def render(
     *,
     page_id: str | None = None,
     siblings: Sequence[str] = (),
-    not_drawn: str = NO_BROWSER,
+    not_drawn: str,
 ) -> str:
     """The page's HTML. `figures` holds each figure's SVG by figure id (None
     or missing: its source is shown with `not_drawn`). `banner` is Core's

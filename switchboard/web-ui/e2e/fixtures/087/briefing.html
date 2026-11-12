@@ -22,7 +22,7 @@ p{margin:0 0 var(--s3)}
 ul,ol{margin:0 0 var(--s3);padding-left:var(--s5)}
 li{margin:0 0 var(--s1)}
 a{color:var(--accent);text-underline-offset:2px}
-code{font-family:var(--mono);font-size:0.9em;background:var(--surface-2);border-radius:var(--s1);padding:0 var(--s1)}
+code{font-family:var(--mono);overflow-wrap:anywhere;font-size:0.9em;background:var(--surface-2);border-radius:var(--s1);padding:0 var(--s1)}
 pre{margin:0;font-family:var(--mono);font-size:var(--fs-13);white-space:pre-wrap;overflow-wrap:anywhere}
 hr{border:0;border-top:1px solid var(--border-strong);margin:var(--s5) 0}
 .kicker{margin:0;color:var(--accent);font-size:var(--fs-sm);font-weight:600;letter-spacing:0.04em;text-transform:uppercase}
@@ -34,7 +34,7 @@ td.num{font-variant-numeric:tabular-nums}
 .where{color:var(--text-3);font-size:var(--fs-sm);font-weight:400}
 h2 .where,h3 .where{font-size:var(--fs-sm)}
 .ask{font-weight:600;font-size:var(--fs-md);margin:0 0 var(--s2)}
-.label{font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-3);margin:0 0 var(--s1)}
+.fieldlabel{font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-3);margin:0 0 var(--s1)}
 .pill{display:inline-block;vertical-align:middle;font-size:var(--fs-xs);font-weight:600;line-height:1.5;padding:0 var(--s2);border-radius:var(--r-pill);
   background:var(--surface-2);color:var(--text-2);border:1px solid var(--border-strong);white-space:nowrap}
 .pill-decided,.pill-answered,.pill-rec{background:var(--success-surface);color:var(--success);border-color:var(--success-edge)}
@@ -57,7 +57,7 @@ th,td{text-align:left;vertical-align:top;padding:var(--s2) var(--s3);border-top:
 thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 .fig{margin:var(--s4) 0 var(--s5)}
 .figbox{contain:paint;overflow:hidden;background:var(--figure-card);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4)}
-.figbox svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.figbox svg{text-transform:none;letter-spacing:normal;display:block;max-width:100%;height:auto;margin:0 auto}
 .figcap{color:var(--text-2);font-size:var(--fs-sm);margin-top:var(--s2)}
 .figcap .num{color:var(--text)}
 .figbox .where{color:var(--figure-text-3);margin:0 0 var(--s2)}
@@ -176,7 +176,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <p class="where">For Product · Product lead</p>
 <p>Reports today go out once a day at a fixed hour.</p>
 <p><strong>Why it matters:</strong> It decides how often the scheduler wakes and what a reader sees.</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 <li>Daily only</li>
 <li>Daily and weekly <span class="pill pill-rec">Recommended</span></li>
@@ -189,7 +189,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <p class="where">For Customer · Customer finance team</p>
 <p>Reports today go out once a day at a fixed hour.</p>
 <p><strong>Why it matters:</strong> It decides how often the scheduler wakes and what a reader sees.</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 <li>The reader&#39;s time zone <span class="pill pill-rec">Recommended</span></li>
 <li>One time zone for the whole account</li>

@@ -36,11 +36,11 @@
 <article class="card question" id="ref-{{ q.id }}">
 <h4><span class="num">{{ ns.n }}</span> <strong>{{ q.question|marks }}</strong></h4>
 <p>{{ q.context|marks }}</p>
-<p class="label">Example</p>
+<p class="fieldlabel">Example</p>
 {{ m.example(q.example) }}
 <p><em>Backup:</em> {{ q.backup|marks }}</p>
 <p><em>Why it matters:</em> {{ q.why_it_matters|marks }}</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 {% for o in q.options %}
 <li>{{ o|marks }}{% if o == q.recommendation %} <span class="pill pill-rec">Our recommendation</span>{% endif %}</li>
@@ -52,7 +52,7 @@
 <p class="ask"><em>Our default:</em> {{ q.assumed_answer|marks }} <span class="where">(spec {{ q.ref }})</span></p>
 <p><em>If the answer is different:</em> {{ q.if_different|marks }}</p>
 <div class="answer" role="group" aria-label="Answer to question {{ ns.n }}">
-<p class="label">Answer</p>
+<p class="fieldlabel">Answer</p>
 <div class="line"></div>
 <div class="line"></div>
 <div class="line"></div>

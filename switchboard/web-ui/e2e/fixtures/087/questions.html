@@ -22,7 +22,7 @@ p{margin:0 0 var(--s3)}
 ul,ol{margin:0 0 var(--s3);padding-left:var(--s5)}
 li{margin:0 0 var(--s1)}
 a{color:var(--accent);text-underline-offset:2px}
-code{font-family:var(--mono);font-size:0.9em;background:var(--surface-2);border-radius:var(--s1);padding:0 var(--s1)}
+code{font-family:var(--mono);overflow-wrap:anywhere;font-size:0.9em;background:var(--surface-2);border-radius:var(--s1);padding:0 var(--s1)}
 pre{margin:0;font-family:var(--mono);font-size:var(--fs-13);white-space:pre-wrap;overflow-wrap:anywhere}
 hr{border:0;border-top:1px solid var(--border-strong);margin:var(--s5) 0}
 .kicker{margin:0;color:var(--accent);font-size:var(--fs-sm);font-weight:600;letter-spacing:0.04em;text-transform:uppercase}
@@ -34,7 +34,7 @@ td.num{font-variant-numeric:tabular-nums}
 .where{color:var(--text-3);font-size:var(--fs-sm);font-weight:400}
 h2 .where,h3 .where{font-size:var(--fs-sm)}
 .ask{font-weight:600;font-size:var(--fs-md);margin:0 0 var(--s2)}
-.label{font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-3);margin:0 0 var(--s1)}
+.fieldlabel{font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-3);margin:0 0 var(--s1)}
 .pill{display:inline-block;vertical-align:middle;font-size:var(--fs-xs);font-weight:600;line-height:1.5;padding:0 var(--s2);border-radius:var(--r-pill);
   background:var(--surface-2);color:var(--text-2);border:1px solid var(--border-strong);white-space:nowrap}
 .pill-decided,.pill-answered,.pill-rec{background:var(--success-surface);color:var(--success);border-color:var(--success-edge)}
@@ -57,7 +57,7 @@ th,td{text-align:left;vertical-align:top;padding:var(--s2) var(--s3);border-top:
 thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 .fig{margin:var(--s4) 0 var(--s5)}
 .figbox{contain:paint;overflow:hidden;background:var(--figure-card);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4)}
-.figbox svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.figbox svg{text-transform:none;letter-spacing:normal;display:block;max-width:100%;height:auto;margin:0 auto}
 .figcap{color:var(--text-2);font-size:var(--fs-sm);margin-top:var(--s2)}
 .figcap .num{color:var(--text)}
 .figbox .where{color:var(--figure-text-3);margin:0 0 var(--s2)}
@@ -128,7 +128,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <article class="card question" id="ref-Q1">
 <h4><span class="num">1</span> <strong>Do you need weekly reports as well as daily ones?</strong></h4>
 <p>Today a report is asked for by hand.</p>
-<p class="label">Example</p>
+<p class="fieldlabel">Example</p>
 <div class="example">
 <p class="example-title">A weekly report every Monday at 07:00 <span class="pill pill-synthetic">Sample numbers</span></p>
 <div class="tablewrap" tabindex="0" role="region" aria-label="Table">
@@ -146,7 +146,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 <p><em>Backup:</em> Which report would you schedule first, and how often?</p>
 <p><em>Why it matters:</em> Weekly adds a day picker to the screen.</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 <li>Daily only</li>
 <li>Daily and weekly <span class="pill pill-rec">Our recommendation</span></li>
@@ -154,7 +154,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <p class="ask"><em>Our default:</em> Daily and weekly. <span class="where">(spec Q1)</span></p>
 <p><em>If the answer is different:</em> Only the picker changes.</p>
 <div class="answer" role="group" aria-label="Answer to question 1">
-<p class="label">Answer</p>
+<p class="fieldlabel">Answer</p>
 <div class="line"></div>
 <div class="line"></div>
 <div class="line"></div>
@@ -164,7 +164,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <article class="card question" id="ref-Q2">
 <h4><span class="num">2</span> <strong>Which time zone should the send hour follow?</strong></h4>
 <p>Your team works across two time zones.</p>
-<p class="label">Example</p>
+<p class="fieldlabel">Example</p>
 <div class="example">
 <p class="example-title">A 07:00 report for readers in two zones <span class="pill pill-synthetic">Sample numbers</span></p>
 <dl class="beforeafter">
@@ -173,7 +173,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 <p><em>Backup:</em> If two readers share a report, who should get it first?</p>
 <p><em>Why it matters:</em> It decides when each reader sees the report.</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 <li>Each reader&#39;s own <span class="pill pill-rec">Our recommendation</span></li>
 <li>One for the whole account</li>
@@ -181,7 +181,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <p class="ask"><em>Our default:</em> Each reader&#39;s own time zone. <span class="where">(spec Q2)</span></p>
 <p><em>If the answer is different:</em> The send hour follows the account setting instead.</p>
 <div class="answer" role="group" aria-label="Answer to question 2">
-<p class="label">Answer</p>
+<p class="fieldlabel">Answer</p>
 <div class="line"></div>
 <div class="line"></div>
 <div class="line"></div>

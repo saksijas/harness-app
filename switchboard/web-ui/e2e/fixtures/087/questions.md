@@ -68,6 +68,7 @@ Your team works across two time zones.
 - *Our default:* Each reader's own time zone. (spec Q2)
 - *If the answer is different:* The send hour follows the account setting instead.
 - *Answer:*
+
 ## Leave the call with
 
 - [ ] One sample report with personal data removed.

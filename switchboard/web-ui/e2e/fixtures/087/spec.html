@@ -22,7 +22,7 @@ p{margin:0 0 var(--s3)}
 ul,ol{margin:0 0 var(--s3);padding-left:var(--s5)}
 li{margin:0 0 var(--s1)}
 a{color:var(--accent);text-underline-offset:2px}
-code{font-family:var(--mono);font-size:0.9em;background:var(--surface-2);border-radius:var(--s1);padding:0 var(--s1)}
+code{font-family:var(--mono);overflow-wrap:anywhere;font-size:0.9em;background:var(--surface-2);border-radius:var(--s1);padding:0 var(--s1)}
 pre{margin:0;font-family:var(--mono);font-size:var(--fs-13);white-space:pre-wrap;overflow-wrap:anywhere}
 hr{border:0;border-top:1px solid var(--border-strong);margin:var(--s5) 0}
 .kicker{margin:0;color:var(--accent);font-size:var(--fs-sm);font-weight:600;letter-spacing:0.04em;text-transform:uppercase}
@@ -34,7 +34,7 @@ td.num{font-variant-numeric:tabular-nums}
 .where{color:var(--text-3);font-size:var(--fs-sm);font-weight:400}
 h2 .where,h3 .where{font-size:var(--fs-sm)}
 .ask{font-weight:600;font-size:var(--fs-md);margin:0 0 var(--s2)}
-.label{font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-3);margin:0 0 var(--s1)}
+.fieldlabel{font-size:var(--fs-xs);font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-3);margin:0 0 var(--s1)}
 .pill{display:inline-block;vertical-align:middle;font-size:var(--fs-xs);font-weight:600;line-height:1.5;padding:0 var(--s2);border-radius:var(--r-pill);
   background:var(--surface-2);color:var(--text-2);border:1px solid var(--border-strong);white-space:nowrap}
 .pill-decided,.pill-answered,.pill-rec{background:var(--success-surface);color:var(--success);border-color:var(--success-edge)}
@@ -57,7 +57,7 @@ th,td{text-align:left;vertical-align:top;padding:var(--s2) var(--s3);border-top:
 thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 .fig{margin:var(--s4) 0 var(--s5)}
 .figbox{contain:paint;overflow:hidden;background:var(--figure-card);border:1px solid var(--border-strong);border-radius:var(--r-md);padding:var(--s4)}
-.figbox svg{display:block;max-width:100%;height:auto;margin:0 auto}
+.figbox svg{text-transform:none;letter-spacing:normal;display:block;max-width:100%;height:auto;margin:0 auto}
 .figcap{color:var(--text-2);font-size:var(--fs-sm);margin-top:var(--s2)}
 .figcap .num{color:var(--text)}
 .figbox .where{color:var(--figure-text-3);margin:0 0 var(--s2)}
@@ -91,18 +91,18 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 .tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .panel{scroll-margin-top:var(--s6)}
 .panel > h2{border-top:0;margin-top:var(--s5);padding-top:0}
-.spec:has(.panel:target) .panel:not(:target){display:none}
-.spec:not(:has(.panel:target)) .panel:not(:first-child){display:none}
-.spec:not(:has(.panel:target)) .tabs a:first-child{color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(1):target) .tabs a:nth-child(1){color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(2):target) .tabs a:nth-child(2){color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(3):target) .tabs a:nth-child(3){color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(4):target) .tabs a:nth-child(4){color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(5):target) .tabs a:nth-child(5){color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(6):target) .tabs a:nth-child(6){color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(7):target) .tabs a:nth-child(7){color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(8):target) .tabs a:nth-child(8){color:var(--text);border-bottom-color:var(--accent)}
-.spec:has(.panel:nth-child(9):target) .tabs a:nth-child(9){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:target, .panel :target) .panel:not(:target):not(:has(:target)){display:none}
+.spec:not(:has(.panel:target, .panel :target)) .panel:not(:first-child){display:none}
+.spec:not(:has(.panel:target, .panel :target)) .tabs a:first-child{color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(1):target, .panel:nth-child(1) :target) .tabs a:nth-child(1){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(2):target, .panel:nth-child(2) :target) .tabs a:nth-child(2){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(3):target, .panel:nth-child(3) :target) .tabs a:nth-child(3){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(4):target, .panel:nth-child(4) :target) .tabs a:nth-child(4){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(5):target, .panel:nth-child(5) :target) .tabs a:nth-child(5){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(6):target, .panel:nth-child(6) :target) .tabs a:nth-child(6){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(7):target, .panel:nth-child(7) :target) .tabs a:nth-child(7){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(8):target, .panel:nth-child(8) :target) .tabs a:nth-child(8){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child(9):target, .panel:nth-child(9) :target) .tabs a:nth-child(9){color:var(--text);border-bottom-color:var(--accent)}
 @media print{.tabs{display:none}.spec .panel{display:block !important}}
 @media (max-width: 640px){h1{font-size:var(--fs-lg)}.lead{font-size:var(--fs-md)}h2{font-size:var(--fs-md)}}
 @media print{body{background:#fff;color:#000;padding:0}.banner,.foot{break-inside:avoid}.fig,.card,.example{break-inside:avoid}}
@@ -125,19 +125,19 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 </ul>
 </nav>
 <div class="spec">
-<nav class="tabs" role="tablist" aria-label="Spec sections">
-<a role="tab" href="#tab-overview" aria-controls="tab-overview">Overview</a>
-<a role="tab" href="#tab-domain-schedules" aria-controls="tab-domain-schedules">Schedules and send hours</a>
-<a role="tab" href="#tab-current_model" aria-controls="tab-current_model">Current model</a>
-<a role="tab" href="#tab-design_model" aria-controls="tab-design_model">Design model</a>
-<a role="tab" href="#tab-target_move" aria-controls="tab-target_move">Target move</a>
-<a role="tab" href="#tab-behaviours" aria-controls="tab-behaviours">Behaviours</a>
-<a role="tab" href="#tab-decisions" aria-controls="tab-decisions">Decisions</a>
-<a role="tab" href="#tab-questions" aria-controls="tab-questions">Questions</a>
-<a role="tab" href="#tab-phases" aria-controls="tab-phases">Phases</a>
+<nav class="tabs" aria-label="Spec sections">
+<a href="#tab-overview">Overview</a>
+<a href="#tab-domain-schedules">Schedules and send hours</a>
+<a href="#tab-current_model">Current model</a>
+<a href="#tab-design_model">Design model</a>
+<a href="#tab-target_move">Target move</a>
+<a href="#tab-behaviours">Behaviours</a>
+<a href="#tab-decisions">Decisions</a>
+<a href="#tab-questions">Questions</a>
+<a href="#tab-phases">Phases</a>
 </nav>
 <div class="panels">
-<section class="panel" id="tab-overview" role="tabpanel" aria-label="Overview">
+<section class="panel" id="tab-overview" aria-label="Overview">
 <h2 id="s-overview">Overview <span class="where">· spec §1</span></h2>
 <p>Readers schedule a report; the runner sends it.</p>
 <div class="tablewrap" tabindex="0" role="region" aria-label="Table">
@@ -158,7 +158,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 
 </section>
-<section class="panel" id="tab-domain-schedules" role="tabpanel" aria-label="Schedules and send hours">
+<section class="panel" id="tab-domain-schedules" aria-label="Schedules and send hours">
 <h2 id="s-domain-schedules">Schedules and send hours <span class="where">· spec §5</span></h2>
 <p>A schedule has a cadence and an hour.</p>
 <div class="example">
@@ -183,7 +183,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 
 </section>
-<section class="panel" id="tab-current_model" role="tabpanel" aria-label="Current model">
+<section class="panel" id="tab-current_model" aria-label="Current model">
 <h2 id="s-current_model">Current model</h2>
 <figure class="fig" id="figure-1">
 <div class="figbox">
@@ -198,7 +198,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 
 </section>
-<section class="panel" id="tab-design_model" role="tabpanel" aria-label="Design model">
+<section class="panel" id="tab-design_model" aria-label="Design model">
 <h2 id="s-design_model">Design model <span class="where">· spec §4</span></h2>
 <figure class="fig" id="figure-2">
 <div class="figbox">
@@ -213,7 +213,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 
 </section>
-<section class="panel" id="tab-target_move" role="tabpanel" aria-label="Target move">
+<section class="panel" id="tab-target_move" aria-label="Target move">
 <h2 id="s-target_move">Target move</h2>
 <figure class="fig" id="figure-3">
 <div class="figbox">
@@ -228,7 +228,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 
 </section>
-<section class="panel" id="tab-behaviours" role="tabpanel" aria-label="Behaviours">
+<section class="panel" id="tab-behaviours" aria-label="Behaviours">
 <h2 id="s-behaviours">Behaviours <span class="where">· spec §6</span></h2>
 
 
@@ -256,7 +256,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 
 </section>
-<section class="panel" id="tab-decisions" role="tabpanel" aria-label="Decisions">
+<section class="panel" id="tab-decisions" aria-label="Decisions">
 <h2 id="s-decisions">Decisions</h2>
 
 <article class="card decision" id="ref-D1">
@@ -273,7 +273,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 
 </section>
-<section class="panel" id="tab-questions" role="tabpanel" aria-label="Questions">
+<section class="panel" id="tab-questions" aria-label="Questions">
 <h2 id="s-questions">Questions <span class="where">· spec §7</span></h2>
 
 
@@ -283,7 +283,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <p class="where">For Product · Product lead</p>
 <p>Reports today go out once a day at a fixed hour.</p>
 <p><strong>Why it matters:</strong> It decides how often the scheduler wakes and what a reader sees.</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 <li>Daily only</li>
 <li>Daily and weekly <span class="pill pill-rec">Recommended</span></li>
@@ -297,7 +297,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <p class="where">For Customer · Customer finance team</p>
 <p>Reports today go out once a day at a fixed hour.</p>
 <p><strong>Why it matters:</strong> It decides how often the scheduler wakes and what a reader sees.</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 <li>The reader&#39;s time zone <span class="pill pill-rec">Recommended</span></li>
 <li>One time zone for the whole account</li>
@@ -311,7 +311,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <p class="where">For Team · Backend · answered by operator, 2026-11-10</p>
 <p>Reports today go out once a day at a fixed hour.</p>
 <p><strong>Why it matters:</strong> It decides how often the scheduler wakes and what a reader sees.</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 <li>Keep for 7 days <span class="pill pill-rec">Recommended</span></li>
 <li>Drop at once</li>
@@ -325,7 +325,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 <p class="where">For Partner · Storage partner</p>
 <p>Reports today go out once a day at a fixed hour.</p>
 <p><strong>Why it matters:</strong> It decides how often the scheduler wakes and what a reader sees.</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 <li>Yes, as one file</li>
 <li>No, split the file <span class="pill pill-rec">Recommended</span></li>
@@ -336,7 +336,7 @@ thead th{background:var(--surface-2);font-weight:600;white-space:nowrap}
 
 
 </section>
-<section class="panel" id="tab-phases" role="tabpanel" aria-label="Phases">
+<section class="panel" id="tab-phases" aria-label="Phases">
 <h2 id="s-phases">Phases <span class="where">· spec §8</span></h2>
 <ol>
 <li>Schedules and the runner job.</li>

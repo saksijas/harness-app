@@ -109,7 +109,7 @@
 <p class="where">For {{ audience_label[q.audience.kind] }}{% if q.audience.label %} · {{ q.audience.label }}{% endif %}{% if q.status == "answered" %} · answered by {{ q.answered_by }}, {{ q.answered_at }}{% endif %}</p>
 <p>{{ q.context|marks }}</p>
 <p><strong>Why it matters:</strong> {{ q.why_it_matters|marks }}</p>
-<p class="label">Options</p>
+<p class="fieldlabel">Options</p>
 <ul class="options">
 {% for o in q.options %}
 <li>{{ o|marks }}{% if o == q.recommendation %} <span class="pill pill-rec">Recommended</span>{% endif %}</li>

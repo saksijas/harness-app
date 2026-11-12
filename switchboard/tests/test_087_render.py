@@ -112,6 +112,7 @@ def render_fixture(kind: str, *, figures: bool = True, **kw: Any) -> str:
     kw.setdefault("page_id", PAGE_ID)
     kw.setdefault("siblings", KINDS)
     banner = kw.pop("banner")
+    kw.setdefault("not_drawn", render.NO_BROWSER)
     return render.render(
         page, doc_facts(), drawn(page) if figures else {}, banner, **kw
     )
@@ -217,7 +218,9 @@ def test_undrawn_figure_shows_its_source_and_the_note():
     figs = drawn(page)
     figs["E2"] = None
     del figs["E3"]
-    html = render.render(page, doc_facts(), figs, None, page_id=PAGE_ID)
+    html = render.render(
+        page, doc_facts(), figs, None, page_id=PAGE_ID, not_drawn=render.NO_BROWSER
+    )
     assert sanitise.check(html) == []
     assert html.count('<pre class="mermaid-source">') == 2
     assert html.count(render.NO_BROWSER) == 2
@@ -231,7 +234,7 @@ def test_svg_with_the_wrong_root_id_is_refused():
     figs = drawn(page)
     figs["P2"] = figs["P1"]  # fig-1 again, at place 2
     with pytest.raises(render.Refused) as exc:
-        render.render(page, doc_facts(), figs, None)
+        render.render(page, doc_facts(), figs, None, not_drawn=render.NO_BROWSER)
     assert "fig-2" in exc.value.reasons[0]
 
 
@@ -251,7 +254,7 @@ SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" id="fig-1"'
 def test_hostile_svg_fails_the_page(bad):
     page = fixture_page("questions")
     with pytest.raises(render.Refused) as exc:
-        render.render(page, doc_facts(), {"P1": bad}, None)
+        render.render(page, doc_facts(), {"P1": bad}, None, not_drawn="x")
     assert exc.value.reasons
 
 
@@ -261,7 +264,9 @@ def test_hostile_svg_fails_the_page(bad):
 @pytest.mark.parametrize("kind", KINDS)
 def test_hostile_text_renders_inert(kind):
     page = hostile_page(kind)
-    html = render.render(page, doc_facts(), {}, BANNER + HOSTILE, page_id=PAGE_ID)
+    html = render.render(
+        page, doc_facts(), {}, BANNER + HOSTILE, page_id=PAGE_ID, not_drawn=HOSTILE
+    )
     assert sanitise.check(html) == []
     t = tree(html)
     tags = {tag for tag, _, _ in t.tags}
@@ -292,17 +297,27 @@ def test_spec_tabs_are_links_to_panels():
     page = fixture_page("spec")
     html = render_fixture("spec")
     t = tree(html)
-    tabs = [a["href"] for tag, a, _ in t.tags if tag == "a" and a.get("role") == "tab"]
-    panels = [a["id"] for tag, a, _ in t.tags if a.get("role") == "tabpanel"]
+    nav = [a for tag, a, _ in t.tags if tag == "nav" and a.get("class") == "tabs"]
+    assert len(nav) == 1
+    tabs = [
+        a["href"]
+        for tag, a, parent in t.tags
+        if tag == "a" and parent and parent[1].get("class") == "tabs"
+    ]
+    panels = [a["id"] for tag, a, _ in t.tags if a.get("class") == "panel"]
     assert tabs == [f"#tab-{s.key}" for s in page.tabs]
     assert panels == [f"tab-{s.key}" for s in page.tabs]
     assert panels[0] == "tab-overview"
-    assert any(a.get("role") == "tablist" for _, a, _ in t.tags)
-    # no fragment: the first panel shows; :target shows the rest; print all
+    # no role="tab": without script aria-selected cannot follow the fragment
+    assert 'role="tab' not in html
+    # a target inside a panel shows that panel, not only a panel target
+    hit = ".spec:has(.panel:target, .panel :target)"
+    assert f"{hit} .panel:not(:target):not(:has(:target)){{display:none}}" in html
+    assert f".spec:not({hit[5:]}) .panel:not(:first-child){{display:none}}" in html
     assert (
-        ".spec:not(:has(.panel:target)) .panel:not(:first-child){display:none}" in html
-    )
-    assert ".spec:has(.panel:target) .panel:not(:target){display:none}" in html
+        ".spec:has(.panel:nth-child(3):target, .panel:nth-child(3) :target)"
+        " .tabs a:nth-child(3)"
+    ) in html
     assert (
         "@media print{.tabs{display:none}.spec .panel{display:block !important}}"
         in html
@@ -310,6 +325,83 @@ def test_spec_tabs_are_links_to_panels():
     # the active-tab rules are by position: no agent text in the CSS
     style = html[html.index("<style>") : html.index("</style>")]
     assert "domain-schedules" not in style
+
+
+_PROBE = """<script>
+addEventListener("load", () => setTimeout(() => {
+const want = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+const shown = (el) => !!el && el.getClientRects().length > 0;
+const tabs = [...document.querySelectorAll(".tabs a")];
+const active = tabs.findIndex((a) => getComputedStyle(a).borderBottomColor
+  !== "rgba(0, 0, 0, 0)");
+const panels = [...document.querySelectorAll(".panel")].filter(shown).map((p) => p.id);
+document.body.setAttribute("data-probe", JSON.stringify(
+  {target: shown(want), panels, active}));
+}, 0));
+</script></body>"""
+
+
+@pytest.mark.parametrize(
+    ("fragment", "panel", "tab"),
+    [
+        ("", "tab-overview", 0),
+        ("#tab-questions", "tab-questions", 7),
+        ("#ref-Q3", "tab-questions", 7),
+        ("#ref-D1", "tab-decisions", 6),
+        ("#s-behaviours", "tab-behaviours", 5),
+        ("#figure-2", "tab-design_model", 3),
+    ],
+)
+def test_spec_link_target_is_visible_in_chrome(tmp_path, fragment, panel, tab):
+    """A link to a tab, or to anything inside one (a question, a heading, a
+    figure), shows that one panel and marks its tab. Script is added to a
+    test copy only (with the CSP meta removed) to read what Chrome shows,
+    after load (`:target` is set once the fragment is scrolled to)."""
+    import subprocess
+
+    from switchboard.core import mockup_render
+
+    browser = mockup_render.find_browser(None)
+    if browser is None:
+        pytest.skip("no Chrome or Chromium on this host")
+    html = render_fixture("spec")
+    html = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', "", html)
+    (tmp_path / "page.html").write_text(html.replace("</body>", _PROBE), "utf-8")
+    args = mockup_render.flags(tmp_path, ("--dump-dom", "--virtual-time-budget=2000"))
+    args[-1] += fragment
+    out = subprocess.run(
+        [str(browser), *args],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={"HOME": str(tmp_path), "TMPDIR": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        check=False,
+    ).stdout
+    m = re.search(r'data-probe="([^"]*)"', out)
+    assert m, "Chrome gave no probe result"
+    import html as html_mod
+
+    probe = json.loads(html_mod.unescape(m.group(1)))
+    assert probe["panels"] == [panel]
+    assert probe["target"] or not fragment
+    assert probe["active"] == tab
+
+
+def test_page_css_classes_never_style_a_figure():
+    """No class selector of Core's page CSS names a class Mermaid puts in a
+    figure (a page `.label` uppercased every flowchart label)."""
+    css = "".join(
+        (render._LOADER.get_source(render._HTML, n)[0])
+        for n in ("base.html.j2", "spec.html.j2")
+    )
+    page_classes = set(re.findall(r"\.([A-Za-z_][\w-]*)", css)) - {"figbox"}
+    figure_classes = set()
+    for svg in SVGS.values():
+        for value in re.findall(r'class="([^"]*)"', svg):
+            figure_classes.update(value.split())
+    assert not page_classes & figure_classes, page_classes & figure_classes
+    html = render_fixture("review")
+    assert ".figbox svg{text-transform:none;letter-spacing:normal;" in html
 
 
 def test_spec_questions_are_grouped_by_audience():
@@ -561,3 +653,23 @@ def test_rendered_fixtures_match_the_committed_pages():
         assert path.exists(), f"{path} missing: run with SWITCHBOARD_UPDATE_ARTIFACTS=1"
         assert path.read_text("utf-8") == text, f"{name} drifted"
     assert json.loads(ARTIFACT.read_text("utf-8")) == summary
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("# h", "\\# h"),
+        ("> q", "\\> q"),
+        ("- li", "\\- li"),
+        ("+ li", "\\+ li"),
+        ("* li", "\\* li"),
+        ("~~~ fence", "\\~~~ fence"),
+        ("``` fence", "\\``` fence"),
+        ("1. li", "1\\. li"),
+        ("**bold** start", "**bold** start"),
+        ("`code` start", "`code` start"),
+        ("a\n# not a heading", "a # not a heading"),
+    ],
+)
+def test_markdown_field_cannot_start_a_block(text, want):
+    assert render.md(text) == want

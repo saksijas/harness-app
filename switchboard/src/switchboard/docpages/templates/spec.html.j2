@@ -2,7 +2,9 @@
     in-page links; `:target` shows a panel, and with no fragment the
     Overview shows (`:has(:target)` decides). A browser without `:has()`
     shows every panel stacked. The active-tab rules are by position only,
-    so no agent text reaches the CSS. -#}
+    so no agent text reaches the CSS. A
+    target inside a panel (a question, a heading, a figure) shows that panel
+    too; `:has()` cannot nest, so the tab rule lists both forms. -#}
 {% extends "base.html.j2" %}
 {% import "_blocks.html.j2" as m with context %}
 {% block wide %} page-wide{% endblock %}
@@ -13,11 +15,11 @@
 .tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .panel{scroll-margin-top:var(--s6)}
 .panel > h2{border-top:0;margin-top:var(--s5);padding-top:0}
-.spec:has(.panel:target) .panel:not(:target){display:none}
-.spec:not(:has(.panel:target)) .panel:not(:first-child){display:none}
-.spec:not(:has(.panel:target)) .tabs a:first-child{color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:target, .panel :target) .panel:not(:target):not(:has(:target)){display:none}
+.spec:not(:has(.panel:target, .panel :target)) .panel:not(:first-child){display:none}
+.spec:not(:has(.panel:target, .panel :target)) .tabs a:first-child{color:var(--text);border-bottom-color:var(--accent)}
 {% for i in range(1, tab_count + 1) %}
-.spec:has(.panel:nth-child({{ i }}):target) .tabs a:nth-child({{ i }}){color:var(--text);border-bottom-color:var(--accent)}
+.spec:has(.panel:nth-child({{ i }}):target, .panel:nth-child({{ i }}) :target) .tabs a:nth-child({{ i }}){color:var(--text);border-bottom-color:var(--accent)}
 {% endfor %}
 @media print{.tabs{display:none}.spec .panel{display:block !important}}
 {% endblock %}
@@ -32,14 +34,14 @@
 </nav>
 {% endif %}
 <div class="spec">
-<nav class="tabs" role="tablist" aria-label="Spec sections">
+<nav class="tabs" aria-label="Spec sections">
 {% for s in p.tabs %}
-<a role="tab" href="#tab-{{ s.key }}" aria-controls="tab-{{ s.key }}">{{ s.title|marks }}</a>
+<a href="#tab-{{ s.key }}">{{ s.title|marks }}</a>
 {% endfor %}
 </nav>
 <div class="panels">
 {% for s in p.tabs %}
-<section class="panel" id="tab-{{ s.key }}" role="tabpanel" aria-label="{{ s.title }}">
+<section class="panel" id="tab-{{ s.key }}" aria-label="{{ s.title }}">
 {{ m.heading(s) }}
 {{ m.body(s, grouped=(s.key == "questions")) }}
 </section>

@@ -55,7 +55,7 @@ def test_the_page_css_carries_both_themes():
     assert f"--bg:{tokens.LIGHT['bg']};" in light
     assert f"--bg:{tokens.DARK['bg']};" in dark
     assert f"--bg:{tokens.DARK['bg']};" not in light
-    page = render.render(*_questions())
+    page = render.render(*_questions(), not_drawn=render.NO_BROWSER)
     assert css in page
 
 

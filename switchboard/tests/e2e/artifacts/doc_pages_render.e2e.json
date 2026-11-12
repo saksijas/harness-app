@@ -1,34 +1,34 @@
 {
   "pages": {
     "briefing.html": {
-      "bytes": 16144,
+      "bytes": 16224,
       "figures": 0,
       "sanitiser_reasons": [],
-      "sha256": "5a94889fd4febd64e365527ef01ecdf05a6d1e85a32df31191be44104dbd89cf"
+      "sha256": "04e4607431df5c7826c87d188bbf476848f2b0ccc7c7dd2d5706a32fe3ddaf97"
     },
     "questions.html": {
-      "bytes": 25595,
+      "bytes": 25695,
       "figures": 1,
       "sanitiser_reasons": [],
-      "sha256": "47db4d792ebba63574c679a61e0cbc68feaa9f9b30fcf83ae3d049e6d3a48e30"
+      "sha256": "8c4c40c96133c6a796020cf10c4ed75273f1db2375080a046f159282b9055df2"
     },
     "questions.md": {
-      "bytes": 2559,
+      "bytes": 2560,
       "figures": 0,
       "sanitiser_reasons": null,
-      "sha256": "e471df5096bcbcc6f6f8dd1a1dd7a8a3ff20354999e815806556c8c937c04979"
+      "sha256": "e368951ad816a7738ab1e60e26d9224aa417e2a1089c4214479fcdd72d7736e8"
     },
     "review.html": {
-      "bytes": 86467,
+      "bytes": 86542,
       "figures": 6,
       "sanitiser_reasons": [],
-      "sha256": "41116d436fcc5d7b58a0af66ec95d7e3ddd1c5b5cd2cf0814758bc0c683d144f"
+      "sha256": "4b7d9f50f55164408c9fcfc3644f637b1a6626576c68d4acafc12e188ea4e673"
     },
     "spec.html": {
-      "bytes": 48157,
+      "bytes": 48034,
       "figures": 3,
       "sanitiser_reasons": [],
-      "sha256": "87b383ff17d519378e2a53017bb5075adce6fc8790632a1df0cce62a2f4c4430"
+      "sha256": "0390a30d1e476f4d25e665324c92d712a8e51e87e00bae1714e20ef0886ced8c"
     }
   },
   "schema": "switchboard.e2e/doc_pages_render/1"
