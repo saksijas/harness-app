@@ -45,6 +45,7 @@ from urllib.parse import unquote, urlsplit
 from pydantic import BaseModel
 
 from switchboard.config import RepoDocPages
+from switchboard.docpages import confusables_latin
 from switchboard.docpages.contract import QUESTION_ID
 from switchboard.pr_review import guard
 from switchboard.wiki import refs
@@ -85,9 +86,20 @@ _EMAIL_LOCAL = frozenset(
 )
 _EMAIL_DOMAIN = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")
 DOMAIN_MAX = 255
-# T6 review I3: an international phone (`+44 20 7946 0958`: 8 to 15 digits
-# after a `+`) and a card number with separators that passes Luhn.
-_INTL_PHONE = re.compile(r"\+\d[\d ().-]{6,22}\d")
+# T6 review I3: an international phone (`+44 20 7946 0958`: 10 to 15 digits
+# after a `+` that follows no word character or digit, and no `%` or count
+# word after it: `+1234 5678 users` is a number) and a card number with
+# separators that passes Luhn.
+_INTL_PHONE = re.compile(r"(?<![\w+])\+\d[\d ().-]{8,24}\d(?![\d%])")
+_PHONE_DIGITS = range(10, 16)
+_COUNT_AFTER = re.compile(
+    r"\s*(?:%|percent|users?|people|customers?|accounts?|rows?|items?|units?"
+    r"|orders?|in\b|eur|usd|gbp|chf|k\b|m\b|bn\b)",
+    re.IGNORECASE,
+)
+# T6 round 2 (4): an SSN with a space, a dot or no separator (3-2-4), never
+# a number no SSN can be (area 000, 666 or 9xx; group 00; serial 0000).
+_SSN_LOOSE = re.compile(r"(?<![\d-])(\d{3})[ .]?(\d{2})[ .]?(\d{4})(?![\d-])")
 _CARD = re.compile(r"(?<!\d)\d{4}(?:[ -]\d{2,6}){2,4}(?!\d)")
 # T6 review I4: an unquoted credential assignment (`Password=hunter2hunter2;`).
 _BARE_CREDENTIAL = re.compile(
@@ -101,7 +113,9 @@ _KEY_SHAPES = (
     dict(refs.SECRET_SHAPES)["jwt"],
 )
 _CHUNK = re.compile(r"[A-Za-z0-9_.-]{1,12}")
-CHUNKS_MAX = 9
+# T6 round 2 (5): chunks are joined from a token where a key can begin, up
+# to this many characters (the longest key shape here is a GitHub PAT, 93).
+JOINED_MAX = 96
 # T6 review C1: every Default_Ignorable code point (and any other format
 # character, category Cf) is dropped in one form: soft hyphen, the bidi
 # marks and overrides, the invisible operators, the variation selectors,
@@ -119,18 +133,52 @@ _IGNORABLE = dict.fromkeys(
         range(0x1BCA0, 0x1BCA4),
         range(0x1D173, 0x1D17B),
         range(0xE0000, 0xE1000),
+        # T6 round 2 (2): blank-looking characters (braille blank, the
+        # musical null and space notes) and the private-use areas.
+        (0x2800, 0x1D159, 0x1D15A),
+        range(0xE000, 0xF900),
+        range(0xF0000, 0x110000),
     )
 )
-# T6 review C2: the Cyrillic and Greek letters that read as Latin ones.
-_SKELETON = str.maketrans(
-    "аеорсухіјѕԁһӏԛԝъАВЕКМНОРСТХУІЈЅαοριυνκχτΑΒΕΖΗΙΚΜΝΟΡΤΥΧ",
-    "aeopcyxijsdhlqwbABEKMHOPCTXYIJSaopiuvkxtABEZHIKMNOPTYX",
+# All Cc but the tab and the line breaks Markdown keeps (T6 round 2, 2).
+_IGNORABLE.update(dict.fromkeys(c for c in range(0x20) if c not in (9, 10, 13)))
+_IGNORABLE.update(dict.fromkeys(range(0x7F, 0xA0)))
+# A space other than U+0020 and U+00A0, or a line or paragraph separator,
+# between two letters is dropped in one form (`Glo\u2009bex`).
+_LETTER_GAP = re.compile(
+    "(?<=[^\\W\\d_])[\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+(?=[^\\W\\d_])"
 )
+# T6 round 2 (4): dashes that read as `-`.
+_DASHES = str.maketrans(
+    dict.fromkeys(
+        [*map(chr, range(0x2010, 0x2016)), "\u2212", "\ufe58", "\ufe63", "\uff0d"],
+        "-",
+    )
+)
+# T6 review C2 and round 2 (3): every character UTS #39 confuses with Latin
+# letters or digits (vendored: docpages/confusables_latin.py), plus the
+# small capitals it leaves out and the regional indicator letters.
+_SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ"
+_SKELETON_MAP: dict[int, str] = {
+    **{ord(c): t for c, t in zip(_SMALL_CAPS, "ABCDEFGHIJKLMNOPRSTUVWYZ", strict=True)},
+    **{0x1F1E6 + i: chr(65 + i) for i in range(26)},
+    **confusables_latin.NON_ASCII,
+}
+_SKELETON = str.maketrans(_SKELETON_MAP)
+# UTS #39's ASCII sources (`0 1 I m |`), applied to both a name and the text
+# before the loose name match (`_loose`).
+_ASCII_SKELETON = str.maketrans(confusables_latin.ASCII)
 # Full stops that read as `.` (ideographic and its halfwidth form; NFKC
 # folds the fullwidth one).
 _DOTS = str.maketrans({"\u3002": ".", "\uff61": ".", "\uff0e": "."})
-# A unit with the micro sign (`5 µs`, `3 µm`; NFKC reads µ as Greek mu).
-_MICRO_UNIT = re.compile("[\u00b5\u03bc][A-Za-z]{0,2}")
+# A unit with the micro sign (`50µs`, `3 µm`; NFKC reads µ as Greek mu).
+_MICRO_UNIT = re.compile("\\d*[\u00b5\u03bc][A-Za-z]{0,2}")
+# T6 round 2 (7): only scripts with letters that pass for Latin ones make a
+# word mixed; another script's run is a word boundary, unless it is one or
+# two letters inside a Latin word (`Glo\u0e33bex`).
+LOOKALIKE_SCRIPTS = ("CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC", "LISU")
+SANDWICH_MAX = 2
+GREEK_END_MAX = 2
 
 # internal_host
 _SCHEME = re.compile(r"://|(?i:\b(?:javascript|vbscript|mailto):)")
@@ -304,19 +352,38 @@ def _leaves(data: Any) -> Iterator[_Leaf]:
 
 
 def _drop_ignorable(text: str) -> str:
-    if text.isascii():
+    if text.isascii() and text.isprintable():
         return text
     text = text.translate(_IGNORABLE)
     return "".join(c for c in text if c < "\x80" or unicodedata.category(c) != "Cf")
 
 
+def _drop_marks(text: str) -> str:
+    """NFKD, every combining mark (Mn, Me) dropped, NFKC again (`Glòbex`,
+    `G\u0336lobex`, `Aćme`)."""
+    if text.isascii():
+        return text
+    decomposed = unicodedata.normalize("NFKD", text)
+    kept = "".join(c for c in decomposed if unicodedata.category(c) not in ("Mn", "Me"))
+    return unicodedata.normalize("NFKC", kept)
+
+
 def _clean(text: str) -> str:
-    """URL-decoded, ignorables dropped, NFKC-folded, confusables mapped to
-    Latin, ideographic full stops read as `.`."""
+    """URL-decoded, ignorables dropped, combining marks dropped, NFKC-
+    folded, look-alikes mapped to Latin, dashes read as `-` and ideographic
+    full stops as `.`, odd spaces between two letters dropped."""
     if "%" in text:
         text = unquote(text)
-    text = unicodedata.normalize("NFKC", _drop_ignorable(text))
-    return text.translate(_SKELETON).translate(_DOTS)
+    # The odd spaces go before NFKC, which reads most of them as U+0020.
+    text = _drop_marks(_LETTER_GAP.sub("", _drop_ignorable(text)))
+    return text.translate(_SKELETON).translate(_DOTS).translate(_DASHES)
+
+
+def _loose(text: str) -> str:
+    """The UTS #39 skeleton for a name match: :func:`_clean` (one side) then
+    the ASCII sources mapped (`I`, `1`, `|` to `l`, `0` to `O`, `m` to `rn`)
+    on both the name and the text, lower-cased."""
+    return _clean(text).translate(_ASCII_SKELETON).lower()
 
 
 def _forms(text: str) -> list[str]:
@@ -336,27 +403,65 @@ def _forms(text: str) -> list[str]:
     return out
 
 
+def _script(c: str) -> str:
+    """LATIN, a look-alike script's name, or OTHER (any other letter)."""
+    if c.isascii():
+        return "LATIN"
+    name = unicodedata.name(c, "")
+    if "LATIN" in name:
+        return "LATIN"
+    first = name.split(" ", 1)[0]
+    return first if first in LOOKALIKE_SCRIPTS else "OTHER"
+
+
+def _mixed_word(word: str) -> bool:
+    if word.isascii() or _MICRO_UNIT.fullmatch(word):
+        return False
+    letters = [(i, _script(c)) for i, c in enumerate(word) if c.isalpha()]
+    if not letters:
+        return False
+    # A short run of another script between two Latin letters.
+    runs: list[tuple[str, int, int]] = []  # (script, first, last) letter index
+    for i, script in letters:
+        if runs and runs[-1][0] == script and runs[-1][2] == i - 1:
+            runs[-1] = (script, runs[-1][1], i)
+        else:
+            runs.append((script, i, i))
+    for k in range(1, len(runs) - 1):
+        script, first, last = runs[k]
+        if (
+            script != "LATIN"
+            and last - first < SANDWICH_MAX
+            and runs[k - 1][0] == "LATIN"
+            and runs[k + 1][0] == "LATIN"
+            and runs[k - 1][2] == first - 1
+            and runs[k + 1][1] == last + 1
+        ):
+            return True
+    scripts = {script for _i, script in letters} - {"OTHER"}
+    if "LATIN" not in scripts or len(scripts) < 2:
+        return False
+    # One or two Greek letters at either end of a Latin word, as a unit or
+    # a symbol (`10kΩ`, `Δt`, `πday`, alpha-beta then `test`). A disguised name is still
+    # caught: the skeleton maps the Greek look-alikes before names match.
+    if scripts == {"LATIN", "GREEK"}:
+        greek = [k for k, run in enumerate(runs) if run[0] == "GREEK"]
+        if len(greek) == 1 and greek[0] in (0, len(runs) - 1):
+            first, last = runs[greek[0]][1:]
+            if last - first < GREEK_END_MAX:
+                return False
+    return True
+
+
 def _mixed_script(text: str) -> bool:
-    """A word holding Latin letters and letters of another script (after
-    ignorables are dropped and NFKC folds fullwidth Latin)."""
+    """A word holding Latin letters and letters of a script with Latin
+    look-alikes, after ignorables and combining marks are dropped and NFKC
+    folds fullwidth Latin. Another script's run splits words (`API連携`,
+    `삼성Pay`), except a short run inside a Latin word."""
     if text.isascii():
         return False
-    folded = unicodedata.normalize("NFKC", _drop_ignorable(exfil_scan._unescaped(text)))
-    for m in re.finditer(r"\w+", folded):
-        word = m.group(0)
-        if word.isascii() or _MICRO_UNIT.fullmatch(word):
-            continue
-        latin = other = False
-        for c in word:
-            if not c.isalpha():
-                continue
-            if c.isascii() or "LATIN" in unicodedata.name(c, ""):
-                latin = True
-            else:
-                other = True
-        if latin and other:
-            return True
-    return False
+    folded = _drop_marks(_drop_ignorable(exfil_scan._unescaped(text)))
+    return any(_mixed_word(m.group(0)) for m in re.finditer(r"\w+", folded))
 
 
 # How each key shape in _KEY_SHAPES starts: a chunked key is joined only
@@ -371,25 +476,68 @@ KEY_PREFIXES = (
 _KEY_FIRST = frozenset(p[0] for p in KEY_PREFIXES)
 
 
-def _may_start_key(joined: str) -> bool | None:
-    """True: `joined` starts like a key; False: it cannot; None: too short
-    to tell yet."""
+_SHAPE_BY_NAME = {**dict(guard.SECRET_PATTERNS), **dict(refs.SECRET_SHAPES)}
+# Which shapes a key with that prefix can be (anchored matches stay cheap).
+_PREFIX_SHAPES: dict[str, tuple[re.Pattern[str], ...]] = {
+    p: tuple(
+        _SHAPE_BY_NAME[n]
+        for n in (
+            ("github-pat",) if p.startswith("github")
+            else ("github-token",) if p.startswith("gh")
+            else ("slack-token",) if p.startswith("xox")
+            else ("slack-app-token",) if p.startswith("xapp")
+            else ("anthropic-key", "openai-key") if p.startswith("sk")
+            else ("aws-access-key",) if p in ("AKIA", "ASIA")
+            else ("linear-key",) if p.startswith("lin")
+            else ("jwt",)
+        )
+    )
+    for p in KEY_PREFIXES
+}  # fmt: skip
+
+
+def _may_start_key(joined: str) -> str | bool | None:
+    """The key prefix `joined` starts with; False: it cannot start a key;
+    None: too short to tell yet."""
     if joined[:1] not in _KEY_FIRST:
         return False
     short = False
     for p in KEY_PREFIXES:
         if joined.startswith(p):
-            return True
+            return p
         if p.startswith(joined):
             short = True
     return None if short else False
 
 
+_SEPARATORS = str.maketrans("", "", "-_\\")
+_COMPACT_PREFIXES = tuple((p.translate(_SEPARATORS), p) for p in KEY_PREFIXES)
+_SEPARATED = re.compile(r"[A-Za-z0-9_\\-]{16,200}")
+
+
+def _separated_secret(text: str) -> bool:
+    """T6 round 2 (6): a key written with `-`, `_` or `\\` between its
+    parts (`AKIA-IOSF-ODNN-7EXA-MPLQ`): the separators removed, and the
+    key's own prefix put back, from a token where a key can begin."""
+    for m in _SEPARATED.finditer(text):
+        token = m.group(0)
+        if not any(c in token for c in "-_\\"):
+            continue
+        compact = token.translate(_SEPARATORS)
+        for short, prefix in _COMPACT_PREFIXES:
+            if compact.startswith(short):
+                candidate = prefix + compact[len(short) :]
+                if any(rx.search(candidate) for rx in _KEY_SHAPES):
+                    return True
+    return False
+
+
 def _spaced_secret(text: str) -> bool:
     """A key shape written in short chunks (`AKIA IOSF ODNN 7EXA MPLQ`, or
-    table cells): runs of 2 to 8 short alphanumeric tokens, joined, from a
-    token where a key's prefix can begin. (The AWS secret-key assignment
-    and the private-key header are judged on the text as written.)"""
+    table cells): short alphanumeric tokens joined, up to JOINED_MAX
+    characters, from a token where a key's prefix can begin. (The AWS
+    secret-key assignment and the private-key header are judged on the
+    text as written.)"""
     tokens = text.split()
     n = len(tokens)
     for i in range(n):
@@ -399,8 +547,11 @@ def _spaced_secret(text: str) -> bool:
         start = _may_start_key(joined)
         if start is False:
             continue
-        for j in range(i + 1, min(i + CHUNKS_MAX, n)):
-            if not _CHUNK.fullmatch(tokens[j]):
+        for j in range(i + 1, n):
+            if (
+                not _CHUNK.fullmatch(tokens[j])
+                or len(joined) + len(tokens[j]) > JOINED_MAX
+            ):
                 break
             joined += tokens[j]
             if start is None:
@@ -409,7 +560,10 @@ def _spaced_secret(text: str) -> bool:
                     break
                 if start is None:
                     continue
-            if len(joined) >= 16 and any(rx.search(joined) for rx in _KEY_SHAPES):
+            # Anchored: the key starts at token i (a later start is its own i).
+            if len(joined) >= 16 and any(
+                rx.match(joined) for rx in _PREFIX_SHAPES[start]
+            ):
                 return True
     return False
 
@@ -431,6 +585,7 @@ def _secret(texts: list[tuple[str, str]]) -> set[str]:
             any(rx.search(t) for rx in _SECRET_SHAPES for t in (text, joined))
             or _bare_credential(text)
             or _spaced_secret(text)
+            or _separated_secret(text)
         ):
             hit.add(loc)
     return hit
@@ -471,7 +626,18 @@ def _personal(text: str) -> bool:
         return True
     if _email(text) or any(rx.search(text) for rx in _PII_SHAPES):
         return True
-    return _intl_phone(text) or _card(text)
+    return _intl_phone(text) or _card(text) or _ssn_loose(text)
+
+
+def _ssn_loose(text: str) -> bool:
+    for m in _SSN_LOOSE.finditer(text):
+        area, group, serial = m.groups()
+        if area in ("000", "666") or area[0] == "9":
+            continue
+        if group == "00" or serial == "0000":
+            continue
+        return True
+    return False
 
 
 def _email(text: str) -> bool:
@@ -489,8 +655,11 @@ def _email(text: str) -> bool:
 
 def _intl_phone(text: str) -> bool:
     for m in _INTL_PHONE.finditer(text):
-        if 8 <= sum(c.isdigit() for c in m.group(0)) <= 15:
-            return True
+        if sum(c.isdigit() for c in m.group(0)) not in _PHONE_DIGITS:
+            continue
+        if _COUNT_AFTER.match(text, m.end()):
+            continue
+        return True
     return False
 
 
@@ -526,11 +695,15 @@ def _term_pattern(term: str) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![^\W\d_]){body}(?![^\W\d_])", re.IGNORECASE)
 
 
-def _other_customer(form: str, rules: _Rules) -> bool:
+def _other_customer(
+    form: str,
+    own_p: re.Pattern[str] | None,
+    others: Sequence[re.Pattern[str]],
+) -> bool:
     """T6 review I1: another customer's name, unless the match sits inside a
     longer match of the brief's own customer ("Acme" inside "Acme Bank")."""
-    own = [m.span() for m in rules.own.finditer(form)] if rules.own else []
-    for p in rules.others:
+    own = [m.span() for m in own_p.finditer(form)] if own_p else []
+    for p in others:
         for m in p.finditer(form):
             s, e = m.span()
             if not any(os <= s and e <= oe and oe - os > e - s for os, oe in own):
@@ -616,6 +789,11 @@ class _Rules:
     own: re.Pattern[str] | None
     others: tuple[re.Pattern[str], ...]
     denied: tuple[re.Pattern[str], ...]
+    # T6 round 2 (3): the same names as UTS #39 skeletons (`_loose`), matched
+    # on the text's skeleton.
+    own_loose: re.Pattern[str] | None = None
+    others_loose: tuple[re.Pattern[str], ...] = ()
+    denied_loose: tuple[re.Pattern[str], ...] = ()
 
 
 def _rules(
@@ -625,15 +803,22 @@ def _rules(
     own: str | None,
 ) -> _Rules:
     own_key = " ".join((own or "").split()).casefold()
-    others = tuple(
-        p
-        for c in customers
-        if " ".join(c.split()).casefold() != own_key
-        and (p := _term_pattern(c)) is not None
-    )
-    denied = tuple(p for t in deny_terms if (p := _term_pattern(t)) is not None)
+    other_names = [c for c in customers if " ".join(c.split()).casefold() != own_key]
+    deny = list(deny_terms)
+
+    def patterns(names: Iterable[str]) -> tuple[re.Pattern[str], ...]:
+        return tuple(p for n in names if (p := _term_pattern(n)) is not None)
+
     clean = tuple(sorted({h.strip().lower().rstrip(".") for h in hosts if h.strip()}))
-    return _Rules(clean, _term_pattern(own or ""), others, denied)
+    return _Rules(
+        clean,
+        _term_pattern(own or ""),
+        patterns(other_names),
+        patterns(deny),
+        _term_pattern(_loose(own or "")),
+        patterns(_loose(n) for n in other_names),
+        patterns(_loose(t) for t in deny),
+    )
 
 
 def _hard_rows(text: str, rules: _Rules) -> list[str]:
@@ -641,9 +826,14 @@ def _hard_rows(text: str, rules: _Rules) -> list[str]:
     forms = _forms(text)
     if any(_personal(f) for f in forms):
         found.append("personal_data")
-    if any(_other_customer(f, rules) for f in forms):
+    loose = _loose(text) if rules.others_loose or rules.denied_loose else ""
+    if any(_other_customer(f, rules.own, rules.others) for f in forms) or (
+        _other_customer(loose, rules.own_loose, rules.others_loose)
+    ):
         found.append("other_customer")
-    if any(p.search(f) for p in rules.denied for f in forms):
+    if any(p.search(f) for p in rules.denied for f in forms) or any(
+        p.search(loose) for p in rules.denied_loose
+    ):
         found.append("denied_term")
     if _mixed_script(text):
         found.append("mixed_script")
@@ -752,7 +942,9 @@ def scan_brief(
         # A hard row split across lines: a name broken by a line wrap, with
         # or without a space (`Glo` / `bex`).
         kept = [line.strip() for line in lines if line.strip()]
-        joined = [" ".join(kept), *(a + b for a, b in itertools.pairwise(kept))]
+        windows = ["".join(kept[i : i + 2]) for i in range(len(kept) - 1)]
+        windows += ["".join(kept[i : i + 3]) for i in range(len(kept) - 2)]
+        joined = [" ".join(kept), "\n".join(dict.fromkeys(windows))]
         for text in joined:
             for kind in _hard_rows(text, rules):
                 if not any(f.kind == kind for f in md_out):
@@ -792,11 +984,32 @@ _MD_LEAD = re.compile(
 _MD_RULE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")
 
 
+_MD_FENCE = re.compile(r"^\s*(?:`{3,}|~{3,})")
+_MD_BREAK = re.compile(r"(?i)<br\s*/?>")
+
+
+def _drop_comments(line: str) -> str:
+    """`<!-- ... -->` removed (found with str.find: no backtracking)."""
+    out, at = [], 0
+    while (start := line.find("<!--", at)) >= 0:
+        end = line.find("-->", start + 4)
+        out.append(line[at:start])
+        if end < 0:
+            return "".join(out)
+        at = end + 3
+    out.append(line[at:])
+    return "".join(out)
+
+
 def _unmarked(line: str) -> str:
-    if _MD_RULE.match(line):
+    """A Markdown line without its markup: rules, fences, list, quote and
+    heading marks, table pipes, `**`, inline code marks, `<br>` and HTML
+    comments (T6 round 2, 6), so neighbouring lines join cleanly."""
+    if _MD_RULE.match(line) or _MD_FENCE.match(line):
         return ""
     line = _MD_LEAD.sub("", line, count=1)
-    return line.replace("|", " ").replace("**", "")
+    line = _MD_BREAK.sub("", _drop_comments(line))
+    return line.replace("|", " ").replace("**", "").replace("`", "")
 
 
 BLOCK_LINES = 1000
@@ -842,6 +1055,10 @@ def _md_secret(lines: list[str]) -> list[str]:
     whole = " ".join(kept)
     if any(_spaced_secret(f) for f in _forms(whole)):
         return [*out, "markdown"]
+    # A shape split at a space over two lines (a PEM header).
+    spaced_pairs = "\n".join(a + " " + b for a, b in itertools.pairwise(kept))
+    if any(rx.search(f) for rx in _SECRET_SHAPES for f in _forms(spaced_pairs)):
+        return [*out, "markdown"]
     joined = "".join(kept)  # the shapes only, as pr_review.guard joins
     if any(rx.search(f) for rx in _SECRET_SHAPES for f in _forms(joined)):
         return [*out, "markdown"]
@@ -863,7 +1080,7 @@ def _secret_lines(text: str) -> set[int]:
     ]
     found |= {bisect.bisect_right(starts, at) - 1 for at in spans}
     for i, line in enumerate(text.split("\n")):
-        if _spaced_secret(line):
+        if _spaced_secret(line) or _separated_secret(line):
             found.add(i)
     return found
 
