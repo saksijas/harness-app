@@ -233,15 +233,15 @@ class Pusher:
         if not endpoint_allowed(sub.endpoint):
             log.warning("push: subscription %s is not on a push service host", sub.id)
             return None
-        body = self.encrypt(sub, payload)
         own = client is None
         http = client or self.client()
         try:
+            body = self.encrypt(sub, payload)
             r = await http.post(
                 sub.endpoint, content=body, headers=self.headers(sub.endpoint)
             )
             return r.status_code
-        except httpx.HTTPError as exc:
+        except Exception as exc:  # a bad key must not stop the other devices
             log.warning("push: subscription %s: %s", sub.id, type(exc).__name__)
             return None
         finally:
@@ -257,6 +257,9 @@ def bind(core: Core, pusher: Pusher | None) -> None:
         _BOUND.pop(core, None)
     else:
         _BOUND[core] = pusher
+        if core.get_kv(LAST_AT_KEY) is None:
+            # the cursor starts now: items open before push was on are not new
+            core.set_kv(LAST_AT_KEY, core.now())
 
 
 def bound(core: Core) -> Pusher | None:

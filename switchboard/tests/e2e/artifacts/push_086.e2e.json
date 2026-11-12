@@ -1,5 +1,12 @@
 {
   "worlds": {
+    "enable_cursor": [
+      {
+        "pushes_after_enabling": 0,
+        "pushes_after_new_question": 1,
+        "step": "7 old open items do not push on enabling; a new one does"
+      }
+    ],
     "off": [
       {
         "job_registered": false,
@@ -37,6 +44,10 @@
         "step": "1b 20 devices: a 21st is 422, a known one refreshes (201)",
         "subscriptions_after": 2,
         "twenty_first": 422
+      },
+      {
+        "step": "1c a bad p256dh: 422 at subscribe; a stored one is skipped at send",
+        "subscribe": 422
       },
       {
         "headers": {
@@ -135,6 +146,7 @@
           "push.unsubscribed",
           "push.subscribed",
           "push.sent",
+          "push.unsubscribed",
           "push.unsubscribed",
           "push.sent",
           "push.unsubscribed",

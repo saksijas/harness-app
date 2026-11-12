@@ -390,6 +390,23 @@ def test_push_on_pointer_coalesce_gone_and_presence(tmp_path, monkeypatch, caplo
             stale.body()["keys"]["auth"],
         )
 
+        # a bad key (65 bytes, not a P-256 point): 422 at subscribe; a row
+        # that got in anyway (inserted directly) must not stop the others
+        bad = Device(f"{FCM}-bad").body()
+        bad["keys"] = {**bad["keys"], "p256dh": b64(b"\x04" + b"\x01" * 64)}
+        bad_code = w.api("POST", "/api/push/subscribe", bad).status_code
+        assert bad_code == 422, bad_code
+        w.call(
+            w.core.conn.execute,
+            "INSERT INTO push_subscriptions (id, endpoint, p256dh, auth,"
+            " created_at) VALUES ('pbad', ?, ?, ?, '2000-01-01T00:00:00Z')",
+            (bad["endpoint"], bad["keys"]["p256dh"], bad["keys"]["auth"]),
+        )
+        w.record(
+            "1c a bad p256dh: 422 at subscribe; a stored one is skipped at send",
+            subscribe=bad_code,
+        )
+
         # (2) a blocking question: one push per device, a pointer only
         job_ran(w)  # nothing new yet
         assert service.got == []
@@ -421,6 +438,7 @@ def test_push_on_pointer_coalesce_gone_and_presence(tmp_path, monkeypatch, caplo
             stale_row_posted=any(g["host"] == "10.0.0.7" for g in service.got),
         )
         w.call(w.core.delete_push_subscription, stale.endpoint, reason="test")
+        w.call(w.core.delete_push_subscription, bad["endpoint"], reason="test")
 
         # (4) three questions inside 30 s, inside the 2 min gap: no push
         # until the gap ends, then one push (per device) for all three
@@ -521,3 +539,50 @@ def test_push_on_pointer_coalesce_gone_and_presence(tmp_path, monkeypatch, caplo
     finally:
         w.stop()
     write_world_artifact(w, ARTIFACT, "on")
+
+
+# --- enabling push: items open before it was on are not "new" ---------------
+
+
+def test_the_first_push_ignores_items_open_before_enabling(tmp_path, monkeypatch):
+    a = Device(FCM)
+    service = FakePushService([a])
+    monkeypatch.setattr(web_push, "TRANSPORT", httpx.MockTransport(service.handle))
+    w = PushWorld(tmp_path, monkeypatch, push=True)
+    w.start()
+    try:
+        pusher = web_push.bound(w.core)
+        assert w.api("POST", "/api/push/subscribe", a.body()).status_code == 201
+        # push was off (no cursor), a question was already waiting
+        real_job = web_push.run_job
+
+        async def off(*args: Any, **kwargs: Any) -> int:
+            return 0
+
+        monkeypatch.setattr(web_push, "run_job", off)
+        web_push.bind(w.core, None)
+        w.call(w.core.set_kv, web_push.LAST_AT_KEY, None)
+        _, run = manual_task(w, "Old question task")
+        blocking_item(w, ask(w, run, "An old question?"))
+        w.tick(seconds=5)
+        monkeypatch.setattr(web_push, "run_job", real_job)
+        w.call(web_push.bind, w.core, pusher)  # push turned on now
+        cursor = w.call(w.core.get_kv, web_push.LAST_AT_KEY)
+        assert cursor is not None
+        job_ran(w)
+        assert service.got == []
+        # a question made after enabling still pushes
+        w.tick(seconds=130)
+        _, run2 = manual_task(w, "New question task")
+        blocking_item(w, ask(w, run2, "A new question?"))
+        job_ran(w)
+        assert len(service.got) == 1
+        assert service.got[0]["payload"]["notification"]["body"] == "2 need you"
+        w.record(
+            "7 old open items do not push on enabling; a new one does",
+            pushes_after_enabling=0,
+            pushes_after_new_question=len(service.got),
+        )
+    finally:
+        w.stop()
+    write_world_artifact(w, ARTIFACT, "enable_cursor")

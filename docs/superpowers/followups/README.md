@@ -868,6 +868,7 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 - **Per-plan-task expected sets (§3).** "Outside the plan" compares each file with the whole plan's paths. A composed task whose plan has numbered plan tasks (013) could compare each build agent's files with its own plan task's paths only.
 - **The destructive check on the other grant routes (086 T2 review).** Settings grants, `grants_telegram`, the orchestrator's grant tools and improve asks call `apply_grants` without `destructive_covered`, so a grant made there can auto-allow a waiting `rm -rf`. Route them through the same check as Always.
 - **`e2e/m4r.spec.ts` reads the old health bars.** Its `health()` reads `.bar-row > p` and `.fill`, which 086 T6 replaced with `SpendBar` (`.ui-spend-line`, `.ui-spend-fill`, `data-state`). m4r already fails on main (the phone cap card); move the locators when it is fixed, and regenerate its artifact.
+- **The destructive scan reads only the first and last 10k characters of a command (086 final review).** A destructive part deeper in a command over 20k characters is not marked, and an Always grant is not refused for it. Suggested fix: scan the whole command, or refuse Always for any command over the cap.
 
 ---
 
