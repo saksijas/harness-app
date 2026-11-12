@@ -1,0 +1,24 @@
+/* 087 T9: the doc pages route (/app/docs/:docId) and the "Pages · …" line on
+   the task page and under a jam output. Layout only: the rows, badges,
+   buttons and notices are the 083 kit's. */
+.dp-page-view { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+.dp-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+.dp-line a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.dp-pages, .dp-versions ul, .dp-share-list, .dp-kinds, .dp-places { margin: 0; padding: 0; list-style: none; }
+.dp-pages { border-top: 1px solid var(--border); }
+.dp-page { min-width: 0; }
+.dp-page-name { display: inline-flex; align-items: center; gap: var(--s2); }
+.dp-findings { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) var(--s3) var(--s3); border-bottom: 1px solid var(--border); }
+.dp-banner { margin: 0; color: var(--text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.dp-kinds { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.dp-places { display: flex; flex-direction: column; gap: var(--s1); color: var(--text-2); font-size: var(--fs-13); overflow-wrap: anywhere; }
+.dp-share, .dp-versions { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.dp-share h2, .dp-versions h2 { margin: 0; font-size: var(--fs-lg); }
+.dp-share > p { margin: 0; }
+.dp-share-list { display: flex; flex-direction: column; gap: var(--s4); }
+.dp-share-list h3 { margin: 0 0 var(--s1); font-size: var(--fs-sm); }
+.dp-share-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-width: 0; }
+.dp-share-line p, .dp-refused { flex: 1 1 16rem; min-width: 0; margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.dp-share-line code { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.dp-refused { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+/* end 087 T9 */

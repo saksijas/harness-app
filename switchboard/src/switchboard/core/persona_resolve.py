@@ -35,7 +35,12 @@ def _frozen_tools(capability: str, seed_key: str | None = None) -> dict[str, Any
 
 # P2c Task 3: the helper personas (personas_seed.yaml) serve helper requests
 # only: never a mode's default, so a review or plan task never lands on one.
-HELPER_SEED_KEYS = ("helper-reviewer", "helper-researcher", "jam")  # 047 Task 2: jam
+HELPER_SEED_KEYS = (
+    "helper-reviewer",
+    "helper-researcher",
+    "jam",  # 047 Task 2: jam
+    "diagrammer",  # 087 T1
+)
 # end P2c Task 3
 
 

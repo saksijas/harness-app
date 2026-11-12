@@ -77,7 +77,7 @@ def test_the_status_snapshot_lists_active_personas(seeded) -> None:
         "Helper Reviewer",  # P2c Task 3
         "Helper Researcher",  # P2c Task 3
         "Jam",  # 047: the Jam preset
-    ]
+    ]  # 087 final fix: never the Diagrammer (R8: it never runs as an agent)
     assert rows[0] == {
         "name": "Planner",
         "role": "plan",
@@ -365,9 +365,21 @@ async def test_the_unknown_persona_error_lists_at_most_20_names(seeded) -> None:
     names = text.split("personas: ", 1)[1]
     assert names.count(", ") == 19  # 20 names
     # P2c Task 3: six presets (the two helper personas); 047: seven (Jam)
+    # 087 final fix: still seven, the Diagrammer is never listed
     assert "Planner" in names and "Builder 12" in names
-    assert "Builder 13" not in names
-    assert names.endswith("…and 12 more")  # 31 active personas
+    assert "Builder 13" not in names and "Diagrammer" not in names
+    assert names.endswith("…and 12 more")  # 32 nameable personas
+
+
+async def test_the_diagrammer_is_never_spawnable(seeded) -> None:
+    """087 R8: the doc-pages job reads the Diagrammer's instructions; it never
+    runs as an agent, so create_task cannot name it."""
+    text = error_text(await seeded.tools.create_task(new_task(persona="Diagrammer")))
+    assert "unknown persona 'Diagrammer'" in text
+    assert "Diagrammer" not in text.split("personas: ", 1)[1]
+    assert seeded.core.list_tasks() == []
+    seeded_keys = {p.seed_key for p in persona_store.list_personas(seeded.core)}
+    assert "diagrammer" in seeded_keys  # still seeded
 
 
 # M3b final review P7: the snapshot says what each queued task and run is
@@ -390,7 +402,7 @@ async def test_the_snapshot_shows_mode_and_persona_of_queue_and_runs(
         "Builder",
     )
     assert (queue[old.id]["mode"], queue[old.id]["persona"]) == ("code", None)
-    assert snap["personas_total"] == 7  # P2c Task 3: the helper personas; 047: Jam
+    assert snap["personas_total"] == 7  # P2c, 047 (087: never the Diagrammer)
 
 
 def test_the_snapshot_caps_personas_and_the_prompt_says_so(seeded) -> None:
@@ -410,6 +422,6 @@ def test_the_snapshot_caps_personas_and_the_prompt_says_so(seeded) -> None:
         )
     snap = status_snapshot(seeded.core)
     assert len(snap["personas"]) == LIST_CAP
-    assert snap["personas_total"] == LIST_CAP + 7  # P2c Task 3; 047: the Jam preset
+    assert snap["personas_total"] == LIST_CAP + 7  # 087: never the Diagrammer
     text = " ".join(system_prompt([]).split())
     assert f"at most {LIST_CAP} personas" in text and "personas_total" in text

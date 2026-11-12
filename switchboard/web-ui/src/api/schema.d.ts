@@ -561,6 +561,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/doc-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Doc Pages */
+        get: operations["list_doc_pages_api_doc_pages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/doc-pages/make": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make Doc Pages */
+        post: operations["make_doc_pages_api_doc_pages_make_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/doc-pages/{page_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open Doc Page */
+        get: operations["open_doc_page_api_doc_pages__page_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/doc-pages/{page_id}/questions.md": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Doc Page Markdown */
+        get: operations["doc_page_markdown_api_doc_pages__page_id__questions_md_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/doc-pages/{page_id}/{name}.html": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Doc Page */
+        get: operations["doc_page_api_doc_pages__page_id___name__html_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events/stream": {
         parameters: {
             query?: never;
@@ -4424,6 +4509,102 @@ export interface components {
             /** Until */
             until: string;
         };
+        /** DocOut */
+        DocOut: {
+            /**
+             * Cap Spent
+             * @default false
+             */
+            cap_spent: boolean;
+            /** Created At */
+            created_at: string;
+            /** Doc Id */
+            doc_id: string;
+            /** Doc Kind */
+            doc_kind: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /** Latest */
+            latest: boolean;
+            /**
+             * Makeable
+             * @default false
+             */
+            makeable: boolean;
+            /** Pages */
+            pages: components["schemas"]["DocPageOut"][];
+            /** Repo */
+            repo: string;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "plan" | "jam";
+            /** Title */
+            title: string;
+            /** Usd */
+            usd: number;
+            /** Version */
+            version: string;
+        };
+        /** DocPageFindingOut */
+        DocPageFindingOut: {
+            /** Kind */
+            kind: string;
+            /** Location */
+            location: string;
+        };
+        /** DocPageOut */
+        DocPageOut: {
+            /** Banner */
+            banner?: string | null;
+            /** Export */
+            export: boolean;
+            /** Export Refused */
+            export_refused: string | null;
+            /** Finding Kinds */
+            finding_kinds: string[];
+            /** Findings */
+            findings: components["schemas"]["DocPageFindingOut"][];
+            /** Id */
+            id: string;
+            /** Markdown Url */
+            markdown_url: string | null;
+            /**
+             * Page
+             * @enum {string}
+             */
+            page: "briefing" | "spec" | "review" | "questions";
+            /** Ready At */
+            ready_at: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Share */
+            share: string | null;
+            /** Share Command */
+            share_command: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "ready" | "failed" | "skipped" | "withheld";
+            /** Url */
+            url: string | null;
+        };
+        /** DocPagesOut */
+        DocPagesOut: {
+            /** Docs */
+            docs: components["schemas"]["DocOut"][];
+            /** Paused */
+            paused?: string | null;
+            /** Repo Enabled */
+            repo_enabled?: boolean | null;
+        };
         /**
          * DocsPrIn
          * @description Publish the plan the operator read (`sha256`); `allow_findings` is the
@@ -5848,6 +6029,27 @@ export interface components {
             sha256: string;
             /** Text */
             text: string;
+        };
+        /** MakePagesIn */
+        MakePagesIn: {
+            /** Source Id */
+            source_id: string;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "plan" | "jam";
+            /** Version */
+            version: string;
+        };
+        /** MakePagesOut */
+        MakePagesOut: {
+            /** Doc Id */
+            doc_id: string;
+            /** Queued */
+            queued: string[];
+            /** Requested */
+            requested: boolean;
         };
         /** McpInstallOut */
         McpInstallOut: {
@@ -10160,6 +10362,237 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DigestOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_doc_pages_api_doc_pages_get: {
+        parameters: {
+            query?: {
+                task_id?: string | null;
+                jam_id?: string | null;
+                doc_id?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocPagesOut"];
+                };
+            };
+            /** @description doc pages are off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_doc_pages_api_doc_pages_make_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakePagesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MakePagesOut"];
+                };
+            };
+            /** @description unknown source version, or doc pages are off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a page is ready or running, or the repo is off */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description past the day's cap */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    open_doc_page_api_doc_pages__page_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unknown, not ready, or doc pages are off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    doc_page_markdown_api_doc_pages__page_id__questions_md_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": unknown;
+                };
+            };
+            /** @description unknown, not a ready brief, or doc pages are off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the stored copy is missing or changed */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    doc_page_api_doc_pages__page_id___name__html_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                name: string;
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                };
+            };
+            /** @description unknown, not ready, or doc pages are off */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the stored copy is missing or changed */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

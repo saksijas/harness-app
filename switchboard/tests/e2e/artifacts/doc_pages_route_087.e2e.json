@@ -1,0 +1,260 @@
+[
+  {
+    "export_exit": 2,
+    "statuses": {
+      "list": 404,
+      "make": 404,
+      "md": 404,
+      "open": 404,
+      "page": 404
+    },
+    "step": "flag off"
+  },
+  {
+    "body_equals_file": true,
+    "csp": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+    "headers": {
+      "cache-control": "private, max-age=3600",
+      "content-type": "text/html; charset=utf-8",
+      "cross-origin-resource-policy": "same-origin",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff"
+    },
+    "location": "<id>/briefing.html",
+    "step": "page served"
+  },
+  {
+    "sites": {
+      "cross-site": 403,
+      "none": 200,
+      "same-origin": 200,
+      "same-site": 403
+    },
+    "step": "same origin",
+    "without_login": 403
+  },
+  {
+    "links": {
+      "briefing": [
+        "questions.html",
+        "review.html",
+        "spec.html"
+      ],
+      "questions": [],
+      "review": [
+        "briefing.html",
+        "questions.html",
+        "spec.html"
+      ],
+      "spec": [
+        "briefing.html",
+        "questions.html",
+        "review.html"
+      ]
+    },
+    "step": "sibling links"
+  },
+  {
+    "statuses": {
+      "dotdot name": 404,
+      "encoded slash": 404,
+      "failed open": 404,
+      "file name": 404,
+      "no brief in this doc": 404,
+      "no brief md": 404,
+      "not a dp id": 404,
+      "other doc's spec (not ready)": 404,
+      "unknown id": 404,
+      "unknown name": 404,
+      "unknown open": 404
+    },
+    "step": "not served"
+  },
+  {
+    "status": 200,
+    "step": "markdown",
+    "type": "text/markdown; charset=utf-8"
+  },
+  {
+    "docs": [
+      {
+        "latest": true,
+        "pages": [
+          [
+            "briefing",
+            "failed",
+            false,
+            "Export refuses this page: it is failed, not ready.",
+            []
+          ],
+          [
+            "spec",
+            "skipped",
+            false,
+            "Export refuses this page: it is skipped, not ready.",
+            []
+          ],
+          [
+            "review",
+            "skipped",
+            false,
+            "Export refuses this page: it is skipped, not ready.",
+            []
+          ],
+          [
+            "questions",
+            "withheld",
+            false,
+            "Export refuses this page: it was held back (secret).",
+            [
+              "secret"
+            ]
+          ]
+        ],
+        "version": "20261005T090000Z-3"
+      },
+      {
+        "latest": false,
+        "pages": [
+          [
+            "briefing",
+            "ready",
+            true,
+            null,
+            []
+          ],
+          [
+            "review",
+            "skipped",
+            false,
+            "Export refuses this page: it is skipped, not ready.",
+            []
+          ],
+          [
+            "questions",
+            "ready",
+            false,
+            "Export refuses a questions brief with findings (internal host).",
+            [
+              "internal_host"
+            ]
+          ]
+        ],
+        "version": "20261005T090000Z-2"
+      },
+      {
+        "latest": false,
+        "pages": [
+          [
+            "briefing",
+            "ready",
+            true,
+            null,
+            []
+          ],
+          [
+            "spec",
+            "failed",
+            false,
+            "Export refuses this page: it is failed, not ready.",
+            []
+          ],
+          [
+            "review",
+            "ready",
+            true,
+            null,
+            []
+          ]
+        ],
+        "version": "20261005T090000Z-1"
+      },
+      {
+        "latest": false,
+        "pages": [
+          [
+            "briefing",
+            "ready",
+            true,
+            null,
+            []
+          ],
+          [
+            "spec",
+            "ready",
+            true,
+            null,
+            []
+          ],
+          [
+            "review",
+            "ready",
+            true,
+            null,
+            []
+          ],
+          [
+            "questions",
+            "ready",
+            true,
+            null,
+            []
+          ]
+        ],
+        "version": "20261005T090000Z"
+      }
+    ],
+    "refused": {
+      "bad doc id": 422,
+      "none": 422,
+      "two": 422
+    },
+    "step": "listed"
+  },
+  {
+    "requested": true,
+    "requeued": 2,
+    "statuses": {
+      "jam draft": 202,
+      "jam no version": 404,
+      "jam repo off": 409,
+      "no such task": 404,
+      "no such version": 404,
+      "older version": 409,
+      "past the cap": 429,
+      "past the cap, unmetered": 429,
+      "ready": 409,
+      "running": 409,
+      "version cap": 429
+    },
+    "step": "make",
+    "withheld_stays": true
+  },
+  {
+    "refusals": {
+      "found again": "refused: the scan found 12 (kind and place: denied term in questions.html text line 36, denied term in questions.html text line 39, denied term in questions.html text line 41, denied term in questions.html text line 52, denied term in questions.html text line 55, denied term in questions.html text line 58, denied term in questions.md line 35, denied term in questions.md line 39, denied term in questions.md line 48, denied term in questions.md line 49)",
+      "half export": "nothing left",
+      "hash mismatch": "refused: the stored page cannot be trusted: the stored copy changed (sha256)",
+      "md hash mismatch": "refused: the stored page cannot be trusted: the stored copy changed (sha256)",
+      "not ready": "refused: Export refuses this page: it is queued, not ready.",
+      "out is a file": true,
+      "repo gone": "refused: Export refuses this page: the repo app is not in repos.yaml.",
+      "repo off": "refused: Export refuses this page: doc pages are off for the repo app.",
+      "soft findings": "refused: Export refuses a questions brief with findings (internal host).",
+      "symlink": "refused: the stored page cannot be trusted: the stored copy is not a plain file",
+      "symlink at destination": true,
+      "withheld": "refused: Export refuses this page: it was held back (secret)."
+    },
+    "step": "export",
+    "unknown_exit": 2,
+    "written": [
+      "briefing.html",
+      "questions.html",
+      "questions.md"
+    ]
+  },
+  {
+    "lines": 30,
+    "step": "cli list"
+  }
+]

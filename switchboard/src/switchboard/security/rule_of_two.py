@@ -315,6 +315,18 @@ ROLE_CHANNELS["compose_build"] = ("pr_body", "telegram")
 for _role in ("compose_review", "compose_read", "compose_research"):
     ROLE_CHANNELS[_role] = ("telegram",)
 # end 031 Task 10
+# 087 T6 (spec R31): the questions brief is the one doc page made to leave
+# the building (the operator shares it through Claude Code). Its text comes
+# from the doc a planner, a build agent or a jam wrote (a manual plan, a
+# compose plan or spec, a jam's distilled spec, note or roadmap: a jam is a
+# manual plan-mode task, so it is the planner role here); the outside scan
+# (docpages/leak_scan) is its gate, and security/published.py probes it.
+DOC_PAGES_EXPORT = "doc_pages_export"
+CHANNELS = (*CHANNELS, DOC_PAGES_EXPORT)
+DOC_ROLES = ("planner", "builder", "compose_build")
+for _role in DOC_ROLES:
+    ROLE_CHANNELS[_role] = (*ROLE_CHANNELS[_role], DOC_PAGES_EXPORT)
+# end 087 T6
 # Switchboard's own in-process MCP server per role: exempt only while it is
 # the SDK server (`type: sdk`), never a server that borrows the name.
 OWN_SERVERS = {"orchestrator": "switchboard"}

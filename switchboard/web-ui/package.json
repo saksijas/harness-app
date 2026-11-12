@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "pnpm lint:css && tsc --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-bundle.mjs",
+    "build": "pnpm lint:css && tsc --noEmit && vite build && node scripts/vendor-mermaid.mjs && node scripts/check-sw.mjs && node scripts/check-bundle.mjs",
     "typecheck": "tsc --noEmit",
     "lint:css": "stylelint \"src/**/*.css\"",
     "tokens:doc": "node scripts/tokens-doc.mjs",
@@ -31,6 +31,7 @@
     "e2e:virtual": "pnpm run build && playwright test -c playwright.virtual.config.ts",
     "e2e:jo": "pnpm run build && playwright test -c playwright.jo.config.ts",
     "e2e:ux": "pnpm run build && playwright test -c playwright.ux.config.ts",
+    "e2e:docpages": "pnpm run build && playwright test -c playwright.docpages.config.ts",
     "e2e:look": "pnpm run build && playwright test -c playwright.look.config.ts",
     "e2e:attachments": "pnpm run build && playwright test -c playwright.attachments.config.ts",
     "e2e:mockups": "pnpm run build && playwright test -c playwright.mockups.config.ts"
@@ -60,6 +61,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.1",
     "jsdom": "30.1.1",
+    "mermaid": "11.4.1",
     "openapi-typescript": "7.13.0",
     "stylelint": "18.0.0",
     "stylelint-declaration-strict-value": "1.12.1",

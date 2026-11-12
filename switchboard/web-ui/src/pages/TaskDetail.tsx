@@ -45,6 +45,7 @@ import { pipelineSteps } from "../lib/pipeline";
 import { plainError } from "../components/Notice";
 // end 083 T6
 import { changesLinkText, useChanges } from "../api/changes"; /* 086 T3 */
+import { docHref, latestWithPages, pagesLineText, useDocPages } from "../api/docPages"; /* 087 T9 */
 
 /** A task: a header that says where it is and what to do next (one sentence,
  * one action), its pipeline as a stepper and one card per stage (the current
@@ -220,6 +221,9 @@ export function TaskDetail() {
         {/* 086 T3: the task's changes against the approved plan */}
         {t.branch && <ChangesLink taskId={t.id} />}
         {/* end 086 T3 */}
+        {/* 087 T9: the latest plan version's doc pages */}
+        {t.workflow === "composed" && <DocPagesLink taskId={t.id} />}
+        {/* end 087 T9 */}
         {pending.map((q) => (
           <QuestionCard key={q.id} question={q} showRunLink />
         ))}
@@ -522,6 +526,23 @@ function ChangesLink({ taskId }: { taskId: string }) {
   );
 }
 /* end 086 T3 */
+
+/* 087 T9: "Pages · briefing · review · questions" (R26) for the latest plan
+ * version with a ready page; nothing while doc pages are off (404) */
+function DocPagesLink({ taskId }: { taskId: string }) {
+  const pages = useDocPages({ task_id: taskId });
+  const doc = latestWithPages(pages.data);
+  if (!doc) return null;
+  return (
+    <p className="dp-line">
+      <Link to={docHref(doc.doc_id)}>
+        {pagesLineText(doc)}
+        {doc.latest ? "" : ` (${doc.label}, older version)`} ›
+      </Link>
+    </p>
+  );
+}
+/* end 087 T9 */
 
 // 083 T6: the newest tool call of that run, under the stepper
 function TaskLiveLine({ task }: { task: Task }) {

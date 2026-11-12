@@ -1,0 +1,111 @@
+{
+  "schema": "switchboard.doc_page/1",
+  "page": "questions",
+  "kicker": "Questions brief",
+  "title": "Customer call: scheduled report questions",
+  "lead": "Two questions to settle on the call, each with an example to read out.",
+  "who": "Customer",
+  "topic": "scheduled reports",
+  "audience": {
+    "kind": "customer",
+    "label": "Customer finance team",
+    "customer": "Example Customer"
+  },
+  "before_call": {
+    "how_to_run": "Let them present first, then check each answer against the questions below.",
+    "known_today": [
+      {
+        "text": "They ask for the same report every morning.",
+        "source": "the spec, §1"
+      },
+      {
+        "text": "Their team works across two time zones.",
+        "source": "the spec, §5.1"
+      }
+    ]
+  },
+  "flow": {
+    "type": "figure",
+    "id": "P1",
+    "kind": "flowchart",
+    "source": "flowchart LR\n  A[Pick a schedule] --> B[Wait for the hour]\n  B --> C[Receive the report]\n  C --> B",
+    "caption": "The flow we built"
+  },
+  "topics": [
+    {
+      "title": "When reports go out",
+      "questions": [
+        {
+          "id": "Q1",
+          "question": "Do you need weekly reports as well as daily ones?",
+          "context": "Today a report is asked for by hand.",
+          "example": {
+            "type": "example",
+            "title": "A weekly report every Monday at 07:00",
+            "table": {
+              "columns": [
+                "Week",
+                "Sent"
+              ],
+              "rows": [
+                [
+                  "1",
+                  "Mon 07:00"
+                ],
+                [
+                  "2",
+                  "Mon 07:00"
+                ]
+              ]
+            },
+            "rule": "Sample numbers, not a real case.",
+            "synthetic": true
+          },
+          "backup": "Which report would you schedule first, and how often?",
+          "why_it_matters": "Weekly adds a day picker to the screen.",
+          "options": [
+            "Daily only",
+            "Daily and weekly"
+          ],
+          "recommendation": "Daily and weekly",
+          "assumed_answer": "Daily and weekly.",
+          "ref": "Q1",
+          "if_different": "Only the picker changes."
+        }
+      ]
+    },
+    {
+      "title": "Time zones",
+      "questions": [
+        {
+          "id": "Q2",
+          "question": "Which time zone should the send hour follow?",
+          "context": "Your team works across two time zones.",
+          "example": {
+            "type": "example",
+            "title": "A 07:00 report for readers in two zones",
+            "before": "Both get it at the same moment.",
+            "after": "Each gets it at 07:00 local time.",
+            "synthetic": true
+          },
+          "backup": "If two readers share a report, who should get it first?",
+          "why_it_matters": "It decides when each reader sees the report.",
+          "options": [
+            "Each reader's own",
+            "One for the whole account"
+          ],
+          "recommendation": "Each reader's own",
+          "assumed_answer": "Each reader's own time zone.",
+          "ref": "Q2",
+          "if_different": "The send hour follows the account setting instead."
+        }
+      ]
+    }
+  ],
+  "leave_with": [
+    "One sample report with personal data removed.",
+    "The hours their teams start work.",
+    "The scope of the first release.",
+    "One real past case to use as the acceptance test."
+  ]
+}

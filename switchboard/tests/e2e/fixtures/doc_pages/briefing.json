@@ -1,0 +1,219 @@
+{
+  "schema": "switchboard.doc_page/1",
+  "page": "briefing",
+  "kicker": "Briefing for the reporting owners",
+  "title": "Scheduled report exports, and how they fit the job runner",
+  "lead": "Readers get their reports on a schedule they choose. The work reuses the **job runner** and adds one table.",
+  "meta": {},
+  "sections": [
+    {
+      "key": "problem",
+      "title": "The problem",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "Readers ask for the same report every morning, by hand."
+        },
+        {
+          "type": "callout",
+          "tone": "attention",
+          "text": "A report asked for by hand during a busy hour can take ten minutes."
+        }
+      ]
+    },
+    {
+      "key": "decided",
+      "title": "What the business decided",
+      "spec_ref": "§2",
+      "items": [
+        {
+          "id": "C1",
+          "text": "Use the scheduler we already run."
+        },
+        {
+          "id": "C2",
+          "text": "Start with daily schedules."
+        }
+      ],
+      "decisions": [
+        {
+          "id": "D1",
+          "title": "Exports run from the existing job runner, not a new service",
+          "detail": "The runner already has attempts, caps and a cursor.",
+          "by": "operator",
+          "when": "2026-11-03",
+          "for": [
+            "C1"
+          ],
+          "status": "decided"
+        }
+      ]
+    },
+    {
+      "key": "how",
+      "title": "How it works",
+      "spec_ref": "§3",
+      "subsections": [
+        {
+          "title": "Pass 1: pick the schedule",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The reader picks a day and an hour."
+            }
+          ]
+        },
+        {
+          "title": "Pass 2: run and send",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The runner makes the file and sends it."
+            },
+            {
+              "type": "list",
+              "ordered": true,
+              "items": [
+                "Make the file",
+                "Check its size",
+                "Send it"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "today",
+      "title": "Where the data lives today",
+      "blocks": [
+        {
+          "type": "table",
+          "columns": [
+            "What",
+            "Where"
+          ],
+          "rows": [
+            [
+              "Report definitions",
+              "the `reports` table"
+            ],
+            [
+              "Send history",
+              "nowhere yet"
+            ]
+          ],
+          "caption": "Today"
+        }
+      ]
+    },
+    {
+      "key": "fits",
+      "title": "How it fits the target model",
+      "spec_ref": "§4",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "text": "A schedule belongs to a report, and a run belongs to a schedule."
+        }
+      ]
+    },
+    {
+      "key": "open_for_you",
+      "title": "What is still open for you",
+      "questions": [
+        {
+          "id": "Q1",
+          "context": "Reports today go out once a day at a fixed hour.",
+          "question": "Should a reader be able to pick a weekly schedule as well as a daily one?",
+          "why_it_matters": "It decides how often the scheduler wakes and what a reader sees.",
+          "options": [
+            "Daily only",
+            "Daily and weekly"
+          ],
+          "recommendation": "Daily and weekly",
+          "assumed_answer": "We assume daily and weekly. If not, only the schedule picker changes.",
+          "if_different": "Only the schedule setting changes; no code.",
+          "audience": {
+            "kind": "product",
+            "label": "Product lead"
+          },
+          "status": "default"
+        },
+        {
+          "id": "Q2",
+          "context": "Reports today go out once a day at a fixed hour.",
+          "question": "Which time zone should the send hour be in?",
+          "why_it_matters": "It decides how often the scheduler wakes and what a reader sees.",
+          "options": [
+            "The reader's time zone",
+            "One time zone for the whole account"
+          ],
+          "recommendation": "The reader's time zone",
+          "assumed_answer": "We build on the reader's time zone until you say otherwise.",
+          "if_different": "The send hour is read from the account setting instead.",
+          "audience": {
+            "kind": "customer",
+            "label": "Customer finance team"
+          },
+          "status": "open"
+        }
+      ]
+    },
+    {
+      "key": "fixed_and_open",
+      "title": "What is fixed and what is open for your feedback",
+      "blocks": [
+        {
+          "type": "list",
+          "ordered": false,
+          "items": [
+            "Fixed: the runner (D1).",
+            "Open: weekly schedules (Q1) and the time zone (Q2)."
+          ]
+        }
+      ]
+    },
+    {
+      "key": "next",
+      "title": "Next steps",
+      "blocks": [
+        {
+          "type": "checklist",
+          "items": [
+            "Answer Q1 and Q2.",
+            "Review the spec page."
+          ]
+        }
+      ]
+    }
+  ],
+  "for_reviewing_agents": {
+    "sources": {
+      "base_sha": "3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f7a8b9c0d",
+      "doc_path": "docs/specs/2026-11-01-report-exports-design.md",
+      "anchors": [
+        "§2",
+        "§3",
+        "§5.1"
+      ],
+      "model_revision": "target model rev 4",
+      "relied_on": [
+        "D1",
+        "C1"
+      ],
+      "touched": [
+        "reports",
+        "report_schedules (new)"
+      ]
+    },
+    "claims": [
+      "The job runner's attempts count is enough for retries.",
+      "No existing report changes its output."
+    ],
+    "feedback": [
+      "Whether the reader's time zone is the right default.",
+      "Anything in §5.1 that a reader would find surprising."
+    ]
+  }
+}

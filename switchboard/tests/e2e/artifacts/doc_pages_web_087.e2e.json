@@ -1,0 +1,273 @@
+[
+  {
+    "body": {
+      "docs": [],
+      "paused": null,
+      "repo_enabled": true
+    },
+    "step": "no pages yet"
+  },
+  {
+    "body": {
+      "docs": [
+        {
+          "label": "plan",
+          "latest": true,
+          "makeable": false,
+          "pages": {
+            "briefing": {
+              "banner": null,
+              "export": true,
+              "export_refused": null,
+              "findings": [],
+              "reason": null,
+              "state": "ready"
+            },
+            "questions": {
+              "banner": "Not for sharing yet: 1 finding (internal host in Q1 context)",
+              "export": false,
+              "export_refused": "Export refuses a questions brief with findings (internal host).",
+              "findings": [
+                {
+                  "kind": "internal_host",
+                  "location": "Q1 context"
+                }
+              ],
+              "reason": null,
+              "state": "ready"
+            },
+            "review": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is queued, not ready.",
+              "findings": [],
+              "reason": "waiting: today's cap",
+              "state": "queued"
+            },
+            "spec": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is failed, not ready.",
+              "findings": [],
+              "reason": "the validator refused it twice",
+              "state": "failed"
+            }
+          }
+        }
+      ],
+      "paused": null,
+      "repo_enabled": true
+    },
+    "step": "states"
+  },
+  {
+    "body": {
+      "docs": [
+        {
+          "label": "plan",
+          "latest": true,
+          "makeable": false,
+          "pages": {
+            "briefing": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is failed, not ready.",
+              "findings": [],
+              "reason": "the validator refused it twice",
+              "state": "failed"
+            },
+            "questions": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it was held back (secret).",
+              "findings": [
+                {
+                  "kind": "secret",
+                  "location": "Q2 example"
+                }
+              ],
+              "reason": null,
+              "state": "withheld"
+            },
+            "review": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is skipped, not ready.",
+              "findings": [],
+              "reason": "the version's cap",
+              "state": "skipped"
+            },
+            "spec": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is skipped, not ready.",
+              "findings": [],
+              "reason": "the version's cap",
+              "state": "skipped"
+            }
+          }
+        },
+        {
+          "label": "plan",
+          "latest": false,
+          "makeable": false,
+          "pages": {
+            "briefing": {
+              "banner": null,
+              "export": true,
+              "export_refused": null,
+              "findings": [],
+              "reason": null,
+              "state": "ready"
+            },
+            "questions": {
+              "banner": "Not for sharing yet: 1 finding (internal host in Q1 context)",
+              "export": false,
+              "export_refused": "Export refuses a questions brief with findings (internal host).",
+              "findings": [
+                {
+                  "kind": "internal_host",
+                  "location": "Q1 context"
+                }
+              ],
+              "reason": null,
+              "state": "ready"
+            },
+            "review": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is queued, not ready.",
+              "findings": [],
+              "reason": "waiting: today's cap",
+              "state": "queued"
+            },
+            "spec": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is failed, not ready.",
+              "findings": [],
+              "reason": "the validator refused it twice",
+              "state": "failed"
+            }
+          }
+        }
+      ],
+      "paused": null,
+      "repo_enabled": true
+    },
+    "cap_spent": true,
+    "make": 429,
+    "step": "cap spent"
+  },
+  {
+    "body": {
+      "docs": [
+        {
+          "label": "plan",
+          "latest": true,
+          "makeable": true,
+          "pages": {
+            "briefing": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is failed, not ready.",
+              "findings": [],
+              "reason": "the validator refused it twice",
+              "state": "failed"
+            },
+            "questions": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it was held back (secret).",
+              "findings": [
+                {
+                  "kind": "secret",
+                  "location": "Q2 example"
+                }
+              ],
+              "reason": null,
+              "state": "withheld"
+            },
+            "review": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is skipped, not ready.",
+              "findings": [],
+              "reason": "the version's cap",
+              "state": "skipped"
+            },
+            "spec": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is skipped, not ready.",
+              "findings": [],
+              "reason": "the version's cap",
+              "state": "skipped"
+            }
+          }
+        },
+        {
+          "label": "plan",
+          "latest": false,
+          "makeable": false,
+          "pages": {
+            "briefing": {
+              "banner": null,
+              "export": true,
+              "export_refused": null,
+              "findings": [],
+              "reason": null,
+              "state": "ready"
+            },
+            "questions": {
+              "banner": "Not for sharing yet: 1 finding (internal host in Q1 context)",
+              "export": false,
+              "export_refused": "Export refuses a questions brief with findings (internal host).",
+              "findings": [
+                {
+                  "kind": "internal_host",
+                  "location": "Q1 context"
+                }
+              ],
+              "reason": null,
+              "state": "ready"
+            },
+            "review": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is queued, not ready.",
+              "findings": [],
+              "reason": "waiting: today's cap",
+              "state": "queued"
+            },
+            "spec": {
+              "banner": null,
+              "export": false,
+              "export_refused": "Export refuses this page: it is failed, not ready.",
+              "findings": [],
+              "reason": "the validator refused it twice",
+              "state": "failed"
+            }
+          }
+        }
+      ],
+      "paused": null,
+      "repo_enabled": true
+    },
+    "make": 202,
+    "step": "makeable"
+  },
+  {
+    "paused": "the Diagrammer persona is archived: doc pages wait until it is restored",
+    "step": "paused"
+  },
+  {
+    "repo_enabled": false,
+    "step": "repo off",
+    "unknown_jam": {
+      "docs": [],
+      "paused": null,
+      "repo_enabled": null
+    }
+  }
+]

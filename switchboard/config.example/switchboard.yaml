@@ -68,6 +68,19 @@ web_base_url: https://box.your-tailnet.ts.net
 # push:
 #   vapid_public_key: <base64url P-256 public key>
 #   subject: mailto:you@example.com
+# 087 T9: doc pages, off by default. A plan asked for approval or a jam output
+# that is published gets a briefing, a spec page, a review and a questions
+# brief, written by the Diagrammer persona as JSON and rendered by Core (no
+# script, nothing loaded). A repo also needs `doc_pages: {enabled: true}` in
+# repos.yaml. HOW-IT-WORKS.md, "Doc pages (087)".
+# doc_pages:
+#   enabled: false
+#   model: claude-sonnet-5-5
+#   daily_usd: 3.0          # every doc's calls in a UTC day; then pages wait
+#   per_version_usd: 1.5    # one doc version; then its other pages are skipped
+#   kinds: [spec, plan, note, roadmap]
+#   max_tokens: 24000
+#   timeout_s: 300
 # Your private chat id with the bot. The bot token comes from the
 # SWITCHBOARD_TELEGRAM_TOKEN environment variable or (M4 final security
 # review, preferred on a laptop) from telegram_token_file, a 0600 file

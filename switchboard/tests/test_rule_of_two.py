@@ -346,6 +346,10 @@ def test_compose_roles_are_pinned() -> None:
     for role in r2.COMPOSE_ROLES:
         assert role in r2.HUMAN_GATES, role
         want = ("pr_body", "telegram") if role == "compose_build" else ("telegram",)
+        # 087 T6: a build agent's plan or spec feeds the questions brief
+        if role == "compose_build":
+            want = (*want, "doc_pages_export")
+        # end 087 T6
         assert r2.ROLE_CHANNELS[role] == want, role
 
 

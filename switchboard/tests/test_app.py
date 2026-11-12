@@ -462,6 +462,7 @@ def test_build_seeds_the_persona_presets_once(config) -> None:
         "Pair Author",  # Pair Task 8
         "Pair Reviewer",  # Pair Task 8
         "Jam",  # 047 Task 2
+        "Diagrammer",  # 087 T1
     ]
 
 

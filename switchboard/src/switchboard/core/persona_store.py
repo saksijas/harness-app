@@ -170,17 +170,28 @@ def set_archived(core: Core, persona_id: str, archived: bool) -> Persona:
 # P5a final (rulings R16, R17): Scout's runs are Core's own (Improve page
 # only): a hard budget, a capped model, and never in the orchestrator's view.
 SCOUT_SEED_KEY = "scout"  # runtimes/tool_profiles.SCOUT_SEED_KEY
+# 087 final fix (R8): the doc-pages job reads the Diagrammer's instructions;
+# it never runs as an agent, so no model may name it (docpages/job.SEED_KEY)
+DIAGRAMMER_SEED_KEY = "diagrammer"
 
 
 # Pair Task 8 fix 1: seeds no model, task picker or status snapshot may see:
-# Scout (Core's spare-quota agent) and the Pair pair (a pair workflow's own).
+# Scout (Core's spare-quota agent) and the Pair pair (a pair workflow's own);
+# 087: the Diagrammer (the doc-pages job's prompt, never an agent).
 def hidden_seed_keys() -> frozenset[str]:
     from switchboard.runtimes.tool_profiles import (
         PAIR_AUTHOR_SEED_KEY,
         PAIR_REVIEWER_SEED_KEY,
     )
 
-    return frozenset({SCOUT_SEED_KEY, PAIR_AUTHOR_SEED_KEY, PAIR_REVIEWER_SEED_KEY})
+    return frozenset(
+        {
+            SCOUT_SEED_KEY,
+            PAIR_AUTHOR_SEED_KEY,
+            PAIR_REVIEWER_SEED_KEY,
+            DIAGRAMMER_SEED_KEY,  # 087 final fix
+        }
+    )
 
 
 # end Pair Task 8 fix 1

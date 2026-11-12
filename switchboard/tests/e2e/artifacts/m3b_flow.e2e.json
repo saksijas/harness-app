@@ -86,6 +86,14 @@
         "role": "plan",
         "runtime": "claude",
         "warnings": []
+      },
+      {
+        "available": true,
+        "capability": "read_only",
+        "name": "Diagrammer",
+        "role": "plan",
+        "runtime": "claude",
+        "warnings": []
       }
     ],
     "plugins": [
@@ -125,6 +133,7 @@
       "Pair Author",
       "Pair Reviewer",
       "Jam",
+      "Diagrammer",
       "Fast Builder"
     ],
     "patched_effort": "xhigh",
@@ -333,6 +342,7 @@
       "Pair Author",
       "Pair Reviewer",
       "Jam",
+      "Diagrammer",
       "Fast Builder"
     ],
     "named_run_persona": "Builder",
