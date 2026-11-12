@@ -100,6 +100,8 @@ _VARIABLES = {
     "SbIssueUpdateState": {"id", "stateId"},
     "SbAttachments": {"id"},
     "SbAttachmentCreate": {"input"},
+    "SbTicketCandidates": {"team", "since"},  # 082
+    "SbIssueCreate": {"input"},  # 082
 }
 
 
@@ -288,6 +290,7 @@ class FakeLinear:
         url: str | None = None,
         creator: Any = ME,
         history_complete: bool = True,
+        issue_id: str | None = None,  # 082: SbIssueCreate's own id
     ) -> FakeIssue:
         """A new issue. Labels are added by ``labelled_by`` (a history entry)
         or, when it is None, set at creation by ``creator`` (no entry, as in
@@ -297,7 +300,7 @@ class FakeLinear:
         identifier = f"{team}-{t['next']}"
         t["next"] += 1
         now = self.clock()
-        iid = self._id("issue")
+        iid = issue_id or self._id("issue")  # 082
         st = (
             self._state(t, state)
             if state
@@ -755,6 +758,55 @@ class FakeLinear:
         return {
             "attachmentCreate": {"success": True, "attachment": {"id": found["id"]}}
         }
+
+    # 082 (spec 2026-11-12-082 D3, D6)
+    def _op_SbTicketCandidates(self, v: dict) -> dict:
+        key, since = v["team"], v["since"]
+        if not isinstance(key, str) or not isinstance(since, str):
+            raise _GqlError("GRAPHQL_VALIDATION_FAILED", "variables")
+        try:
+            after = datetime.fromisoformat(since)
+        except ValueError:
+            raise _GqlError("INVALID_INPUT", "since") from None
+        team = self.teams.get(key)
+        if team is None:
+            return {"teams": {"nodes": []}}
+        hits = [
+            i for i in self.issues.values()
+            if i["team"] == key and i["createdAt"] > after
+            and self._state_by_id(i)["type"] not in ("completed", "canceled")
+        ]  # fmt: skip
+        hits.sort(key=lambda i: (i["createdAt"], i["seq"]), reverse=True)
+        nodes = [
+            {**self._summary_node(i), "description": i["description"],
+             "createdAt": _ts(i["createdAt"])}
+            for i in hits[:100]
+        ]  # fmt: skip
+        return {"teams": {"nodes": [
+            {"id": team["id"], "key": key, "issues": {"nodes": nodes}}
+        ]}}  # fmt: skip
+
+    def _op_SbIssueCreate(self, v: dict) -> dict:
+        inp = v["input"]
+        if not isinstance(inp, dict) or set(inp) != {
+            "id", "teamId", "title", "description"
+        }:  # fmt: skip
+            raise _GqlError("GRAPHQL_VALIDATION_FAILED", "IssueCreateInput")
+        if not _UUID_RE.match(str(inp["id"])) or not _is_v4(str(inp["id"])):
+            raise _GqlError("INVALID_INPUT", "id must be a UUID v4")
+        if inp["id"] in self.issues:
+            raise _GqlError("INVALID_INPUT", "an issue with this id exists")
+        key = next((k for k, t in self.teams.items() if t["id"] == inp["teamId"]), None)
+        if key is None:
+            raise _GqlError("INVALID_INPUT", "Entity not found: Team")
+        self.add_issue(
+            key, str(inp["title"]), assignee=None, description=str(inp["description"]),
+            creator=ME, issue_id=inp["id"],
+        )  # fmt: skip
+        issue = self.issues[inp["id"]]
+        return {"issueCreate": {"success": True, "issue": self._summary_node(issue)}}
+
+    # end 082
 
     # Nodes -----------------------------------------------------------------
 

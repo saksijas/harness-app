@@ -1,0 +1,236 @@
+{
+  "worlds": {
+    "judge": [
+      {
+        "preview": {
+          "candidates": [],
+          "choice": "none",
+          "confidence": null,
+          "state": "off"
+        },
+        "step": "1 off"
+      },
+      {
+        "preview": {
+          "candidates": [
+            [
+              "ENG-1",
+              5,
+              true
+            ]
+          ],
+          "choice": "ENG-1",
+          "confidence": 0.86,
+          "state": "judged"
+        },
+        "step": "2 reuse",
+        "task": {
+          "decided": {
+            "candidates": [],
+            "choice": "ENG-1",
+            "state": "chosen",
+            "ticket": "ENG-1"
+          },
+          "linear_id": "ENG-1",
+          "linked": [
+            "ENG-1"
+          ],
+          "notebook": "- Core: Ticket: reused ENG-1: chosen in the preview (ENG-1)"
+        }
+      },
+      {
+        "created": {
+          "assignee": null,
+          "description": "The login form crashes when the password is empty; validate it first.",
+          "labels": [],
+          "title": "Fix the login crash on an empty password again"
+        },
+        "step": "3 linked ticket unavailable: created",
+        "task": {
+          "decided": {
+            "candidates": [
+              "ENG-1"
+            ],
+            "choice": "new",
+            "state": "no_candidates",
+            "ticket": "ENG-3"
+          },
+          "linear_id": "ENG-3",
+          "linked": [
+            "ENG-3"
+          ],
+          "notebook": "- Core: Ticket: created ENG-3: no matching ticket is available"
+        }
+      },
+      {
+        "answer": "{\"ticket\": \"ENG-4\", \"confidence\": 0.5, \"reason\": \"same work\"}",
+        "step": "4.0 not reused",
+        "task": {
+          "decided": {
+            "candidates": [
+              "ENG-4"
+            ],
+            "choice": "new",
+            "state": "judged",
+            "ticket": "ENG-5"
+          },
+          "linear_id": "ENG-5",
+          "linked": [
+            "ENG-5"
+          ],
+          "notebook": "- Core: Ticket: created ENG-5: named ENG-4 with confidence 0.5 < 0.7: same work"
+        }
+      },
+      {
+        "answer": "I think it is ENG-1",
+        "step": "4.1 not reused",
+        "task": {
+          "decided": {
+            "candidates": [
+              "ENG-5",
+              "ENG-4"
+            ],
+            "choice": "new",
+            "state": "judged",
+            "ticket": "ENG-6"
+          },
+          "linear_id": "ENG-6",
+          "linked": [
+            "ENG-6"
+          ],
+          "notebook": "- Core: Ticket: created ENG-6: no readable answer from the judge"
+        }
+      },
+      {
+        "answer": "{\"ticket\": \"ENG-999\", \"confidence\": 0.99, \"reason\": \"same work\"}",
+        "step": "4.2 not reused",
+        "task": {
+          "decided": {
+            "candidates": [
+              "ENG-6",
+              "ENG-5",
+              "ENG-4"
+            ],
+            "choice": "new",
+            "state": "judged",
+            "ticket": "ENG-7"
+          },
+          "linear_id": "ENG-7",
+          "linked": [
+            "ENG-7"
+          ],
+          "notebook": "- Core: Ticket: created ENG-7: named ENG-999, which is not a candidate: same work"
+        }
+      },
+      {
+        "preview": {
+          "candidates": [
+            [
+              "ENG-2",
+              5,
+              false
+            ],
+            [
+              "ENG-8",
+              4,
+              true
+            ]
+          ],
+          "choice": "new",
+          "confidence": 0.99,
+          "state": "judged"
+        },
+        "reason": "named ENG-2, which is not available (assigned to someone else): same work",
+        "step": "4.3 someone else's ticket"
+      },
+      {
+        "step": "5 zero candidates",
+        "task": {
+          "decided": {
+            "candidates": [],
+            "choice": "new",
+            "state": "no_candidates",
+            "ticket": "ENG-9"
+          },
+          "linear_id": "ENG-9",
+          "linked": [
+            "ENG-9"
+          ],
+          "notebook": "- Core: Ticket: created ENG-9: no open ticket shares two keywords"
+        }
+      },
+      {
+        "preview": {
+          "candidates": [],
+          "choice": "none",
+          "confidence": null,
+          "state": "linear_down"
+        },
+        "step": "6 linear down",
+        "task": {
+          "decided": {
+            "candidates": [],
+            "choice": "none",
+            "state": "linear_down",
+            "ticket": null
+          },
+          "linear_id": null,
+          "linked": [],
+          "notebook": "- Core: No ticket: Linear did not answer"
+        }
+      },
+      {
+        "step": "7 lost create reconciled",
+        "task": {
+          "decided": {
+            "candidates": [],
+            "choice": "new",
+            "state": "no_candidates",
+            "ticket": "ENG-10"
+          },
+          "linear_id": "ENG-10",
+          "linked": [
+            "ENG-10"
+          ],
+          "notebook": "- Core: Ticket: created ENG-10: no open ticket shares two keywords"
+        }
+      },
+      {
+        "step": "8 secret held",
+        "task": {
+          "decided": {
+            "candidates": [],
+            "choice": "new",
+            "state": "no_candidates",
+            "ticket": null
+          },
+          "linear_id": null,
+          "linked": [],
+          "notebook": "- Core: No ticket: the text has 1 possible secret"
+        }
+      },
+      {
+        "step": "9 key choice unavailable",
+        "task": {
+          "decided": {
+            "candidates": [],
+            "choice": "ENG-2",
+            "state": "chosen",
+            "ticket": null
+          },
+          "linear_id": null,
+          "linked": [],
+          "notebook": "- Core: No ticket: ENG-2 is not available (assigned to someone else)"
+        }
+      },
+      {
+        "step": "10 chat open_task",
+        "ticket": {
+          "choice": "new",
+          "key": "ENG-11",
+          "note": "created ENG-11: no open ticket shares two keywords"
+        }
+      }
+    ]
+  }
+}

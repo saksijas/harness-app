@@ -137,8 +137,9 @@ def test_launch_guard(tmp_path, monkeypatch):
         assert runs_of(w, a1) == 1 and runs_of(w, a2) == 1
         # and with A live, B is still refused
         again = w.spawn_raw(b, "read", "claude")
-        assert again["is_error"] and launch_guard.DUPLICATE.format(other=a) in (
-            again["result"]
+        assert (
+            again["is_error"]
+            and launch_guard.DUPLICATE.format(other=a) in (again["result"])
         ), again
         # a task on another PR starts
         other = w.open_composed("Signup", "Add a signup page")
