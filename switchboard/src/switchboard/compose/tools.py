@@ -375,6 +375,24 @@ class ComposeTools:
                 target = await targets.resolve(self.engine, repo, parsed)
             except AdmissionRefused as exc:
                 return _error(f"task not opened: {exc.reason}. Fix: {exc.fix}")
+        # 082 (spec 2026-11-12-082 D1): a task from the operator's words
+        # (no target) gets its ticket decided first
+        from switchboard.linear import ticket_judge
+
+        ticket_plan = None
+        if target is None:
+            # fix round 1: admission's cheap refusals first (no model call,
+            # no Linear read for a task that would be refused)
+            why = admit.precheck(
+                self.core, self.manager.config, repo=repo, goal=goal,
+                plan=plan, wake=self.wake,
+            )  # fmt: skip
+            if why is not None:  # as admit_composed's refusal below
+                return _error(f"task not opened: {why}")
+            ticket_plan = await ticket_judge.decide_for(
+                self.linear, repo=repo, title=title, body=goal, choice=None
+            )
+        # end 082
         got = admit.admit_composed(
             self.core, self.manager.config, title=title, repo=repo, goal=goal,
             started_by="operator", origin="orchestrator", target=target,
@@ -389,6 +407,15 @@ class ComposeTools:
         out = {"task_id": task_id, "branch": c.branch, "pr_number": c.pr_number}
         if plan == "skip":  # direct mode
             out["plan"] = WAIVED_NOTE
+        if ticket_plan is not None:  # 082: tell the operator which ticket
+            got_ticket = await ticket_judge.apply_or_note(
+                self.linear, task_id, ticket_plan, repo=repo, title=title, body=goal
+            )
+            out["ticket"] = {
+                "choice": got_ticket["choice"],
+                "key": (got_ticket["ticket"] or {}).get("key"),
+                "note": ticket_judge.plain(got_ticket["note"]),
+            }
         return _ok(out)
 
     # direct mode: the plan waived on the operator's own message

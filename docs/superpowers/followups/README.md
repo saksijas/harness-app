@@ -847,7 +847,7 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 | 079b | Reviewer wiki, stage 2: upkeep, weekly lint, Wiki tab | idea | M–L | 079 |
 | 080 | Review post-filter and a second pass | shipped; removed, see Done | S–M | 077, CC4 |
 | 081 | CI watcher with saved failure logs and CircleCI holds | idea | M | 017, 071 |
-| 082 | Ticket judge (duplicate tickets) and a launch guard | idea | M | M4L, 010 |
+| 082 | Ticket judge (duplicate tickets) and a launch guard | shipped (082 PR); removed, see Done | M | M4L, 010 |
 
 ### 079b — Reviewer wiki, stage 2
 
@@ -872,14 +872,6 @@ Rows from the Harness salvage audit ([full audit in phase 7](#016--harness-salva
 **Why.** Green-CI delivery without the operator reading CI pages.
 
 **Overlap.** It builds on 017's watcher, 028's failure classification and 071's merge lane.
-
-### 082 — Ticket judge and launch guard
-
-**Status:** idea. **Size:** M. **Added:** 2026-11-11 (operator). **Source:** control-center `jobs/triage.ts` (task path), `prompts/jobs/ticket-judge.md`, `jobs/guard.ts`.
-
-**What.**
-- **Ticket judge.** Before a pasted or chat task starts, keyword overlap finds up to 6 Linear tickets from the last 60 days. A tool-less judge answers `{ticket, confidence, reason}`. At confidence 0.7 or more it reuses that ticket, otherwise it creates one. A preview shows the choice before Start.
-- **Launch guard.** Just before a session starts, a re-check confirms that no second live session exists for the same task or PR. This closes the create-then-launch race.
 
 ---
 
@@ -1652,3 +1644,4 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **053 Look specs green:** shipped (PR #163, plus #164 for two vitest failures). The Look specs went from 33 failures to 0 and pass in any order. It fixed 8 product bugs: keyboard access to scrollable tables, heading levels, diff line numbers, messages to old runs, a confirm dialog answering on an outside click, the Details panel overflow, Chat on a phone, and the issues cache.
 - **080 Review post-filter and a second pass:** shipped (off by default; `pr-review.yaml` `postfilter`, `review.postfilter`). Nits and duplicates dropped and path-less findings anchored on the 077 PR reviewer (before its verifiers) and on CC4's task review; CC4's forced third pass also asks a code change with no findings for its 3 most likely defects. The gap table against 077 and CC4 is in the [spec](../specs/2026-11-12-080-review-postfilter-design.md); 077's same-session pass waits on session resume.
 - **079 Reviewer wiki, stage 1:** shipped (off by default; `pr-review.yaml` `wiki`, `switchboard.yaml` `wiki.builder`). Dated, sourced fact pages in `<state>/pr-review/data/wiki` (its own git repository); up to 5 pages (4,000 characters) picked per PR by paths, keywords and named entities, fenced into the 077 reviewer's and composed build agents' prompts from the committed HEAD only; `switchboard wiki commit` runs eight code checks and commits or stashes the change. [Spec](../specs/2026-11-12-079-reviewer-wiki-design.md). Upkeep, lint and the tab are 079b.
+- **082 Ticket judge and launch guard:** shipped (the 082 PR). Off by default (`linear.ticket_judge`): before a pasted or chat task starts, keyword overlap finds up to 6 open tickets of the repo's Linear team from the last 60 days and a tool-less judge decides; at confidence 0.7 or more an available ticket is reused, otherwise one is created (unassigned, unlabelled); Linear down starts the task without one. The New task form's Check Linear previews the choice. The launch guard (on) re-checks a target branch inside the admission transaction and, just before a run's row, refuses a second open task on the same branch. [Spec](../specs/2026-11-12-082-ticket-judge-design.md), [plan](../plans/2026-11-12-082-ticket-judge.md).

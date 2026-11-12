@@ -388,10 +388,14 @@ async def test_attachments_are_upserted_by_url(client, fake):
 
 
 async def test_only_three_mutations_exist(client, fake):
+    # 082: the ticket judge's SbIssueCreate is the fourth
     assert (
-        frozenset({"SbCommentCreate", "SbIssueUpdateState", "SbAttachmentCreate"})
+        frozenset(
+            {"SbCommentCreate", "SbIssueUpdateState", "SbAttachmentCreate",
+             "SbIssueCreate"}
+        )
         == queries.MUTATIONS
-    )
+    )  # fmt: skip
     assert set(queries.OPERATIONS) >= queries.MUTATIONS
     for name, doc in queries.OPERATIONS.items():
         assert doc.startswith("mutation " if name in queries.MUTATIONS else "query ")

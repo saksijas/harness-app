@@ -25,6 +25,7 @@ Every answer is classified (spec §2.3):
 """
 
 import asyncio
+import contextlib
 import json
 import re
 from dataclasses import dataclass
@@ -44,6 +45,7 @@ from switchboard.linear.models import (
     Label,
     Page,
     TeamState,
+    TicketCandidate,  # 082
     Viewer,
 )
 
@@ -390,6 +392,61 @@ class LinearClient:
         except _PARSE_ERRORS:
             pass
         raise LinearUncertain("SbAttachmentCreate: malformed answer")
+
+    # 082 (spec 2026-11-12-082 D3, D6) ------------------------------------
+
+    async def ticket_candidates(
+        self, team_key: str, *, since: str
+    ) -> tuple[str, list[TicketCandidate]] | None:
+        """(team id, its open issues created after `since`, newest 100);
+        None when the workspace has no such team."""
+        if not TEAM_KEY_RE.match(team_key):
+            raise ValueError("a team key is like ENG")
+        data = await self.execute(
+            "SbTicketCandidates", {"team": team_key, "since": since}
+        )
+
+        def parse(d: Any) -> tuple[str, list[TicketCandidate]] | None:
+            teams = _nodes(d["teams"])
+            if not teams:
+                return None
+            t = teams[0]
+            got = [
+                TicketCandidate(
+                    summary=_summary(n),
+                    description=_opt(n["description"], _str) or "",
+                    created_at=_time(n["createdAt"]),
+                )
+                for n in _nodes(t["issues"])
+            ]
+            return _uuid(t["id"]), got
+
+        return _parse(parse, data)
+
+    async def create_issue(
+        self, *, issue_id: str, team_id: str, title: str, description: str
+    ) -> IssueSummary:
+        """A new issue with the id Switchboard chose (a UUID v4), so a lost
+        answer is reconciled by reading that id, never sent twice."""
+        _uuid_arg(issue_id)
+        _uuid_arg(team_id)
+        data = await self.execute(
+            "SbIssueCreate",
+            {"input": {"id": issue_id, "teamId": team_id, "title": title,
+                       "description": description}},
+            mutation=True,
+        )  # fmt: skip
+        got = _mutation_result(data, "issueCreate", "issue")
+        out = None
+        with contextlib.suppress(*_PARSE_ERRORS):
+            out = _summary(got)
+        if out is None:
+            raise LinearUncertain("SbIssueCreate: malformed answer")
+        if out.id != issue_id:
+            raise LinearUncertain("SbIssueCreate: Linear answered another issue id")
+        return out
+
+    # end 082
 
 
 # Transport helpers -------------------------------------------------------

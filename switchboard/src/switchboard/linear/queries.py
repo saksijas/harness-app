@@ -1,9 +1,10 @@
 """Every GraphQL document Switchboard sends to Linear (M4L spec §2, §6).
 
 One constant per operation; operation names start with ``Sb``. The client
-sends only documents from ``OPERATIONS`` and only the three ``MUTATIONS``
-(each journaled by the outbox). Field and filter names follow Linear's
-public schema and are checked against the live API by the opt-in live
+sends only documents from ``OPERATIONS`` and only the ``MUTATIONS`` below
+(the outbox journals three; 082's ``SbIssueCreate`` is journaled by the
+ticket judge, an event committed before the call). Field and filter names
+follow Linear's public schema and are checked against the live API by the opt-in live
 checklist; the fake server asserts each request's text equals these
 constants, so a drifted query fails tests.
 """
@@ -100,6 +101,26 @@ mutation SbAttachmentCreate($input: AttachmentCreateInput!) {
 }
 """.strip()
 
+# 082 (spec 2026-11-12-082 D3, D6): the ticket judge's candidates (one
+# team's open issues created after `since`, newest first) and its one write.
+TICKET_CANDIDATES = f"""
+query SbTicketCandidates($team: String!, $since: DateTimeOrDuration!) {{
+  teams(first: 1, filter: {{ key: {{ eq: $team }} }}) {{ nodes {{ id key
+    issues(first: 100, orderBy: createdAt, filter: {{ createdAt: {{ gt: $since }},
+      state: {{ type: {{ nin: ["completed", "canceled"] }} }} }}) {{
+      nodes {{ {_ISSUE_FIELDS} description createdAt }}
+    }}
+  }} }}
+}}
+""".strip()
+
+ISSUE_CREATE = f"""
+mutation SbIssueCreate($input: IssueCreateInput!) {{
+  issueCreate(input: $input) {{ success issue {{ {_ISSUE_FIELDS} }} }}
+}}
+""".strip()
+# end 082
+
 OPERATIONS: dict[str, str] = {
     "SbViewer": VIEWER,
     "SbDiscover": DISCOVER,
@@ -113,8 +134,12 @@ OPERATIONS: dict[str, str] = {
     "SbIssueUpdateState": ISSUE_UPDATE_STATE,
     "SbAttachments": ATTACHMENTS,
     "SbAttachmentCreate": ATTACHMENT_CREATE,
+    "SbTicketCandidates": TICKET_CANDIDATES,  # 082
+    "SbIssueCreate": ISSUE_CREATE,  # 082
 }
 
 # The only writes Switchboard ever sends (spec §6): each has a linear_ops row
 # committed before the call.
-MUTATIONS = frozenset({"SbCommentCreate", "SbIssueUpdateState", "SbAttachmentCreate"})
+MUTATIONS = frozenset(
+    {"SbCommentCreate", "SbIssueUpdateState", "SbAttachmentCreate", "SbIssueCreate"}
+)
