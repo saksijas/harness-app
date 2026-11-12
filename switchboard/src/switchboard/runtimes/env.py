@@ -55,6 +55,11 @@ SCRUB_ENVS = (*SCRUB_ENVS, *AGENT_SOCKET_ENVS)
 # (config.MODEL_CREDENTIAL_ENVS); an account's own `model_key_env` is the one
 # exception, kept by the caller (isolation_options keep_env, codex_env keep).
 SCRUB_ENVS = (*SCRUB_ENVS, *MODEL_CREDENTIAL_ENVS)
+# 081: a CircleCI token the operator keeps in the daemon's environment
+# (pr_watch.ci.circleci_token {env: ...}) never reaches an agent.
+CIRCLECI_ENVS = ("CIRCLECI_TOKEN", "CIRCLE_TOKEN", "SWITCHBOARD_CIRCLECI_TOKEN")
+SCRUB_ENVS = (*SCRUB_ENVS, *CIRCLECI_ENVS)
+# end 081
 
 
 def model_key_envs(config: "Config") -> dict[Path, tuple[str, ...]]:

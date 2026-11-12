@@ -6,14 +6,22 @@ use too; this file maps its refusals to status codes (422 a bad URL, 404 an
 unknown watch, 409 a state that does not allow the action).
 """
 
+import contextlib  # 081
 import json
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi.responses import PlainTextResponse  # 081
 from pydantic import BaseModel, ConfigDict, Field
 
 from switchboard.core.service import Core
-from switchboard.prwatch import actions, merge_lane, poller, store  # 071
+from switchboard.prwatch import (  # 071; 081: ci_watch
+    actions,
+    ci_watch,
+    merge_lane,
+    poller,
+    store,
+)
 from switchboard.web.models import (
     MergeOut,  # 071
     PrStackRowOut,  # stacked PRs
@@ -49,6 +57,53 @@ class PrWatchOut(BaseModel):
     merge_allowed: bool = False
     merge: MergeOut | None = None
     # end 071
+
+
+# 081: the CI watcher's table (prwatch/ci_watch.view)
+class CiLogOut(BaseModel):
+    saved: bool
+    step: str | None
+    note: str | None
+    bytes: int | None
+    tests: list[str]
+    tail: list[str]
+
+
+class CiCheckOut(BaseModel):
+    name: str
+    base: str
+    bucket: str
+    kind: str
+    link: str | None
+    ignored: bool
+    hold: bool
+    approved: bool
+    flips: int
+    gone: bool
+    log: CiLogOut | None
+
+
+class CiApprovalOut(BaseModel):
+    name: str
+    workflow_id: str | None
+    ok: bool
+    status: str
+    error: str | None
+    at: str
+
+
+class CiOut(BaseModel):
+    enabled: bool
+    watching: bool  # false: merged, closed, parked or stopped
+    state: str | None
+    head_sha: str | None
+    polled_at: str | None
+    note: str | None
+    rows: list[CiCheckOut]
+    approvals: list[CiApprovalOut]
+
+
+# end 081
 
 
 class NewPrWatchIn(BaseModel):
@@ -197,6 +252,43 @@ def prwatch_router(core: Core, engine: "DeliveryEngine | None", settings) -> API
         return out(watch_id)
 
     # end 071
+
+    # 081: the CI table, a saved log, and Re-watch (logs and holds again)
+    @router.get("/pr-watches/{watch_id}/ci")
+    async def ci(watch_id: str) -> CiOut:
+        try:
+            actions.watch_or_gone(core, watch_id)
+        except actions.ActionError as exc:
+            raise _fail(exc) from exc
+        return CiOut(**ci_watch.view(core, watch_id))
+
+    @router.get(
+        "/pr-watches/{watch_id}/ci/log",
+        response_class=PlainTextResponse,
+        responses={404: {"description": "no saved log"}},
+    )
+    async def ci_log(watch_id: str, name: str = Query(max_length=200)) -> str:
+        text = ci_watch.log_text(core, watch_id, name)
+        if text is None:
+            raise HTTPException(404, "No saved log for that check.")
+        return PlainTextResponse(text, headers={"X-Content-Type-Options": "nosniff"})
+
+    @router.post("/pr-watches/{watch_id}/ci/rewatch")
+    async def ci_rewatch(watch_id: str) -> CiOut:
+        """Logs and holds of the head are tried again; a paused watch is
+        watched again; then one pass runs (when the watcher is running)."""
+        try:
+            actions.watch_or_gone(core, watch_id)
+        except actions.ActionError as exc:
+            raise _fail(exc) from exc
+        if not ci_watch.reset(core, watch_id):
+            raise HTTPException(409, actions.STOPPED)
+        # the watcher is off (LookupError): the reset waits for its next pass
+        with contextlib.suppress(LookupError):
+            await poller.poll_one(core, watch_id, now=core.clock(), force=True)
+        return CiOut(**ci_watch.view(core, watch_id))
+
+    # end 081
 
     @router.post("/pr-watches/{watch_id}/fix")
     async def fix(watch_id: str) -> FixedOut:

@@ -1916,6 +1916,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pr-watches/{watch_id}/ci": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ci */
+        get: operations["ci_api_pr_watches__watch_id__ci_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-watches/{watch_id}/ci/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ci Log */
+        get: operations["ci_log_api_pr_watches__watch_id__ci_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pr-watches/{watch_id}/ci/rewatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ci Rewatch
+         * @description Logs and holds of the head are tried again; a paused watch is
+         *     watched again; then one pass runs (when the watcher is running).
+         */
+        post: operations["ci_rewatch_api_pr_watches__watch_id__ci_rewatch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pr-watches/{watch_id}/fix": {
         parameters: {
             query?: never;
@@ -3873,6 +3928,79 @@ export interface components {
             archived?: boolean | null;
             /** Title */
             title?: string | null;
+        };
+        /** CiApprovalOut */
+        CiApprovalOut: {
+            /** At */
+            at: string;
+            /** Error */
+            error: string | null;
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+            /** Status */
+            status: string;
+            /** Workflow Id */
+            workflow_id: string | null;
+        };
+        /** CiCheckOut */
+        CiCheckOut: {
+            /** Approved */
+            approved: boolean;
+            /** Base */
+            base: string;
+            /** Bucket */
+            bucket: string;
+            /** Flips */
+            flips: number;
+            /** Gone */
+            gone: boolean;
+            /** Hold */
+            hold: boolean;
+            /** Ignored */
+            ignored: boolean;
+            /** Kind */
+            kind: string;
+            /** Link */
+            link: string | null;
+            log: components["schemas"]["CiLogOut"] | null;
+            /** Name */
+            name: string;
+        };
+        /** CiLogOut */
+        CiLogOut: {
+            /** Bytes */
+            bytes: number | null;
+            /** Note */
+            note: string | null;
+            /** Saved */
+            saved: boolean;
+            /** Step */
+            step: string | null;
+            /** Tail */
+            tail: string[];
+            /** Tests */
+            tests: string[];
+        };
+        /** CiOut */
+        CiOut: {
+            /** Approvals */
+            approvals: components["schemas"]["CiApprovalOut"][];
+            /** Enabled */
+            enabled: boolean;
+            /** Head Sha */
+            head_sha: string | null;
+            /** Note */
+            note: string | null;
+            /** Polled At */
+            polled_at: string | null;
+            /** Rows */
+            rows: components["schemas"]["CiCheckOut"][];
+            /** State */
+            state: string | null;
+            /** Watching */
+            watching: boolean;
         };
         /** CleanupIn */
         CleanupIn: {
@@ -12984,6 +13112,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrWatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ci_api_pr_watches__watch_id__ci_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ci_log_api_pr_watches__watch_id__ci_log_get: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description no saved log */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ci_rewatch_api_pr_watches__watch_id__ci_rewatch_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                watch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CiOut"];
                 };
             };
             /** @description Validation Error */

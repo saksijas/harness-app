@@ -32,6 +32,7 @@ from pydantic import (
 
 from switchboard.core.personas import ROLES, SKILL_RE
 from switchboard.egress.hosts import DEFAULT_MODEL_HOSTS, validate_hosts  # M4S Task 4
+from switchboard.pr_review.config import CredentialRef  # 081
 from switchboard.runtimes import connectors as connector_rules  # Connectors Task 2
 
 TELEGRAM_TOKEN_ENV = "SWITCHBOARD_TELEGRAM_TOKEN"
@@ -780,6 +781,19 @@ MAX_IGNORE_PATTERNS = 100
 MAX_IGNORE_PATTERN = 200
 
 
+# 081: a repo's CI rules (repos.yaml `ci:`), matched on a check's base name
+# (`ci/circleci: A/B` -> `B`) or its full name. `approve_holds` is the opt-in:
+# only the CircleCI approval holds named here are ever approved.
+class RepoCiConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ignore_checks: list[str] = Field(default_factory=list, max_length=100)
+    approve_holds: list[str] = Field(default_factory=list, max_length=50)
+
+
+# end 081
+
+
 class ExfilScanConfig(BaseModel):
     """`repos.yaml` `exfil_scan:` (operator config only; nothing in the repo
     can set it). `ignore_paths`: path patterns (`PurePosixPath.full_match`,
@@ -1015,6 +1029,9 @@ class RepoConfig(BaseModel):
     # (never a reviewer, helper, Scout or Pair run). Doctor WARNs per repo.
     connectors: bool = False
     # end Connectors Task 2
+    # 081: the CI watcher's per-repo rules (ignored checks, approved holds)
+    ci: RepoCiConfig = Field(default_factory=RepoCiConfig)
+    # end 081
     # 042 Task 1: builders and planners get the code graph (addendum A4);
     # `add_repo` writes true while code_graph.enabled. None/false: off.
     code_graph: bool | None = None
@@ -1203,6 +1220,24 @@ class PushConfig(BaseModel):
 
 
 # P2 Task 2: the PR watcher (sb/prwatch). All defaults per the Phase 2a plan.
+# 081: the CI watcher's settings (spec 2026-11-12-081 D1). The token is a
+# reference (keychain or env), resolved only when a CircleCI call is made.
+class CiWatchSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    # at most activity.REDACT_CAP: redact cuts anything past it
+    log_cap_bytes: int = Field(default=262_144, ge=4096, le=262_144)
+    log_max_bytes: int = Field(default=8_388_608, ge=65_536, le=268_435_456)
+    log_tail_lines: int = Field(default=40, ge=5, le=400)
+    circleci_token: CredentialRef = Field(
+        default_factory=lambda: CredentialRef(keychain="switchboard-circleci/token")
+    )
+
+
+# end 081
+
+
 class PrWatchSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1231,6 +1266,9 @@ class PrWatchSettings(BaseModel):
     merge_blocked_minutes: int = Field(default=10, ge=1, le=1440)
     merge_lease_minutes: int = Field(default=6, ge=2, le=60)
     # end 071
+    # 081: the CI watcher (prwatch/ci_watch.py), off by default
+    ci: CiWatchSettings = Field(default_factory=CiWatchSettings)
+    # end 081
 
 
 # end P2 Task 2

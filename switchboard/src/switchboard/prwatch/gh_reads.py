@@ -83,6 +83,10 @@ MERGE_SETTINGS_JQ = (
     " rebase: .allow_rebase_merge} | tojson"
 )
 # end 071
+# 081: the CI watcher's check read (prwatch/ci_watch.py): the link, state,
+# description and times a check row needs
+CI_CHECK_FIELDS = "name,state,bucket,link,description,startedAt,completedAt,workflow"
+# end 081
 _JQS = frozenset(
     {ISSUE_JQ, REVIEW_COMMENT_JQ, REVIEW_JQ, COMPARE_JQ, COMMIT_JQ, PARENTS_JQ,
      MERGE_SETTINGS_JQ}  # 071
@@ -111,6 +115,10 @@ _ALLOWED = (
     re.compile(rf"^pr view [0-9]+ --repo {_S} --json {MERGE_VIEW_FIELDS}$"),
     re.compile(rf"^api repos/{_S} --jq JQ$"),
     # end 071
+    # 081: the CI watcher's check details and a GitHub Action's failed log
+    re.compile(rf"^pr checks [0-9]+ --repo {_S} --json {CI_CHECK_FIELDS}$"),
+    re.compile(rf"^run view [0-9]+ --repo {_S} --log-failed$"),
+    # end 081
 )
 
 
@@ -709,3 +717,86 @@ async def merge_methods(
 
 
 # end 071
+
+
+# 081: the CI watcher's reads (prwatch/ci_watch.py)
+@dataclass(frozen=True)
+class CheckDetail:
+    """One `gh pr checks` row with what the CI table needs."""
+
+    name: str
+    bucket: Literal["pass", "fail", "pending", "skipping", "cancel"]
+    state: str | None
+    link: str | None
+    description: str | None
+    started_at: str | None
+    completed_at: str | None
+
+
+def _opt_str(obj: dict[str, Any], key: str) -> str | None:
+    v = obj.get(key)
+    return v if isinstance(v, str) and v else None
+
+
+def parse_check_details(text: str) -> tuple[CheckDetail, ...]:
+    data = _json(text)
+    if not isinstance(data, list):
+        raise ReadError("junk", "checks reply is not a list")
+    out = []
+    for c in data:
+        if not isinstance(c, dict) or c.get("bucket") not in _BUCKETS:
+            raise ReadError("junk", "a check is not as expected")
+        out.append(
+            CheckDetail(
+                name=_str(c, "name"), bucket=c["bucket"], state=_opt_str(c, "state"),
+                link=_opt_str(c, "link"), description=_opt_str(c, "description"),
+                started_at=_opt_str(c, "startedAt"),
+                completed_at=_opt_str(c, "completedAt"),
+            )
+        )  # fmt: skip
+    return tuple(out)
+
+
+async def pr_check_details(
+    auth: GitHubAuth, slug: str, number: int, *, runner: Runner = run_cmd
+) -> tuple[CheckDetail, ...]:
+    """Every check of the PR's head with its link (no checks: empty). gh
+    exits 8 while one is pending and 1 when one failed, JSON on stdout."""
+    args = ["pr", "checks", str(_num(number)), "--repo", _slug(slug)]
+    res = await _gh(auth, [*args, "--json", CI_CHECK_FIELDS], runner, ok=(0, 1, 8))
+    if res.code == 1 and res.out.lstrip()[:1] != "[":
+        if "no checks reported" in res.err.lower():
+            return ()
+        raise classify_gh_failure(res.code, res.err)
+    return parse_check_details(res.out)
+
+
+class LogTooBig(Exception):
+    """A failed log over the caller's `max_bytes` (or over what run_cmd keeps):
+    not returned, never read whole."""
+
+
+async def run_failed_log(
+    auth: GitHubAuth,
+    slug: str,
+    run_id: int,
+    *,
+    max_bytes: int,
+    runner: Runner = run_cmd,
+) -> str:
+    """`gh run view <run> --log-failed`: the failed steps' log of a GitHub
+    Actions run (raw text; the caller redacts and caps it). run_cmd reads at
+    most its own cap of stdout; a log over that or over `max_bytes` raises
+    LogTooBig."""
+    if isinstance(run_id, bool) or not isinstance(run_id, int) or run_id < 1:
+        raise ValueError("bad run id")
+    args = ["run", "view", str(run_id), "--repo", _slug(slug), "--log-failed"]
+    res = await _gh(auth, args, runner)
+    if getattr(res, "out_truncated", False) or len(res.out) > max_bytes:
+        raise LogTooBig()
+    if len(res.out.encode("utf-8", "replace")) > max_bytes:
+        raise LogTooBig()
+    return res.out
+
+
+# end 081

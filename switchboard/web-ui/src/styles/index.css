@@ -12,6 +12,7 @@
      shared           tokens, reset, base, areas/cards, controls, status, feedback, fleet,
                       task-card, action-card-frame, action-card-templates, polish-palette,
                       polish-wave, polish-toast
+     081 CI watcher  areas/ci-table
    The areas/*.css order below is the old styles.css order; do not reorder. */
 /* 083 C1: the stylesheet, layered. Source order is kept: every area file sits in
    `features` in the order the old styles.css had, so no rule changes winner. */
@@ -64,3 +65,6 @@
 @import "./areas/jam.css" layer(features);
 @import "./areas/agents.css" layer(features);
 @import "./areas/fleet.css" layer(features);
+/* 081: the CI table on the task page */
+@import "./areas/ci-table.css" layer(features);
+/* end 081 */
