@@ -30,10 +30,11 @@ Every 30 s, one run of :func:`run_job`:
    `doc_pages.noticed.<doc_id>`.
 
 Beside each `<page>.html` the job keeps the checked page as `<page>.json`
-(the brief reads the other pages' questions from it) and, for a brief,
-`questions.md`. Their sha256 are in kv `doc_pages.sha256.<page_id>.<name>`
-(the row's `file_sha256` covers the `.html`), read back with
-`store.read_verified(..., name, sha256=...)`.
+(the brief reads the other pages' questions from it), its sha256 in kv
+`doc_pages.sha256.<page_id>.<page>.json`; a brief's `questions.md` sha256 and
+audience customer go to T8's `handoff.set_brief_tx` (the route and export
+read them). The row's `file_sha256` covers the `.html`. **Make pages** (T8's
+`handoff.make_requests`) is read as a third source each run.
 """
 
 import asyncio
@@ -41,6 +42,7 @@ import json
 import logging
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from switchboard.config import repo_doc_pages
@@ -49,6 +51,7 @@ from switchboard.core.model_call import ModelClient, NoAccount
 from switchboard.core.service import Core
 from switchboard.docpages import (
     contract,
+    handoff,
     leak_scan,
     mermaid,
     prompt,
@@ -122,7 +125,9 @@ def pages_for(doc_kind: str) -> tuple[str, ...]:
     return PAGES_FOR.get(doc_kind, ())
 
 
-def enqueue_doc(core: Core, doc: sources.Doc, now: datetime) -> list[str]:
+def enqueue_doc(
+    core: Core, doc: sources.Doc, now: datetime, *, asked: bool = False
+) -> list[str]:
     """Queue the doc's pages (R5); the ids made, [] when the doc reuses an
     earlier version's pages (R2: the same bytes, made or in flight) or its
     rows exist. The older versions' queued pages become `skipped` (R35)."""
@@ -136,7 +141,7 @@ def enqueue_doc(core: Core, doc: sources.Doc, now: datetime) -> list[str]:
             " AND version != ? AND doc_sha256 = ? AND state IN (?, ?, ?) LIMIT 1",
             (doc.source_kind, doc.source_id, doc.version, doc.doc_sha256, *LIVE),
         ).fetchone()
-        if same is not None:
+        if same is not None and not asked:  # Make pages is the operator's ask
             log.info("doc pages: %s has the bytes of an earlier version", doc.doc_id)
             return []
         for page in pages:
@@ -233,12 +238,9 @@ def _findings(found: list[leak_scan.Finding]) -> list[dict[str, Any]]:
 
 def scanned_md(md: str, page_id: str) -> str:
     """The brief's Markdown as the outside scan reads it: without Core's own
-    share footer (`render.SHARE` and `render.SHARE_CMD`), whose page id and
-    command would otherwise be a soft finding on every brief. Only lines
-    exactly equal to that footer go, so no agent text is left unread."""
-    share = render.SHARE.format(page_id=page_id)
-    footer = f"{share} (`{render.SHARE_CMD.format(page_id=page_id)}`)."
-    return "\n".join(line for line in md.split("\n") if line != footer)
+    share lines, whose page id and command would otherwise be a soft finding
+    on every brief. The same cut as export's re-scan (`handoff.rescan`)."""
+    return handoff._without_share(md, page_id)
 
 
 def _estimate(prompt_chars: int, reply_chars: int) -> float:
@@ -473,7 +475,7 @@ async def _finish(
             )
             found = leak_scan.scan_brief(
                 page, scanned_md(md, row.id), repo=repo.doc_pages, hosts=hosts,
-                audience_customer=customer,
+                audience_customer=page.audience.customer,  # what export spares
             )  # fmt: skip
         else:
             found = leak_scan.scan_team(page)  # the secret rows: all hard
@@ -487,7 +489,9 @@ async def _finish(
                 findings=_findings(found))  # fmt: skip
         return "withheld"
     if found and leak_scan.withheld(found):
-        kinds = sorted({f.kind for f in found if f.hard})
+        # a withheld brief lists its hard findings: they are why (spec E2E)
+        found = [f for f in found if f.hard]
+        kinds = sorted({f.kind for f in found})
         _settle(core, row.id, "withheld", "held back: " + ", ".join(kinds), usd=usd,
                 findings=_findings(found))  # fmt: skip
         return "withheld"
@@ -522,8 +526,9 @@ async def _finish(
                 page.model_dump_json(by_alias=True).encode(),
             )
         }  # fmt: skip
+        md_sha = None
         if md is not None:
-            side["questions.md"] = store.write_page_for(
+            md_sha = store.write_page_for(
                 core.conn, root, row, "questions.md", md.encode()
             )
     except (OSError, ValueError, store.Unverified) as exc:
@@ -533,6 +538,11 @@ async def _finish(
     with core.tx() as conn:
         for name, digest in side.items():
             core.set_kv_tx(sha_key(row.id, name), digest)
+        if md_sha is not None:  # T8's route and export read the brief's .md by it
+            handoff.set_brief_tx(
+                conn, row.id, md_sha256=md_sha,
+                audience_customer=page.audience.customer, now=now,
+            )  # fmt: skip
         store.set_state_tx(
             conn, row.id, "ready", usd_add=usd, file_sha256=sha, findings=kept, now=now
         )
@@ -640,6 +650,28 @@ def _catch_up_notices(core: Core, config: Any) -> None:
 # --- the run ---------------------------------------------------------------------
 
 
+async def _make_requests(core: Core, config: Any, now: datetime) -> None:
+    """T8's Make pages for a doc version with no rows: enqueue it (R5, and
+    R6 still applies), then clear the request."""
+    for doc_id in handoff.make_requests(core.conn):
+        m = handoff.DOC_ID.fullmatch(doc_id)
+        doc = None
+        if m is not None:
+            ref = SimpleNamespace(
+                source_kind=m.group(1), source_id=m.group(2), version=m.group(3)
+            )
+            try:
+                doc = await sources.doc_of_row(core, config, ref)
+            except Exception:
+                log.exception("doc pages: Make pages for %s failed", doc_id)
+        if doc is not None and sources.wanted(config, doc):
+            enqueue_doc(core, doc, now, asked=True)
+        else:
+            log.info("doc pages: Make pages for %s: nothing to make", doc_id)
+        with core.tx() as conn:
+            handoff.clear_make_tx(conn, doc_id, now)
+
+
 async def run_job(manager: Any, now: datetime | None = None) -> str:
     """One run: find and enqueue, catch up on notices, make one page.
     Returns what it did in a word (tests and logs): `paused`, `idle`,
@@ -654,6 +686,7 @@ async def run_job(manager: Any, now: datetime | None = None) -> str:
         except Exception:
             log.exception("doc pages: %s not queued", doc.doc_id)
     core.set_kv(sources.CURSOR_KEY, str(cursor))
+    await _make_requests(core, config, now)
     _catch_up_notices(core, config)
     persona, paused = _persona(core)
     if core.get_kv(PAUSED_KEY) != paused:
