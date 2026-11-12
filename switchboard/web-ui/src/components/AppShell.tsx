@@ -85,7 +85,7 @@ function Tabs({ phone = false }: { phone?: boolean }) {
       {TABS.filter((t) => (phone ? t.phone : t.rail)).map((t) => {
         if (t.kind === "new")
           return (
-            <button key="new" type="button" className="tab-new" aria-label="New task" onClick={() => newTask.open()}>
+            <button key="new" type="button" className="tab-new" aria-label="New task" aria-haspopup="dialog" onClick={() => newTask.open()}>
               <NamedIcon name={t.icon} size={22} />
               <span>{t.label}</span>
             </button>

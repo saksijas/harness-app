@@ -157,6 +157,7 @@
 .tabbar nav { grid-template-columns: repeat(5, minmax(var(--tap), 1fr)); }
 .tabbar nav > a, .tabbar nav > button { min-width: var(--tap); min-height: var(--tap); }
 .tabbar .tab-new { color: var(--accent); }
+.tabbar nav > button { gap: var(--sp-2); } /* the button tabs' labels line up with the links' */
 /* end 086 T4 */
 /* repolish Task 10 */
 .timeline { display: flex; flex-direction: column; gap: var(--s3); }
