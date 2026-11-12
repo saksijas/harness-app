@@ -88,8 +88,11 @@ def test_stats_against_serial(core, config, monkeypatch):
         child(core, t, key)
     run(core, t)
     monkeypatch.setattr(
-        spend, "task_rows",
-        lambda c, ids: [type("R", (), {"tokens": 1000})() for _ in ids],
+        spend, "task_rows_by",
+        lambda c, groups: {
+            k: [type("R", (), {"tokens": 1000})() for _ in ids]
+            for k, ids in groups.items()
+        },
     )  # fmt: skip
     s = plan_stats.of(core, t)
     assert s is not None and s.finished

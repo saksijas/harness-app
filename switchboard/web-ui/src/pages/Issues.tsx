@@ -7,13 +7,14 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { useConversation, useIssues, useStartWork, type IssueTab } from "../api/queries";
+import { useConversation, useIssues, useRefreshIssues, useStartWork, type IssueTab } from "../api/queries";
 import type { components } from "../api/schema";
 import { useIsDesktop } from "../components/AppShell";
-import { EmptyState } from "../components/EmptyState";
+import { Badge, Button, EmptyState, type Tone } from "../components/ui"; // 083 T7
 import { ErrorNotice, Notice } from "../components/Notice";
 import { isHttpsUrl } from "../components/PrLink";
 import { ListSkeleton } from "../components/Skeleton";
+import { SnapshotStatus } from "../components/SnapshotStatus"; // 083 S2
 import { ago } from "../lib/format";
 import { plainError } from "../lib/plainError";
 
@@ -25,7 +26,7 @@ const TABS: { id: IssueTab; label: string }[] = [
   { id: "prs", label: "PRs" },
   { id: "issues", label: "Issues" },
 ];
-const TONES: Record<string, string> = {
+const TONES: Record<string, Tone> = {
   "Open PR": "working",
   "Needs you": "attention",
   Working: "working",
@@ -79,9 +80,9 @@ function Pills({ row }: { row: Row }) {
   return (
     <span className="issue-pills">
       {row.assignees.map((a) => (
-        <span key={a} className="issue-pill" data-tone="neutral">
+        <Badge key={a} tone="neutral">
           {a}
-        </span>
+        </Badge>
       ))}
     </span>
   );
@@ -89,9 +90,7 @@ function Pills({ row }: { row: Row }) {
 
 function Status({ row }: { row: Row }) {
   return (
-    <span className="issue-pill" data-tone={TONES[row.status] ?? "neutral"}>
-      {row.status}
-    </span>
+    <Badge tone={TONES[row.status] ?? "neutral"}>{row.status}</Badge>
   );
 }
 
@@ -111,16 +110,15 @@ function Action({
   const hintId = `hint-${row.ref}`;
   return (
     <span className="issue-action">
-      <button
-        type="button"
-        className="button"
+      <Button
+        variant="secondary"
         disabled={row.task_id !== null || !orchestratorOn || asked}
         aria-describedby={hint ? hintId : undefined}
         onClick={() => onStart(row.ref)}
       >
         {asked && !row.task_id ? "Asked" : "Start work"}
         <span className="sr-only"> on {row.ref}</span>
-      </button>
+      </Button>
       {hint && (
         <span id={hintId} className="muted issue-hint">
           {hint}
@@ -137,6 +135,7 @@ export function Issues() {
   const list = useIssues(tab);
   const conversation = useConversation();
   const start = useStartWork();
+  const refresh = useRefreshIssues(); // 083 S2
   const desktop = useIsDesktop();
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -183,6 +182,17 @@ export function Issues() {
     <div className="issues-page">
       <header className="page-head">
         <h1>Issues</h1>
+        {/* 083 S2 */}
+        {list.data && (
+          <SnapshotStatus
+            asOf={list.data.as_of}
+            refreshing={list.data.refreshing}
+            refreshError={list.data.refresh_error}
+            busy={refresh.isPending}
+            onRefresh={() => refresh.mutate(undefined, { onError: (e) => void toast.error(plainError(e)) })}
+          />
+        )}
+        {/* end 083 */}
       </header>
       <div role="tablist" aria-label="Show" className="issues-tabs">
         {TABS.map((t, i) => (
@@ -209,10 +219,19 @@ export function Issues() {
           {p}
         </Notice>
       ))}
-      {list.isError && <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />}
+      {/* 083 T7: a failed read keeps the tab; the list it had stays while it retries */}
+      {list.isError && list.data && <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />}
+      {list.isError && !list.data && (
+        <EmptyState
+          title="Couldn't load issues."
+          body={plainError(list.error)}
+          action={<Button onClick={() => void list.refetch()}>Retry</Button>}
+        />
+      )}
+      {/* end 083 */}
       <div role="tabpanel" id="issues-panel" aria-labelledby={`issues-tab-${tab}`}>
         {list.isPending && <ListSkeleton rows={4} />}
-        {list.isSuccess && rows.length === 0 && <EmptyState title="Nothing here." body="Nothing open matches this tab." />}
+        {list.isSuccess && rows.length === 0 && !(!list.data.as_of && (list.data.refreshing || list.data.refresh_error)) && <EmptyState title="Nothing here." body="Nothing open matches this tab." />}
         {rows.length > 0 && desktop && (
           <table className="issues-table">
             <thead>

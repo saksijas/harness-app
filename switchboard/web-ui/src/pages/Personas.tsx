@@ -31,7 +31,7 @@ export function Personas() {
   });
 
   return (
-    <section aria-labelledby="personas-heading">
+    <section className="card" aria-labelledby="personas-heading">
       {/* repolish Task 5 */}
       {/* repolish Task 21: the back link lives in SettingsLayout */}
       <h2 id="personas-heading">Personas</h2>

@@ -1,10 +1,10 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { allCss } from "./styles/readCss"; // 083 C1
 import { describe, expect, it } from "vitest";
 
 // repolish Task 1 (dark) and P2e Task 1 (light): every text/surface pair the
 // app draws, at WCAG AA, in both themes.
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const css = allCss(); // 083 C1
 const fence = css.slice(0, css.indexOf("/* end tokens */"));
 
 /** The declarations of the first rule whose selector line starts with `open`. */
@@ -73,6 +73,22 @@ function suite(name: string, decls: string, mixPercent: number) {
       it(`--accent (code text) on the 12% --accent-soft tint over --${surface} >= 4.5`, () =>
         expect(ratio(token("accent"), mixOver(token("accent"), token(surface), 0.12))).toBeGreaterThanOrEqual(4.5));
     }
+    /* 083 T3: the StatCard / Tile / Badge / StaleBanner text on each tone's tint, laid over the surfaces
+       a tile sits on: value --text, label --text-2, hint --text-3, and the tone's own icon colour. */
+    for (const surface of ["bg", "surface-1", "surface-2"]) {
+      for (const t of TONES) {
+        const tint = () => mixOver(token(t), token(surface), mixPercent / 100);
+        for (const body of BODY)
+          it(`083 T3: --${body} on the ${t} tint over --${surface} >= 4.5`, () =>
+            expect(ratio(token(body), tint())).toBeGreaterThanOrEqual(4.5));
+        it(`083 T3: the --${t} icon on its own tint over --${surface} >= 4.5`, () =>
+          expect(ratio(token(t), tint())).toBeGreaterThanOrEqual(4.5));
+      }
+    }
+    for (const s of SURFACES)
+      it(`083 T3: the --accent focus ring on --${s} >= 3`, () =>
+        expect(ratio(token("accent"), token(s))).toBeGreaterThanOrEqual(3));
+    /* end 083 T3 */
     it("idle send icon --text-3 on --surface-3 >= 3", () =>
       expect(ratio(token("text-3"), token("surface-3"))).toBeGreaterThanOrEqual(3));
   });
@@ -106,10 +122,25 @@ describe("theme plumbing", () => {
     for (const s of ["surface-1", "surface-2"])
       expect(ratio(light("control-border"), light(s))).toBeGreaterThanOrEqual(3);
   });
+  // 083 T3: --border-strong left the banned list; T1 made it the third border tier
   it("the deprecated alias tokens are gone, and nothing uses one", () => {
     expect(fence).not.toMatch(/DEPRECATED|--input-border|--panel:|--honey|--lav/);
     const rest = css.slice(css.indexOf("/* end tokens */"));
-    expect(rest.match(/var\(--(panel|card|raised|muted|sub|faint|border-strong|input-border|input-bg|accent-soft|focus|ring|glow|shadow|ok|ok-soft|ok-edge|warn|notice-bg|alert-bg|mine|on-mine|lav|lav-soft|honey|honey-bg|honey-text|pill-bg|card-edge|send|on-send|send-idle|send-idle-icon|nav-active-bg|nav-active-text|nav-underline|chip-bg|chip-border|chip-name|code-bg|code-text|log-bg|err-edge|err-chip-bg|err-chip-text|r-lg)[,)]/g) ?? []).toEqual([]);
+    expect(rest.match(/var\(--(panel|card|raised|muted|sub|faint|input-border|input-bg|accent-soft|focus|ring|glow|shadow|ok|ok-soft|ok-edge|warn|notice-bg|alert-bg|mine|on-mine|lav|lav-soft|honey|honey-bg|honey-text|pill-bg|card-edge|send|on-send|send-idle|send-idle-icon|nav-active-bg|nav-active-text|nav-underline|chip-bg|chip-border|chip-name|code-bg|code-text|log-bg|err-edge|err-chip-bg|err-chip-text|r-lg)[,)]/g) ?? []).toEqual([]);
+  });
+  // 083 T1: the new tokens. Border tiers are decoration (not text), so the pair is "ordered and visible":
+  // each tier is at least as strong as the one before; the scrim darkens the page in both themes.
+  it("border tiers get stronger, and the scrim is black, in every block", () => {
+    for (const [name, b] of [["dark", DARK], ["light media", LIGHT_MEDIA], ["light attr", LIGHT_ATTR]] as const) {
+      const alpha = (t: string) => {
+        const m = b.match(new RegExp(`--${t}:\\s*rgb\\((\\d+) (\\d+) (\\d+) / ([0-9.]+)\\)`));
+        if (!m) throw new Error(`${name}: --${t} missing or not rgb(r g b / a)`);
+        return Number(m[4]);
+      };
+      expect(alpha("border-subtle"), name).toBeLessThanOrEqual(alpha("border"));
+      expect(alpha("border"), name).toBeLessThanOrEqual(alpha("border-strong"));
+      expect(b, name).toMatch(/--scrim:\s*rgb\(0 0 0 \/ /);
+    }
   });
   it("no colour literal outside the fence", () => {
     const rest = css.slice(css.indexOf("/* end tokens */"));

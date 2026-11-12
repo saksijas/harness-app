@@ -1,0 +1,686 @@
+/* Chat UI: a full-height column (scrolling thread, dock, composer, footer).
+   Only the thread scrolls; the page does not. CLI Chat Task 3: no calc()
+   height and no box; the flex chain in the CLI Chat Task 3 block sizes it. */
+.chat {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* 053: the connector and MCP install cards above the thread scroll in their
+   own box: two MCP cards with their secret forms took the whole column on a
+   phone, the thread shrank to nothing and the composer went off screen.
+   Short (a card's head and its first lines), so the thread keeps its rows. */
+.chat > .connector-approvals {
+  flex: none;
+  max-height: min(25dvh, 9rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s2) var(--s3) var(--s2);
+  scroll-padding-top: 48px;
+}
+
+.chat-scroll > button {
+  display: flex;
+  margin: var(--s2) auto;
+  min-height: 44px;
+}
+
+/* CLI Chat Task 3: the thread, the status lines and the composer run the
+   full width (the 780px reading column is gone; prose keeps --measure). */
+.messages {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.messages li {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  margin: var(--sp-2) 0;
+  min-width: 0;
+}
+
+.messages li.day {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin: var(--s3) 0 var(--s1);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-6) 0;
+  background: var(--surface-1);
+}
+
+.messages li.day::before,
+.messages li.day::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+.messages li.day button {
+  min-height: 28px;
+  padding: 0 var(--s1);
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+@media (pointer: coarse) {
+  .messages li.day button {
+    min-height: 44px;
+  }
+}
+
+.messages li.unread-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s3) 0;
+  color: var(--success);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.messages li.unread-divider::before,
+.messages li.unread-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--success);
+}
+
+.messages li.msg {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-md);
+  border: 1px solid transparent;
+}
+
+.messages li.msg.first {
+  margin-top: var(--s3);
+}
+
+/* CLI Chat Task 4: the mine bubble, the time under it, the avatar and the
+   reply's flex row went with look B (rows in the CLI Chat Task 4 block). */
+
+.msg-body {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The ghost copy icon sits at the row's right end, shown on hover or
+   focus, always on touch devices. */
+.messages li.theirs {
+  position: relative;
+}
+
+.msg-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.messages li.theirs:hover .msg-copy,
+.msg-copy:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .msg-copy {
+    opacity: 1;
+  }
+}
+
+button.ghost {
+  min-height: 28px;
+  min-width: 28px;
+  padding: var(--s1);
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-3);
+}
+
+button.ghost:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.messages li.mine.failed .msg-text {
+  background: var(--danger-surface);
+  color: var(--text);
+  border: 1px solid var(--danger);
+}
+
+.messages li.hit {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* CLI Chat Task 4: the name row (.msg-meta) went with look B */
+
+.mine .msg-text .markdown a {
+  color: inherit;
+}
+
+.msg-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.msg-text .markdown {
+  white-space: normal;
+}
+
+.msg-text .markdown > :first-child {
+  margin-top: 0;
+}
+
+.msg-text .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.msg-text .markdown p {
+  margin: 0 0 var(--s2);
+}
+
+.msg-text .markdown a {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.msg-text .markdown :not(pre) > code {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-1) var(--sp-6);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+
+.msg-text.folded {
+  max-height: calc(14 * 1.45em);
+  overflow: hidden; /* 083 T6: flat, no fade mask; the end cue is the hairline below */
+}
+/* 083 T6: a folded message ends on a hairline with "Show more" right under it */
+.msg-text.folded { border-bottom: 1px solid var(--border); }
+/* end 083 T6 */
+
+.msg-fold {
+  min-height: 44px;
+  margin-top: var(--s1);
+  font-size: var(--fs-sm);
+}
+
+.msg-state {
+  margin: var(--s1) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.messages li.failed .msg-state {
+  color: var(--danger);
+}
+
+.msg-state .actions {
+  margin: var(--s1) 0 0;
+}
+
+.msg-state button {
+  min-height: 44px;
+}
+
+mark {
+  background: var(--attention-surface);
+  color: var(--text);
+  outline: 1px solid var(--attention);
+}
+
+.jump-wrap {
+  position: absolute;
+  inset: auto 0 var(--s3);
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+
+.jump {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  justify-content: center;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  border-radius: var(--r-round);
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-overlay); /* 083 T6: floats over the thread */
+  pointer-events: auto;
+}
+
+.jump-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: 0 var(--sp-5);
+  border-radius: var(--r-pill);
+  background: var(--accent-bubble);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 20px;
+  text-align: center;
+}
+
+.chat-search {
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-search input {
+  font-size: var(--fs-md);
+}
+
+.chat-search ul {
+  max-height: 14em;
+  overflow-y: auto;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  margin-top: var(--sp-6);
+}
+
+.chat-search li button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-status {
+  width: 100%;
+  padding: 0 var(--gutter);
+}
+
+.chat-status p {
+  margin: var(--s1) 0;
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s2);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-6) var(--sp-6) var(--sp-6) 18px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.composer:focus-within {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  border-color: color-mix(in srgb, var(--text) 24%, transparent);
+  outline: 2px solid var(--accent); /* 083 T6: the focus ring, not an in-flow shadow */
+  outline-offset: 2px;
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  border: 0;
+  background: transparent;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-10) 0;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  max-height: calc(6 * 1.45em + 20px);
+  overflow-y: auto;
+}
+
+.composer textarea:focus-visible {
+  outline: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+/* The round coral send button: an arrow-up icon (3:1 on --send). */
+.composer button.send {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  border-radius: var(--r-round);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Idle (no text, or the chat is off): a neutral grey disc with a muted
+   arrow. Coral is only for the ready state and errors. */
+.composer button.send:disabled,
+.composer button.send[data-state="idle"] {
+  opacity: 1;
+  background: var(--surface-3);
+  color: var(--text-3);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Approval cards in the thread: outlined cards with 48 px buttons. */
+.messages li.approval-item {
+  margin: var(--s2) 0;
+}
+
+.approval-item .card {
+  margin: 0;
+}
+
+.approval-item .approval {
+  border: 1px solid var(--attention-edge);
+  border-radius: var(--r-md);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-14) var(--s4);
+  background: var(--surface-1);
+}
+
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  margin-bottom: var(--sp-10);
+}
+
+.shield-circle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  border-radius: var(--r-round);
+  background: var(--attention-surface);
+  color: var(--attention);
+}
+
+.approval-title {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.approval-sub {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.pill {
+  flex: none;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-2) var(--sp-10);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.pill.honey {
+  background: var(--attention-surface);
+  color: var(--attention);
+}
+
+.approval-heading {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  margin: 0 0 var(--sp-10);
+}
+
+/* final review I3: a group member's file, in full (never cut) */
+.approval-target {
+  margin: var(--s1) 0;
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.approval .input {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  margin: 0 0 var(--sp-10);
+}
+
+/* The path chip: filename first, the parent path cut in the middle. */
+.path-chip {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  margin-bottom: var(--sp-10);
+  border: 0.5px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+
+.path-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--s1) var(--s1) var(--s1) var(--sp-10);
+}
+
+.path-file {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-3);
+}
+
+.path-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  gap: var(--sp-10);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.path-name {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.path-parent {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+}
+
+.path-toggle svg {
+  transition: transform 0.12s;
+}
+
+.path-chip[data-open="true"] .path-toggle svg {
+  transform: rotate(180deg);
+}
+
+.path-full {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-6) var(--s1) var(--sp-6) var(--sp-10);
+  border-top: 0.5px solid var(--border);
+}
+
+.path-full code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.keycap {
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  margin-left: var(--sp-2);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  opacity: 0.7;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A small rounded icon tile, honey-tinted. */
+.tile {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  background: var(--attention-surface);
+  color: var(--attention);
+}
+
+.tile.round {
+  width: 40px;
+  height: 40px;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  border-radius: var(--r-round);
+}
+
+/* Status chips: tinted, on the right of a card. */
+.chip {
+  flex: none;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-2) var(--s3);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-sm);
+}
+
+.chip.done {
+  background: var(--success-surface);
+  color: var(--success);
+}
+
+.chip.waiting {
+  background: var(--attention-surface);
+  color: var(--attention);
+}
+
+.chip.failed {
+  background: var(--danger-surface);
+  color: var(--danger);
+}
+
+.approval.collapsed {
+  display: flex;
+  align-items: center;
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  gap: var(--sp-10);
+  /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
+  padding: var(--sp-10) var(--sp-14);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.approval-item .actions {
+  justify-content: flex-end;
+  margin: 0;
+}
+
+.approval-item .actions > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.approval-item .actions button {
+  min-height: 48px;
+  flex: 0 1 auto;
+  justify-content: center;
+  border-radius: var(--r-md);
+}
+
+/* "Always allow ..." stays Core's offer, a quiet button at the left. */
+.approval:not(.group) .actions button:not(.primary):not(.danger) {
+  order: -1;
+  margin-right: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+}
+
+/* Deny is outlined; Allow (and Allow all) is the filled mint. */
+.approval-item .actions button.danger {
+  background: transparent;
+  border-color: var(--control-border);
+  color: var(--text);
+}
+
+.approval-item .actions button.primary {
+  background: var(--accent-bubble);
+  border-color: var(--accent-bubble);
+  color: var(--text);
+}
+
+.approval-item.notice {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-md);
+  background: var(--attention-surface);
+}
+
+.approval-item.notice p {
+  margin: 0;
+}
+/* end Chat UI */

@@ -1,0 +1,347 @@
+/* M4L Task 12: Linear text (titles, reasons, errors, workspace names) and
+   the login command have no break opportunity of their own: they wrap
+   instead of widening the page (phone first). */
+.linear-card pre.command {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: var(--s2);
+  border-radius: var(--r-sm);
+  max-width: 100%;
+}
+
+.linear-card,
+.linear-badge,
+.linear-issues,
+.from-linear {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.linear-issues h4 {
+  margin: var(--s3) 0 var(--s1);
+}
+
+.linear-issues li > button,
+.linear-ops li > button {
+  margin-top: var(--s1);
+}
+
+.linear-ops li {
+  margin: var(--s2) 0;
+}
+
+.linear-error {
+  color: var(--attention);
+}
+/* end M4L Task 12 */
+
+/* P2b Task 10: GitHub issue text (titles, reasons, errors, check lines) has no
+   break opportunity of its own: it wraps instead of widening the page. */
+.github-card,
+.github-badge,
+.github-issues,
+.from-github {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.github-issues h4 {
+  margin: var(--s3) 0 var(--s1);
+}
+
+.github-issues li > button,
+.github-ops li > button {
+  margin-top: var(--s1);
+}
+
+.github-ops li {
+  margin: var(--s2) 0;
+}
+
+.github-error {
+  color: var(--attention); /* P5a x P2b: 2e retired --warn (as .linear-error) */
+}
+/* end P2b Task 10 */
+
+/* M4b Task 16: the stack review page and request. PR titles, branch names,
+   SHAs, paths, commit subjects and findings have no break opportunity of
+   their own: they wrap instead of widening the page (phone first), and keep
+   their line breaks (plain text, never Markdown). */
+.stack-review,
+.stack-review code,
+.stack-request,
+.stack-request [role="alert"] {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.stack-head h1 { /* P2e Task 10: the page title */
+  font-size: var(--fs-md);
+  margin: 0;
+}
+
+.stack-head p {
+  margin: var(--s1) 0;
+}
+
+.stack-pr header h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.stack-pr p {
+  margin: var(--s1) 0;
+}
+
+.stack-list,
+.stack-findings {
+  padding-left: var(--s4);
+  margin: var(--s1) 0;
+}
+
+.stack-findings > li {
+  margin: var(--s2) 0;
+}
+
+.stack-finding .facts {
+  margin: var(--s1) 0;
+}
+
+.freshness-current {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.freshness-stale {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.stack-export textarea.mono {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+
+.stack-history ul {
+  padding-left: var(--s4);
+}
+/* end M4b Task 16 */
+
+/* M4R Task 13: the Health card, stall / cap / hook facts on question cards. */
+.health h4 {
+  margin: var(--s3) 0 var(--s1);
+  font-size: var(--fs-md);
+}
+
+.bar-row p {
+  margin: var(--s2) 0 var(--s1);
+}
+
+.bar {
+  height: 8px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.bar .fill {
+  height: 100%;
+  background: var(--accent);
+}
+
+.bar.over .fill {
+  background: var(--danger);
+}
+
+.health-list {
+  padding-left: var(--s4);
+  margin: var(--s1) 0;
+}
+
+.health-list > li {
+  margin: var(--s2) 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.health-list p {
+  margin: var(--s1) 0;
+}
+
+pre.tail {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  max-height: 16em;
+  overflow: auto;
+  background: var(--bg);
+  padding: var(--s2);
+  border-radius: var(--r-sm);
+}
+
+.m4r-facts p {
+  margin: var(--s1) 0;
+  overflow-wrap: anywhere;
+}
+
+.m4r-facts p.cause {
+  font-weight: 600;
+}
+
+ul.hooks {
+  padding-left: var(--s4);
+}
+
+ul.hooks li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+ul.hooks code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* end M4R Task 13 */
+
+/* M5 Task 11: the executor chip, the graph panel and Settings' executor
+   section. A reason, a node name or an id has no break opportunity: it wraps
+   instead of widening the phone page (the .runs .row > a pattern). The graph
+   nodes are always one vertical stack, never a row to scroll sideways. */
+.executor-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  max-width: 100%;
+}
+
+.executor-chip,
+.executor-diverged {
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--r-md);
+  overflow-wrap: anywhere;
+}
+
+.executor-diverged {
+  border-color: var(--attention);
+  color: var(--attention);
+}
+
+.graph-panel {
+  margin: var(--s2) 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.graph-panel .wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.graph-history.stacked,
+.graph-nodes.stacked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  list-style: none;
+  margin: var(--s2) 0;
+  padding: 0;
+}
+
+.graph-node {
+  min-width: 0;
+  padding: var(--s1) var(--s2);
+  border-left: 3px solid var(--border);
+}
+
+.graph-node.current {
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+
+.graph-node .waiting {
+  font-weight: 400;
+  margin: var(--s1) 0;
+}
+
+.executor-settings {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* end M5 Task 11 */
+
+/* M5 final fix C: a Python delivery that fell back from LangGraph reads amber,
+   like a divergence (something the operator may want to look at, not an error). */
+.executor-fallback {
+  border-color: var(--attention);
+  color: var(--attention);
+}
+/* end M5 final fix C */
+
+/* Fix: Settings cards fit (desktop ~2000 px and the 390 px phone). On
+   desktop the Accounts card was the narrow column, and `overflow-wrap:
+   anywhere` on every account cell let the table squeeze a column to one
+   letter ("Chec / k now", "claude- / b", a fix command letter by letter).
+   Cells now break a word only when it alone is wider than the cell
+   (break-word keeps each word's width in the column's minimum); buttons and
+   aliases never break; the fix command is its own full-width row and is the
+   only text that wraps anywhere (a long --config path has no space); a
+   table still too wide scrolls inside its card, never widening the page. */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+table.accounts td {
+  overflow-wrap: break-word;
+}
+
+/* The executor's acceptance table borrows the accounts card layout and
+   inherited `anywhere` from .executor-settings ("Chec / k", "pas / s"): its
+   short columns keep their words; only the detail (a graph-saves path)
+   wraps anywhere. */
+table.accounts.acceptance th,
+table.accounts.acceptance td {
+  overflow-wrap: break-word;
+}
+
+table.accounts.acceptance td[data-label="Detail"] {
+  overflow-wrap: anywhere;
+}
+
+table.accounts .nowrap,
+.account-card .nowrap {
+  white-space: nowrap;
+}
+
+.account-card .fix-line button {
+  margin: 0 0 0 var(--s2);
+}
+
+.account-card .fix-command {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: 0 var(--s1);
+  border-radius: var(--r-sm);
+}
+
+/* end Fix: Settings cards fit */
+

@@ -50,12 +50,29 @@ def _minutes(a: str, b: str | datetime) -> float:
 
 def of(core: Core, task_id: str) -> PlanStats | None:
     """The task's plan run, or None when no task of it has started."""
+    return _many(core, [task_id])[0]
+
+
+def _many(core: Core, task_ids: list[str]) -> list[PlanStats | None]:
+    """`of` for each task, the usage of all of them read at once (083 S4)."""
     from switchboard.core import spend
 
-    rows = plan_graph.rows(core, task_id)
+    plans = {t: plan_graph.rows(core, t) for t in task_ids}
+    started = [t for t, rs in plans.items() if any(r.started_at for r in rs)]
+    usage = spend.task_rows_by(
+        core,
+        {t: [r.agent_id for r in plans[t] if r.agent_id] for t in started},
+    )
+    return [
+        _stats(core, t, plans[t], sum(x.tokens for x in usage[t]))
+        if t in usage
+        else None
+        for t in task_ids
+    ]
+
+
+def _stats(core: Core, task_id: str, rows: list[Any], tokens: int) -> PlanStats:
     starts = [r.started_at for r in rows if r.started_at]
-    if not starts:
-        return None
     first = min(starts)
     finished = all(r.state in plan_graph.DONE for r in rows)
     ends = [e for r in rows for e in (r.approved_at, r.merged_at) if e]
@@ -64,8 +81,6 @@ def of(core: Core, task_id: str) -> PlanStats | None:
     serial = sum(
         _minutes(r.started_at, r.built_at) for r in rows if r.started_at and r.built_at
     )
-    agents = [r.agent_id for r in rows if r.agent_id]
-    tokens = sum(x.tokens for x in spend.task_rows(core, agents)) if agents else 0
     merged = sum(1 for r in rows if r.state == "merged")
     title = core.get_task(task_id).title
     return PlanStats(
@@ -89,18 +104,17 @@ def started_between(core: Core, start: str, end: str) -> list[PlanStats]:
         " HAVING MAX(started_at) >= ? AND MIN(started_at) < ? ORDER BY s DESC",
         (start, end),
     )
-    return [s for t in ids if (s := of(core, t)) is not None]
+    return [s for s in _many(core, ids) if s is not None]
 
 
 def finished_between(core: Core, start: str, end: str) -> list[PlanStats]:
     """Plans that finished in [start, end) (the Scorecard's day)."""
     ids = _ids(core, "SELECT DISTINCT task_id FROM plan_tasks", ())
-    out = []
-    for t in ids:
-        s = of(core, t)
-        if s is not None and s.ended_at and start <= s.ended_at < end:
-            out.append(s)
-    return out
+    return [
+        s
+        for s in _many(core, ids)
+        if s is not None and s.ended_at and start <= s.ended_at < end
+    ]
 
 
 def day_metrics(core: Core, start: str, end: str) -> dict[str, float | None]:

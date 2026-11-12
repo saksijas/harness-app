@@ -1,0 +1,225 @@
+/* repolish Task 15 fix round 1: the old Inbox groups' .inbox rules were
+   removed with the component (pages/Inbox.tsx uses .inbox-* classes). */
+
+/* personas (Task 9): cards, not a table, so the page fits a phone. */
+.personas {
+  display: grid;
+  gap: var(--s2);
+}
+
+@media (min-width: 640px) {
+  .personas {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+}
+
+.personas > li {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.personas > li.archived {
+  opacity: 0.75;
+}
+
+.personas h3 {
+  margin: 0 0 var(--s1);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  margin: var(--s2) 0;
+}
+
+.facts dt {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.facts dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+}
+
+.form-grid {
+  display: grid;
+  gap: 0 var(--s3);
+}
+
+@media (min-width: 640px) {
+  .form-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.field label {
+  margin-bottom: var(--s1);
+}
+
+.field > .small,
+.field-error {
+  display: block;
+  margin-bottom: var(--s2);
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* Run setup: long repo paths, hook commands and instructions wrap at phone
+   width instead of widening the page. */
+.setup p,
+.setup li,
+.setup code {
+  overflow-wrap: anywhere;
+}
+
+.setup ul {
+  padding-left: var(--s4);
+}
+
+.setup pre {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: var(--s2);
+  border-radius: var(--r-sm);
+  max-height: 24em;
+  overflow: auto;
+}
+
+/* accounts and repos (M3c Task 12) */
+/* A collapsed group (the retry-on-another-account disclosure) stays on the
+   page for aria-controls; `display: flex` must not show it. */
+.actions[hidden] {
+  display: none;
+}
+
+.warn {
+  color: var(--attention);
+}
+
+/* Fix commands (with --config <dir>), health details and gh messages have
+   no break opportunity: they wrap instead of widening the page. */
+/* Settings cards fit: `table.accounts td` left this list (see the block
+   below): `anywhere` let the table squeeze a column to one letter. */
+.add-repo,
+.add-repo [role="alert"] {
+  overflow-wrap: anywhere;
+}
+
+table.accounts td button {
+  margin-top: var(--s1);
+}
+
+/* On a phone each account is a card: label and value per line. */
+@media (max-width: 639.98px) {
+  /* Visually hidden, not display: none: screen readers keep the column
+     headers (the table roles are explicit in Settings.tsx). */
+  table.accounts thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  table.accounts tr {
+    display: block;
+    padding: var(--s2) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.accounts td {
+    display: block;
+    border: 0;
+    padding: var(--s1) 0;
+  }
+
+  table.accounts td::before {
+    content: attr(data-label) ": ";
+    color: var(--text-2);
+  }
+
+  table.accounts td:first-child {
+    font-weight: 600;
+  }
+
+  table.accounts td:first-child::before {
+    content: none;
+  }
+}
+
+.add-repo {
+  margin: var(--s2) 0;
+  padding: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.add-repo .row {
+  align-items: flex-end;
+}
+
+.add-repo .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.add-repo .picker {
+  max-height: 16em;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.add-repo .picker button {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.add-repo .picker button.selected {
+  background: var(--bg);
+  font-weight: 600;
+}
+
+.add-repo > button.primary {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* M3c github login: the login command wraps at phone width. */
+.github-login pre.command {
+  font-family: var(--mono);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: var(--s2);
+  border-radius: var(--r-sm);
+  max-width: 100%;
+}
+/* end M3c github login */
+
+
+/* 083 T7: the Settings home is a Board of Tiles; a section inside a .card steps up one surface */
+.settings-tile { display: flex; flex-direction: column; gap: var(--s1); }
+.settings-tile-title { display: inline-flex; align-items: center; gap: var(--s2); font-weight: 600; color: var(--text); }
+/* end 083 */

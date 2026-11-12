@@ -404,6 +404,7 @@ def seed_settings(app: FastAPI, state: Path) -> dict[str, str]:
     repo.github = "octo/app"
     config.settings.gh_config_dir = state / "gh"
     integrations_api.RUNNER = fake_gh
+    app.state.snapshots["integrations.github"].clear()  # 083 S2: read again
     (repo.path / ".mcp.json").write_text(json.dumps({"mcpServers": {
         "db": {"type": "http", "url": "https://db.example.com/mcp"},
     }}))  # fmt: skip

@@ -292,6 +292,31 @@ def task_rows(core: Core, task_ids: list[str]) -> list[Row]:
     )
 
 
+# 083 S4: one read for many groups of task ids (the Scorecard's plans).
+_CHUNK = 500
+
+
+def task_rows_by(core: Core, groups: dict[str, list[str]]) -> dict[str, list[Row]]:
+    """`task_rows` of each group, from one read per chunk of 500 ids instead of
+    one per group. A row belongs to the groups holding its `task_id`; an agent
+    whose usage names several tasks is one row, as in `task_rows`."""
+    every = sorted({t for ids in groups.values() for t in ids})
+    rows: list[Row] = []
+    for i in range(0, len(every), _CHUNK):
+        part = every[i : i + _CHUNK]
+        where = f"task_id IN ({', '.join('?' * len(part))})"
+        rows += _run_rows(core, where, tuple(part)) + _session_rows(
+            core, where, tuple(part)
+        )
+    by_task: dict[str | None, list[Row]] = {}
+    for r in rows:
+        by_task.setdefault(r.task_id, []).append(r)
+    return {
+        key: [r for t in dict.fromkeys(ids) for r in by_task.get(t, [])]
+        for key, ids in groups.items()
+    }
+
+
 def task_cost(core: Core, task_id: str) -> float | None:
     """The task's and its children's known dollars, all time; None when
     nothing of it had a price."""

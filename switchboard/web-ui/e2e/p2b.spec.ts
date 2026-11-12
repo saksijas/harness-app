@@ -63,6 +63,9 @@ async function checkPage(page: Page, name: string, checks: Record<string, unknow
   expect(await injected(page), `${name} rendered issue or agent HTML`).toEqual(CLEAN);
   for (const scheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
+    // 083 T8: tiles fade between themes (background-color transition); axe reads the colour
+    // mid-fade (#797a79) unless the page has settled first.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
     const { violations } = await new AxeBuilder({ page }).analyze();
     const bad = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
     expect(

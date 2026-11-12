@@ -1,0 +1,9 @@
+/* repolish fix-m4-scroll: on phones the Chat page is a flex column that is
+   exactly one screen tall: [banner] then main, whose chat-page fills what is
+   left. The conn banner, the composer and the footer share the screen; only
+   the message list scrolls. No hardcoded heights. */
+.shell-phone .shell-main:has(.chat-page) { height: 100dvh; }
+.shell-phone .shell-main:has(.chat-page) > main { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+/* CLI Chat Task 3: the .chat-page and .chat flex rules are in its block, for every width */
+/* end repolish fix-m4-scroll */
+

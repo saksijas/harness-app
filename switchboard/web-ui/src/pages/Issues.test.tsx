@@ -42,18 +42,28 @@ const ROWS: Row[] = [
   row({ ref: "github:o/app#15", title: "Tidy the README", status: "Working", task_id: "t_linked" }),
 ];
 
-function api(over: { rows?: Row[]; problems?: string[]; orchestrator?: boolean } = {}) {
-  const rows = over.rows ?? ROWS;
+type Snap = { as_of: string | null; refreshing: boolean; refresh_error?: string | null };
+
+function api(
+  over: { rows?: Row[]; problems?: string[]; orchestrator?: boolean; snap?: () => Snap; rowsNow?: () => Row[] } = {},
+) {
   return mockApi({
     "GET /api/issues": (_b, url) => {
+      const rows = over.rowsNow?.() ?? over.rows ?? ROWS;
       const tab = url.searchParams.get("tab") ?? "all";
       const shown = rows.filter((r) =>
         tab === "me" ? r.mine : tab === "prs" ? r.kind === "pr" : tab === "issues" ? r.kind === "issue" : true,
       );
-      return json({ rows: shown, fetched_at: "2026-10-19T09:00:00+00:00", problems: over.problems ?? [] });
+      return json({
+        rows: shown,
+        fetched_at: "2026-10-19T09:00:00+00:00",
+        problems: over.problems ?? [],
+        ...(over.snap?.() ?? {}),
+      });
     },
     "GET /api/conversation": () => json({ messages: [], next_before: null, orchestrator_on: over.orchestrator ?? true }),
     "POST /api/issues/start": () => json({ status: "queued" }, 202),
+    "POST /api/issues/refresh": () => json({ rows: [], fetched_at: "", problems: [], as_of: null, refreshing: true }, 202),
   });
 }
 
@@ -158,5 +168,50 @@ describe("Issues (Pair Task 22)", () => {
     api({ rows: [] });
     renderPage(<Issues />, { path: "/issues", route: "/issues" });
     expect(await screen.findByText("Nothing here.")).toBeInTheDocument();
+  });
+
+  // 083 S2: the list is a server snapshot. Ways it can fail, written first:
+  // 1. an empty snapshot shown as "Nothing here." instead of refreshing;
+  // 2. the page never asks again, so it stays on "Refreshing…";
+  // 3. no age or no Refresh once filled; Refresh not reaching the server.
+  it("says Refreshing… while the snapshot is empty, then shows the rows", async () => {
+    mockMatchMedia(false);
+    let filled = false;
+    api({
+      rowsNow: () => (filled ? ROWS : []),
+      snap: () => (filled ? { as_of: new Date().toISOString(), refreshing: false } : { as_of: null, refreshing: true }),
+    });
+    renderPage(<Issues />, { path: "/issues", route: "/issues" });
+    expect(await screen.findByText("Refreshing…")).toBeInTheDocument();
+    expect(screen.queryByText("Nothing here.")).toBeNull();
+    filled = true;
+    expect(await screen.findByText("Fix the login", undefined, { timeout: 5_000 })).toBeInTheDocument();
+    expect(screen.getByText("As of just now")).toBeInTheDocument();
+  });
+
+  it("says how old the list is, and Refresh asks the server", async () => {
+    mockMatchMedia(false);
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    const calls = api({ snap: () => ({ as_of: at, refreshing: false }) });
+    renderPage(<Issues />, { path: "/issues", route: "/issues" });
+    expect(await screen.findByText("As of 3 min ago")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/issues/refresh")).toBe(true));
+  });
+
+  // fix round 1: a failed refresh says why, and offers Retry; never
+  // "Refreshing…" or "Nothing here." for a snapshot that failed to fill
+  it("a failed first fill says why and Retry asks again", async () => {
+    mockMatchMedia(false);
+    const calls = api({
+      rows: [],
+      snap: () => ({ as_of: null, refreshing: false, refresh_error: "timed out after 90 s" }),
+    });
+    renderPage(<Issues />, { path: "/issues", route: "/issues" });
+    expect(await screen.findByText(/Couldn't refresh: timed out after 90 s\./)).toBeInTheDocument();
+    expect(screen.queryByText("Refreshing…")).toBeNull();
+    expect(screen.queryByText("Nothing here.")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/issues/refresh")).toBe(true));
   });
 });

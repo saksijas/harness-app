@@ -1,0 +1,212 @@
+{
+ "$description": "Fixture: the nodes of jo-theme-dark.json that the mapping reaches.",
+ "Color": {
+  "Border": {
+   "Default": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.200}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffff0f"
+     }
+    }
+   },
+   "Strong": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.300}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffff14"
+     }
+    }
+   },
+   "Weak": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.100}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffff0a"
+     }
+    }
+   }
+  },
+  "Components": {
+   "Input": {
+    "Border": {
+     "Enabled": {
+      "$type": "color",
+      "$value": "{Color.Border.Default}",
+      "$extensions": {
+       "jo": {
+        "resolved": "#ffffff0f"
+       }
+      }
+     }
+    }
+   }
+  },
+  "Interactive": {
+   "Fill": {
+    "Accent": {
+     "Subtle": {
+      "Enabled": {
+       "$type": "color",
+       "$value": "{Color.Overlay.Accent.500}",
+       "$extensions": {
+        "jo": {
+         "resolved": "#14b83d29"
+        }
+       }
+      }
+     }
+    }
+   },
+   "State": {
+    "Pressed": {
+     "$type": "color",
+     "$value": "{Color.Overlay.Lighten.300}",
+     "$extensions": {
+      "jo": {
+       "resolved": "#ffffff14"
+      }
+     }
+    }
+   }
+  },
+  "Surface": {
+   "Background": {
+    "$type": "color",
+    "$value": "{Color.Neutral.950}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#151615"
+     }
+    }
+   },
+   "Card": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.300}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffff14"
+     }
+    }
+   },
+   "Scrim": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.100}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffff0a"
+     }
+    }
+   },
+   "Subtle": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.200}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffff0f"
+     }
+    }
+   }
+  },
+  "Text": {
+   "Accent": {
+    "$type": "color",
+    "$value": "{Color.Accent.400}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#76e190"
+     }
+    }
+   },
+   "Category": {
+    "Teal": {
+     "$type": "color",
+     "$value": "{Color.Teal.400}",
+     "$extensions": {
+      "jo": {
+       "resolved": "#6ed9c7"
+      }
+     }
+    }
+   },
+   "Default": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.1000}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffff99"
+     }
+    }
+   },
+   "On Accent": {
+    "$type": "color",
+    "$value": "{Color.Base.White}",
+    "$description": "Content sitting ON an Interactive/Fill/Accent surface. Same value in BOTH modes, because the accent fill does not flip either \u2014 never pair Text/Inverted/* with an accent fill. It lives in Theme rather than bound straight to a primitive (which the usual rule would suggest) because it must not change between MODES but it must change between white-label ORGS: a light org accent needs dark content here. Keep it at 4.5:1 against Interactive/Fill/Accent/Enabled.",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffff"
+     }
+    }
+   },
+   "Sentiment": {
+    "Caution": {
+     "$type": "color",
+     "$value": "{Color.Yellow.400}",
+     "$extensions": {
+      "jo": {
+       "resolved": "#e8c454"
+      }
+     }
+    },
+    "Informative": {
+     "$type": "color",
+     "$value": "{Color.Blue.400}",
+     "$extensions": {
+      "jo": {
+       "resolved": "#94c0ff"
+      }
+     }
+    },
+    "Negative": {
+     "$type": "color",
+     "$value": "{Color.Red.400}",
+     "$extensions": {
+      "jo": {
+       "resolved": "#ff8a77"
+      }
+     }
+    },
+    "Positive": {
+     "$type": "color",
+     "$value": "{Color.Green.400}",
+     "$extensions": {
+      "jo": {
+       "resolved": "#76e190"
+      }
+     }
+    }
+   },
+   "Strong": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.1200}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#ffffffcc"
+     }
+    }
+   },
+   "Title": {
+    "$type": "color",
+    "$value": "{Color.Overlay.Lighten.1400}",
+    "$extensions": {
+     "jo": {
+      "resolved": "#fffffff5"
+     }
+    }
+   }
+  }
+ }
+}
