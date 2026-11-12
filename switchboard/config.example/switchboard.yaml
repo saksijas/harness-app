@@ -336,6 +336,13 @@ sandbox:
 #   # that move with a reason (doctor's `linear mapping` names it).
 #   started_state: In Progress
 #   review_state: In Review
+#   # 082: before a pasted or chat task starts, reuse the open ticket of the
+#   # repo's team a tool-less judge says IS the task (confidence >= 0.7), or
+#   # create one. Candidates are open issues created in the last
+#   # ticket_judge_days. Off by default.
+#   ticket_judge: false
+#   ticket_judge_days: 60
+#   ticket_judge_model: claude-haiku-5-5
 
 # --- GitHub issues intake (Phase 2b) ------------------------------------------
 # Labelled GitHub issues become deliveries (the M4 pipeline above), like

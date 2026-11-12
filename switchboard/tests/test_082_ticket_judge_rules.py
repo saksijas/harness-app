@@ -11,8 +11,10 @@ import pytest
 from switchboard.linear import ticket_judge as tj
 
 PARSE = [
-    ('{"ticket": "ENG-1", "confidence": 0.9, "reason": "same"}', ("ENG-1", 0.9, "same")),
-    ('Sure.\n```json\n{"ticket": "eng-1", "confidence": "0.8"}\n```', ("ENG-1", 0.8, "")),
+    ('{"ticket": "ENG-1", "confidence": 0.9, "reason": "same"}',
+     ("ENG-1", 0.9, "same")),
+    ('Sure.\n```json\n{"ticket": "eng-1", "confidence": "0.8"}\n```',
+     ("ENG-1", 0.8, "")),
     ('{"ticket": null, "confidence": 0.1, "reason": "x"}', (None, 0.1, "x")),
     ('{"ticket": "none", "confidence": 1}', (None, 1.0, "")),
     ('{"ticket": "ENG-1", "confidence": 1.5}', None),
