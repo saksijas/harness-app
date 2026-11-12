@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { fullPageShot } from "./jo-fixtures"; // 083 T8 fix round 1
 import { needChromium } from "./look";
 
 // 083 T3: the gallery in a real browser (layout, the focus ring, no sideways
@@ -79,7 +80,7 @@ for (const scheme of ["light", "dark"] as const) {
     await page.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}" });
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).slice(0, 4).join(" | ")}`), `gallery ${scheme}: axe`).toEqual([]);
-    await expect(page).toHaveScreenshot(`gallery-${scheme}.png`, { fullPage: true });
+    await expect(page).toHaveScreenshot(`gallery-${scheme}.png`, await fullPageShot(page)); // 083 T8 fix round 1
   });
 }
 

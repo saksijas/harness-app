@@ -791,13 +791,10 @@ test("palette finds a task by title and a PR by number, with axe in both themes"
     await page.goto("/app/");
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
     const dialog = page.getByRole("dialog", { name: "Command palette" });
-    // 083 T8: the palette is a lazy chunk and registers its hotkey when it loads; Home now
-    // paints before that, so a press that comes first does nothing. Press until it opens.
-    await expect(async () => {
-      if (phone) await page.getByRole("button", { name: "Search" }).click();
-      else await page.keyboard.press("Control+k");
-      await expect(dialog).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 15_000 });
+    // 083 T8 fix round 1: the shell owns ⌘K, so one press opens it before the chunk loads
+    if (phone) await page.getByRole("button", { name: "Search" }).click();
+    else await page.keyboard.press("Control+k");
+    await expect(dialog).toBeVisible();
     const box = (await dialog.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);

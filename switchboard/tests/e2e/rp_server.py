@@ -178,6 +178,14 @@ def make_app(state: Path, port: int) -> FastAPI:
         )  # fmt: skip
         failed = w.manual_run("Crash on start")
         w.fail(failed)
+        # 083 T8 fix round 1: the failure question goes to the orchestrator first too
+        # (b5032e47); escalated, it is the stuck run in Needs you again
+        crash = w.call(w.core.pending_question_for, failed["id"])
+        assert crash is not None, "the crash raised no failure question"
+        w.call(
+            escalate_routine, w.manager, crash.id, "needs your call", by="orchestrator",
+            why="the builder stopped after an error", recommendation="retry",
+        )  # fmt: skip
         w.send_notice(NOTICE)
         got = w.call(
             w.brain.call, "create_task", {"title": "Tidy the changelog", "repo": "app"}

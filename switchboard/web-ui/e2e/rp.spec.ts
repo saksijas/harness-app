@@ -492,12 +492,10 @@ test("repolish phases 2-5", async ({ page, request }, info) => {
   // --- the palette: open, list, jump to the run by its short title
   await page.goto("/app/");
   const palette = page.getByRole("dialog", { name: "Command palette" });
-  // 083 T8: the palette is a lazy chunk; press until it has registered its hotkey and opens
-  await expect(async () => {
-    if (phone) await page.getByRole("button", { name: "Search", exact: true }).click();
-    else await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
-    await expect(palette).toBeVisible({ timeout: 1000 });
-  }).toPass({ timeout: 15_000 });
+  // 083 T8 fix round 1: the shell owns ⌘K, so one press opens it before the chunk loads
+  if (phone) await page.getByRole("button", { name: "Search", exact: true }).click();
+  else await page.keyboard.press(process.platform === "darwin" ? "Meta+K" : "Control+K");
+  await expect(palette).toBeVisible();
   await expect(palette.locator("[cmdk-item]").first()).toBeVisible();
   // Pair Task 25: the tasks and PR watches load after the pages; read the list once they are in
   await expect(palette.getByText(/Stop watching/).first()).toBeVisible();

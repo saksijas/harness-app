@@ -119,3 +119,12 @@ export async function openPage(page: Page, path: string, scheme: "dark" | "light
   await page.evaluate(() => document.fonts.ready);
   await page.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}" });
 }
+
+/** 083 T8 fix round 1: the options for a full-page baseline. Fixed chrome (the
+ * phone's tab bar and New task button) would land mid-page in a full-page
+ * shot, so it is hidden; the live-updates dot is masked (its colour is the
+ * stream's state, not the look). */
+export async function fullPageShot(page: Page) {
+  await page.addStyleTag({ content: ".tabbar,.new-task-fab{visibility:hidden!important}" });
+  return { fullPage: true, mask: [page.locator(".conn-dot")] };
+}

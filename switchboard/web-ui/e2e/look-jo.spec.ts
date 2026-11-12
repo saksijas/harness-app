@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { openPage } from "./jo-fixtures";
+import { fullPageShot, openPage } from "./jo-fixtures";
 import { needChromium } from "./look";
 
 // 083 T8: the Jo look in a real browser, on Home, Agents, Tasks, Worktrees,
@@ -123,7 +123,7 @@ for (const [name, path, text] of SHOT_PAGES) {
     test(`shot ${name}-${scheme}`, async ({ page }) => {
       await openPage(page, path, scheme);
       await settled(page, text);
-      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`, { fullPage: true });
+      await expect(page).toHaveScreenshot(`${name}-${scheme}.png`, await fullPageShot(page)); // 083 T8 fix round 1
     });
   }
 }

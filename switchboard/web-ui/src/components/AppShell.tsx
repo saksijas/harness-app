@@ -2,7 +2,9 @@ import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router"; // repolish Task 25
 import { registerHotkey, triggerHotkey } from "../lib/hotkeys"; // repolish Task 25
 // 083 F1/T1: the palette, the key map and the More sheet load after first paint (or on open)
-const CommandPalette = lazy(() => import("./CommandPalette").then((m) => ({ default: m.CommandPalette })));
+// 083 T8 fix round 1: the shell owns ⌘K and the open state, so Search works before the chunk loads
+const loadPalette = () => import("./CommandPalette");
+const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.CommandPalette })));
 const KeyboardMap = lazy(() => import("./KeyboardMap").then((m) => ({ default: m.KeyboardMap })));
 const MoreSheet = lazy(() => import("./MoreSheet").then((m) => ({ default: m.MoreSheet })));
 import { useFeedUnread, useOverview } from "../api/queries"; // Pair Task 25
@@ -158,11 +160,45 @@ function GoToKeys() {
 }
 // end repolish Task 25
 
+// 083 T8 fix round 1: ⌘K and the phone's Search open the palette at once; its
+// chunk mounts on the first open (and is fetched when the browser is idle)
+function usePalette() {
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(
+    () =>
+      registerHotkey({
+        keys: "mod+k",
+        label: "Command palette",
+        scope: "global",
+        handler: () => {
+          setMounted(true);
+          setOpen(true);
+        },
+      }),
+    [],
+  );
+  useEffect(() => {
+    const prefetch = () => void loadPalette().catch(() => {}); // a gone chunk shows when it is opened
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(prefetch);
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(prefetch, 2000);
+    return () => clearTimeout(timer);
+  }, []);
+  return { open, setOpen, mounted };
+}
+
+const CONN_TEXT = { live: "Live updates connected", connecting: "Live updates connecting", offline: "Live updates offline" };
+// end 083 T8 fix round 1
+
 export function AppShell({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop();
   const theme = useResolvedTheme(); // P2e Task 1
   const status = useLiveStatus();
   const banner = useBanner(status); // repolish final fix (T4)
+  const palette = usePalette(); // 083 T8 fix round 1
   useFocusReporting(); // Pair Task 17: the task page in view holds its Telegram pushes
   // repolish Task 15: the browser tab title shows the same count as the badge (R5)
   const needsYou = useOverview().data?.needs_you ?? 0;
@@ -174,11 +210,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     <NewTaskProvider>
     {/* repolish Task 25 */}
     <GoToKeys />
-    <ChunkErrorBoundary quiet>
-      <Suspense fallback={null}>
-        <CommandPalette />
-      </Suspense>
-    </ChunkErrorBoundary>
+    {palette.mounted && ( // 083 T8 fix round 1
+      <ChunkErrorBoundary quiet>
+        <Suspense fallback={null}>
+          <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
+        </Suspense>
+      </ChunkErrorBoundary>
+    )}
     <ChunkErrorBoundary quiet>
       <Suspense fallback={null}>
         <KeyboardMap />
@@ -200,7 +238,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         )}
         {/* end repolish Task 25 */}
-        <span className={`conn-dot conn-${status}`} role="status" aria-label={`Live updates: ${status}`} />
+        <span className={`conn-dot conn-${status}`} role="status">
+          <span className="sr-only">{CONN_TEXT[status]}</span>{/* 083 T8 fix round 1: an honest live region */}
+        </span>
         {banner && status !== "live" && ( // repolish final fix (T4)
           <StaleBanner>{BANNER[status]}</StaleBanner> /* 083 T4 */
         )}

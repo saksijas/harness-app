@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { keys, prWatchKeys, useHome, useInboxItems, useOverview, usePrWatchAction, useTaskList } from "../api/queries";
 import type { Task } from "../api/types";
-import { registerHotkey, triggerHotkey } from "../lib/hotkeys";
+import { triggerHotkey } from "../lib/hotkeys";
 import { stopWatchWithUndo } from "../lib/stopWatch"; // P2e Task 10 fix round 2
 import { SETTINGS_PAGES } from "../pages/settings/SettingsLayout";
 import { NamedIcon } from "./icons";
@@ -201,16 +201,12 @@ function Items({ close }: { close: () => void }) {
   );
 }
 
-export function CommandPalette() {
-  const [open, setOpen] = useState(false);
+// 083 T8 fix round 1: the shell owns ⌘K and the open state (Search works before this chunk loads)
+export function CommandPalette({ open, onOpenChange: setOpen }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [search, setSearch] = useState("");
   useEffect(() => {
     if (!open) setSearch("");
   }, [open]);
-  useEffect(
-    () => registerHotkey({ keys: "mod+k", label: "Command palette", scope: "global", handler: () => setOpen(true) }),
-    [],
-  );
   return (
     <Command.Dialog
       open={open}
