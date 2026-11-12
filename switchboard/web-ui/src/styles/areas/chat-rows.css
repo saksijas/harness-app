@@ -285,3 +285,9 @@ main { overflow-wrap: anywhere; }
 .read-plan { display: inline-flex; align-items: center; min-height: var(--tap); }
 .plan-card h2 { gap: var(--s2); align-items: center; }
 /* end plan view */
+
+/* 083 T8: touch hit areas the rp E2E measured under 44px: the phone's Sessions button */
+@media (pointer: coarse) {
+  .chat-topbar > button.ghost { min-height: var(--tap); }
+}
+/* end 083 T8 */

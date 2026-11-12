@@ -194,3 +194,7 @@
 .shell-phone .tl-jump { --tl-jump-b: calc(var(--tabbar-h) + var(--s4) + var(--safe-b)); }
 .tl-jump .icon { transform: rotate(90deg); }
 /* end 083 T6 */
+
+/* 083 T8: a long action label ("Handed part of the work to a helper") wraps inside the row instead of pushing the page wider than a phone */
+.tl-call-text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* end 083 T8 */

@@ -7,16 +7,16 @@
       "rowBackAfterUndo": true,
       "rowGoneAfterSnooze": true,
       "rows": [
-        "Crash on start",
         "Pick a name",
         "Push the branch",
         "Fix the docs link",
+        "Crash on start",
         "Run the tests",
         "Queue answers 409"
       ],
       "sections": [
-        "Needs you \u00b7 4",
-        "Working \u00b7 2",
+        "Needs you \u00b7 3",
+        "Working \u00b7 3",
         "Done \u00b7 0",
         "Capacity"
       ],
@@ -32,12 +32,12 @@
       "composerClearOfTabBar": null,
       "longestNote": 30,
       "needsYouNotes": [
-        "Builder stopped after an error",
+        "Needs you",
         "Builder has a question",
         "Builder wants to run a command"
       ],
       "notes": [
-        "Builder stopped after an error",
+        "Needs you",
         "Builder has a question",
         "Builder wants to run a command",
         "Ran the tests",
@@ -108,8 +108,15 @@
       "jumpedTo": "/app/runs/r1",
       "labels": [
         "HomeGH",
+        "ActivityGF",
+        "AgentsGA",
         "TasksGT",
+        "Sessions",
+        "WorktreesGW",
+        "IssuesGI",
         "ChatGC",
+        "JamGJ",
+        "SettingsGS",
         "GeneralSettings",
         "RepositoriesSettings",
         "AgentsSettings",
@@ -124,12 +131,11 @@
         "Queue answers 409",
         "Builder wants to run a commandPush the branch",
         "Builder has a questionPick a name",
-        "Builder stopped after an errorCrash on start",
         "Tidy the changelog",
+        "Crash on start",
         "Run the tests",
         "Queue answers 409",
         "Fix the docs link",
-        "Crash on start",
         "Pick a name",
         "Push the branch",
         "PR #1Fix the docs link",
@@ -170,11 +176,6 @@
           "Builder has a question"
         ],
         [
-          "needs_you",
-          "stuck",
-          "Builder stopped after an error"
-        ],
-        [
           "ready",
           "delivery",
           "PR ready: Fix the docs link"
@@ -191,16 +192,16 @@
       "rowBackAfterUndo": true,
       "rowGoneAfterSnooze": true,
       "rows": [
-        "Crash on start",
         "Pick a name",
         "Push the branch",
         "Fix the docs link",
+        "Crash on start",
         "Run the tests",
         "Queue answers 409"
       ],
       "sections": [
-        "Needs you \u00b7 4",
-        "Working \u00b7 2",
+        "Needs you \u00b7 3",
+        "Working \u00b7 3",
         "Done \u00b7 0",
         "Capacity"
       ],
@@ -216,12 +217,12 @@
       "composerClearOfTabBar": true,
       "longestNote": 30,
       "needsYouNotes": [
-        "Builder stopped after an error",
+        "Needs you",
         "Builder has a question",
         "Builder wants to run a command"
       ],
       "notes": [
-        "Builder stopped after an error",
+        "Needs you",
         "Builder has a question",
         "Builder wants to run a command",
         "Ran the tests",
@@ -252,13 +253,13 @@
     {
       "grantChip": "Read files, edit files \u00b7 60 min left",
       "pages": [
-        " General Who you are, look and alerts\u203a",
-        " Repositories Checks and what agents may do\u203a",
-        " Agents Personas\u203a",
-        " Accounts Capacity and health\u203a",
-        " Integrations GitHub, Linear, Telegram and MCP\u203a",
-        " Improve Ideas and your bucket list\u203a",
-        " Advanced Rarely needed\u203a"
+        " GeneralWho you are, look and alerts",
+        " RepositoriesChecks and what agents may do",
+        " AgentsPersonas",
+        " AccountsCapacity and health",
+        " IntegrationsGitHub, Linear, Telegram and MCP",
+        " ImproveIdeas and your bucket list",
+        " AdvancedRarely needed"
       ],
       "project": "phone",
       "step": "settings",
@@ -292,8 +293,15 @@
       "jumpedTo": "/app/runs/r1",
       "labels": [
         "HomeGH",
+        "ActivityGF",
+        "AgentsGA",
         "TasksGT",
+        "Sessions",
+        "WorktreesGW",
+        "IssuesGI",
         "ChatGC",
+        "JamGJ",
+        "SettingsGS",
         "GeneralSettings",
         "RepositoriesSettings",
         "AgentsSettings",
@@ -308,12 +316,11 @@
         "Queue answers 409",
         "Builder wants to run a commandPush the branch",
         "Builder has a questionPick a name",
-        "Builder stopped after an errorCrash on start",
         "Tidy the changelog",
+        "Crash on start",
         "Run the tests",
         "Queue answers 409",
         "Fix the docs link",
-        "Crash on start",
         "Pick a name",
         "Push the branch",
         "PR #1Fix the docs link",
@@ -347,11 +354,6 @@
           "needs_you",
           "question",
           "Builder has a question"
-        ],
-        [
-          "needs_you",
-          "stuck",
-          "Builder stopped after an error"
         ],
         [
           "ready",
@@ -436,10 +438,9 @@
         "docs3+3 \u22120",
         "src1+1 \u22120"
       ],
-      "group": " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
+      "group": " Read 2 files",
       "groups": [
-        " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
-        " Edited 2 files \u00b7 visited 1 page"
+        " Read 2 files"
       ],
       "lastRowClearOfTabBar": null,
       "narration": [
@@ -459,7 +460,7 @@
     {
       "detailsTapFailures": [],
       "project": "desktop",
-      "rows": 28,
+      "rows": 27,
       "step": "raw",
       "switchSize": [
         18,
@@ -479,7 +480,6 @@
         "run.created",
         "run.account_chosen",
         "run.status",
-        "run.step_prompt",
         "run.session",
         "run.message",
         "run.tool",
@@ -509,10 +509,6 @@
         [
           "pill",
           "Starting up"
-        ],
-        [
-          "hidden",
-          ""
         ],
         [
           "hidden",
@@ -697,10 +693,9 @@
         "docs3+3 \u22120",
         "src1+1 \u22120"
       ],
-      "group": " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
+      "group": " Read 2 files",
       "groups": [
-        " Ran 2 commands \u00b7 read 3 files \u00b7 +1 more",
-        " Edited 2 files \u00b7 visited 1 page"
+        " Read 2 files"
       ],
       "lastRowClearOfTabBar": true,
       "narration": [
@@ -720,7 +715,7 @@
     {
       "detailsTapFailures": [],
       "project": "phone",
-      "rows": 28,
+      "rows": 27,
       "step": "raw",
       "switchSize": [
         18,
@@ -740,7 +735,6 @@
         "run.created",
         "run.account_chosen",
         "run.status",
-        "run.step_prompt",
         "run.session",
         "run.message",
         "run.tool",
@@ -770,10 +764,6 @@
         [
           "pill",
           "Starting up"
-        ],
-        [
-          "hidden",
-          ""
         ],
         [
           "hidden",

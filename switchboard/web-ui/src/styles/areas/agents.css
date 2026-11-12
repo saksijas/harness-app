@@ -107,3 +107,9 @@
 [data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea::placeholder { color: var(--text-3); }
 /* end 048 Task 8 */
 
+
+/* 083 T8: the session title (rename) button is a touch target */
+@media (pointer: coarse) {
+  .session-title-button { min-height: var(--tap); }
+}
+/* end 083 T8 */

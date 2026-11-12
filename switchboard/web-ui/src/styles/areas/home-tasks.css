@@ -107,3 +107,9 @@
 .crew-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .crew-state { font-size: var(--fs-xs); color: var(--text-2); }
 /* end repolish Task 17 */
+
+/* 083 T8: the Spend card's link is a touch target */
+@media (pointer: coarse) {
+  .home-section-head > a { display: inline-flex; align-items: center; min-height: var(--tap); }
+}
+/* end 083 T8 */
