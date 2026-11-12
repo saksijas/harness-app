@@ -8,12 +8,15 @@
 .situation-chip[data-tone="warn"] { color: var(--attention); }
 .situation-command { flex-basis: 100%; margin: 0; }
 .situation-command code { font-family: var(--term-font, ui-monospace, monospace); }
-.situation-done { margin: 0; padding-left: 2ch; color: var(--text-2); }
+.situation-done { margin: 0; padding-left: var(--sp-2ch); color: var(--text-2); }
 .situation-actions { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .situation-explain { border-left: 2px solid var(--border); padding-left: var(--s1); }
 .situation-explain-text { margin: 0; white-space: pre-wrap; }
 .situation-error { color: var(--danger); margin: 0; }
 /* end 050 Task 3 */
+/* 083 T8: Retry, Resume and Start over meet the 44px touch target on phone */
+@media (pointer: coarse) { .situation-actions button, .situation-actions a { min-height: var(--tap); } }
+/* end 083 */
 /* 050 Task 10 */
 .situation-keep-plan { display: flex; gap: var(--s1); align-items: center; margin-top: var(--s2); }
 
@@ -22,9 +25,9 @@
 .mcp-secret { display: grid; gap: var(--s1); }
 .mcp-secret input { width: 100%; max-width: 32rem; }
 .mcp-secrets button { justify-self: start; }
-.mcp-tools { margin: var(--s2) 0; padding-left: 1.2em; }
+.mcp-tools { margin: var(--s2) 0; padding-left: var(--sp-list); }
 .mcp-error { color: var(--danger, inherit); }
-.mcp-diff ul { margin: var(--s1) 0; padding-left: 1.2em; }
+.mcp-diff ul { margin: var(--s1) 0; padding-left: var(--sp-list); }
 /* end 049 Task 10 */
 
 /* 034 Task 6: the Gate tile on Home and the Gate tab */
@@ -49,7 +52,7 @@
 .gate-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); margin-top: var(--s1); min-width: 0; }
 .gate-choice { display: flex; gap: var(--s3); margin: 0; padding: 0; border: 0; min-height: var(--tap); align-items: center; }
 .gate-choice label { display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap); }
-.gate-field { display: grid; gap: 2px; flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.gate-field { display: grid; gap: var(--sp-2); flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
 .gate-field input { min-height: var(--tap); min-width: 0; width: 100%; }
 .gate-form button { min-height: var(--tap); }
 /* end 034 Task 6 */
@@ -63,7 +66,7 @@
 .fleet-flags > div[data-on] dd { color: var(--danger); font-weight: 600; }
 .fleet-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2); min-width: 0; }
 .fleet-actions button { min-height: var(--tap); }
-.fleet-field { display: grid; gap: 2px; flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.fleet-field { display: grid; gap: var(--sp-2); flex: 1 1 12rem; min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
 .fleet-field input { min-height: var(--tap); min-width: 0; width: 100%; }
 .fleet-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .fleet-error { margin: 0; color: var(--danger); }
@@ -103,7 +106,7 @@
 .spend-rows dd { margin: 0; min-width: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .spend-rows dd .small { font-weight: 400; }
 .spend-agents { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
-.spend-agent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "role label cost" "meta meta meta"; align-items: center; gap: 2px var(--s2); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
+.spend-agent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "role label cost" "meta meta meta"; align-items: center; gap: var(--sp-2) var(--s2); padding: var(--s2) var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
 .spend-agent .agent-role { grid-area: role; }
 .spend-agent-label { grid-area: label; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: var(--tap); display: inline-flex; align-items: center; }
 .spend-agent-cost { grid-area: cost; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -130,7 +133,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 6px;
+  gap: var(--sp-6);
 }
 
 .plan-task {
@@ -138,18 +141,12 @@
 }
 
 /* 077 Task 11: Agents → PR reviews */
-.pr-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.pr-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.pr-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
 .pr-review-pr { font-weight: 600; }
-.pr-review-state { font-size: var(--fs-sm); padding: 1px 8px; border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid currentColor; color: var(--text-2); }
-.pr-review-state[data-state="posted"] { color: var(--success); }
-.pr-review-state[data-state="reviewing"], .pr-review-state[data-state="received"] { color: var(--working); }
-.pr-review-state[data-state="blocked"], .pr-review-state[data-state="dry_run"] { color: var(--attention); }
-.pr-review-state[data-state="failed"], .pr-review-state[data-state="refused"] { color: var(--danger); }
-.pr-review-accounts { display: inline-flex; gap: 4px; }
-.pr-review-account { padding: 0 6px; border-radius: var(--r-sm); border: 1px solid var(--text-2); color: var(--text-2); }
+.pr-review-accounts { display: inline-flex; gap: var(--s1); }
+.pr-review-account { padding: 0 var(--sp-6); border-radius: var(--r-sm); border: 1px solid var(--text-2); color: var(--text-2); }
 .pr-review-detail { flex-basis: 100%; }
 
 /* 075d: a button whose action is running (ActionButton, useAction) */
 button[data-pending] { opacity: 0.65; cursor: progress; }
-.action-error { display: block; margin-top: 0.25rem; font-size: var(--fs-sm); color: var(--danger); }
+.action-error { display: block; margin-top: var(--s1); font-size: var(--fs-sm); color: var(--danger); }

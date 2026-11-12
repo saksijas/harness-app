@@ -52,7 +52,7 @@
 
 .messages li {
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  margin: 2px 0;
+  margin: var(--sp-2) 0;
   min-width: 0;
 }
 
@@ -65,7 +65,7 @@
   gap: var(--s3);
   margin: var(--s3) 0 var(--s1);
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 6px 0;
+  padding: var(--sp-6) 0;
   background: var(--surface-1);
 }
 
@@ -211,7 +211,7 @@ button.ghost:hover {
 
 .msg-text .markdown :not(pre) > code {
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 1px 6px;
+  padding: var(--sp-1) var(--sp-6);
   border-radius: var(--r-sm);
   background: var(--surface-2);
   color: var(--accent);
@@ -275,7 +275,7 @@ mark {
   padding: 0;
   justify-content: center;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  border-radius: 50%;
+  border-radius: var(--r-round);
   border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
   background: var(--surface-2);
   box-shadow: var(--shadow-overlay); /* 083 T6: floats over the thread */
@@ -288,7 +288,7 @@ mark {
   right: -6px;
   min-width: 20px;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 0 5px;
+  padding: 0 var(--sp-5);
   border-radius: var(--r-pill);
   background: var(--accent-bubble);
   color: var(--text);
@@ -310,7 +310,7 @@ mark {
   max-height: 14em;
   overflow-y: auto;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  margin-top: 6px;
+  margin-top: var(--sp-6);
 }
 
 .chat-search li button {
@@ -338,7 +338,7 @@ mark {
   align-items: flex-end;
   gap: var(--s2);
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 6px 6px 6px 18px;
+  padding: var(--sp-6) var(--sp-6) var(--sp-6) 18px;
   border: 1px solid var(--control-border);
   border-radius: var(--r-md);
   background: var(--surface-2);
@@ -357,7 +357,7 @@ mark {
   border: 0;
   background: transparent;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 10px 0;
+  padding: var(--sp-10) 0;
   font-size: var(--fs-md);
   line-height: 1.45;
   max-height: calc(6 * 1.45em + 20px);
@@ -383,7 +383,7 @@ mark {
   justify-content: center;
   border: 0;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -419,7 +419,7 @@ mark {
   border: 1px solid var(--attention-edge);
   border-radius: var(--r-md);
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 14px var(--s4);
+  padding: var(--sp-14) var(--s4);
   background: var(--surface-1);
 }
 
@@ -428,7 +428,7 @@ mark {
   align-items: center;
   gap: var(--s3);
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  margin-bottom: 10px;
+  margin-bottom: var(--sp-10);
 }
 
 .shield-circle {
@@ -439,7 +439,7 @@ mark {
   width: 30px;
   height: 30px;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--attention-surface);
   color: var(--attention);
 }
@@ -453,7 +453,7 @@ mark {
 
 .approval-sub {
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  margin: 2px 0 0;
+  margin: var(--sp-2) 0 0;
   font-size: var(--fs-xs);
   color: var(--text-2);
   overflow-wrap: anywhere;
@@ -462,7 +462,7 @@ mark {
 .pill {
   flex: none;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 2px 10px;
+  padding: var(--sp-2) var(--sp-10);
   border-radius: var(--r-pill);
   font-size: var(--fs-xs);
   line-height: 1.5;
@@ -476,7 +476,7 @@ mark {
 
 .approval-heading {
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  margin: 0 0 10px;
+  margin: 0 0 var(--sp-10);
 }
 
 /* final review I3: a group member's file, in full (never cut) */
@@ -488,13 +488,13 @@ mark {
 
 .approval .input {
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  margin: 0 0 10px;
+  margin: 0 0 var(--sp-10);
 }
 
 /* The path chip: filename first, the parent path cut in the middle. */
 .path-chip {
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  margin-bottom: 10px;
+  margin-bottom: var(--sp-10);
   border: 0.5px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--surface-2);
@@ -507,7 +507,7 @@ mark {
   align-items: center;
   gap: var(--s2);
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: var(--s1) var(--s1) var(--s1) 10px;
+  padding: var(--s1) var(--s1) var(--s1) var(--sp-10);
 }
 
 .path-file {
@@ -521,7 +521,7 @@ mark {
   min-width: 0;
   display: flex;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  gap: 10px;
+  gap: var(--sp-10);
   overflow: hidden;
   white-space: nowrap;
 }
@@ -554,7 +554,7 @@ mark {
   align-items: flex-start;
   gap: var(--s2);
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 6px var(--s1) 6px 10px;
+  padding: var(--sp-6) var(--s1) var(--sp-6) var(--sp-10);
   border-top: 0.5px solid var(--border);
 }
 
@@ -567,7 +567,7 @@ mark {
 
 .keycap {
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  margin-left: 2px;
+  margin-left: var(--sp-2);
   font-family: inherit;
   font-size: var(--fs-xs);
   opacity: 0.7;
@@ -595,14 +595,14 @@ mark {
   width: 40px;
   height: 40px;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  border-radius: 50%;
+  border-radius: var(--r-round);
 }
 
 /* Status chips: tinted, on the right of a card. */
 .chip {
   flex: none;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 2px var(--s3);
+  padding: var(--sp-2) var(--s3);
   border-radius: var(--r-pill);
   font-size: var(--fs-sm);
 }
@@ -626,9 +626,9 @@ mark {
   display: flex;
   align-items: center;
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  gap: 10px;
+  gap: var(--sp-10);
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-  padding: 10px 14px;
+  padding: var(--sp-10) var(--sp-14);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-1);

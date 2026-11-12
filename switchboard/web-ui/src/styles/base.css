@@ -23,12 +23,12 @@ a {
 }
 
 main {
-  padding: 12px;
+  padding: var(--s3);
 }
 
 .panes {
   display: grid;
-  gap: 12px;
+  gap: var(--s3);
 }
 
 @media (min-width: 1024px) {

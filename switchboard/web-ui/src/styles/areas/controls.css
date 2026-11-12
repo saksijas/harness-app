@@ -1,5 +1,6 @@
 
-button,
+/* 083 T8: `button:where(:not(.ui-b))` — this rule is in `features`, which beats the `primitives` layer, so a bare `button` here reset the colour of every Button (primary label --text on --accent: 2.4:1 in light) */
+button:where(:not(.ui-b)),
 .button,
 input,
 select,
@@ -12,7 +13,7 @@ textarea {
 button:where(:not(.ui-b)), /* :where keeps the specificity at (0,0,1), as plain `button` */
 .button {
   min-height: 32px;
-  padding: 6px 14px;
+  padding: var(--sp-6) var(--sp-14);
   border-radius: var(--r-sm);
   border: 1px solid var(--control-border);
   background: var(--surface-1);
@@ -20,7 +21,7 @@ button:where(:not(.ui-b)), /* :where keeps the specificity at (0,0,1), as plain 
   text-decoration: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-6);
 }
 
 button.primary {
@@ -43,7 +44,7 @@ input,
 select,
 textarea {
   width: 100%;
-  padding: 8px;
+  padding: var(--s2);
   border-radius: var(--r-sm);
   border: 1px solid var(--control-border);
   background: var(--bg);
@@ -51,12 +52,12 @@ textarea {
 
 label {
   display: block;
-  margin: 8px 0;
+  margin: var(--s2) 0;
 }
 
 label.option {
   display: flex;
-  gap: 8px;
+  gap: var(--s2);
   align-items: center;
 }
 
@@ -67,7 +68,7 @@ label.option input {
 fieldset {
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  margin: 8px 0;
+  margin: var(--s2) 0;
 }
 
 .actions {
@@ -75,14 +76,14 @@ fieldset {
   flex-wrap: wrap;
   /* a tall sibling (a checkbox label) must not stretch the buttons */
   align-items: center;
-  gap: 8px;
-  margin: 8px 0;
+  gap: var(--s2);
+  margin: var(--s2) 0;
 }
 
 kbd {
   font-family: var(--mono);
   font-size: var(--fs-xs);
-  padding: 0 5px;
+  padding: 0 var(--sp-5);
   border: 1px solid currentColor;
   border-radius: var(--r-sm);
   color: var(--text-2); /* P2e Task 1: was opacity .8, which failed AA in light */
@@ -96,12 +97,12 @@ table {
 th,
 td {
   text-align: left;
-  padding: 6px 4px;
+  padding: var(--sp-6) var(--s1);
   border-bottom: 1px solid var(--border);
 }
 
 .search {
-  margin-bottom: 8px;
+  margin-bottom: var(--s2);
 }
 
 @media (hover: none) {

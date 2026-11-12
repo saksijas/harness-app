@@ -13,7 +13,7 @@
 .chat-sessions > .ss-side { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); padding: var(--s2) var(--s2) var(--s2) var(--s2); }
 .ss-dot-gap { flex: none; width: 8px; }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- the dot sits on the text baseline and is a circle: the look is frozen (083 U5) */
-.session-dot { flex: none; display: inline-block; width: 8px; height: 8px; margin-top: .45em; border-radius: 50%; background: var(--accent); }
+.session-dot { flex: none; display: inline-block; width: 8px; height: 8px; margin-top: .45em; border-radius: var(--r-round); background: var(--accent); }
 .session-head { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); padding-bottom: var(--s1); border-bottom: 1px solid var(--border); min-width: 0; }
 .session-title { margin: 0; font-size: var(--fs-md); min-width: 0; }
 .session-title-button { background: transparent; border: 0; padding: 0; min-height: 0; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: text; overflow-wrap: anywhere; }
@@ -102,7 +102,7 @@
 /* the composer: a bordered box with the prompt glyph */
 [data-look="terminal"] :is(.ws-composer, .agent-composer) .ws-compose-row { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0 var(--s1); align-items: flex-start; }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look is frozen (083 U5) */
-[data-look="terminal"] .term-prompt { display: inline-flex; flex: none; padding-block: 10px; color: var(--text-3); }
+[data-look="terminal"] .term-prompt { display: inline-flex; flex: none; padding-block: var(--sp-10); color: var(--text-3); }
 [data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea { border: 0; background: none; }
 [data-look="terminal"] :is(.ws-composer, .agent-composer, .chat .composer) textarea::placeholder { color: var(--text-3); }
 /* end 048 Task 8 */

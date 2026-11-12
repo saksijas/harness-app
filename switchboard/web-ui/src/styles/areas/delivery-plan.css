@@ -148,7 +148,7 @@
 .question .paths,
 .repo-delivery .commands {
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5): Markdown lists in the transcripts */
-  padding-left: 1.2em;
+  padding-left: var(--sp-list);
   list-style: disc;
 }
 

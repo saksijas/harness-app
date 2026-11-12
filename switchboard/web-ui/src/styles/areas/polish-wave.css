@@ -16,7 +16,7 @@ textarea { min-height: 32px; }
   display: inline-flex; align-items: center; min-height: var(--tap); min-width: var(--tap);
 }
 /* fix round 1: min-height, not line-height (a wrapped title is not 44px per line) */
-.agents-page .agent-row > a { display: block; min-height: var(--tap); padding-block: 10px; }
+.agents-page .agent-row > a { display: block; min-height: var(--tap); padding-block: var(--sp-10); }
 .run-title a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .messages li.day { padding: 0; }
 .messages li.day button { min-height: var(--tap); }
@@ -41,7 +41,7 @@ label:has(> input[type="radio"]):not(.preset-choice) {
   display: flex; align-items: center; min-height: var(--tap); min-width: var(--tap); margin: 0;
 }
 .raw-toggle { display: inline-flex; }
-label.preset-choice { display: block; padding-block: 11px; }
+label.preset-choice { display: block; padding-block: var(--sp-11); }
 
 /* C3. the phone Settings list: full-width grouped rows, no underline, chevron right.
    main sat in a flex column with auto margins, so it shrank to its content. */

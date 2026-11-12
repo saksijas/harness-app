@@ -5,12 +5,12 @@ section { min-width: 0; }
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
-  padding: 14px;
+  padding: var(--sp-14);
   min-width: 0;
 }
 
 .card {
-  margin: 8px 0;
+  margin: var(--s2) 0;
 }
 
 /* Run failed: an error-styled card (chat polish 2). */
@@ -20,7 +20,7 @@ section { min-width: 0; }
 }
 
 .card.failure > header.row {
-  gap: 10px;
+  gap: var(--sp-10);
 }
 
 .alert-circle {
@@ -30,7 +30,7 @@ section { min-width: 0; }
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   background: var(--danger-surface);
   color: var(--danger);
 }
@@ -58,8 +58,8 @@ section { min-width: 0; }
 }
 
 pre.log {
-  margin: 8px 0;
-  padding: 10px 12px;
+  margin: var(--s2) 0;
+  padding: var(--sp-10) var(--s3);
   border-radius: var(--r-sm);
   background: var(--bg);
   font-family: var(--mono);
@@ -77,8 +77,8 @@ pre.log.clamped {
 
 button.log-toggle {
   min-height: 28px;
-  padding: 0 4px;
-  margin-bottom: 8px;
+  padding: 0 var(--s1);
+  margin-bottom: var(--s2);
   border: 0;
   background: transparent;
   font-size: var(--fs-sm);
@@ -87,7 +87,7 @@ button.log-toggle {
 
 .card.failure .actions button {
   min-height: 32px;
-  padding: 4px 12px;
+  padding: var(--s1) var(--s3);
   font-size: var(--fs-sm);
   background: transparent;
 }
@@ -106,7 +106,7 @@ button.log-toggle {
 
 h2 {
   font-size: var(--fs-md);
-  margin: 0 0 8px;
+  margin: 0 0 var(--s2);
 }
 
 h3 {
@@ -116,7 +116,7 @@ h3 {
 .row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s2);
   justify-content: space-between;
 }
 
@@ -147,7 +147,7 @@ ol {
 .runs li,
 .queue li,
 .drafts li {
-  padding: 8px;
+  padding: var(--s2);
   border-radius: var(--r-sm);
 }
 
@@ -176,9 +176,9 @@ ol {
 .queue li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s2);
   border: 1px solid var(--border);
-  margin-bottom: 6px;
+  margin-bottom: var(--sp-6);
   background: var(--surface-1);
 }
 
@@ -193,7 +193,7 @@ ol {
 
 .badge {
   font-size: var(--fs-xs);
-  padding: 1px 8px;
+  padding: var(--sp-1) var(--s2);
   border-radius: var(--r-pill);
   border: 1px solid var(--border);
 }
@@ -201,8 +201,8 @@ ol {
 .feed li {
   display: grid;
   grid-template-columns: 5.5em 1fr;
-  gap: 8px;
-  padding: 4px 0;
+  gap: var(--s2);
+  padding: var(--s1) 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -227,7 +227,7 @@ pre.input {
 
 pre.input {
   background: var(--bg);
-  padding: 8px;
+  padding: var(--s2);
   border-radius: var(--r-sm);
   max-height: 20em;
   overflow: auto;

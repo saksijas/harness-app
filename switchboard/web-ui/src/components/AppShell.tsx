@@ -191,7 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         )}
         {/* end repolish Task 25 */}
-        <span className={`conn-dot conn-${status}`} role="img" aria-label={`Live updates: ${status}`} />
+        <span className={`conn-dot conn-${status}`} role="status" aria-label={`Live updates: ${status}`} />
         {banner && status !== "live" && ( // repolish final fix (T4)
           <StaleBanner>{BANNER[status]}</StaleBanner> /* 083 T4 */
         )}

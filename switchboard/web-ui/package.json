@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-bundle.mjs",
+    "build": "pnpm lint:css && tsc --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-bundle.mjs",
     "typecheck": "tsc --noEmit",
     "lint:css": "stylelint \"src/**/*.css\"",
     "tokens:doc": "node scripts/tokens-doc.mjs",
@@ -29,6 +29,7 @@
     "e2e:p2c": "pnpm run build && playwright test -c playwright.p2c.config.ts",
     "e2e:p5a": "pnpm run build && playwright test -c playwright.p5a.config.ts",
     "e2e:virtual": "pnpm run build && playwright test -c playwright.virtual.config.ts",
+    "e2e:jo": "pnpm run build && playwright test -c playwright.jo.config.ts",
     "e2e:look": "pnpm run build && playwright test -c playwright.look.config.ts",
     "e2e:attachments": "pnpm run build && playwright test -c playwright.attachments.config.ts",
     "e2e:mockups": "pnpm run build && playwright test -c playwright.mockups.config.ts"

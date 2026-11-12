@@ -38,16 +38,16 @@
 /* the thread: tighter rhythm, the same text size */
 .chat-scroll { padding-top: var(--s1); padding-bottom: var(--s1); }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.chat .messages li { margin: 1px 0; }
+.chat .messages li { margin: var(--sp-1) 0; }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.chat .messages li.msg { padding-block: 3px; }
+.chat .messages li.msg { padding-block: var(--sp-3); }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.chat .messages li.msg.first { margin-top: 6px; }
+.chat .messages li.msg.first { margin-top: var(--sp-6); }
 /* CLI Chat Task 4: the bubble, avatar and name-row sizes went with look B */
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.chat .messages li.day { margin: 6px 0 2px; }
+.chat .messages li.day { margin: var(--sp-6) 0 var(--sp-2); }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.chat .messages li.approval-item { margin: 3px 0; }
+.chat .messages li.approval-item { margin: var(--sp-3) 0; }
 /* end Pair Task 26 */
 
 /* Pair Task 26 fix round 1 */
@@ -198,11 +198,11 @@ main { overflow-wrap: anywhere; }
   background: var(--danger-surface); color: var(--text); }
 .chat .msg-text { font-size: var(--fs-chat); line-height: 1.45; }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.chat .msg-text .markdown :is(h3, h4, h5, h6) { font-size: var(--fs-chat); margin: var(--s2) 0 2px; }
+.chat .msg-text .markdown :is(h3, h4, h5, h6) { font-size: var(--fs-chat); margin: var(--s2) 0 var(--sp-2); }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
 .chat .msg-text .markdown :is(ul, ol) { padding-left: 18px; margin: 0 0 var(--s1); }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.chat .msg-text .markdown li + li { margin-top: 2px; }
+.chat .msg-text .markdown li + li { margin-top: var(--sp-2); }
 .chat .msg-text .markdown pre { font-size: var(--fs-mono); }
 .chat .msg-dim { margin: 0; font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
 .chat .messages li.day button { font-family: var(--mono); }
@@ -238,7 +238,7 @@ main { overflow-wrap: anywhere; }
   .chat .working-head { min-height: var(--tap); }
 }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.composer-prompt { flex: none; align-self: flex-start; padding-block: 10px; font-family: var(--mono);
+.composer-prompt { flex: none; align-self: flex-start; padding-block: var(--sp-10); font-family: var(--mono);
   font-size: var(--fs-md); line-height: 1.45; color: var(--accent); }
 /* end CLI Chat Task 5 */
 

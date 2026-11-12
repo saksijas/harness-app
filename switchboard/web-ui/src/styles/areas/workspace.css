@@ -38,7 +38,7 @@
 .ws-age { flex: none; }
 
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.ws-dot { flex: none; position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
+.ws-dot { flex: none; position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: var(--r-round);
   background: var(--dot-tone, var(--text-3)); color: var(--bg); font: 700 10px/1 var(--mono); }
 .ws-dot.dot-attention { --dot-tone: var(--attention); }
 .ws-dot.dot-working { --dot-tone: var(--working); }
@@ -58,7 +58,7 @@
 .ws-back { flex: none; display: inline-grid; place-items: center; min-width: var(--tap); min-height: var(--tap); color: var(--text); }
 .ws-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.ws-chip { padding: 2px var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-xs); }
+.ws-chip { padding: var(--sp-2) var(--s2); border: 1px solid var(--border); border-radius: var(--r-pill); font-size: var(--fs-xs); }
 .ws-last-line, .ws-path { margin: 0; overflow-wrap: anywhere; }
 .ws-links { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
 .ws-tree [aria-selected="true"] .muted { color: var(--text-2); }
@@ -158,7 +158,7 @@
 .ws-tab-count { color: var(--text-3); }
 .ws-tabpanel { min-width: 0; }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.ws-files, .ws-commits, .ws-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ws-files, .ws-commits, .ws-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
 .ws-file { display: flex; justify-content: space-between; gap: var(--s2); width: 100%; min-height: 32px; text-align: left;
   border: 0; background: none; color: var(--text); font-family: var(--mono); font-size: var(--fs-xs); padding: var(--s1) var(--s2); border-radius: var(--r-sm); }
 .ws-file:hover { background: var(--surface-2); }
@@ -170,7 +170,7 @@
 .ws-commits li { display: grid; padding: var(--s1) var(--s2); min-width: 0; }
 .ws-commit-subject { overflow-wrap: anywhere; }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.ws-checks li { display: flex; gap: var(--s2); padding: 2px var(--s2); min-width: 0; }
+.ws-checks li { display: flex; gap: var(--s2); padding: var(--sp-2) var(--s2); min-width: 0; }
 .ws-check-state { flex: none; width: 7ch; font-size: var(--fs-xs); }
 .ws-checks li[data-state="fail"] .ws-check-state, .ws-checks li[data-state="cancel"] .ws-check-state, .ws-failing { color: var(--danger); }
 .ws-checks li[data-state="pass"] .ws-check-state { color: var(--success); }
@@ -193,7 +193,7 @@
   /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
   padding-top: env(safe-area-inset-top); background: var(--bg); }
 /* stylelint-disable-next-line scale-unlimited/declaration-strict-value -- terminal look frozen (083 U5) */
-.ws-segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border: 1px solid var(--border);
+.ws-segmented { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--border);
   border-radius: var(--r-pill); background: var(--surface-1); }
 .ws-segmented [role="tab"] { min-height: var(--tap); border: 0; border-radius: var(--r-pill); background: none; color: var(--text-2); }
 .ws-segmented [role="tab"][aria-selected="true"] { background: var(--surface-3); color: var(--text); }

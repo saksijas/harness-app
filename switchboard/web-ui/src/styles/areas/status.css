@@ -2,7 +2,7 @@
 .status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-6);
   color: var(--text-2);
 }
 
@@ -14,7 +14,7 @@
   width: 20px;
   height: 20px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--r-round);
   border: 2px solid var(--status-tone);
   color: var(--status-tone);
   box-sizing: border-box;
@@ -40,8 +40,8 @@
 .status-spin .status-ring::after {
   content: "";
   position: absolute;
-  inset: -2px;
-  border-radius: 50%;
+  inset: var(--sp-neg-2);
+  border-radius: var(--r-round);
   border: 2px solid transparent;
   border-top-color: var(--status-tone);
   animation: status-spin 1.2s linear infinite;
@@ -70,7 +70,7 @@
 .status-pill {
   --pill-tint: var(--surface-2);
   --pill-edge: var(--border);
-  padding: 1px var(--s2) 1px 2px;
+  padding: var(--sp-1) var(--s2) var(--sp-1) var(--sp-2);
   border: 1px solid var(--pill-edge);
   border-radius: var(--r-pill);
   background: var(--pill-tint);
@@ -85,7 +85,7 @@
 .status-pill.status-success { --pill-tint: var(--success-surface); --pill-edge: var(--success-edge); }
 .status-pill.status-danger { --pill-tint: var(--danger-surface); --pill-edge: var(--danger-edge); }
 .status-pill .status-ring { width: 16px; height: 16px; }
-.status-pill.status-md { font-size: var(--fs-sm); padding: 2px var(--s3) 2px 3px; }
+.status-pill.status-md { font-size: var(--fs-sm); padding: var(--sp-2) var(--s3) var(--sp-2) var(--sp-3); }
 .status-pill.status-md .status-ring { width: 20px; height: 20px; }
 
 .stepper {
@@ -130,24 +130,23 @@
 /* repolish Task 4 */
 .shell { min-height: 100dvh; display: flex; background: var(--bg); }
 .shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.shell-phone .shell-main main { padding-bottom: calc(var(--tabbar-h) + var(--safe-b) + var(--s4)); }
+.shell-phone .shell-main main { padding-bottom: var(--pad-page-b); }
 .tabbar { position: fixed; inset: auto 0 0 0; z-index: var(--z-tabbar); padding-bottom: var(--safe-b);
   background: color-mix(in srgb, var(--surface-1) 80%, transparent); backdrop-filter: blur(20px);
   border-top: 1px solid var(--border); }
 .tabbar nav { display: grid; grid-template-columns: repeat(4, 1fr); height: var(--tabbar-h); }
 .tabbar a, .nav-rail a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 2px; min-height: var(--tap); color: var(--text-2); font-size: var(--fs-xs); text-decoration: none; }
+  gap: var(--sp-2); min-height: var(--tap); color: var(--text-2); font-size: var(--fs-xs); text-decoration: none; }
 .tabbar a.active, .nav-rail a.active { color: var(--text); }
-.nav-rail { width: var(--rail-w); border-right: 1px solid var(--border); padding-top: calc(var(--safe-t) + var(--s4)); }
+.nav-rail { width: var(--rail-w); border-right: 1px solid var(--border); padding-top: var(--pad-page-t); }
 .nav-rail nav { display: flex; flex-direction: column; gap: var(--s2); position: sticky; top: var(--s4); }
-.count { margin-left: 6px; padding: 0 7px; border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); }
-.tabbar .count, .nav-rail .count { margin: 0; position: absolute; top: 4px; right: calc(50% - 22px); min-width: 18px; height: 18px; padding: 0 5px;
+.count { margin-left: var(--sp-6); padding: 0 var(--sp-7); border-radius: var(--r-pill); background: var(--surface-3); color: var(--text); font-size: var(--fs-sm); }
+.tabbar .count, .nav-rail .count { margin: 0; position: absolute; top: 4px; right: calc(50% - 22px); min-width: 18px; height: 18px; padding: 0 var(--sp-5);
   border-radius: var(--r-pill); background: var(--danger); color: var(--on-danger); font-size: var(--fs-xs); line-height: 18px; }
-.pulse-dot { position: absolute; top: 8px; right: calc(50% - 16px); width: 8px; height: 8px; border-radius: 50%;
+.pulse-dot { position: absolute; top: 8px; right: calc(50% - 16px); width: 8px; height: 8px; border-radius: var(--r-round);
   background: var(--working); animation: pulse calc(var(--dur) * 6) var(--ease) infinite; }
-.conn-dot { position: fixed; top: calc(var(--safe-t) + 10px); right: 12px; width: 8px; height: 8px; border-radius: 50%; z-index: 30; }
+.conn-dot { position: fixed; top: calc(var(--safe-t) + 10px); right: 12px; width: 8px; height: 8px; border-radius: var(--r-round); z-index: 30; }
 .conn-live { background: var(--success); } .conn-connecting { background: var(--attention); } .conn-offline { background: var(--danger); }
-.conn-banner { padding: var(--s2) var(--s4); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
 /* 075 Task 2 */
 .update-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s4); background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
 /* end 075 Task 2 */
@@ -188,7 +187,7 @@
 .composer-plus {
   flex: none; align-self: flex-end; width: var(--tap); height: var(--tap); padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  margin-left: -12px; border: 0; border-radius: var(--r-pill);
+  margin-left: var(--sp-neg-12); border: 0; border-radius: var(--r-pill);
   background: transparent; color: var(--text-2); font-size: var(--fs-lg); line-height: 1;
 }
 .composer-plus:hover { color: var(--text); background: var(--surface-3); }

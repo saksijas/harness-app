@@ -23,13 +23,13 @@
 .task-card .card-children ul { list-style: none; margin: var(--s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .task-card .card-children li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
 .task-card .card-children li .card-preview { flex-basis: 100%; }
-.state-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--dot-tone, var(--text-3)); }
+.state-dot { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: var(--r-round); background: var(--dot-tone, var(--text-3)); }
 .state-dot.dot-attention { --dot-tone: var(--attention); }
 .state-dot.dot-working { --dot-tone: var(--working); }
 .state-dot.dot-success { --dot-tone: var(--success); }
 .state-dot.dot-danger { --dot-tone: var(--danger); }
 .state-dot.dot-neutral { --dot-tone: var(--text-3); }
-.unread-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.unread-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); }
 /* end Pair Task 16 */
 
 /* Pair Task 24: Chat's Decisions tab and Settings -> Integrations */

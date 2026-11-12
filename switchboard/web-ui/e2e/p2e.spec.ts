@@ -69,7 +69,7 @@ test("delivery timeline is wider than the nav rail, in light and dark", async ({
       await expect(page.locator(".nav-rail")).toHaveCount(0);
     }
     const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(bg).toBe(scheme === "light" ? "rgb(244, 248, 251)" : "rgb(11, 11, 13)");
+    expect(bg).toBe(scheme === "light" ? "rgb(249, 250, 249)" : "rgb(21, 22, 21)");
     await checkPage(page, `delivery ${scheme}`);
     await page.screenshot({ path: `e2e/screens/p2e-t1-delivery-${scheme}-${info.project.name}.png`, fullPage: true });
   }
@@ -81,13 +81,13 @@ test("the saved theme beats the OS setting, and system follows it", async ({ pag
   await page.evaluate(() => localStorage.setItem("sb.theme", "light"));
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(244, 248, 251)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(249, 250, 249)");
   await checkPage(page, "inbox forced light");
   await page.evaluate(() => localStorage.setItem("sb.theme", "dark"));
   await page.emulateMedia({ colorScheme: "light" });
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(11, 11, 13)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(21, 22, 21)");
 });
 
 test("controls: 44px on touch, never under 24px with a mouse", async ({ page, request }, info) => {
@@ -763,12 +763,12 @@ test("the Appearance choice saves and paints before the page, with no flash", as
   await page.reload();
   expect(await page.evaluate(() => (window as unknown as { __firstPaint: { theme: string | null } }).__firstPaint.theme)).toBe("light");
   await expect(group.getByRole("radio", { name: "Light" })).toBeChecked();
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(244, 248, 251)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(249, 250, 249)");
   await group.getByRole("radio", { name: "System" }).check();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
   expect(await page.evaluate(() => localStorage.getItem("sb.theme"))).toBeNull();
   await group.getByRole("radio", { name: "Dark" }).check();
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(11, 11, 13)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(21, 22, 21)");
   await checkPage(page, "general dark");
 });
 // end P2e Task 9
@@ -790,10 +790,14 @@ test("palette finds a task by title and a PR by number, with axe in both themes"
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto("/app/");
     await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
-    if (phone) await page.getByRole("button", { name: "Search" }).click();
-    else await page.keyboard.press("Control+k");
     const dialog = page.getByRole("dialog", { name: "Command palette" });
-    await expect(dialog).toBeVisible();
+    // 083 T8: the palette is a lazy chunk and registers its hotkey when it loads; Home now
+    // paints before that, so a press that comes first does nothing. Press until it opens.
+    await expect(async () => {
+      if (phone) await page.getByRole("button", { name: "Search" }).click();
+      else await page.keyboard.press("Control+k");
+      await expect(dialog).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
     const box = (await dialog.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
