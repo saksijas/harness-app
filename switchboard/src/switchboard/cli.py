@@ -326,6 +326,11 @@ def main(argv: list[str] | None = None) -> int:
 
     helpers_cli.add_parsers(sub)
     # end P2c Task 7
+    # 087 T8: doc-pages export|list (doc_pages_cli.py).
+    from switchboard import doc_pages_cli
+
+    doc_pages_cli.add_parsers(sub)
+    # end 087 T8
     # P1 Task 10: report <task>; digest [--since --until --format].
     report_cmd = sub.add_parser("report", help="what one task did, in 12 lines")
     report_cmd.add_argument("task")
@@ -636,6 +641,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "helpers":
         return helpers_cli.run(args, config)
     # end P2c Task 7
+    # 087 T8
+    if args.command == "doc-pages":
+        return doc_pages_cli.run(args, config)
+    # end 087 T8
 
     try:
         config.repo(args.repo)
