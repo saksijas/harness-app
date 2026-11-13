@@ -343,6 +343,23 @@ re-enabled by the monitor once a later probe sees the account logged in again; a
 failure judged from a run's error text alone waits for you (`account login` / `enable`).
 Notices reach you on Telegram (or the Chat page).
 
+<!-- 084 -->**Server logins (084).** `account check` and `account login` prove a Claude
+login with a real one-line request through the account's config dir (`claude -p`, no
+tools, no MCP, no session file, model `haiku`), because `claude auth status` reads only
+the stored login and called a dead one fine (2026-11-05/06). A refused request is `needs
+login`; a usage-limit reply still counts as a working login. The background health
+check and `account list` stay free (no request). `account login` prints `signed in as
+<email>`; give the alias an `email:` in accounts.yaml (Claude accounts only) and a login
+as any other email is refused, logged out again and not recorded (exit 1). On a server,
+`account login <alias> --long-lived` then runs `claude setup-token` and stores its
+one-year token as `<config_dir>/.oauth-token` (0600, the worker user's); `claude-worker`
+exports it on every start, since sudo strips `CLAUDE_CODE_OAUTH_TOKEN`. The token is
+masked on screen and passed on stdin, never argv or a log. A plain server login removes an
+old token file. When the orchestrator's turn is refused for its login, that account is
+switched off (health `auth`, reason "the orchestrator's request was refused: the login is
+expired or revoked"), you hear it once with the `account login` fix, and the wake runs
+on the next ready Claude account. deploy/README.md step 5 has the server steps.<!-- end 084 -->
+
 **Cooldowns.** A rate limit is probed first (a logout is not a limit), then typed
 `weekly`, `session` (5-hour) or `other`. Reset times come from Codex's
 `account/rateLimits/read` or Claude's 429 text; a time without a zone is your local zone,

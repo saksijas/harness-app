@@ -867,14 +867,66 @@ directory directly under `/srv/switchboard/accounts` owned by `sbworker`, so on 
 `switchboard doctor` always checks the account dirs (`claude homes`: that location,
 `sbworker`, 0700) and their parent (`accounts dir`: `root:root 0711`), Codex or not.
 
+### Long-lived tokens and login checks (084)
+
+A normal Claude login refreshes itself but can still expire (claude-a's did on
+2026-11-05 and silenced the orchestrator overnight). On the server prefer a long-lived
+token (about a year):
+
+```bash
+sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard account login claude-a --long-lived --config /etc/switchboard
+```
+
+- It runs the normal login first (`worker-cli auth login`) and prints `claude-a: signed in
+  as <email>`. With `email: <address>` on the alias in `accounts.yaml` (Claude accounts
+  only), any other email is refused: the wrong login is logged out again
+  (`auth logout`), nothing is recorded, exit 1. Use a private browser window so the
+  browser's own signed-in account is not reused.
+- Then it runs `claude setup-token` on a pseudo-terminal: sign in as the same email and
+  paste the code. Its screen is relayed with the token shown as `[token hidden]`; the
+  token goes to `claude-worker --sb-store-token` on stdin (never argv, never a log), which
+  writes `<config_dir>/.oauth-token` as `sbworker`, mode 0600, through a temp file and a
+  rename. Exit 1 when no token was seen or storing failed (nothing stored).
+- Last, `account check`'s real request proves it (below).
+- `claude-worker` reads `.oauth-token` on every start but `--version` and its helpers and
+  exports `CLAUDE_CODE_OAUTH_TOKEN` (sudo's `env_reset` strips it, so the daemon cannot
+  pass it). The file must be a regular file (no symlink), owned by `sbworker`, mode 0600,
+  holding one `sk-ant-…` line; anything else refuses the call (exit 64, `claude-worker:
+  the .oauth-token file ...`) instead of silently falling back to a login that may be
+  dead. `claude auth status` then reports the account logged in (`oauth_token`).
+- A plain `account login` on the server removes `.oauth-token` (an empty line to
+  `--sb-store-token`), so the login you just made is the one used.
+- `account login --help` lists `--long-lived` (infra's stage 50 detects the feature by
+  it). `--long-lived` off a server or on a Codex account is exit 2.
+- Limitation: `setup-token` tokens carry no profile scope, so the token's own email
+  cannot be read; the email check covers the normal login made just before it.
+
+`account check` (and `account login`) now send a real one-line request per Claude account
+(`claude -p "Reply with the single word OK." --output-format json --tools "" --model
+haiku`, no MCP, no session file), up to 60 s, through `worker-cli` and the `sb-ro`
+namespace: a refused one is `needs login` ("a real request was refused ..."), a usage
+limit still counts as logged in, anything else is `probe error`. The background health
+check and `account list` do not send it. Reinstall `claude-worker` (step 4) for 084: an
+older one has no `--sb-email` / `--sb-store-token`, so a configured `email` is always
+refused and a server login fails with "check that claude-worker is the 084 version". No
+sudoers change.
+
+When the orchestrator's own turn is refused for its login (HTTP 401/403 or the CLI's
+"Not logged in" / "Failed to authenticate"), it switches that account off (health
+`auth`, reason "the orchestrator's request was refused: the login is expired or
+revoked", shown by doctor and the dashboard), tells you once with the `account login`
+fix, and runs the wake on the next ready Claude account. The health monitor does not
+bring it back on its own (a status check can say "logged in" for a revoked token):
+`account login` does.
+
 ### Account commands
 
 | command | what it does | exit codes |
 | --- | --- | --- |
 | `switchboard account list [--json]` | each account's status, usage and fix line, from the database; never probes (works while a provider is down) | 0; 2 the database cannot be opened (every account command) |
-| `switchboard account check [ALIAS]` | probes now (all accounts, or ALIAS) and prints each status | 0 every checked account is logged in and verified (a cooling account counts); 1 one needs a fix (printed); 2 unknown alias |
+| `switchboard account check [ALIAS]` | probes now (all accounts, or ALIAS), Claude with a real one-line request (084), and prints each status | 0 every checked account is logged in and verified (a cooling account counts); 1 one needs a fix (printed); 2 unknown alias |
 | `switchboard account check ALIAS --accept-login` | the alias's changed login is yours: make it the new baseline, then probe | as `check`; 2 without an alias or without a pending change |
-| `switchboard account login ALIAS` | the provider's login, then a probe | 0 verified; 1 the login failed or still needs a fix (duplicate, changed login, disabled); 2 unknown alias, no terminal, missing directory |
+| `switchboard account login ALIAS [--long-lived]` | the provider's login, the signed-in email named (and checked against `email`), with `--long-lived` (server, Claude) `claude setup-token` stored as `.oauth-token`, then a probe with a real request | 0 verified; 1 the login failed, the wrong email, no token stored, or still needs a fix (duplicate, changed login, disabled); 2 unknown alias, no terminal, missing directory, `--long-lived` off a server |
 | `switchboard account disable ALIAS [--reason TEXT]` | stop using it; no probe clears it | 0; 2 unknown alias |
 | `switchboard account enable ALIAS [--clear-cooldown]` | clear `disable` and a run's switch-off | 0 enabled (it may still be cooling); 1 the login needs its own fix first; 2 unknown alias |
 
