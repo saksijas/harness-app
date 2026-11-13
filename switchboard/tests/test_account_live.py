@@ -67,6 +67,10 @@ elif args[:2] == ["auth", "status"]:
     on = os.path.exists(os.path.join(d, "logged_in"))
     print(json.dumps({{"loggedIn": on, "subscriptionType": "max"}}))
     sys.exit(0 if on else 1)
+elif args[:1] == ["-p"]:  # 084: the real request of check and login
+    on = os.path.exists(os.path.join(d, "logged_in"))
+    print(json.dumps({{"is_error": not on, "result": "OK" if on else "Not logged in"}}))
+    sys.exit(0 if on else 1)
 """
 
 

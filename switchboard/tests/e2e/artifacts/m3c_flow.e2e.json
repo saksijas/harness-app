@@ -2,6 +2,7 @@
   {
     "claude_b_while_duplicate": "duplicate login",
     "duplicate_output": [
+      "claude-b: signed in; its email could not be read",
       "claude-b: duplicate login",
       "  fix: switchboard account login claude-b --config <tmp>/cfg"
     ],

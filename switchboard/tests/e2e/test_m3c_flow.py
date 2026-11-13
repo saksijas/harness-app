@@ -100,6 +100,10 @@ elif args == ["auth", "status"]:
         print("<html>502 Bad Gateway</html>")
         sys.exit(0)
     print(json.dumps({"loggedIn": os.path.exists(state), "subscriptionType": "max"}))
+elif args[:1] == ["-p"]:  # 084: the real request of check and login
+    ok = os.path.exists(state) and mode != "dead"
+    print(json.dumps({"is_error": not ok, "result": "OK" if ok else "Not logged in"}))
+    sys.exit(0 if ok else 1)
 else:
     sys.exit(2)
 """

@@ -30,6 +30,7 @@ import contextlib  # 048 Task 2
 import dataclasses
 import json
 import logging
+import shlex  # 084
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta  # 051 Task 2
@@ -37,8 +38,10 @@ from pathlib import Path  # attachments Task 3
 from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
+from switchboard.core import account_state as st  # 084
 from switchboard.core import (
     agent_sessions,  # 048 Task 2
+    capacity,  # 084
     chat_sessions,  # 051 Task 2
     cooldowns,  # limit failover
     persona_store,  # P5a final
@@ -117,6 +120,15 @@ class BrainReply:
     text: str
     # limit failover: the turn ended on the account's usage limit (a 429)
     limited: bool = False
+    # 084: the API refused the account's login (expired or revoked)
+    login_failed: bool = False
+
+
+# 084: the reason an account the orchestrator found logged out is switched
+# off with (doctor and the dashboard show it, as every switch-off reason).
+ORCH_LOGIN_REFUSED = (
+    "the orchestrator's request was refused: the login is expired or revoked"
+)
 
 
 class OrchestratorBrain(Protocol):
@@ -389,6 +401,7 @@ class Orchestrator:
         self._note = ""  # one line for the next user prompt (a fresh session)
         self._no_account: str | None = None  # the outage already announced
         self._limited: str | None = None  # limit failover: the last turn's limit
+        self._login_notices: list[str] = []  # 084: said once per switch-off
         self._deferred = False  # this event was re-queued behind kept ones
         self._timer: asyncio.TimerHandle | None = None
         self.wake = wake if wake is not None else WakeContext()  # M4 Task 16
@@ -818,6 +831,7 @@ class Orchestrator:
         while True:
             self._limited = None
             ok = await self._handle_on_account(event)
+            await self._say_login_notices()  # 084
             if ok or self._limited is None or self.accounts is None:
                 return ok
             tried += 1
@@ -825,7 +839,8 @@ class Orchestrator:
                 self._limit_miss = True  # 078: every account hit its limit
                 return ok
             log.warning(
-                "orchestrator account %s hit its limit; trying the next one",
+                "orchestrator account %s hit its limit or lost its login; "
+                "trying the next one",
                 self._limited,
             )
 
@@ -897,6 +912,9 @@ class Orchestrator:
         """A turn that ended on the usage limit: that account cools down
         (the provider's reset time when the text names one), so the next
         `_pick_account` passes over it."""
+        if self.accounts is not None and reply.login_failed and not reply.limited:
+            self._note_login()  # 084
+            return
         if not reply.limited or self.accounts is None:
             return
         alias = self.accounts.current()
@@ -910,6 +928,39 @@ class Orchestrator:
         self._arm_reset(alias, until)  # 078
 
     # end limit failover
+
+    # 084
+    def _note_login(self) -> None:
+        """A turn the API refused for the account's login: that account is
+        switched off (health `auth`, reason ORCH_LOGIN_REFUSED) until the
+        operator logs it in again, the operator hears it once, and the wake
+        runs again on the next ready account."""
+        accounts = self.accounts
+        assert accounts is not None
+        alias = accounts.current()
+        try:
+            was_usable = st.get_state(self.core, alias).usable
+            st.record_health(self.core, alias, "auth", ORCH_LOGIN_REFUSED)
+            st.set_usable(self.core, alias, False, ORCH_LOGIN_REFUSED)
+        except Exception:
+            log.exception("could not switch off %s after its login failed", alias)
+            return
+        self._limited = alias
+        if was_usable:
+            hint = capacity.config_hint_of(accounts.config)
+            flag = f" --config {shlex.quote(hint)}" if hint else ""
+            self._login_notices.append(
+                f"{alias}: {ORCH_LOGIN_REFUSED}. It is switched off; the "
+                f"orchestrator uses another account. fix: switchboard account "
+                f"login {alias}{flag}"
+            )
+
+    async def _say_login_notices(self) -> None:
+        notices, self._login_notices = self._login_notices, []
+        for text in notices:
+            await self._warn(text)
+
+    # end 084
 
     # --- orchestrator failover -------------------------------------------
 

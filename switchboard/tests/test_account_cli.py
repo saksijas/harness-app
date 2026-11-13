@@ -57,6 +57,10 @@ if args[:2] == ["auth", "login"]:
     json.dump({{"oauthAccount": {{"accountUuid": uuid}}}}, open(f, "w"))
 elif args[:2] == ["auth", "status"]:
     print(json.dumps({{"loggedIn": os.path.exists(f), "subscriptionType": "max"}}))
+elif args[:1] == ["-p"]:  # 084: the real request of check and login
+    ok = os.path.exists(f)
+    print(json.dumps({{"is_error": not ok, "result": "OK" if ok else "Not logged in"}}))
+    sys.exit(0 if ok else 1)
 """
 
 FAKE_CODEX = """#!{py}

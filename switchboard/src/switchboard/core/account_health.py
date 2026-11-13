@@ -78,6 +78,39 @@ REAP_SECONDS = 0.5
 # login ..."), at the start of a line; anything looser is an `error`.
 NOT_LOGGED_IN = re.compile(r"^Not logged in(?:\.|$)", re.MULTILINE)
 
+# 084: `account check` and `account login` prove a Claude login with a real
+# request (a live probe), because `claude auth status` reads only the stored
+# login and called a dead one fine (incident 2026-11-05/06). One short prompt,
+# no tools, no MCP servers, no session file, the smallest model.
+LIVE_PROMPT = "Reply with the single word OK."
+LIVE_ARGS = (
+    "-p",
+    LIVE_PROMPT,
+    "--output-format",
+    "json",
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--model",
+    "haiku",
+)
+LIVE_TIMEOUT = 60.0
+LIVE_REFUSED = (
+    "a real request was refused: the login is expired or revoked "
+    "(claude auth status may still say logged in)"
+)
+# What the CLI says when the API refused its credential (401/403, or no
+# credential at all). Matched in its result text only, never shown.
+LOGIN_REFUSED_TEXT = re.compile(
+    r"Not logged in|Please run /login|Failed to authenticate|"
+    r"OAuth (?:access )?token (?:is invalid|has expired|has been revoked)|"
+    r"Invalid API key|authentication_error",
+    re.IGNORECASE,
+)
+LIMIT_TEXT = re.compile(r"hit your \w+ limit|limit reached", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class CmdResult:
@@ -231,9 +264,12 @@ class AccountProber:
         # own model_key_env, as its runs get it.
         codex_env_for: Callable[[Path], Mapping[str, str]] | None = None,
         codex_command: Sequence[str] | None = None,
+        live: bool = False,  # 084: prove a Claude login with a real request
+        live_timeout: float = LIVE_TIMEOUT,
     ) -> None:
         self.config, self.runner = config, runner
         self.timeout = timeout or config.settings.probe_timeout_seconds
+        self.live, self.live_timeout = live, live_timeout  # 084
         # M4S Task 19
         self.model_keys = model_key_envs(config)
         if codex_env_for is None:
@@ -283,7 +319,10 @@ class AccountProber:
         try:
             # The calls inside have their own timeouts; this one also bounds an
             # injected runner that ignores its timeout argument.
-            async with asyncio.timeout(self.timeout + TERM_GRACE + REAP_SECONDS + 1):
+            extra = self.live_timeout if self.live else 0.0  # 084
+            async with asyncio.timeout(
+                self.timeout + extra + 2 * (TERM_GRACE + REAP_SECONDS) + 1
+            ):
                 if account.provider == "claude":
                     return await self._claude(account)
                 return await self._codex(account)
@@ -319,12 +358,84 @@ class AccountProber:
             return ProbeResult("error", f"unreadable auth status (exit {res.code})")
         if not data["loggedIn"]:
             return ProbeResult("auth", "not logged in")
+        fingerprint = await self._claude_fingerprint(account, env, deadline)
+        if self.live:  # 084: the stored login says yes; ask the API itself
+            refused = await self._claude_live(env)
+            if refused is not None:
+                return refused
         return ProbeResult(
             "ok",
             "logged in",
-            fingerprint=await self._claude_fingerprint(account, env, deadline),
+            fingerprint=fingerprint,
             plan=_text(data.get("subscriptionType")),
         )
+
+    # 084
+    async def _claude_live(self, env: Mapping[str, str]) -> ProbeResult | None:
+        """One real request through the account's config dir (on a server:
+        the worker wrapper, which also exports the account's long-lived
+        token). None when the API answered, or refused only for a usage
+        limit (the login works); else `auth` (the credential was refused) or
+        `error`. The detail never carries the CLI's output."""
+        res = await self.runner(
+            [*self.claude_prefix(), *LIVE_ARGS], env, self.live_timeout
+        )
+        if res.timed_out:
+            return ProbeResult(
+                "error", f"the real request timed out after {self.live_timeout:g}s"
+            )
+        data = None
+        for line in reversed(res.out.strip().splitlines()):
+            try:
+                data = json.loads(line)
+            except ValueError:
+                continue
+            break
+        if not isinstance(data, dict) or not isinstance(data.get("is_error"), bool):
+            if NOT_LOGGED_IN.search(f"{res.out}\n{res.err}"):
+                return ProbeResult("auth", LIVE_REFUSED)
+            return ProbeResult(
+                "error", f"the real request gave no readable result (exit {res.code})"
+            )
+        if not data["is_error"]:
+            return None
+        status = data.get("api_error_status")
+        text = data.get("result") if isinstance(data.get("result"), str) else ""
+        if status == 429 or LIMIT_TEXT.search(text):
+            return None  # a usage limit: the login itself works
+        if status in (401, 403) or LOGIN_REFUSED_TEXT.search(text):
+            return ProbeResult("auth", LIVE_REFUSED)
+        shown = f"API error {status}" if isinstance(status, int) else "an error"
+        return ProbeResult("error", f"the real request failed ({shown})")
+
+    async def claude_email(self, account: AccountConfig) -> str | None:
+        """The email of the account's stored Claude login
+        (`oauthAccount.emailAddress` in `.claude.json`; on a server through
+        `claude-worker --sb-email`, as the fingerprint is), or None."""
+        if self._server():
+            env = {
+                k: v
+                for k, v in self.claude_env(account.config_dir).items()
+                if k != EGRESS_NS_ENV
+            }
+            res = await self.runner(
+                [str(self.config.settings.worker_cli), "--sb-email"], env, self.timeout
+            )
+            lines = res.out.strip().splitlines()
+            if res.timed_out or res.code != 0 or len(lines) != 1:
+                return None
+            email = lines[0].strip()
+        else:
+            try:
+                data = json.loads((account.config_dir / ".claude.json").read_text())
+                email = data["oauthAccount"]["emailAddress"]
+            except (OSError, ValueError, KeyError, TypeError):
+                return None
+        if not isinstance(email, str) or "@" not in email or not email.isprintable():
+            return None
+        return email.strip()[:320]
+
+    # end 084
 
     async def _claude_fingerprint(
         self, account: AccountConfig, env: Mapping[str, str], deadline: float

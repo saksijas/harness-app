@@ -11,6 +11,13 @@
 - `login` runs the provider's own interactive login (absolute binary or the
   server's sudo wrapper, never a shell function) with an allowlisted
   environment, then probes and applies the result like `check`.
+- 084: `check` and `login` prove a Claude login with a real one-line request
+  (a live probe), not only the stored login. `login` names the email that
+  signed in and refuses one other than the alias's `email` (the wrong login
+  is logged out again; nothing is recorded). On a server `--long-lived` also
+  runs `claude setup-token` on a pty, masks the token on screen and hands it
+  to `claude-worker --sb-store-token` on stdin (`<config_dir>/.oauth-token`);
+  a plain server login removes an old token file.
 - `disable` sets the operator flag, which no probe clears; `enable` clears it
   and a run's usable switch-off, never a login that needs a fix (needs
   login, duplicate, changed login), and a cooldown only with
@@ -24,12 +31,20 @@ lists its own (DESCRIPTIONS).
 
 import argparse
 import asyncio
+import codecs  # 084
+import contextlib  # 084
+import fcntl  # 084
 import getpass
 import json
 import os
+import re  # 084
+import select  # 084
 import shlex  # M3c Task 6 fixes
+import struct  # 084
 import subprocess
 import sys
+import termios  # 084
+import tty  # 084
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -64,7 +79,9 @@ DESCRIPTIONS = {
     "marked live, or `last checked <time>` when the probe failed.\n\n"
     "exit codes: 0 always; 2 on a usage error or when the database cannot be opened\n"
     "(run it as the daemon user)",
-    "check": "Probe logins now (all accounts, or ALIAS) and print each status.\n\n"
+    "check": "Probe logins now (all accounts, or ALIAS) and print each status.\n"
+    "A Claude login is proven with a real one-line request through the\n"
+    "account's config dir, not only the stored login.\n\n"
     "exit codes:\n"
     "  0  every checked account is logged in and verified (a cooling account\n"
     "     counts: it comes back by itself when the cooldown ends)\n"
@@ -73,13 +90,19 @@ DESCRIPTIONS = {
     "  2  unknown alias, --accept-login without an alias or without a\n"
     "     pending login change, or the database cannot be opened",
     "login": "Run the provider's own login for ALIAS in this terminal, then\n"
-    "verify it (on a server: Codex uses device auth).\n\n"
+    "verify it with a real request (on a server: Codex uses device auth).\n"
+    "Claude: names the email that signed in; when accounts.yaml gives the\n"
+    "alias an `email`, another one is refused and logged out again (nothing\n"
+    "is saved). --long-lived (server): then `claude setup-token`; its token is\n"
+    "stored as <config_dir>/.oauth-token (0600, the worker user's), never shown.\n\n"
     "exit codes:\n"
     "  0  logged in and verified\n"
-    "  1  the provider's login failed, or the account still needs a fix\n"
-    "     (duplicate, changed login, disabled); its fix line is printed\n"
+    "  1  the provider's login failed, the wrong email signed in, no token\n"
+    "     was stored, or the account still needs a fix (duplicate, changed\n"
+    "     login, disabled); its fix line is printed\n"
     "  2  unknown alias, no terminal, (server) a missing account directory,\n"
-    "     or the database cannot be opened",
+    "     --long-lived off a server or on a Codex account, or the database\n"
+    "     cannot be opened",
     "disable": "Stop using ALIAS until `account enable`. No probe clears it.\n\n"
     "exit codes: 0 disabled; 2 unknown alias or the database cannot be opened",
     "enable": "Clear `account disable` and a run's switch-off of ALIAS. A login\n"
@@ -278,6 +301,18 @@ def run(
             )
             return 2
         acct = known[alias]
+        # 084: the token file is read by claude-worker, so it only helps a
+        # server's Claude account (a laptop run never reads it).
+        if getattr(args, "long_lived", False) and (
+            acct.provider != "claude" or not config.settings.worker_user
+        ):
+            print(
+                "--long-lived is for a Claude account on a server (worker_user "
+                "set): claude-worker reads the token there; on a laptop the CLI "
+                "keeps its own login",
+                file=sys.stderr,
+            )
+            return 2
         owner = _owner(config, acct)
         if owner and _missing(acct.config_dir):
             path = shlex.quote(str(acct.config_dir))  # M3c Task 6 fixes
@@ -294,9 +329,15 @@ def run(
         st.set_disabled(core, alias, True, args.reason or "")
         print(f"disabled {alias}")
         return 0
-    prober = prober or AccountProber(config)
+    # 084: check and login prove a Claude login with a real request.
+    prober = prober or AccountProber(config, live=cmd in ("check", "login"))
+    cap = None
+    if getattr(prober, "live", False):
+        cap = prober.timeout + prober.live_timeout + 10
     # M3c Task 6 fixes: the monitor's fix lines name this config dir.
-    monitor = HealthMonitor(core, config.accounts, prober, config_hint=config_hint)
+    monitor = HealthMonitor(
+        core, config.accounts, prober, config_hint=config_hint, cap=cap
+    )
     if cmd == "list":
         # Fix accounts-live: probe now; a failed probe keeps (and names the
         # time of) the last verdict a probe gave.
@@ -343,6 +384,7 @@ def run(
         monitor,
         config_hint,
         run_interactive or _interactive,
+        long_lived=getattr(args, "long_lived", False),  # 084
     )
 
 
@@ -427,6 +469,8 @@ def _login(
     monitor: HealthMonitor,
     hint: str,
     run_interactive: Interactive,
+    *,
+    long_lived: bool = False,  # 084
 ) -> int:
     if not config.settings.worker_user and _missing(acct.config_dir):
         acct.config_dir.mkdir(parents=True, mode=0o700)
@@ -443,6 +487,20 @@ def _login(
             file=sys.stderr,
         )
         return 1
+    # 084: which email signed in, a wrong one refused; then the token.
+    if acct.provider == "claude":
+        refused = _check_email(core, acct, prober, monitor, hint, run_interactive)
+        if refused is not None:
+            return refused
+        if config.settings.worker_user:
+            done = (
+                _long_lived(acct, prober)
+                if long_lived
+                else _store_token(acct, prober, "")  # the new login is used
+            )
+            if done != 0:
+                return 1
+    # end 084
     results = asyncio.run(monitor.check({acct.alias}))
     s = st.get_state(core, acct.alias)
     result = results.get(acct.alias)
@@ -466,3 +524,212 @@ def _login(
         # operator `disabled` flag and any cooldown are left alone.
         st.set_usable(core, acct.alias, True, LOGIN_VERIFIED)
     return 0 if _print_check(core, [acct.alias], hint) else 1
+
+
+# --- 084: server logins --------------------------------------------------------
+
+#: What `claude setup-token` prints, and what claude-worker stores.
+TOKEN_SHAPE = re.compile(r"sk-ant-[A-Za-z0-9_-]{20,500}")
+TOKEN_HIDDEN = "[token hidden]"
+# The tail of the output that may be the start of a token still arriving.
+_TOKEN_START = re.compile(r"s(?:k(?:-(?:a(?:n(?:t(?:-[A-Za-z0-9_-]*)?)?)?)?)?)?$")
+STORE_TIMEOUT = 30.0
+
+
+def _check_email(
+    core: Core,
+    acct: AccountConfig,
+    prober: AccountProber,
+    monitor: HealthMonitor,
+    hint: str,
+    run_interactive: Interactive,
+) -> int | None:
+    """Name the email that signed in; None when it may be kept. When the
+    alias has an `email` and another (or none readable) signed in: log it
+    out again, record nothing for it, and return 1."""
+    email = asyncio.run(prober.claude_email(acct))
+    said = (
+        f"signed in as {email}" if email else "signed in; its email could not be read"
+    )
+    print(f"{acct.alias}: {said}", flush=True)
+    want = acct.email
+    if not want or (email is not None and email.casefold() == want.casefold()):
+        return None
+    out = run_interactive(
+        [*prober.claude_prefix(), "auth", "logout"], prober.claude_env(acct.config_dir)
+    )
+    undone = (
+        "nothing was saved (the wrong login was logged out again)"
+        if out == 0
+        else f"the wrong login could not be logged out (exit {out}); it is not "
+        "used until a check verifies it"
+    )
+    print(
+        f"refused: {acct.alias} must sign in as {want}, not "
+        f"{email or 'an unreadable email'}; {undone}. Sign in again as {want} "
+        "(a private browser window avoids the signed-in account): "
+        f"switchboard account login {acct.alias}"
+        + (f" --config {shlex.quote(hint)}" if hint else ""),
+        file=sys.stderr,
+        flush=True,
+    )
+    # The state tells the truth (logged out now), without the wrong
+    # login's fingerprint (an `auth` result carries none).
+    asyncio.run(monitor.check({acct.alias}))
+    return 1
+
+
+def _long_lived(acct: AccountConfig, prober: AccountProber) -> int:
+    """`claude setup-token` on a pty, the token masked on screen and stored
+    by the wrapper. 0 when stored."""
+    who = f" as {acct.email}" if acct.email else ""
+    print(
+        f"Now the long-lived token for {acct.alias}: sign in{who} again and paste "
+        "the code. The token is stored, never shown.",
+        flush=True,
+    )
+    code, token = capture_token(
+        [*prober.claude_prefix(), "setup-token"], prober.claude_env(acct.config_dir)
+    )
+    if code != 0 or token is None:
+        why = f"setup-token exited with {code}" if code != 0 else "no token was seen"
+        print(f"{why}; nothing was stored", file=sys.stderr)
+        return 1
+    if _store_token(acct, prober, token) != 0:
+        return 1
+    print(f"{acct.alias}: stored the long-lived token (.oauth-token)", flush=True)
+    return 0
+
+
+def _store_token(acct: AccountConfig, prober: AccountProber, token: str) -> int:
+    """`claude-worker --sb-store-token` with the token on stdin ("" removes
+    the file), on the direct sudo line (no network needed)."""
+    worker = prober.config.settings.worker_cli
+    env = {
+        k: v
+        for k, v in prober.claude_env(acct.config_dir).items()
+        if k != "SB_EGRESS_NS"
+    }
+    code = _feed([str(worker), "--sb-store-token"], env, token + "\n")
+    if code != 0:
+        what = "store the token" if token else "remove the old .oauth-token"
+        print(
+            f"{acct.alias}: could not {what} (claude-worker exited {code}); "
+            "check that claude-worker is the 084 version (deploy/README.md)",
+            file=sys.stderr,
+        )
+    return code
+
+
+def _feed(argv: Sequence[str], env: Mapping[str, str], data: str) -> int:
+    """Run argv with `data` on stdin; its output is dropped (never shown:
+    it is the wrapper's, and must never carry the token anyway)."""
+    try:
+        return subprocess.run(
+            list(argv),
+            env=dict(env),
+            input=data,
+            capture_output=True,
+            text=True,
+            timeout=STORE_TIMEOUT,
+        ).returncode
+    except subprocess.TimeoutExpired:
+        return 124
+    except OSError:
+        return 127
+
+
+class _Mask:
+    """Hides every token in a stream of text that may arrive in pieces, and
+    keeps what it hid."""
+
+    def __init__(self) -> None:
+        self.pending = ""
+        self.tokens: list[str] = []
+
+    def feed(self, text: str, *, final: bool = False) -> str:
+        buf = self.pending + text
+        cut = len(buf)
+        if not final and (m := _TOKEN_START.search(buf)):
+            cut = m.start()
+        shown, self.pending = buf[:cut], buf[cut:]
+        self.tokens += TOKEN_SHAPE.findall(shown)
+        return TOKEN_SHAPE.sub(TOKEN_HIDDEN, shown)
+
+
+def _wide_ctty() -> None:  # pragma: no cover - runs in the child
+    """The child's pty is its terminal, wide enough that no token wraps."""
+    with contextlib.suppress(OSError):
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    with contextlib.suppress(OSError):
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 1000, 0, 0))
+
+
+def capture_token(
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    stdin_fd: int | None = None,
+    out: object | None = None,
+) -> tuple[int, str | None]:
+    """Run argv (`claude setup-token`) on a pty: the operator sees its screen
+    and types into it, every token on it shown as TOKEN_HIDDEN. Returns its
+    exit code and the one token it printed (None when none, or two
+    different ones)."""
+    write = out or sys.stdout
+    fd_in = sys.stdin.fileno() if stdin_fd is None else stdin_fd
+    master, slave = os.openpty()
+    try:
+        proc = subprocess.Popen(
+            list(argv),
+            env=dict(env),
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            start_new_session=True,
+            preexec_fn=_wide_ctty,
+        )
+    except OSError:
+        os.close(master)
+        os.close(slave)
+        return 127, None
+    os.close(slave)
+    mask = _Mask()
+    decode = codecs.getincrementaldecoder("utf-8")("replace")
+    saved = None
+    if os.isatty(fd_in):
+        saved = termios.tcgetattr(fd_in)
+        tty.setraw(fd_in)
+    reading = [master, fd_in]
+    try:
+        while True:
+            ready, _, _ = select.select(reading, [], [])
+            if master in ready:
+                try:
+                    data = os.read(master, 4096)
+                except OSError:  # EIO: the child closed its side
+                    data = b""
+                if not data:
+                    break
+                write.write(mask.feed(decode.decode(data)))  # type: ignore[attr-defined]
+                write.flush()  # type: ignore[attr-defined]
+            if fd_in in ready:
+                data = os.read(fd_in, 1024)
+                if data:
+                    os.write(master, data)
+                else:
+                    reading.remove(fd_in)  # stdin closed: only read the screen
+    except KeyboardInterrupt:
+        proc.terminate()
+    finally:
+        if saved is not None:
+            termios.tcsetattr(fd_in, termios.TCSADRAIN, saved)
+        write.write(mask.feed(decode.decode(b"", final=True), final=True))  # type: ignore[attr-defined]
+        write.flush()  # type: ignore[attr-defined]
+        os.close(master)
+    code = proc.wait()
+    found = set(mask.tokens)
+    return code, (found.pop() if len(found) == 1 else None)
+
+
+# end 084

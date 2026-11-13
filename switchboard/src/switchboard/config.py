@@ -109,6 +109,24 @@ class AccountConfig(BaseModel):
     # same ChatGPT login); reviews prefer another runtime while one can run.
     shared: bool = False
     shared_reason: str | None = Field(default=None, max_length=200)
+    # 084: the email this Claude account must sign in as. `account login`
+    # names the email that actually signed in and refuses (saving nothing)
+    # when it is another. None: the login is named, not checked.
+    email: str | None = Field(default=None, min_length=3, max_length=320)
+
+    @model_validator(mode="after")
+    def _email_is_claude_only(self) -> Self:
+        if self.email is not None:
+            if self.provider != "claude":
+                raise ValueError(
+                    f"account {self.alias}: email is checked for Claude accounts "
+                    "only; remove it from this Codex account"
+                )
+            if "@" not in self.email or any(c.isspace() for c in self.email):
+                raise ValueError(f"account {self.alias}: email is not an email")
+        return self
+
+    # end 084
 
     @property
     def shared_label(self) -> str:
