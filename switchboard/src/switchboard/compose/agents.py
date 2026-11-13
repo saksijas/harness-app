@@ -494,6 +494,12 @@ class ComposeAgentHandler:
                 await self.manager.runtimes[current.runtime].close(run.id)
                 core.set_run_status(run.id, "failed", error_kind=error_kind)
             why = f"failed: {error_kind}"
+            # usage-limit recovery Task 3: the revives it had before this end
+            from switchboard.core import run_recovery
+
+            if (n := run_recovery.revives(core, agent.agent_id)) > 0:
+                why += f", restarted {n} time{'s' if n != 1 else ''}"
+            # end usage-limit recovery Task 3
             said = _clean(detail).replace("\n", " ")[:120]
             await _end(self.manager, core, self.manager.config, agent,
                        f"{why} ({said})" if said else why)  # fmt: skip

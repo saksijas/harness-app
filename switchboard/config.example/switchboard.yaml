@@ -501,6 +501,11 @@ sandbox:
 # sends `modelContextWindow` (HOW-IT-WORKS §3b).
 # compose:
 #   context_handoff_percent: 60
+#   # usage-limit recovery Task 3: a composed agent whose run fails for a usage
+#   # limit or a transient crash (a lost CLI connection, a second crash) waits
+#   # and is restarted by Core, at most this many times (0..10); past it the
+#   # agent ends and the orchestrator is woken.
+#   max_revives: 3
 #
 # --- Improve (Phase 5a) --------------------------------------------------------
 # Switchboard working on itself with your leftover quota (HOW-IT-WORKS §4d).

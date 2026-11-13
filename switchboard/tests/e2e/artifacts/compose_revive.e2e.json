@@ -1,0 +1,90 @@
+{
+  "worlds": {
+    "auth": [
+      {
+        "state": "stopped",
+        "step": "1 auth ends the agent with no revive",
+        "waits": []
+      }
+    ],
+    "past_cap": [
+      {
+        "failed_wakes": 1,
+        "items": [
+          "compose.note"
+        ],
+        "line": "Agent <agent> failed: crash, restarted 3 times (ClosedResourceError())",
+        "state": "stopped",
+        "step": "1 past the cap the agent ends, its restarts named"
+      }
+    ],
+    "resume_after_limit": [
+      {
+        "after": {
+          "agent": "running",
+          "session": true,
+          "status": "running"
+        },
+        "crashes": [],
+        "same_session": true,
+        "step": "1 a crash during the limit wait waits on; the reset resumes the session",
+        "waiting": {
+          "agent": "waiting",
+          "session": false,
+          "status": "running"
+        },
+        "waits": [
+          {
+            "cause": "limit",
+            "revive": null
+          },
+          {
+            "cause": "crash_over_limit",
+            "revive": null
+          }
+        ]
+      }
+    ],
+    "within_cap": [
+      {
+        "fences": [
+          [],
+          [
+            "orchestrator_brief",
+            "orchestrator_note"
+          ],
+          [
+            "orchestrator_brief",
+            "orchestrator_note"
+          ]
+        ],
+        "restarts": [
+          "limit (revive 1 of 3)",
+          "crash (revive 2 of 3)",
+          "crash (revive 3 of 3)"
+        ],
+        "sessions": [
+          "same",
+          "fresh",
+          "fresh"
+        ],
+        "state": "running",
+        "step": "1 three revives, each resumed; from the second a fresh session",
+        "waits": [
+          {
+            "cause": "limit",
+            "revive": 1
+          },
+          {
+            "cause": "crash",
+            "revive": 2
+          },
+          {
+            "cause": "crash",
+            "revive": 3
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1582,6 +1582,28 @@ manual runs; `core/run_recovery.py`, called first by `runs.failed`).
   keeps its restart, which already queues for a free account. Every
   `run.limit_wait` records its `cause` (`limit` for a usage limit).
   <!-- end usage-limit recovery Task 2 -->
+  <!-- usage-limit recovery Task 3 -->
+- **Composed agents are revived:** a composed agent's failure that clears by
+  itself waits in the same limit wait. It stays `waiting`, keeping its run,
+  worktree, branch and uncommitted work, where today it would end. These
+  failures are a usage limit (an unknown reset waits for its fallback), a
+  crash while its account is over its limit, a lost SDK or CLI connection
+  (`ClosedResourceError`, `CLIConnectionError`, `ProcessError`, an exited
+  Codex app-server), and a crash the crash retry declined (a second crash).
+  A connection crash is revived after a backoff of 1, 2 and then 4 minutes,
+  never resumed at once. Each revive records `revive: n` on its
+  `run.limit_wait` and writes a notebook line `Agent <id> restarts at <time>:
+  <cause> (revive n of N)`. A limit wakes the orchestrator as before
+  (`capacity.waiting`); a crash revive is the notebook line only, and never
+  moves accounts. At the due time revive 1 resumes its session ("Core
+  restarted you after …"). Revive 2 and later open a fresh session, which
+  restates the agent's brief and notes. Revives count over all the agent's
+  runs and are capped by `compose.max_revives` (default 3, 0..10; 0 turns
+  them off). Past the cap the agent ends as before (`compose.agent_failed`,
+  one `compose.note` item), and its line says `restarted N times`. `auth`,
+  `hook_config`, `stalled`, a refused move and a helper child are never
+  revived; with `auto_retry_crash` off, neither is a crash.
+  <!-- end usage-limit recovery Task 3 -->
 - **Stalls:** the first restarts quietly (`stall.first`), the second is one
   interrupt (`stall.second`), for step runs (their workflow) and manual runs
   (Task 10's policy) alike.

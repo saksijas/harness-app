@@ -492,3 +492,18 @@ def test_compose_context_handoff_percent() -> None:
 
 
 # end 030
+
+
+# usage-limit recovery Task 3
+def test_compose_max_revives() -> None:
+    from switchboard.config import ComposeSettings
+
+    assert ComposeSettings().max_revives == 3
+    assert ComposeSettings(max_revives=0).max_revives == 0
+    assert ComposeSettings(max_revives=10).max_revives == 10
+    for bad in (11, -1):
+        with pytest.raises(ValidationError):
+            ComposeSettings(max_revives=bad)
+
+
+# end usage-limit recovery Task 3

@@ -1495,17 +1495,25 @@ def deny_push(w: ComposeWorld, a: ComposeAgents, agent: str) -> None:
 
 def crash_twice(w: ComposeWorld, t: str) -> str:
     """A new agent of `t` crashes mid-turn, is resumed once, and crashes
-    again; its id."""
-    agent = w.spawn(t)
-    run_id = w.agent(agent).run_id
-    before = len(w.events(kind="compose.wake"))
-    w.call(w.manager.failed, run_id, "crash", "ClosedResourceError()")
-    w.settle()
-    assert w.call(w.core.get_run, run_id).status == "running"
-    assert len(w.events(kind="compose.wake")) == before  # the first: quiet
-    w.clock.advance(timedelta(minutes=1))
-    w.call(w.manager.failed, w.agent(agent).run_id, "crash", "ClosedResourceError()")
-    _wake_after(w, before, "the crash wake")
+    again; its id. Revives off (usage-limit recovery Task 3: with them on,
+    each crash is revived first; test_compose_revive covers that)."""
+    compose = w.config.settings.compose
+    cap, compose.max_revives = compose.max_revives, 0
+    try:
+        agent = w.spawn(t)
+        run_id = w.agent(agent).run_id
+        before = len(w.events(kind="compose.wake"))
+        w.call(w.manager.failed, run_id, "crash", "ClosedResourceError()")
+        w.settle()
+        assert w.call(w.core.get_run, run_id).status == "running"
+        assert len(w.events(kind="compose.wake")) == before  # the first: quiet
+        w.clock.advance(timedelta(minutes=1))
+        w.call(
+            w.manager.failed, w.agent(agent).run_id, "crash", "ClosedResourceError()"
+        )
+        _wake_after(w, before, "the crash wake")
+    finally:
+        compose.max_revives = cap
     return agent
 
 

@@ -221,6 +221,10 @@ def test_agent_whose_run_vanished_is_marked_stopped_with_a_line(w, a):
     assert recovered(w)[t] == {"action": "resume", "stopped_agents": [agent]}
     # a run RunManager.recover fails for good (its second crash, no session
     # to resume): compose.agent_failed is the task's one wake
+    # usage-limit recovery Task 3: revives off, so the second crash is the
+    # end (with them on it is revived: test_compose_revive)
+    w.config.settings.compose.max_revives = 0
+    w.edit_settings(compose={"enabled": True, "max_revives": 0})
     t2, (agent2,) = task_with_n_agents(w, 1)
     run2 = w.agent(agent2).run_id
     w.call(w.manager.failed, run2, "crash", "ClosedResourceError()")

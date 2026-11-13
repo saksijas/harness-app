@@ -1227,6 +1227,11 @@ class ComposeSettings(BaseModel):
     # of itself. 0 turns the hand-off off; at most 95 (below auto-compact).
     context_handoff_percent: int = Field(default=60, ge=0, le=95)
     # end 030
+    # usage-limit recovery Task 3: a composed agent whose run fails for a
+    # usage limit or a transient crash is revived through the limit wait at
+    # most this many times (over all its runs); past it the agent ends.
+    max_revives: int = Field(default=3, ge=0, le=10)
+    # end usage-limit recovery Task 3
 
 
 # end 031 Task 1

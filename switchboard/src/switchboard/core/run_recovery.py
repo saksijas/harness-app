@@ -109,7 +109,7 @@ async def on_failed(
             return True
         if not others and limit.until is not None and until is not None:
             return await _wait(manager, run, until)
-        return False
+        return await _revived(manager, run, error_kind, detail, until)
     if error_kind == "crash" and manager.config.settings.auto_retry_crash:
         # usage-limit recovery Task 2: a crash on a cooling account (the
         # read after a limit closed the session, say) waits for the reset;
@@ -122,7 +122,20 @@ async def on_failed(
         if reset is not None:
             return await _wait(manager, run, reset, cause="crash_over_limit")
         # end usage-limit recovery Task 2
-        return await manager._crash_retry(run, detail)
+        # usage-limit recovery Task 3: a composed agent's lost connection is
+        # revived after a backoff, never resumed at once into the same fault;
+        # any other crash is revived once the crash retry declined it. With
+        # max_revives 0 (revives off) every crash keeps today's path.
+        if (
+            connection_crash(detail)
+            and manager.config.settings.compose.max_revives > 0
+            and manager._composed_child(run.id)
+        ):
+            return await _revived(manager, run, error_kind, detail, until)
+        if await manager._crash_retry(run, detail):
+            return True
+        return await _revived(manager, run, error_kind, detail, until)
+        # end usage-limit recovery Task 3
     return False
 
 
@@ -142,6 +155,134 @@ def over_limit(core: "Core", alias: str) -> datetime | None:
 # end usage-limit recovery Task 2
 
 
+# usage-limit recovery Task 3: a composed agent's transient failure puts its
+# run back into the limit wait with a cause and a due time (a revive), at
+# most `compose.max_revives` times over its runs; past that it ends as
+# before (compose's `on_failed`).
+REVIVE_PROMPT = (
+    f"{CONTINUE}: Core restarted you after {{cause}}. Check the state of the "
+    "worktree first (git status, git log), then continue the task."
+)
+REVIVE_CAUSES = {
+    "limit": "the account's usage limit",
+    "crash_over_limit": "a crash while the account was over its usage limit",
+    "crash": "a crash of your session",
+}
+CONNECTION_CRASHES = (
+    "ClosedResourceError",
+    "CLIConnectionError",
+    "ProcessError",
+    "codex app-server exited",
+)
+CRASH_BACKOFF_MINUTES = (1, 2, 4)  # revives 1, 2, 3; a higher cap keeps 4
+
+
+def connection_crash(detail: str | None) -> bool:
+    """The crash is the SDK's or the CLI's lost connection: the exception
+    name that starts `repr(exc)`, or Codex's exited app-server."""
+    return (detail or "").lstrip().startswith(CONNECTION_CRASHES)
+
+
+def revives(core: "Core", task_id: str) -> int:
+    """The revives of the agent whose child task is `task_id`: its runs'
+    `run.limit_wait` events with `revive` set (a context hand-off's new run
+    keeps the count)."""
+    return int(
+        core.conn.execute(
+            "SELECT COUNT(*) FROM events e JOIN runs r ON r.id = e.subject_id"
+            " WHERE e.subject_type = 'run' AND e.kind = ? AND r.task_id = ?"
+            " AND json_extract(e.data_json, '$.revive') IS NOT NULL",
+            (WAIT_EVENT, task_id),
+        ).fetchone()[0]
+    )
+
+
+def transient(
+    manager: "RunManager",
+    run: "Run",
+    error_kind: str,
+    detail: str,
+    until: datetime | None,
+) -> tuple[str, datetime] | None:
+    """(cause, due) of a failure that clears by itself, else None: a usage
+    limit at its cooldown end `until` (an unknown reset is already its
+    fallback), a crash while the account is over its limit at the cooldown
+    end, any other crash after a backoff (1, 2, then 4 minutes). `on_failed`
+    asks only for a connection crash or one the crash retry declined."""
+    if error_kind == "rate_limit":
+        return None if until is None else ("limit", until)
+    if error_kind != "crash":
+        return None  # auth, hook_config, stalled, policy: never by itself
+    reset = None
+    if run.account and detail != NEVER_STARTED:
+        reset = over_limit(manager.core, run.account)
+    if reset is not None:
+        return ("crash_over_limit", reset)
+    n = revives(manager.core, run.task_id)
+    minutes = CRASH_BACKOFF_MINUTES[min(n, len(CRASH_BACKOFF_MINUTES) - 1)]
+    return ("crash", manager.core.clock() + timedelta(minutes=minutes))
+
+
+async def _revived(
+    manager: "RunManager",
+    run: "Run",
+    error_kind: str,
+    detail: str,
+    until: datetime | None,
+) -> bool:
+    """A composed agent's transient failure, revived (True). False: not a
+    composed agent, not transient, or past the cap: the caller's path."""
+    if not manager._composed_child(run.id):
+        return False
+    got = transient(manager, run, error_kind, detail, until)
+    if got is None:
+        return False
+    return await revive(manager, run, *got)
+
+
+async def revive(manager: "RunManager", run: "Run", cause: str, due: datetime) -> bool:
+    """Below `compose.max_revives`: the run waits for `due` (revive n+1 on
+    its `run.limit_wait`), with Core's line in the task's notebook. False
+    (at the cap, or `_wait` refused): nothing written."""
+    from switchboard.compose import notebook
+    from switchboard.compose import records as compose_records
+
+    core = manager.core
+    agent = compose_records.agent_for_run(core, run.id)
+    if agent is None:
+        return False
+    cap = manager.config.settings.compose.max_revives
+    n = revives(core, run.task_id)
+    if n >= cap:
+        return False
+    if not await _wait(manager, run, due, cause=cause, revive=n + 1):
+        return False
+    line = (
+        f"Agent {agent.agent_id} restarts at {st.utc_iso(due)}: {cause}"
+        f" (revive {n + 1} of {cap})"
+    )
+    with core.tx():
+        if cause == "crash":  # no capacity.waiting gate: shown waiting here
+            compose_records.set_agent_state_tx(core, agent.agent_id, "waiting")
+        notebook.core_line_tx(core, agent.task_id, line)
+    return True
+
+
+def _revive_of(core: "Core", run_id: str) -> tuple[int, str]:
+    """(revive, cause) of the run's latest `run.limit_wait`; revive 0 for a
+    plain wait."""
+    row = core.conn.execute(
+        "SELECT data_json FROM events WHERE subject_type = 'run'"
+        " AND subject_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
+        (run_id, WAIT_EVENT),
+    ).fetchone()
+    data = json.loads(row["data_json"]) if row is not None else {}
+    return int(data.get("revive") or 0), str(data.get("cause") or "limit")
+
+
+# end usage-limit recovery Task 3
+
+
 async def move(manager: "RunManager", run: "Run", target: str) -> None:
     """P1 Task 6's move, quiet: a `run.account_moved` item (Unread) once the
     run is on `target`; the moved session continues where it left off."""
@@ -158,12 +299,19 @@ async def move(manager: "RunManager", run: "Run", target: str) -> None:
 
 
 async def _wait(
-    manager: "RunManager", run: "Run", until: datetime, *, cause: str = "limit"
+    manager: "RunManager",
+    run: "Run",
+    until: datetime,
+    *,
+    cause: str = "limit",
+    revive: int | None = None,  # usage-limit recovery Task 3
 ) -> bool:
     """Close the session and wait for `until` quietly (Unread). `cause` is
     why the run waits, recorded on its `run.limit_wait` event: `limit` (a
     usage limit with a known reset) or `crash_over_limit` (a crash while the
-    account was over its limit). False (a helper child): nothing written."""
+    account was over its limit), or a revive's `crash` (Task 3: no
+    `capacity.waiting` item, so no wake). `revive`: the composed agent's
+    revive number, recorded too. False (a helper child): nothing written."""
     from switchboard.helpers import start as helper_start
 
     core = manager.core
@@ -184,9 +332,12 @@ async def _wait(
         until=st.utc_iso(until),
         account=run.account,
         cause=cause,  # usage-limit recovery Task 2
+        **({} if revive is None else {"revive": revive}),  # ... Task 3
     )
     manager._limit_waits[run.id] = until
     manager.heartbeat.forget(run.id)
+    if cause == "crash":  # usage-limit recovery Task 3: a notebook line only
+        return True
     n = _count(core, run.id, WAIT_EVENT)
     manager._gate("capacity.waiting", f"limit_wait:{run.id}:{n}", run.task_id)
     return True
@@ -262,15 +413,29 @@ async def _tick_one(manager: "RunManager", run_id: str) -> None:
         _end(manager, run_id, "changed")  # stopped, reopened or asked meanwhile
         return
     due = core.clock() >= until
+    revive, cause = _revive_of(core, run_id)  # usage-limit recovery Task 3
     others: list[str] = []
-    if not due and manager.config.settings.auto_move_on_limit:
+    # a crash revive never moves: the account is not the fault
+    if not due and manager.config.settings.auto_move_on_limit and cause != "crash":
         others = manager._other_accounts(run, "rate_limit")
     if (due or others) and not _slot_free(manager):
         return  # every slot is taken: still waiting, tried again next tick
     if due:
         _end(manager, run_id, "reset")
+        # usage-limit recovery Task 3: revive 1 resumes its session; from
+        # revive 2 a fresh one (`_deliver` restates the agent's prompt)
+        prompt = RESET_PROMPT
+        if revive:
+            prompt = REVIVE_PROMPT.format(cause=REVIVE_CAUSES.get(cause, cause))
+        if revive >= 2:
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE runs SET session_id = NULL WHERE id = ?", (run_id,)
+                )
+            run = core.get_run(run_id)
+        # end usage-limit recovery Task 3
         await manager._resume(
-            run, RESET_PROMPT, failure_prefix="resuming after the limit failed: "
+            run, prompt, failure_prefix="resuming after the limit failed: "
         )
         return
     if others:
