@@ -24,6 +24,7 @@ Failure modes, written before the code:
    no fingerprint is recorded, no token is written).
 """
 
+import asyncio
 import hashlib
 import io
 import json
@@ -138,7 +139,57 @@ def test_claude_worker_refuses_a_bad_token_file_loudly(tmp_path, label):
     assert "token=" not in proc.stdout, label  # the CLI never ran
     assert proc.stderr.startswith("claude-worker: "), label
     assert ".oauth-token" in proc.stderr, label
-    assert TOKEN not in proc.stderr and "/" not in proc.stderr.split(": ", 1)[1]
+    assert TOKEN not in proc.stderr
+    # fix round 1: the refusal names the exact command that removes the file
+    real = os.path.realpath(root / "a")
+    assert f"rm -f -- {real}/.oauth-token" in proc.stderr, (label, proc.stderr)
+
+
+@pytest.mark.parametrize(
+    "args", [("auth", "login"), ("auth", "logout"), ("setup-token",)]
+)
+def test_a_bad_token_file_never_blocks_the_login_that_replaces_it(tmp_path, args):
+    # fix round 1: the commands that make a new login run without the token
+    copy, root = worker_copy(tmp_path), account_root(tmp_path)
+    put_token(root, "hello world", 0o644)
+    proc = run_worker(copy, root, "a", *args)
+    assert proc.returncode == 0, proc.stderr
+    assert "token=unset" in proc.stdout  # never exported to a login
+    put_token(root, TOKEN)
+    good = run_worker(copy, root, "a", *args)
+    assert "token=unset" in good.stdout  # a good one is not exported either
+
+
+def test_bad_token_file_does_not_block_account_login(tmp_path, monkeypatch, capsys):
+    """fix round 1, end to end through the real wrapper: a server whose
+    .oauth-token is bad can still be logged in again, and the plain login
+    removes the bad file."""
+    copy, root = worker_copy(tmp_path), account_root(tmp_path)
+    put_token(root, "garbage", 0o644)
+    assert run_worker(copy, root, "a", "-p", "hi").returncode == 64
+    assert run_worker(copy, root, "a", "auth", "login").returncode == 0
+    gone = run_worker(copy, root, "a", "--sb-store-token", stdin="\n")
+    assert gone.returncode == 0 and not (root / "a" / ".oauth-token").exists()
+    assert run_worker(copy, root, "a", "-p", "hi").returncode == 0
+
+
+def test_claude_worker_store_removes_its_temp_file_on_any_failure(tmp_path):
+    # fix round 1: a write that fails (file size limit 0) leaves no temp file
+    copy, root = worker_copy(tmp_path), account_root(tmp_path)
+    proc = subprocess.run(
+        ["bash", "-c", f"ulimit -f 0; exec bash {copy} --sb-store-token"],
+        env={
+            "PATH": os.environ["PATH"],
+            "SB_ACCOUNTS_ROOT": str(root),
+            "CLAUDE_CONFIG_DIR": str(root / "a"),
+        },
+        input=TOKEN + "\n",
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0
+    assert TOKEN not in proc.stderr
+    assert list((root / "a").iterdir()) == []
 
 
 def test_claude_worker_stores_the_token_from_stdin(tmp_path):
@@ -421,14 +472,22 @@ tok = os.path.join(d, ".oauth-token")
 with open(os.path.join(d, "calls.log"), "a") as log:
     log.write(json.dumps({{"args": args, "env": sorted(os.environ)}}) + "\\n")
 if args[:2] == ["auth", "login"]:
+    e = os.path.join(d, "next_email")
+    email = open(e).read().strip() if os.path.exists(e) else "a@x.io"
     json.dump({{"oauthAccount": {{"accountUuid": "u-1",
-                                 "emailAddress": "a@x.io"}}}}, open(f, "w"))
+                                 "emailAddress": email}}}}, open(f, "w"))
+elif args[:2] == ["auth", "logout"]:
+    if os.path.exists(f):
+        os.remove(f)
 elif args == ["setup-token"]:
     sys.stdout.write("Paste code here > ")
     sys.stdout.flush()
     print("\\n\\u2713 Long-lived authentication token created successfully!")
     print("Your OAuth token (valid for 1 year):")
-    print("\\x1b[33m" + {token!r} + "\\x1b[39m")
+    t = {token!r}
+    # colour codes inside the token, as a terminal UI may put them
+    print("\\x1b[33m" + t[:20] + "\\x1b[1m" + t[20:40] + "\\x1b]8;;\\x07"
+          + t[40:] + "\\x1b[39m")
     print("Store this token securely.")
 elif args == ["--sb-store-token"]:
     line = sys.stdin.readline().strip()
@@ -497,6 +556,35 @@ def test_long_lived_login_stores_the_token_without_showing_it(
     assert args.index(["setup-token"]) > args.index(["--sb-email"])
     s = st.get_state(db(tmp_path), "claude-a")
     assert (s.health, s.usable) == ("ok", True)
+    # fix round 1: the token's own account cannot be read, so the operator is
+    # warned before setup-token to sign in as the same email again
+    out = captured.out
+    warning = "sign in as a@x.io again, same browser profile"
+    assert warning in out
+    assert out.index(warning) < out.index("[token hidden]")
+
+
+def test_wrong_email_says_an_old_token_still_works(tmp_path, monkeypatch, capsys):
+    """fix round 1: on a server whose old .oauth-token stays, the wrong-email
+    message must not claim the account is logged out."""
+    cfg = server_setup(tmp_path, monkeypatch)
+    (tmp_path / "claude-a" / ".oauth-token").write_text(TOKEN + "\n")
+    (tmp_path / "claude-a" / "next_email").write_text("b@y.io")
+    monkeypatch.setattr(account_cli, "_interactive", _fake_interactive)
+    assert main(["account", "login", "claude-a", "--config", str(cfg)]) == 1
+    err = capsys.readouterr().err
+    assert "refused" in err and "a@x.io" in err
+    assert "earlier long-lived token" in err and "still used" in err
+    assert (tmp_path / "claude-a" / ".oauth-token").exists()  # not touched
+
+
+def test_wrong_email_without_a_token_says_logged_out(tmp_path, monkeypatch, capsys):
+    cfg = server_setup(tmp_path, monkeypatch)
+    (tmp_path / "claude-a" / "next_email").write_text("b@y.io")
+    monkeypatch.setattr(account_cli, "_interactive", _fake_interactive)
+    assert main(["account", "login", "claude-a", "--config", str(cfg)]) == 1
+    err = capsys.readouterr().err
+    assert "logged out" in err and "earlier long-lived token" not in err
 
 
 def test_plain_login_on_a_server_removes_an_old_token(tmp_path, monkeypatch, capsys):
@@ -521,7 +609,10 @@ def test_token_capture_masks_the_token_and_returns_it(tmp_path):
         "code = sys.stdin.readline().strip()\n"
         "print('got ' + code)\n"
         f"sys.stdout.write({TOKEN[:9]!r}); sys.stdout.flush()\n"
-        f"print({TOKEN[9:]!r})\n"
+        # colour codes inside the token (fix round 1)
+        f"sys.stdout.write({TOKEN[9:30]!r} + '\\x1b[1;33m'); sys.stdout.flush()\n"
+        f"sys.stdout.write('\\x1b'); sys.stdout.flush()\n"
+        f"print(']8;;\\x07' + {TOKEN[30:]!r} + '\\x1b[0m')\n"
         "print('done')\n",
     )
     out = io.StringIO()
@@ -538,6 +629,7 @@ def test_token_capture_masks_the_token_and_returns_it(tmp_path):
     shown = out.getvalue()
     assert "got the-code" in shown and "done" in shown
     assert TOKEN not in shown and TOKEN[9:30] not in shown
+    assert TOKEN[30:] not in shown and TOKEN[:9] not in shown
     assert "[token hidden]" in shown
 
 
@@ -556,6 +648,23 @@ def test_brain_reads_a_login_error():
         result(is_error=True, result="OAuth token has expired. Please run /login")
     )
     assert not _login_failed(result(is_error=True, api_error_status=429, result="x"))
+    # fix round 1: a 403 is a login failure only when its body is an auth error
+    assert _login_failed(
+        result(
+            is_error=True,
+            api_error_status=403,
+            result='API Error: 403 {"type":"authentication_error"}',
+        )
+    )
+    assert not _login_failed(
+        result(
+            is_error=True,
+            api_error_status=403,
+            result='Failed to authenticate. API Error: 403 {"type":"permission_error",'
+            '"message":"Request not allowed"}',
+        )
+    )
+    assert not _login_failed(result(is_error=True, api_error_status=500, result="x"))
     assert not _login_failed(result(is_error=False, api_error_status=401))
     assert not _login_failed(result(is_error=True, result="tool failed"))
 
@@ -598,3 +707,116 @@ async def test_orchestrator_moves_to_the_next_account_on_a_login_error(
         assert any(e["kind"] == "account.unusable" for e in events)
     finally:
         await orch.close()
+
+
+def _orch(tmp_path, config, replies):
+    from switchboard.core import capacity
+    from switchboard.core.service import Core
+    from switchboard.core.store import connect
+    from switchboard.orchestrator.account import OrchestratorAccounts
+    from switchboard.orchestrator.agent import Orchestrator
+    from tests.test_orchestrator import FakeBrain
+
+    core = Core(connect(tmp_path / "db.sqlite"))
+    capacity.sync_accounts(core, config.accounts)
+    accounts = OrchestratorAccounts(core, config, lambda account: None)
+    brain = FakeBrain(replies)
+    warnings: list[str] = []
+
+    async def warn(text: str) -> None:
+        warnings.append(text)
+
+    orch = Orchestrator(core, brain, warn_user=warn, accounts=accounts)
+    return core, accounts, brain, orch, warnings
+
+
+def _refused():
+    from switchboard.orchestrator.agent import BrainReply
+
+    return BrainReply(None, True, "Failed to authenticate. 401", login_failed=True)
+
+
+async def test_every_account_refused_is_an_api_incident_not_n_logouts(tmp_path, config):
+    """fix round 1: when two different accounts fail with a login error in
+    one wake, the API is refusing requests: no account stays switched off,
+    the loop stops, and the operator hears it once (not once per account,
+    not once per wake)."""
+    from switchboard.orchestrator.agent import API_REFUSING, WakeEvent
+
+    core, _accounts, brain, orch, warnings = _orch(
+        tmp_path, config, [_refused() for _ in range(6)]
+    )
+    try:
+        # not user messages: a failed one is kept and defers the next wake
+        await orch.handle(WakeEvent("events", "a run went idle"))
+        assert len(brain.prompts) == 2  # bounded: one try per account
+        for alias in ("claude-a", "claude-b"):
+            s = st.get_state(core, alias)
+            assert s.usable and s.health != "auth", alias
+        assert len(warnings) == 1, warnings
+        assert API_REFUSING in warnings[0]
+        await orch.handle(WakeEvent("events", "another run went idle"))
+        assert len(brain.prompts) == 4
+        assert len(warnings) == 1, warnings  # still the one notice
+        events = [e["kind"] for e in core.events_for("orchestrator", "orchestrator")]
+        assert events.count("orchestrator.api_refusing") == 1
+    finally:
+        await orch.close()
+
+
+async def test_second_wake_after_a_switch_off_repeats_no_notice(tmp_path, config):
+    from switchboard.orchestrator.agent import BrainReply, WakeEvent
+
+    _core, accounts, brain, orch, warnings = _orch(
+        tmp_path,
+        config,
+        [
+            _refused(),
+            BrainReply("s-1", False, "ok"),
+            BrainReply("s-1", False, "ok"),
+        ],
+    )
+    try:
+        await orch.handle(WakeEvent("user_message", "one"))
+        await orch.handle(WakeEvent("user_message", "two"))
+        assert len(brain.prompts) == 3
+        about_a = [w for w in warnings if "claude-a" in w]
+        assert len(about_a) == 1, warnings
+        # the same account reported again (it is already off): nothing new
+        accounts.core.set_kv("orchestrator.account", "claude-a")
+        orch._note_login()
+        await orch._say_login_notices()
+        assert len([w for w in warnings if "claude-a" in w]) == 1, warnings
+    finally:
+        await orch.close()
+
+
+def test_live_check_brings_back_an_orchestrator_switch_off(
+    tmp_path, monkeypatch, capsys
+):
+    """fix round 1: ORCH_LOGIN_REFUSED is cleared by a probe that sent a
+    real request (`account check`, `account login`), never by the cheap
+    tick probe (a stale "logged in" status)."""
+    from switchboard.config import load_config
+    from switchboard.core.account_state import ORCH_LOGIN_REFUSED
+    from switchboard.core.health_monitor import HealthMonitor
+
+    cfg = live_setup(tmp_path)
+    assert do_login(tmp_path, cfg, "claude-a", monkeypatch) == 0
+    core = db(tmp_path)
+    st.record_health(core, "claude-a", "auth", ORCH_LOGIN_REFUSED)
+    st.set_usable(core, "claude-a", False, ORCH_LOGIN_REFUSED)
+    config = load_config(cfg)
+    tick = HealthMonitor(core, config.accounts, AccountProber(config))
+
+    def prompts() -> int:
+        return sum(c["args"][:1] == ["-p"] for c in calls(tmp_path, "claude-a"))
+
+    before = prompts()
+    asyncio.run(tick.check({"claude-a"}))
+    assert not st.get_state(core, "claude-a").usable  # the tick never clears it
+    assert prompts() == before  # and spends no request
+    capsys.readouterr()
+    assert main(["account", "check", "claude-a", "--config", str(cfg)]) == 0
+    s = st.get_state(db(tmp_path), "claude-a")
+    assert s.usable and s.health == "ok"

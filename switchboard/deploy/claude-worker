@@ -99,15 +99,22 @@ if not re.fullmatch(r"sk-ant-[A-Za-z0-9_-]{20,500}", line):
 tmp = path + ".sb-new-" + os.urandom(8).hex()
 fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
 try:
-    os.write(fd, (line + "\n").encode())
-    os.fsync(fd)
-finally:
-    os.close(fd)
-try:
+    try:
+        data = (line + "\n").encode()
+        if os.write(fd, data) != len(data):
+            raise OSError("short write")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     os.rename(tmp, path)
-except OSError:
-    os.unlink(tmp)
-    sys.exit("claude-worker: storing the token failed")' "$CLAUDE_CONFIG_DIR"
+except BaseException:
+    # fix round 1: our temp file goes on any failure, not only a rename
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    sys.stderr.write("claude-worker: storing the token failed; nothing stored\n")
+    sys.exit(1)' "$CLAUDE_CONFIG_DIR"
 fi
 # end 084
 # M3c Task 7: "retry on another account" copies one Claude session between
@@ -430,7 +437,17 @@ fi
 # one token line; anything else refuses the whole call (fail loudly: a bad
 # token file is never skipped in favour of a login that may be dead). No
 # file: the CLI uses the account's own stored login, as before.
-if [[ -e "$CLAUDE_CONFIG_DIR/.oauth-token" || -L "$CLAUDE_CONFIG_DIR/.oauth-token" ]]; then
+# fix round 1: the commands that make (or undo) a login run without it, so a
+# bad token file never blocks the login that replaces it: `auth login`,
+# `auth logout` and `setup-token`.
+login_cmd=0
+case "${1:-}:${2:-}" in
+  auth:login|auth:logout|setup-token:*) login_cmd=1 ;;
+esac
+# The one refusal that names a path: the validated account dir the daemon
+# itself passed, so the operator can run the fix as printed.
+token_fix="remove it: sudo -u $(id -un) rm -f -- $(printf '%q' "$CLAUDE_CONFIG_DIR/.oauth-token"), then switchboard account login <alias> [--long-lived]"
+if [[ $login_cmd -eq 0 ]] && [[ -e "$CLAUDE_CONFIG_DIR/.oauth-token" || -L "$CLAUDE_CONFIG_DIR/.oauth-token" ]]; then
   token=$(/usr/bin/python3 -I -c 'import os, re, stat, sys
 try:
     fd = os.open(sys.argv[1] + "/.oauth-token", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -446,9 +463,9 @@ lines = data.splitlines()
 if len(lines) != 1 or not re.fullmatch(r"sk-ant-[A-Za-z0-9_-]{20,500}", lines[0].strip()):
     sys.exit(5)
 sys.stdout.write(lines[0].strip())' "$CLAUDE_CONFIG_DIR") || case $? in
-    4) refuse "the .oauth-token file must be mode 0600 (chmod 0600 it)" ;;
-    5) refuse "the .oauth-token file does not hold one setup-token token" ;;
-    *) refuse "the .oauth-token file must be a regular file owned by the worker user" ;;
+    4) refuse "the .oauth-token file must be mode 0600; $token_fix" ;;
+    5) refuse "the .oauth-token file does not hold one setup-token token; $token_fix" ;;
+    *) refuse "the .oauth-token file must be a regular file owned by the worker user; $token_fix" ;;
   esac
   export CLAUDE_CODE_OAUTH_TOKEN="$token"
   unset token

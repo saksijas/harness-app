@@ -358,7 +358,10 @@ masked on screen and passed on stdin, never argv or a log. A plain server login 
 old token file. When the orchestrator's turn is refused for its login, that account is
 switched off (health `auth`, reason "the orchestrator's request was refused: the login is
 expired or revoked"), you hear it once with the `account login` fix, and the wake runs
-on the next ready Claude account. deploy/README.md step 5 has the server steps.<!-- end 084 -->
+on the next ready Claude account; `account check` or `account login` (a real request
+that works) brings it back. A 403 counts only with an authentication-error body, and a
+second account refused in the same wake is an API incident: nobody is switched off and
+you get one "API is refusing requests" notice. deploy/README.md step 5 has the server steps.<!-- end 084 -->
 
 **Cooldowns.** A rate limit is probed first (a logout is not a limit), then typed
 `weekly`, `session` (5-hour) or `other`. Reset times come from Codex's

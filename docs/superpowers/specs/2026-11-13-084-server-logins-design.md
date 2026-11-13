@@ -52,3 +52,30 @@ Switchboard is moving to a Hetzner Linux server. There, Claude logins must survi
 - The brain reads a login error. The orchestrator switches off claude-a, notifies once with the fix and runs the wake on claude-b.
 
 The existing fakes in `test_account_cli`, `test_account_live` and `e2e/test_m3c_flow` answer `-p` now. The m3c artifact gained the "signed in" line.
+
+## Fix round 1 (review)
+
+- **R1. The token cannot be tied to the checked email.** A `setup-token` token has inference scope only. With the token, `claude auth status --json` shows no `email`, `orgId` or account id. The real request's JSON result (checked against CLI 2.1.323) has no account or organization id either. So there is nothing to compare, and a token made for another account can't be detected. Instead, `--long-lived` prints a warning block before `setup-token`: "sign in as <email> again, same browser profile".
+- **R2. One incident never switches off every account.**
+  - `login_refused(status, text)` (core/account_health.py) is shared by the orchestrator and the live probe. It treats as a login failure a 401, a 403 whose body is an authentication error, or, with no status, the CLI's login text. Any other 403 or 5xx is not a login failure.
+  - When a second, different account is refused in the same wake, that is an API incident:
+    - the account switched off earlier in the wake is put back as it was, and the orchestrator goes back to its first account.
+    - its notice is dropped, and the account switch line is not sent while a login error is handled in that wake.
+    - the wake stops.
+    - `API_REFUSING` is sent once (event `orchestrator.api_refusing`) until a wake succeeds.
+- **R3. `ORCH_LOGIN_REFUSED` clears only on proof.** The reason now lives in `core/account_state.py`. `ProbeResult.live` marks an `ok` proven by a real request. The health monitor re-enables an `ORCH_LOGIN_REFUSED` switch-off only for such a result, never for the cheap tick probe.
+- **R4. The wrapper never blocks a re-login.** `auth login`, `auth logout` and `setup-token` run without checking or exporting `.oauth-token`. A refusal now prints the exact removal command (`sudo -u <worker> rm -f -- <validated dir>/.oauth-token`). This is the one refusal that names a path: the account dir the daemon itself passed.
+- **R5. Exposure.** The exported token is inherited by every tool subprocess an agent starts. The pinned CLI has `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which would strip it. But that setting also forces the permission mode to `default` and starts its own subprocess sandbox, which would change how every Switchboard run is gated. So the wrapper does not set it. This is documented in deploy/README and left for the operator to decide.
+- **R6. Colour codes.** CSI and OSC sequences are removed before `TOKEN_SHAPE` is matched; they are still relayed, and the token's characters become one `[token hidden]`. A partial escape sequence at a chunk end is held back like a partial token.
+- **R7. The wrong-email message.** It is written after the state is re-checked: logged out now, or still working through the earlier `.oauth-token`, which is left alone.
+- **R8. The temp file.** `--sb-store-token` removes its temp file on any failure, including a failed write or fsync.
+- **Tests** (10 added; 38 in the file):
+  - a bad token file doesn't block `auth login`, `auth logout` or `setup-token`, and the end-to-end re-login works.
+  - the temp file is gone after a write that fails (`ulimit -f 0`).
+  - 403 with a permission error, and 500: not login errors.
+  - every account refused: bounded, nothing switched off, one notice over two wakes.
+  - a second wake: no repeated notice.
+  - recovery: the tick doesn't clear the switch-off, `account check` does.
+  - both wrong-email messages.
+  - the warning comes before `setup-token`.
+  - ANSI codes inside the token in both fakes.

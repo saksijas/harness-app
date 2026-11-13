@@ -68,6 +68,7 @@ except ImportError:  # pragma: no cover - until Task 1 is merged
         windows: tuple[UsageWindow, ...] = ()
         limit_reached: bool = False
         legacy_fingerprint: str | None = None
+        live: bool = False
 
 
 OUT_MAX = 20000
@@ -110,6 +111,29 @@ LOGIN_REFUSED_TEXT = re.compile(
     re.IGNORECASE,
 )
 LIMIT_TEXT = re.compile(r"hit your \w+ limit|limit reached", re.IGNORECASE)
+# fix round 1: a 403 is also what an API incident or a policy refusal looks
+# like ("permission_error", "Request not allowed"), so it counts as a login
+# failure only when its body is an authentication error.
+AUTH_ERROR_BODY = re.compile(
+    r"authentication_error|OAuth (?:access )?token (?:is invalid|has expired|"
+    r"has been revoked)|Invalid API key|Not logged in",
+    re.IGNORECASE,
+)
+
+
+def login_refused(status: object, text: str) -> bool:
+    """Whether an error reply refused the account's credential: a 401; a
+    403 whose body is an authentication error; with no HTTP status, the
+    CLI's own login texts. Never a usage limit."""
+    if status == 429 or LIMIT_TEXT.search(text):
+        return False
+    if status == 401:
+        return True
+    if status == 403:
+        return bool(AUTH_ERROR_BODY.search(text))
+    if isinstance(status, int):
+        return False
+    return bool(LOGIN_REFUSED_TEXT.search(text))
 
 
 @dataclass(frozen=True)
@@ -368,6 +392,7 @@ class AccountProber:
             "logged in",
             fingerprint=fingerprint,
             plan=_text(data.get("subscriptionType")),
+            live=self.live,  # fix round 1: a real request worked
         )
 
     # 084
@@ -403,7 +428,7 @@ class AccountProber:
         text = data.get("result") if isinstance(data.get("result"), str) else ""
         if status == 429 or LIMIT_TEXT.search(text):
             return None  # a usage limit: the login itself works
-        if status in (401, 403) or LOGIN_REFUSED_TEXT.search(text):
+        if login_refused(status, text):
             return ProbeResult("auth", LIVE_REFUSED)
         shown = f"API error {status}" if isinstance(status, int) else "an error"
         return ProbeResult("error", f"the real request failed ({shown})")

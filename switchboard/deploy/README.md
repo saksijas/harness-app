@@ -882,8 +882,10 @@ sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard accou
   only), any other email is refused: the wrong login is logged out again
   (`auth logout`), nothing is recorded, exit 1. Use a private browser window so the
   browser's own signed-in account is not reused.
-- Then it runs `claude setup-token` on a pseudo-terminal: sign in as the same email and
-  paste the code. Its screen is relayed with the token shown as `[token hidden]`; the
+- Then it prints a warning block ("sign in as <email> again, same browser profile") and
+  runs `claude setup-token` on a pseudo-terminal: sign in as the same email and paste the
+  code. Switchboard cannot check which account the token belongs to (below), so use the
+  same private window. Its screen is relayed with the token shown as `[token hidden]`; the
   token goes to `claude-worker --sb-store-token` on stdin (never argv, never a log), which
   writes `<config_dir>/.oauth-token` as `sbworker`, mode 0600, through a temp file and a
   rename. Exit 1 when no token was seen or storing failed (nothing stored).
@@ -892,14 +894,31 @@ sudo -u switchboard /opt/switchboard/app/switchboard/.venv/bin/switchboard accou
   exports `CLAUDE_CODE_OAUTH_TOKEN` (sudo's `env_reset` strips it, so the daemon cannot
   pass it). The file must be a regular file (no symlink), owned by `sbworker`, mode 0600,
   holding one `sk-ant-…` line; anything else refuses the call (exit 64, `claude-worker:
-  the .oauth-token file ...`) instead of silently falling back to a login that may be
-  dead. `claude auth status` then reports the account logged in (`oauth_token`).
+  the .oauth-token file ...; remove it: sudo -u sbworker rm -f -- <dir>/.oauth-token,
+  then switchboard account login <alias> [--long-lived]`) instead of silently falling
+  back to a login that may be dead. `claude auth status` then reports the account logged
+  in (`oauth_token`). `auth login`, `auth logout` and `setup-token` run without the file
+  (never checked, never exported), so a bad token file never blocks the login that
+  replaces it.
+- Exposure: the exported token is in the CLI's environment, so every command an agent
+  runs (Bash tool, hooks, MCP servers) inherits it, as `sbworker`. The pinned CLI has
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which strips `CLAUDE_CODE_OAUTH_TOKEN` and the
+  other Anthropic credentials from those subprocesses, but it also forces the permission
+  mode to `default` (Switchboard's bypass and accept-edits runs) and starts its own
+  subprocess sandbox, so `claude-worker` does not set it. Until that is decided, treat
+  an agent on the server as able to read and use its account's token; file mode and
+  ownership keep other users out.
 - A plain `account login` on the server removes `.oauth-token` (an empty line to
   `--sb-store-token`), so the login you just made is the one used.
 - `account login --help` lists `--long-lived` (infra's stage 50 detects the feature by
   it). `--long-lived` off a server or on a Codex account is exit 2.
-- Limitation: `setup-token` tokens carry no profile scope, so the token's own email
-  cannot be read; the email check covers the normal login made just before it.
+- Limitation: `setup-token` tokens carry no profile scope, and neither `claude auth
+  status` (with the token) nor the real request's JSON carries an account or
+  organization id, so the token cannot be tied to the checked email: a token made for
+  another account would be stored. The email check covers the normal login made just
+  before it; the warning block covers the rest.
+- A wrong email says the state it leaves: logged out, or, when an earlier
+  `.oauth-token` is in place, still working through that token (it is not touched).
 
 `account check` (and `account login`) now send a real one-line request per Claude account
 (`claude -p "Reply with the single word OK." --output-format json --tools "" --model
@@ -915,9 +934,15 @@ When the orchestrator's own turn is refused for its login (HTTP 401/403 or the C
 "Not logged in" / "Failed to authenticate"), it switches that account off (health
 `auth`, reason "the orchestrator's request was refused: the login is expired or
 revoked", shown by doctor and the dashboard), tells you once with the `account login`
-fix, and runs the wake on the next ready Claude account. The health monitor does not
-bring it back on its own (a status check can say "logged in" for a revoked token):
-`account login` does.
+fix, and runs the wake on the next ready Claude account. A login error is an HTTP 401, a
+403 whose body is an authentication error, or the CLI's "Not logged in" text; any other
+403 is not. When a second, different account is refused in the same wake, it is an API
+incident: the first account is put back as it was, nothing is switched off, the wake
+stops, and you get one notice ("The Anthropic API is refusing the orchestrator's
+requests ...", event `orchestrator.api_refusing`) until a wake succeeds again. The
+background health check does not bring a switched-off account back (a status check can
+say "logged in" for a revoked token); a real request that works does: `account check
+ALIAS` or `account login ALIAS`.
 
 ### Account commands
 

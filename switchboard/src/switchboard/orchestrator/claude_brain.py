@@ -24,7 +24,7 @@ from claude_agent_sdk import (
 from switchboard.activity import summarize_tool
 from switchboard.config import ConnectorsSettings, RepoConfig, SandboxConfig
 from switchboard.core import connector_approvals  # Connectors Task 4
-from switchboard.core.account_health import LOGIN_REFUSED_TEXT  # 084
+from switchboard.core.account_health import login_refused  # 084
 from switchboard.core.mcp_pins import to_sdk  # 049 Task 8
 from switchboard.orchestrator import operator_ask  # 031 Task 4
 from switchboard.orchestrator import policy as orch_policy  # Connectors Task 4
@@ -822,9 +822,7 @@ def _limited(msg: ResultMessage) -> bool:
 def _login_failed(msg: ResultMessage) -> bool:
     if not msg.is_error or _limited(msg):
         return False
-    if getattr(msg, "api_error_status", None) in (401, 403):
-        return True
-    return bool(LOGIN_REFUSED_TEXT.search(msg.result or ""))
+    return login_refused(getattr(msg, "api_error_status", None), msg.result or "")
 
 
 # end 084

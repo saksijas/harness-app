@@ -558,12 +558,31 @@ def _check_email(
     out = run_interactive(
         [*prober.claude_prefix(), "auth", "logout"], prober.claude_env(acct.config_dir)
     )
-    undone = (
-        "nothing was saved (the wrong login was logged out again)"
-        if out == 0
-        else f"the wrong login could not be logged out (exit {out}); it is not "
-        "used until a check verifies it"
-    )
+    # The state is recorded first, without the wrong login's fingerprint (an
+    # `auth` result carries none), and the message says what it really is
+    # (fix round 1: an earlier .oauth-token still logs the account in).
+    after = asyncio.run(monitor.check({acct.alias})).get(acct.alias)
+    if out != 0:
+        undone = (
+            f"the wrong login could not be logged out (exit {out}); it is not "
+            "used until a check verifies it"
+        )
+    elif after is not None and after.status == "ok":
+        undone = (
+            "nothing was saved (the wrong login was logged out again); the "
+            "account's earlier long-lived token (.oauth-token) was kept and is "
+            "still used"
+        )
+    elif after is not None and after.status == "auth":
+        undone = (
+            "nothing was saved (the wrong login was logged out again); the "
+            "account is logged out now"
+        )
+    else:
+        undone = (
+            "nothing was saved (the wrong login was logged out again); the "
+            "account's state could not be checked (run switchboard account check)"
+        )
     print(
         f"refused: {acct.alias} must sign in as {want}, not "
         f"{email or 'an unreadable email'}; {undone}. Sign in again as {want} "
@@ -573,19 +592,25 @@ def _check_email(
         file=sys.stderr,
         flush=True,
     )
-    # The state tells the truth (logged out now), without the wrong
-    # login's fingerprint (an `auth` result carries none).
-    asyncio.run(monitor.check({acct.alias}))
     return 1
 
 
 def _long_lived(acct: AccountConfig, prober: AccountProber) -> int:
     """`claude setup-token` on a pty, the token masked on screen and stored
     by the wrapper. 0 when stored."""
-    who = f" as {acct.email}" if acct.email else ""
+    # fix round 1: a setup-token token carries no profile scope, so which
+    # account it belongs to cannot be read back and compared: the operator
+    # is warned before it (the spec note records the limitation).
+    who = acct.email or "the same account"
+    bar = "!" * 72
     print(
-        f"Now the long-lived token for {acct.alias}: sign in{who} again and paste "
-        "the code. The token is stored, never shown.",
+        f"{bar}\n"
+        f"! Now the long-lived token for {acct.alias}: sign in as {who} again, "
+        "same browser profile.\n"
+        "! Switchboard cannot check which account the token belongs to: a token "
+        "of\n! another account would be stored for this alias. Paste the code; "
+        "the token\n! is stored, never shown.\n"
+        f"{bar}",
         flush=True,
     )
     code, token = capture_token(
@@ -639,9 +664,23 @@ def _feed(argv: Sequence[str], env: Mapping[str, str], data: str) -> int:
         return 127
 
 
+# fix round 1: a terminal UI may put colour or link codes (CSI, OSC) inside
+# a token. Tokens are matched on the text with those removed; the codes are
+# still relayed, so the screen keeps its layout.
+_ESC = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]"  # CSI
+    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC, ended by BEL or ST
+    r"|\x1b[@-Z\\-_]"  # any other two-byte escape
+)
+# An escape sequence cut off at the end of what has arrived so far.
+_ESC_PARTIAL = re.compile(r"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?)?$")
+
+
 class _Mask:
     """Hides every token in a stream of text that may arrive in pieces, and
-    keeps what it hid."""
+    keeps what it hid. Escape sequences never split a match: tokens are
+    found in the text without them, and in the output each token's
+    characters become one TOKEN_HIDDEN (its escape codes are kept)."""
 
     def __init__(self) -> None:
         self.pending = ""
@@ -649,12 +688,35 @@ class _Mask:
 
     def feed(self, text: str, *, final: bool = False) -> str:
         buf = self.pending + text
-        cut = len(buf)
-        if not final and (m := _TOKEN_START.search(buf)):
-            cut = m.start()
-        shown, self.pending = buf[:cut], buf[cut:]
-        self.tokens += TOKEN_SHAPE.findall(shown)
-        return TOKEN_SHAPE.sub(TOKEN_HIDDEN, shown)
+        hold = ""
+        if not final and (m := _ESC_PARTIAL.search(buf)):
+            buf, hold = buf[: m.start()], buf[m.start() :]
+        # the visible text and, per visible character, its index in buf
+        chars: list[str] = []
+        where: list[int] = []
+        at = 0
+        for esc in [*_ESC.finditer(buf), None]:
+            end = esc.start() if esc is not None else len(buf)
+            for k in range(at, end):
+                chars.append(buf[k])
+                where.append(k)
+            if esc is not None:
+                at = esc.end()
+        plain = "".join(chars)
+        cut_plain = len(plain)
+        if not final and (m := _TOKEN_START.search(plain)):
+            cut_plain = m.start()
+        cut = where[cut_plain] if cut_plain < len(plain) else len(buf)
+        shown, self.pending = buf[:cut], buf[cut:] + hold
+        spans = list(TOKEN_SHAPE.finditer(plain[:cut_plain]))
+        self.tokens += [t.group() for t in spans]
+        if not spans:
+            return shown
+        hidden: dict[int, str] = {}  # buf index of a token char -> replacement
+        for t in spans:
+            for n in range(t.start(), t.end()):
+                hidden[where[n]] = TOKEN_HIDDEN if n == t.start() else ""
+        return "".join(hidden.get(k, c) for k, c in enumerate(shown))
 
 
 def _wide_ctty() -> None:  # pragma: no cover - runs in the child
