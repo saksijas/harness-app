@@ -24,6 +24,7 @@ from claude_agent_sdk import (
 from switchboard.activity import summarize_tool
 from switchboard.config import ConnectorsSettings, RepoConfig, SandboxConfig
 from switchboard.core import connector_approvals  # Connectors Task 4
+from switchboard.core.account_health import login_refused  # 084
 from switchboard.core.mcp_pins import to_sdk  # 049 Task 8
 from switchboard.orchestrator import operator_ask  # 031 Task 4
 from switchboard.orchestrator import policy as orch_policy  # Connectors Task 4
@@ -639,6 +640,7 @@ class ClaudeBrain:
                     is_error=msg.is_error,
                     text=msg.result or "",
                     limited=_limited(msg),  # limit failover
+                    login_failed=_login_failed(msg),  # 084
                 )
         raise RuntimeError("orchestrator stream ended without a result")
 
@@ -813,6 +815,17 @@ def _limited(msg: ResultMessage) -> bool:
 
 
 # end limit failover
+
+
+# 084: a turn the API refused for the account's login (expired or revoked),
+# which a usage limit is not.
+def _login_failed(msg: ResultMessage) -> bool:
+    if not msg.is_error or _limited(msg):
+        return False
+    return login_refused(getattr(msg, "api_error_status", None), msg.result or "")
+
+
+# end 084
 
 
 # skip permissions

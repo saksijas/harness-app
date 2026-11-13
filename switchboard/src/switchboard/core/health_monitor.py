@@ -413,7 +413,11 @@ class HealthMonitor:
             cooldowns.apply_limit(core, alias, limit)
         recovered = False
         if health == "ok" and not unverified:  # M3c final fixes: `unverified`
-            if not cur.usable and st.last_unusable_reason(core, alias) == LOGGED_OUT:
+            why = st.last_unusable_reason(core, alias)
+            # 084 fix round 1: the orchestrator's login switch-off ends only
+            # when a real request worked (a live probe), never on a status.
+            proven = r.live and why == st.ORCH_LOGIN_REFUSED
+            if not cur.usable and (why == LOGGED_OUT or proven):
                 st.set_usable(core, alias, True, "login verified")
                 recovered = True
             elif cur.health in FLAGGED_HEALTH and cur.usable:

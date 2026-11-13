@@ -55,6 +55,17 @@ class ProbeResult:
     # reply (Codex: the rateLimits `accountId`). A stored baseline equal to it
     # is moved to `fingerprint` once, silently, instead of flagging drift.
     legacy_fingerprint: str | None = None
+    # 084 fix round 1: this `ok` was proven by a real request (a live probe:
+    # `account check` / `account login`), not only the stored login.
+    live: bool = False
+
+
+# 084: the reason an account the orchestrator found logged out is switched
+# off with (doctor and the dashboard show it, as every switch-off reason).
+# Only a live probe (a real request that worked) clears it.
+ORCH_LOGIN_REFUSED = (
+    "the orchestrator's request was refused: the login is expired or revoked"
+)
 
 
 @dataclass(frozen=True)

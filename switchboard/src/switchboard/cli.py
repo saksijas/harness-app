@@ -180,6 +180,13 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument(
                 "--remove", action="store_true", help="delete the stored token"
             )
+        if name == "login":  # 084
+            p.add_argument(
+                "--long-lived",
+                action="store_true",
+                help="(server, Claude) also run `claude setup-token` and store its "
+                "token as <config_dir>/.oauth-token, which survives sudo",
+            )
         if name == "enable":
             p.add_argument(
                 "--clear-cooldown",

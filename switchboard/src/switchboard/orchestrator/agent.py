@@ -30,6 +30,7 @@ import contextlib  # 048 Task 2
 import dataclasses
 import json
 import logging
+import shlex  # 084
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta  # 051 Task 2
@@ -37,8 +38,10 @@ from pathlib import Path  # attachments Task 3
 from typing import Any, Protocol
 
 from switchboard.config import RepoConfig  # M3c Task 10
+from switchboard.core import account_state as st  # 084
 from switchboard.core import (
     agent_sessions,  # 048 Task 2
+    capacity,  # 084
     chat_sessions,  # 051 Task 2
     cooldowns,  # limit failover
     persona_store,  # P5a final
@@ -117,6 +120,22 @@ class BrainReply:
     text: str
     # limit failover: the turn ended on the account's usage limit (a 429)
     limited: bool = False
+    # 084: the API refused the account's login (expired or revoked)
+    login_failed: bool = False
+
+
+# 084: the reason the orchestrator switches a logged-out account off with
+# (core/account_state.py: only a live probe clears it).
+ORCH_LOGIN_REFUSED = st.ORCH_LOGIN_REFUSED
+# 084 fix round 1: two different accounts refused in one wake is an API
+# incident, not N logouts: nobody is switched off, the operator hears it once.
+API_REFUSING = (
+    "The Anthropic API is refusing the orchestrator's requests on more than one "
+    "account (a login error on each). No account was switched off: this looks "
+    "like an API problem, not expired logins. The orchestrator keeps trying; "
+    "check https://status.anthropic.com and `switchboard account check`."
+)
+API_REFUSING_KIND = "orchestrator.api_refusing"
 
 
 class OrchestratorBrain(Protocol):
@@ -389,6 +408,13 @@ class Orchestrator:
         self._note = ""  # one line for the next user prompt (a fresh session)
         self._no_account: str | None = None  # the outage already announced
         self._limited: str | None = None  # limit failover: the last turn's limit
+        self._login_notices: list[str] = []  # 084: said once per switch-off
+        # 084 fix round 1: the accounts this wake switched off for a login
+        # error, with what they were before ((usable, health, detail)); a
+        # second account refused in the same wake makes it an API incident.
+        self._wake_logins: dict[str, tuple[bool, str, str | None]] = {}
+        self._api_refused: str | None = None  # the second account refused
+        self._api_refusing_said = False  # once per incident
         self._deferred = False  # this event was re-queued behind kept ones
         self._timer: asyncio.TimerHandle | None = None
         self.wake = wake if wake is not None else WakeContext()  # M4 Task 16
@@ -815,19 +841,31 @@ class Orchestrator:
         limited one until the orchestrator is declared unavailable."""
         tried = 0
         self._limit_miss = False  # 078
-        while True:
-            self._limited = None
-            ok = await self._handle_on_account(event)
-            if ok or self._limited is None or self.accounts is None:
-                return ok
-            tried += 1
-            if tried >= len(self.accounts.config.accounts):
-                self._limit_miss = True  # 078: every account hit its limit
-                return ok
-            log.warning(
-                "orchestrator account %s hit its limit; trying the next one",
-                self._limited,
-            )
+        # 084 fix round 1
+        self._wake_logins, self._api_refused = {}, None
+        first = self.accounts.current() if self.accounts is not None else None
+        try:
+            while True:
+                self._limited = None
+                ok = await self._handle_on_account(event)
+                if self._api_refused is not None:  # 084 fix round 1
+                    await self._api_refusing(first)
+                    return False
+                if ok:
+                    self._api_refusing_said = False  # the incident is over
+                if ok or self._limited is None or self.accounts is None:
+                    return ok
+                tried += 1
+                if tried >= len(self.accounts.config.accounts):
+                    self._limit_miss = True  # 078: every account hit its limit
+                    return ok
+                log.warning(
+                    "orchestrator account %s hit its limit or lost its login; "
+                    "trying the next one",
+                    self._limited,
+                )
+        finally:
+            await self._say_login_notices()  # 084: after the wake, once
 
     async def _handle_on_account(self, event: WakeEvent) -> bool:
         # orchestrator failover: the account this wake runs on, chosen first.
@@ -897,6 +935,9 @@ class Orchestrator:
         """A turn that ended on the usage limit: that account cools down
         (the provider's reset time when the text names one), so the next
         `_pick_account` passes over it."""
+        if self.accounts is not None and reply.login_failed and not reply.limited:
+            self._note_login()  # 084
+            return
         if not reply.limited or self.accounts is None:
             return
         alias = self.accounts.current()
@@ -910,6 +951,81 @@ class Orchestrator:
         self._arm_reset(alias, until)  # 078
 
     # end limit failover
+
+    # 084
+    def _note_login(self) -> None:
+        """A turn the API refused for the account's login: that account is
+        switched off (health `auth`, reason ORCH_LOGIN_REFUSED) until the
+        operator logs it in again, the operator hears it once, and the wake
+        runs again on the next ready account."""
+        accounts = self.accounts
+        assert accounts is not None
+        alias = accounts.current()
+        self._limited = alias  # this account is done for this wake
+        # fix round 1: a second, different account refused in the same wake
+        # is an API incident: nobody more is switched off (_api_refusing).
+        if alias in self._wake_logins:
+            return
+        if self._wake_logins:
+            self._api_refused = alias
+            return
+        try:
+            cur = st.get_state(self.core, alias)
+            was_usable = cur.usable
+            self._wake_logins[alias] = (cur.usable, cur.health, cur.health_detail)
+            st.record_health(self.core, alias, "auth", ORCH_LOGIN_REFUSED)
+            st.set_usable(self.core, alias, False, ORCH_LOGIN_REFUSED)
+        except Exception:
+            log.exception("could not switch off %s after its login failed", alias)
+            return
+        if was_usable:
+            hint = capacity.config_hint_of(accounts.config)
+            flag = f" --config {shlex.quote(hint)}" if hint else ""
+            self._login_notices.append(
+                f"{alias}: {ORCH_LOGIN_REFUSED}. It is switched off; the "
+                f"orchestrator uses another account. fix: switchboard account "
+                f"login {alias}{flag}"
+            )
+
+    async def _say_login_notices(self) -> None:
+        notices, self._login_notices = self._login_notices, []
+        for text in notices:
+            await self._warn(text)
+
+    async def _api_refusing(self, first: str | None) -> None:
+        """fix round 1: two accounts refused with a login error in one wake.
+        The account switched off earlier in this wake is put back as it
+        was (and the orchestrator back on the account it started on), its
+        notice is dropped, and the operator hears API_REFUSING once per
+        incident (until a wake succeeds again)."""
+        refused = sorted({*self._wake_logins, self._api_refused or ""} - {""})
+        for alias, (usable, health, detail) in self._wake_logins.items():
+            if not usable:
+                continue
+            try:
+                st.record_health(self.core, alias, health, detail or "")
+                st.set_usable(
+                    self.core, alias, True, "api refusing: not the account's login"
+                )
+            except Exception:
+                log.exception("could not put %s back after an API incident", alias)
+        if first is not None:
+            self.core.set_kv(ACCOUNT_KEY, first)
+        self._login_notices = []
+        log.warning("the API refused the orchestrator on %s", ", ".join(refused))
+        if self._api_refusing_said:
+            return
+        self._api_refusing_said = True
+        try:
+            with self.core.tx():
+                self.core._event(
+                    "orchestrator", "orchestrator", API_REFUSING_KIND, accounts=refused
+                )
+        except Exception:
+            log.exception("could not record the API incident")
+        await self._warn(API_REFUSING)
+
+    # end 084
 
     # --- orchestrator failover -------------------------------------------
 
@@ -944,7 +1060,10 @@ class Orchestrator:
             except Exception:
                 log.exception("could not record the orchestrator account switch")
             fresh = " (the conversation restarts from the current status)"
-            await self._warn(line + (fresh if self._note else ""))
+            # 084 fix round 1: a switch after a login error in this wake is
+            # told by that error's own notice (or the API incident's).
+            if not self._wake_logins:
+                await self._warn(line + (fresh if self._note else ""))
         elif self.core.get_kv(ACCOUNT_KEY) is None:
             self.core.set_kv(ACCOUNT_KEY, choice.alias)
         if self._kept:
