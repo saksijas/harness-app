@@ -48,9 +48,13 @@ _DEFERRAL = re.compile(r"\b(?:defer\w*|follow[- ]?up)\b", _F)
 _TICKET = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b", re.ASCII)
 # A GitHub @handle, not the domain half of an email address.
 _OWNER = re.compile(r"(?<![\w.+-])@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?![\w-]|\.\w)", _F)
+# "before merging main into this branch" is advice about updating the branch,
+# not a stop on the PR: a broadcast heads-up says it to every open PR. Merging
+# this PR ("this", "it", "the PR", or straight "into main") still stops.
 _STOP = re.compile(
-    r"\b(?:do not merge|don['\u2019]?t merge|before merg(?:e|ing)|"
-    r"not (?:ok|okay|safe|ready) to merge)\b",
+    r"\b(?:do not merge|don['\u2019]?t merge|not (?:ok|okay|safe|ready) to merge|"
+    r"before merg(?:e|ing)"
+    r"(?!\s+(?!(?:this|it|the\s+pr)\b)(?:[^\s.!?]+\s+){1,3}?into\b))\b",
     _F,
 )
 _WITHDRAW = re.compile(
