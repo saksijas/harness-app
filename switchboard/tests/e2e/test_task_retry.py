@@ -73,6 +73,10 @@ def fail_agent(w, agent):
 def test_failed_composed_agent_retry(tmp_path, monkeypatch):
     w = ComposeWorld(tmp_path, monkeypatch)
     w.start()
+    # usage-limit recovery Task 3: revives off, so the second crash is the
+    # end (with them on it is revived: test_compose_revive)
+    w.config.settings.compose.max_revives = 0
+    # end usage-limit recovery Task 3
     try:
         t, agent = w.composed_with_build_agent(w.agents)
         head = w.agents.commit(agent, {"login.py": "def login(): ...\n"})
