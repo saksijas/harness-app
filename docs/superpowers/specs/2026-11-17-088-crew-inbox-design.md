@@ -1,9 +1,15 @@
-# 088 · Crew inbox: rule on the platform's crew asks from Switchboard
+# 088 · Crew in Switchboard: the inbox, hosted loops and the crew view
 
-**Status:** design approved in session 2026-11-17, spec for review. **Effort:** M (two small
-platform PRs, one Switchboard PR). **First of three:** the crew inbox (this spec), then
-Switchboard hosting the platform's crew loops, then the all-agents view of a running crew.
-Those two get their own specs.
+**Status:** design approved in session 2026-11-17, spec for review. **Effort:** L (four
+platform PRs, four Switchboard phases). The operator brought all of it into scope on
+2026-11-17. It ships in phases, and each phase is useful on its own:
+
+| Phase | What | Platform PR | Switchboard |
+| --- | --- | --- | --- |
+| 1 | Crew inbox: your asks, rulings, verdicts; everyone's slices read-only | P1 `needs --json --open`, P2 `crew rule` | §2–§5, §6 |
+| 2 | Protocol 9 skills for every harness | P3 skills sync | none |
+| 3 | Switchboard hosts your crew loops (the host actuator) | P4 `switchboard` harness | §7 |
+| 4 | Crew view: every loop live; the orchestrator watches | none | §8 |
 
 ## The request
 
@@ -21,6 +27,21 @@ Decided in session:
   through `crew post`.
 - The web inbox plus Telegram.
 - Tokens come from the daemon's environment or from an env file.
+- **Scope (added 2026-11-17):**
+  - hosting crew loops;
+  - the crew view;
+  - approving PR verdicts;
+  - other people's slices;
+  - fixing the platform's stale `.agents/skills/crew-*` copies.
+- **Supervisor shape:** Switchboard is the host actuator. Protocol 9 retired per-person LLM
+  supervisors (`supervisor.md` §3). The fleet's one decider is Michael's seat, and §4a
+  forbids an orchestrator that reaches into loop sessions. So Switchboard does what
+  `crew agent --tick` does on a host, the orchestrator watches and surfaces, and nothing
+  instructs a role.
+- **Loop access:** a crew lane with the operator's own identity. Only crew loops in the
+  platform repo get the operator's `gh` login and the `LINEAR_API_KEY`, `SLACK_USER_TOKEN`
+  and `CIRCLE_TOKEN` keys, plus Docker, which is what they get on his Mac in Claude Code
+  today. All other Switchboard agents keep today's rules.
 
 ## What exists today (read before deciding anything)
 
@@ -60,10 +81,17 @@ Decided in session:
 
 - **Linear is the record.** Switchboard stores no ruling of its own. It keeps a read
   snapshot and a local "skipped" mark.
-- **Only the operator acts.** A ruling is written only from an operator's click or typed
-  answer, in Switchboard's own process, with his keys.
-  - No agent, loop or orchestrator tool can call `crew rule`.
-  - Neither key reaches a worker: `SLACK_USER_TOKEN` is added to the scrub list.
+- **Only the operator rules.** A ruling or verdict is written only from an operator's click
+  or typed answer, in Switchboard's own process, with his keys.
+  - No orchestrator tool and no non-crew agent can call `crew rule` or approve a PR.
+  - The keys reach no worker outside the crew lane (§7): `SLACK_USER_TOKEN` and
+    `CIRCLE_TOKEN` are added to the scrub list for every other run.
+  - Crew loops can technically post `ruled` lines, as they can on his Mac. The protocol's
+    own checks (`crew post`'s lint, and T2 closing only on a person's line) are what bind
+    them.
+- **No reaching into loops.** Switchboard launches, stops and rotates loops by the policy
+  file, the controls document and stop codes, the way `crew agent --tick` does. Neither
+  the orchestrator nor Switchboard ever messages or steers a running loop.
 - **T2 one at a time.** A T2 ask is never bulk-answered and never gets "apply default"
   (it has none).
 - **Reads are fast.** The page reads the snapshot. `crew` never runs in a request.
@@ -224,22 +252,182 @@ Built with the `switchboard-ui` skill, `DESIGN.md` and `COPY.md`, from `Question
 - **Platform:** P1 and P2 tests in `scripts/crew/test_crew.py`, against recorded Linear
   answers.
 
+## §6 Verdicts and other people's slices (phase 1)
+
+- **Verdicts.** A PR waiting on your verdict (`need_verdicts`) gets an **Approve verdict**
+  button, alongside the link to GitHub.
+  - The button is shown only when `.github/verdict-classes.json` (read from
+    `origin/staging`) lists your GitHub login for that PR's class.
+  - Clicking it opens a confirmation showing the class, the PR title, the head sha, and the
+    diff stat.
+  - Confirming runs `gh pr review N --approve --body "verdict: <class> (Mustafa, in writing)"`
+    as a job, under your own `gh` login: the daemon's `gh` with `gh_config_dir` unset, or
+    the `crew_platform.gh_config_dir` you point it at.
+  - Before posting, it re-checks that the PR's head is still the sha you saw, and refuses if
+    it moved.
+  - Request changes and comments stay on GitHub.
+  - It is never bulk and never from Telegram. Telegram's card for a verdict is a link.
+- **Everyone's slices.** A person picker on the inbox page. It reads
+  `crew needs --json --open` without `--person` (one snapshot holds every slice) and shows
+  another person's slice **read-only**: no actions, just "theirs to rule" and links. It
+  makes rulings.md §4's backups visible, since a T2 ask past its sitting widens to its
+  backup, and when that backup is you, it moves into your slice through `crew needs` itself.
+- **The badge** counts only your slice.
+
+## §7 Switchboard hosts your crew loops (phase 3)
+
+**Platform PR P4 · a `switchboard` harness for `crew agent --tick`.**
+- `HARNESSES` becomes `('claude', 'codex', 'switchboard')`.
+- For a loop whose policy entry names `switchboard`, the tick's three host calls go to
+  Switchboard's CLI instead of `claude`:
+
+| Today (`claude`) | `switchboard` harness |
+| --- | --- |
+| `claude agents --json` | `switchboard crew-loop list --json`: `[{id, name, status: busy\|idle\|waiting\|exited, transcript, context_tokens, started_at}]` |
+| `claude --bg -n LOOP --permission-mode M <NO_ASK> <prompt>` | `switchboard crew-loop launch LOOP --prompt-file F [--account A] [--resume-note N]` |
+| `claude stop <id>` | `switchboard crew-loop stop <id> --code C` |
+
+- Rotation reads `context_tokens` from the list, rather than parsing a Claude transcript.
+  Everything else stays in `crew.py`: the policy file, controls, the restart table, rotation
+  ceilings, `host check`, roster lines and `learned` lines.
+- Tests go in `test_crew.py`, with a fake `switchboard` CLI.
+
+**Switchboard side.**
+- **Ticking.** Switchboard runs `crew agent --tick --apply` itself, every 5 minutes, as a
+  job (supervisor.md §3: the person schedules the tick, and Switchboard's config is his
+  word). It runs with `CREW_STATE_DIR=~/switchboard-state/crew` and the policy file
+  `~/switchboard-state/crew/agent/policy.json`, which `switchboard crew-loop policy` writes
+  from config:
+
+  ```yaml
+  crew_platform:
+    loops:                       # the host's policy; the controls doc's fleet line picks 1..N
+      builder: {count: 2, account: claude-a}
+      reviewer: {count: 1, account: claude-c}
+      briefer: {count: 1, account: claude-c}
+      qa: {count: 0}
+  ```
+
+  Loop names are `mustafa-<role><n>` (`mustafa-b1`). The tick prints each step, and
+  Switchboard stores the output as `crew.tick` events so the crew view (§8) can show why a
+  loop started or stopped.
+- **A crew loop** is a new run kind, `crew_loop`. It is one Claude Agent SDK session per
+  launch, on the named Switchboard account, with:
+  - **cwd:** a worktree of the platform repo off `origin/staging`, under `worktree_root`.
+    The skills are relative to the checkout root, and `crew stack up` refuses the main
+    checkout.
+  - **prompt:** exactly `crew prompt`'s start sentence, plus the resume note when one is
+    given.
+  - **access (the crew lane):** full access with skip-permissions, the way `full_access`
+    and `skip_permissions` already work on the laptop, and **`AskUserQuestion` removed**,
+    since protocol 9 loops never ask in session.
+    - Env adds the operator's `gh` login (not the daemon's agent login), `LINEAR_API_KEY`,
+      `SLACK_USER_TOKEN`, `CIRCLE_TOKEN`, `E2E_EMAIL`/`E2E_PASSWORD`, `CREW_STATE_DIR`
+      and Docker.
+    - Core's `git push` and `gh pr` denials do not apply in this lane. Every `gh`, `git push`
+      and `crew post` command is still recorded (`run.runtime.gh_write`, `crew.loop.wrote`).
+    - Doctor WARNs `crew lane: loops run as you` once.
+  - **lifetime:** it runs until the loop stops itself (`crew stop --code`) or the tick stops
+    it. There is no 4-hour wait cap; parks are the loop's own `crew wait`, and an hour-long
+    park ends the session as `parked`. A session that exits without `crew stop` shows as
+    `exited` in the list, and the tick handles it as it does today.
+  - **capacity:** it counts against the account's `max_concurrent_runs`, like any run. A
+    launch refused for capacity returns non-zero, which the tick turns into its own `hold`
+    and alarm lines.
+- **Your controls.** These are local, and are not the fleet's `order 66`, which only
+  Michael, Dhaval or Oscar may set.
+  - **Pause my crew:** the tick runs dry, and live loops finish to their next line and stop
+    `off`.
+  - **Stop my crew now:** each loop is stopped with `crew stop --code off`.
+  - **Resume:** brings the loops back.
+  - They are in the crew view, on Telegram (`/crew pause|stop|resume`), and in the
+    orchestrator tools `crew_host_pause|stop|resume`. The tools run on your own message
+    only, like `crew_drain` today. Fleet-wide drain and `order 66` stay in the controls
+    document.
+
+## §8 The crew view (phase 4)
+
+The page is `/app/crew`; the inbox (§3) is its first tab.
+- **Your loops:** one row per loop, showing:
+  - name and role;
+  - state (running / parked on `<condition>` / stopped `<code>`);
+  - account and its usage percentage;
+  - context tokens against the role's ceiling;
+  - the current job (issue or PR, from the loop's last `pull` or `ready` line);
+  - the last line it posted;
+  - the next tick step ("restart at 14:05 (limit reset)").
+
+  Opening a row shows the live transcript, the existing `AgentView` with its Ask side
+  panel. Ask never touches the loop. There is **no Steer box** on a crew loop (§ Rules).
+- **The fleet:** everyone's loops from `crew status --fleet`, the roster heartbeats,
+  read-only, grouped by person, with parked and stopped counts. They are snapshotted
+  like the inbox.
+- **The tick log:** the last 50 `crew.tick` steps with their reasons.
+- **The gauges** the decider reads, as reported by `crew status --fleet` and `crew needs`:
+  pullable, review depth, the constraint stage, and asks past due.
+- **The orchestrator** gets read tools `crew_fleet`, `crew_loops` and `crew_needs`, usable
+  in any wake. It wakes on `crew.loop.stopped` with an error or host code and on a T2 alarm,
+  and tells you in chat. It can pause, stop or resume your crew on your own message (§7).
+  It never messages a loop, never edits the controls document, and never rules.
+- **Telegram:** a loop stopping with `error` or `host: credential X` is an Interrupt.
+  Parks and rotations are silent.
+
+## §9 Phase 2 · protocol 9 skills for every harness (platform PR P3)
+
+`.agents/skills/crew-*`, which Codex and other harnesses read, still holds protocol 8 text
+for the builder, planner, reviewer, QA and supervisor roles, plus a retired
+`crew-merge-captain`. P3 does three things:
+- It makes `.agents/skills/crew-<role>` match `.claude/skills/crew-<role>`. It uses
+  symlinks if the repo already uses them for skills, and copies otherwise.
+- It removes `crew-merge-captain`, which the scheduler replaces in protocol 9.
+- It adds a `crew --selftest` check that fails when the two trees differ.
+
+Switchboard then reads the `.claude` copies, through its sessions' working directory.
+
+## Tests for phases 2–4
+
+- **P3:** the selftest check, plus a test in `test_crew.py`.
+- **P4:** `test_crew.py` with a fake `switchboard` CLI, covering:
+  - launch, list and stop;
+  - rotation by `context_tokens`;
+  - an `exited` session restarted by its code;
+  - a capacity refusal becoming a `hold`.
+- **Switchboard:** `CrewHostWorld` E2E runs the real daemon, a recorded `crew agent --tick`
+  (a fake `crew.py` that prints recorded steps and calls the real `switchboard crew-loop`
+  CLI) and a fake Agent SDK runtime. It covers:
+  - the tick launching two loops;
+  - a loop stopping `limit` and coming back at its reset;
+  - a rotation at the ceiling with a resume note;
+  - Pause, which finishes the next line and stops `off`;
+  - Stop now;
+  - the crew lane's environment carrying the keys while a non-crew agent's environment
+    does not;
+  - `AskUserQuestion` absent from a crew loop's tools;
+  - the crew view rows and the tick log;
+  - the orchestrator's wake on an `error` stop.
+
+  Artifact: `crew_host.e2e.json`.
+- **Not run per task:** a live smoke on the real platform repo with one reviewer loop,
+  launched by the real tick. It is listed in the report, and the operator runs it with a
+  one-loop policy.
+
 ## Out of scope
 
-- **Running crew loops in Switchboard**, the decider and the launcher's part. That is the
-  next spec. Protocol 9's `supervisor.md` §4a forbids an orchestrator reaching into loops,
-  so Switchboard will act as the host launcher with a `switchboard` harness value. The
-  orchestrator will not command roles.
-- **The all-agents crew view.** That is the third spec.
-- **Approving PR verdicts.** These stay on GitHub, and the cards link there.
-- **Other people's slices.** The config takes one person.
-- **Fixing the platform's stale `.agents/skills/crew-*` copies.** Those are still
-  protocol 8, including `crew-merge-captain`. It is a separate platform follow-up.
+- **The fleet's decider.** It is Michael's single seat through protocol 9. Switchboard never
+  runs it.
+- **Ruling for anyone else, or `order 66`.** Both are human-only, and neither is yours.
+- **Per-loop identities** (access.md §1, NEW-1610). Loops run as you until those exist.
+- **Request changes or comments on a verdict PR.** These stay on GitHub.
 
 ## Needs the operator (defaults in force until they answer)
 
 1. **Whose Linear key is in `~/jo-bots/.env`.** The default assumes it is your own personal
    key. A shared bot key would make "in writing" true only as a format check (rulings.md
    §3), so `crew rule` would refuse T2.
-2. **Who reviews the platform PRs.** P1 and P2 go to `staging`. The default is to open them
-   as drafts naming the Protocol row's owner from people.md as reviewer.
+2. **Who reviews the platform PRs.** P1–P4 go to `staging`. The default is to open them as
+   drafts naming the Protocol row's owner from people.md as reviewer. P4 adds a harness, so
+   it also names Michael, who holds the decider seat.
+3. **Your starting fleet.** The default `loops:` is 2 builders, 1 reviewer, 1 briefer and
+   0 QA. The controls document's `fleet` line for Mustafa still picks how many of those run.
+4. **Which accounts the loops use.** The default puts builders on claude-a, and the
+   reviewer and briefer on claude-c. The orchestrator stays where it is.
