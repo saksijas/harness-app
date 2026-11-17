@@ -1472,6 +1472,23 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 087 T1
+    # 088 T6: the platform repo's crew asks (core/crew_platform_store.py).
+    # Snapshots of `crew needs` (ok=0 rows are failed runs, doc 'null'; the
+    # last 50 are kept). Marks: `skipped` (marker = the item's comment count)
+    # and `sent` (marker = the item kind), once per primary key.
+    (
+        53,
+        (
+            "CREATE TABLE crew_needs_snapshots(id INTEGER PRIMARY KEY,"
+            " at TEXT NOT NULL, ok INTEGER NOT NULL, doc TEXT NOT NULL,"
+            " reason TEXT)",
+            "CREATE TABLE crew_platform_marks(ask_id TEXT NOT NULL,"
+            " kind TEXT NOT NULL CHECK (kind IN ('skipped', 'sent')),"
+            " marker TEXT NOT NULL, at TEXT NOT NULL,"
+            " PRIMARY KEY (ask_id, kind, marker))",
+        ),
+    ),
+    # end 088 T6
 ]
 
 
