@@ -1,9 +1,10 @@
 """088 T7: the platform repo's `crew needs`, kept as stored snapshots, and
 what goes to Telegram from them.
 
-- `crew_platform.refresh` (every `refresh_minutes`) runs `crew needs` for the
-  configured person (`crew_platform.person`, the name crew.py spells; never a
-  name written here) and saves the result. A failed run keeps the last good
+- `crew_platform.refresh` (every `refresh_minutes`) runs `crew needs` for
+  every person (the desk can show any slice) and saves the result; only the
+  configured person's slice (`crew_platform.person`, the name crew.py
+  spells) goes to Telegram. A failed run keeps the last good
   snapshot. A partial run (`unread` non-empty) is saved but sends nothing.
 - `crew_platform.sitting` (every minute) refreshes once more when a sitting
   has passed since the last refresh it made for one.
@@ -25,7 +26,12 @@ from switchboard.attention import Event
 from switchboard.channels import crew_cards
 from switchboard.core import crew_platform_store as store
 from switchboard.core import sittings
-from switchboard.core.crew_platform import CrewPlatform, CrewPlatformError, NeedsDoc
+from switchboard.core.crew_platform import (
+    CrewPlatform,
+    CrewPlatformError,
+    NeedItem,
+    NeedsDoc,
+)
 from switchboard.core.service import Core
 from switchboard.core.store import iso
 from switchboard.prwatch import notices
@@ -67,7 +73,7 @@ async def refresh(
     lock = _LOCKS.setdefault(core, asyncio.Lock())
     async with lock:
         try:
-            doc = await plat.needs(cp.person)
+            doc = await plat.needs(None)  # every slice; the desk can show any
         except CrewPlatformError as exc:
             store.save_snapshot(core, core.now(), None, exc.reason)
             return
@@ -80,7 +86,7 @@ async def refresh(
         return  # partial: shown, but nothing is sent from it
     # 088 T7: new asks and the sitting summary
     base_url = config.settings.base_url
-    send_new(core, doc, now, base_url)
+    send_new(core, doc, now, base_url, cp.person or "")
     send_summary(core, doc, now, cp.person or "", base_url)
     # end 088 T7
 
@@ -94,12 +100,19 @@ def _message(core: Core, text: str, event: Event) -> str:
     return mid
 
 
-def send_new(core: Core, doc: NeedsDoc, now: datetime, base_url: str) -> int:
+def mine(doc: NeedsDoc, person: str) -> list[NeedItem]:
+    """The configured person's slice: only it goes to Telegram."""
+    return [i for i in doc.items if i.person.casefold() == person.casefold()]
+
+
+def send_new(
+    core: Core, doc: NeedsDoc, now: datetime, base_url: str, person: str
+) -> int:
     """Send every unsent eligible item; returns how many went out."""
     if sittings.quiet(now):
         return 0
     sent = 0
-    for item in doc.items:
+    for item in mine(doc, person):
         ask_id = crew_cards.ask_key(item)
         if ask_id is None or item.kind not in crew_cards.SENT_KINDS:
             continue
@@ -118,9 +131,10 @@ def send_new(core: Core, doc: NeedsDoc, now: datetime, base_url: str) -> int:
 
 
 def summary_line(doc: NeedsDoc, person: str) -> str:
-    t2 = sum(1 for i in doc.items if i.kind == "T2")
-    t1 = sum(1 for i in doc.items if i.kind.startswith("T1"))
-    decided = sum(1 for i in doc.items if i.kind == "decided")
+    items = mine(doc, person)
+    t2 = sum(1 for i in items if i.kind == "T2")
+    t1 = sum(1 for i in items if i.kind.startswith("T1"))
+    decided = sum(1 for i in items if i.kind == "decided")
     return f"{person}: {t2} T2 · {t1} T1 · {decided} decided · open Crew desk"
 
 

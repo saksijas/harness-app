@@ -92,6 +92,11 @@ async def handle_button(manager: Any, data: str) -> str:
         return "Open the Crew desk for this one."
     if verb == "skp":
         store.skip(core, ask_id, store.skip_marker(item))
+        with core.tx():  # as the web's Skip records it
+            core._event(
+                "crew_platform", ask_id, "crew_platform.skipped",
+                ask_id=ask_id, until_changed=True,
+            )  # fmt: skip
         return "Skipped until it changes."
     if verb == "ans":
         return ANSWER_PROMPT

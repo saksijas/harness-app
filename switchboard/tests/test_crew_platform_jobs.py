@@ -88,11 +88,14 @@ async def run(w, platform, when):
 
 
 async def test_refresh_saves_and_sends_once(world):
-    platform = FakePlatform(doc(item()))
+    # deliberate change (088 T8 follow-up): every slice is read, so the desk
+    # can show anyone's; only the configured person's goes to Telegram
+    platform = FakePlatform(doc(item(), item(ask="c-2", person="Dhaval")))
     await run(world, platform, at(11))
     await run(world, platform, at(11, 10))
-    assert platform.calls == ["Mustafa", "Mustafa"]  # the configured person
+    assert platform.calls == [None, None]
     assert len(cards(world)) == 1
+    assert store.mark_sent(world.core, "c-2", "T2")  # Dhaval's: never sent
     assert store.latest(world.core)[0].items[0].ask_id == "c-1"
 
 
