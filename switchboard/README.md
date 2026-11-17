@@ -2042,6 +2042,10 @@ switchboard workflow executor WF_ID python          # move a LangGraph workflow 
 switchboard grants list [--json]                    # permission grants in force and waiting proposals (yolo mode; as the daemon user)
 switchboard grants add --repo ALIAS|* [--roles *|LIST] [--kinds *|LIST] [--minutes N] [--reason TEXT]  # run without asking
 switchboard grants revoke GRANT_ID                  # ask again
+switchboard crew-loop list [--json]                 # 088: crew loops this host runs (as the daemon user)
+switchboard crew-loop launch LOOP --prompt-file F [--account A] [--resume-note N]  # waits up to 60 s; prints the id; exit 3: no room
+switchboard crew-loop stop ID --code C              # waits up to 60 s
+switchboard crew-loop policy                        # writes <state>/crew/agent/policy.json from crew_platform.loops
 switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
 switchboard scorecard [--day YYYY-MM-DD] [--json]   # 054: one UTC day's scorecard and the metrics crew gets (read-only)
 switchboard spend [--day|--week] [--json]           # 056: token spend by agent, role, task and account (read-only)
