@@ -124,3 +124,15 @@ The Crew desk (`/app/crew`, `pages/CrewDesk.tsx`): the platform crew's asks. cre
 
 **Empty and error.** "Nothing to rule on" / "Nothing for {person}" ("New asks show here after the next read.", "Refresh"); "Could not load crew asks." with Retry; "Could not refresh".
 <!-- end 088 T10 -->
+
+<!-- 088 T18 -->
+**Tabs.** "Asks", "Loops", "Fleet", "Tick log".
+
+**Loops.** "Your crew" with "Running", "Paused" or "Stopped"; "Pause my crew", "Stop my crew now" (asks "Stop your crew now?", "Each of your loops stops now and stays off until you start it.", "Keep it" / "Stop my crew now"), "Resume" with "Resume runs the tick again. Loops you stopped stay off until you start them." Toasts "Your crew is paused.", "Your crew is stopped.", "Your crew is running.". The table ("Your loops"; rows under five loops): "Loop", "State", "Context", "Next step", "Account", "Actions". States: "Starting", "Running", "Idle", "Waiting", "Parked" (with crew's condition), "Stopped" (with crew's code), "Not started". Roles: "Builder", "Reviewer", "Planner", "QA", …. The context bar: "Context 123k of 300k" ("Near cap" from 80 %). "{account} · 42% used". "Start" (named "Start {loop}"), toast "Starting {loop}.". Errors: "Could not load your loops.", "Could not start the loop", "Could not change your crew". Empty: "No loops" ("Your loops show here once crew_platform.loops names them in the config.").
+
+**Loop detail.** "All loops", the loop's name, its state, role and account, the context bar, "Next step", "Working on", "Last line", "Run: {state} · started {age}", the transcript. No message box. No run: "Not run on this host yet" ("Its transcript shows here once the tick or Start runs it."). Unknown: "Not one of your loops" ("{name} is not in your crew's policy.").
+
+**Fleet.** "As of {age}", one group per person with its count; each loop: crew's state word ("Live", "Parked", "Stopped"), its name, then role · host · work · last line · age. Read-only. "No fleet read yet" ("The fleet shows here after the next read.", "Your loops"); "Could not load the fleet.".
+
+**Tick log.** "Tick lines": the age, then crew's line, newest first. "No ticks yet" ("Lines show here after your crew's tick runs.", "Your loops"); "Could not load the tick log.".
+<!-- end 088 T18 -->

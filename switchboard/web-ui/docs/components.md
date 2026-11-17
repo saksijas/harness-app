@@ -42,3 +42,7 @@ The 086 states are in the gallery at `/_dev/gallery?set=086` (086 T9).
 <!-- 088 T10 -->
 088 adds `DecisionCard` kind `crew_ask` ("Crew ask"). The Crew desk (`pages/CrewDesk.tsx`, `components/crew/*`) composes `PageHeader`, `SectionTabs`, `SnapshotStatus`, `DecisionCard`, `Row`, `Notice`, `StickyActionBar`, `Button`, `EmptyState` and `ConfirmDialog` (the verdict confirm). Its states are shot by `e2e/look-crew-desk.spec.ts`, not in the gallery.
 <!-- end 088 T10 -->
+
+<!-- 088 T18 -->
+088 T18 adds no component. The Loops, Fleet and Tick log tabs and the loop detail (`components/crew/CrewLoops.tsx`, `CrewFleet.tsx`, `CrewTickLog.tsx`, `CrewLoopDetail.tsx`) compose `Row` (a table at five loops or more, the `Worktrees` table), `Badge`, `SpendBar` (the context bar against crew's ceiling), `Button`, `ConfirmDialog` (Stop my crew now), `EmptyState`, `Notice` and the Workspace `Transcript` (no `AgentComposer`). The Asks card's Skip is now a third choice on the buttons' row. Shot by `e2e/look-crew-desk.spec.ts`.
+<!-- end 088 T18 -->

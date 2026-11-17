@@ -1,8 +1,9 @@
 """088 T16: Switchboard hosts crew's loops, end to end (CrewHostWorld).
 
-One daemon, one state dir, ten scenarios in the order a host lives them:
-launch, the crew lane, a limit's return, a rotation (and a continue), a
-restart, a capacity refusal, an unsupported call, Pause, Stop now, Resume.
+One daemon, one state dir, eleven scenarios in the order a host lives them:
+launch, the crew view's rows (088 T18), the crew lane, a limit's return,
+a rotation (and a continue), a restart, a capacity refusal, an unsupported
+call, Pause, Stop now, Resume.
 Writes `crew_host.e2e.json`. The ways it could lie are in
 `crew_host_harness.py`.
 """
@@ -102,6 +103,30 @@ def test_crew_host(w: CrewHostWorld):
         prompt=sentence(prompt_b1, state),
         worktree_at_origin_staging=True,
     )  # fmt: skip
+
+    # 088 T18
+    # 1b. the crew view's loop rows are the world's loops; a loop is not
+    # interrupted from the web
+    view = w.api("GET", "/api/crew-platform/loops").json()
+    rows = {r["name"]: r for r in view}
+    world = statuses(w)
+    assert {n: rows[n]["status"] for n in world} == world
+    assert {n: rows[n]["run_id"] for n in world} == {n: w.run_of_loop(n) for n in world}
+    assert rows["mustafa-planner1"]["status"] == "none"  # wanted, never run
+    assert [r["startable"] for r in view] == [
+        r["status"] not in ("busy", "idle", "waiting") for r in view
+    ]
+    assert w.api("GET", "/api/crew-platform/host").json() == {"state": "running"}
+    stopped = w.api("POST", f"/api/runs/{run_b1}/interrupt")
+    assert stopped.status_code == 409
+    assert w.call(w.core.get_run, run_b1).status == "running"
+    w.record(
+        "1b the crew view's rows match the loops",
+        rows=[[r["name"], r["role"], r["status"], r["account"], r["startable"],
+               clean([r["next_step"] or ""])[0]] for r in view],
+        interrupt=[stopped.status_code, stopped.json()["detail"]],
+    )  # fmt: skip
+    # end 088 T18
 
     # 6. the crew lane has the keys and CREW_STATE_DIR; a manual run has not
     plain = w.call(w.core.create_task, "plain", "app")

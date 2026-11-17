@@ -20767,6 +20767,52 @@
         "summary": "Fleet"
       }
     },
+    "/api/crew-platform/host": {
+      "get": {
+        "operationId": "read_api_crew_platform_host_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewHostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read"
+      }
+    },
     "/api/crew-platform/host/{action}": {
       "post": {
         "operationId": "control_api_crew_platform_host__action__post",

@@ -112,6 +112,10 @@ the Crew desk (`/app/crew`): crew_platform on for "Mustafa" with a stored
 details, Ana's slice, a partial read) and a fake platform whose `rule` drops
 the ask (an `open-*` ask's ruling posts no Slack line; an answer starting
 "refuse" is refused in crew's words).
+088 T18: `POST /_test/crew_view_world` -> `{loops, start: {phone|desktop}}`:
+the desk's world plus six policy loops (running, idle near its ceiling,
+parked, two stopped `off`, stopped by an error), crew's loops and fleet reads
+and the tick log; each project starts its own held loop.
 034 Task 7: `POST /_test/gate_world` -> `{gate: {passed, total}}`: one
 gate for both projects (the checklist is global): G1 and G2 passed, G3
 failed with a note, and interrupts on earlier days (one day over the target).
@@ -1678,6 +1682,12 @@ class DeskPlatform:
         slack = None if ask_id.startswith("open-") else "1731855600.000100"
         return RuleResult(linear="c-1", slack=slack, ruling="r-1", line="line")
 
+    # 088 T18: Start on a held loop asks crew for its prompt
+    async def launch_prompt(self, key: str, person: str, skill: str) -> str:
+        return f"You are crew loop {person.lower()}-{key}. Follow {skill}."
+
+    # end 088 T18
+
 
 def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
     from switchboard.config import CrewPlatformSettings
@@ -1817,6 +1827,132 @@ def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
 
 
 # end 088 T10
+
+
+# 088 T18: the crew view's world (Loops, Fleet, Tick log, the loop detail)
+VIEW_LOOPS = {  # policy key -> (role, ceiling, crew's record)
+    "b1": ("builder", 300000, {"started_at": "2026-11-17T12:00:00Z"}),
+    "b2": ("builder", 300000, {"started_at": "2026-11-17T13:00:00Z"}),
+    "reviewer1": ("reviewer", 200000, {
+        "code": "parked: requests", "started_at": "2026-11-17T12:00:00Z",
+        "stopped_at": "2026-11-17T14:30:00Z"}),
+    "planner1": ("planner", 200000, {
+        "code": "off", "started_at": "2026-11-17T09:00:00Z",
+        "stopped_at": "2026-11-17T11:00:00Z"}),
+    "qa1": ("qa", 200000, {
+        "code": "error: rate limited 3 times", "started_at": "2026-11-17T09:00:00Z",
+        "stopped_at": "2026-11-17T10:00:00Z"}),
+    "qa2": ("qa", 200000, {
+        "code": "off", "started_at": "2026-11-17T09:00:00Z",
+        "stopped_at": "2026-11-17T11:30:00Z"}),
+}  # fmt: skip
+VIEW_FLEET = {
+    "asOf": "2026-11-17T15:00:00Z",
+    "people": [
+        {"person": "Michael", "loops": [
+            {"name": "michael-b2", "role": "builder", "state": "live",
+             "since": "2026-11-17T08:00:00Z", "host": "RAPTOR", "work": "NEW-12",
+             "last": "pull NEW-12", "lastAt": "2026-11-17T14:59:00Z"},
+            {"name": "michael-planner", "role": "planner", "state": "stopped",
+             "host": "RAPTOR", "last": "host: credential SLACK_USER_TOKEN"},
+        ]},
+        {"person": "Mustafa", "loops": [
+            {"name": "mustafa-b1", "role": "builder", "state": "live",
+             "host": "MAC", "work": "#3001", "last": "opened #3001",
+             "lastAt": "2026-11-17T14:50:00Z"},
+            {"name": "mustafa-reviewer1", "role": "reviewer", "state": "parked",
+             "host": "MAC", "last": "parked: requests"},
+        ]},
+    ],
+    "lines": ["fleet (roster thread):"],
+}  # fmt: skip
+VIEW_TICKS = [
+    "keep b1",
+    "keep b2: rotate at 280k",
+    "hold reviewer1: parked (requests) until 16:00",
+    "hold planner1: off (Mustafa)",
+    "hold qa1: error: rate limited 3 times",
+    "hold qa2: off (Mustafa)",
+]
+
+
+class ViewPlatform:
+    """crew's `loops` and `status --fleet` answers for one refresh."""
+
+    async def loops(self, person: str, loops: dict[str, str]) -> Any:
+        from switchboard.core.crew_platform import LoopsDoc
+
+        return LoopsDoc.model_validate({"host": "MAC", "loops": {
+            k: {"name": f"{person.lower()}-{k}", "role": role, "ceiling": ceiling,
+                "record": rec}
+            for k, (role, ceiling, rec) in VIEW_LOOPS.items()}})  # fmt: skip
+
+    async def fleet(self) -> Any:
+        from switchboard.core.crew_platform import FleetDoc
+
+        return FleetDoc.model_validate(VIEW_FLEET)
+
+
+async def seed_crew_view(manager: Any) -> dict[str, Any]:
+    """Six policy loops for "Mustafa": b1 running (a transcript, 123k of
+    300k context), b2 idle near its ceiling, reviewer1 parked, planner1 and
+    qa2 stopped (`off`, each project starts one) and qa1 stopped by an
+    error; crew's loops and fleet reads stored; the tick's lines. Rows only
+    (no worktree, no launch)."""
+    from switchboard.config import CrewLoopSpec
+    from switchboard.core import crew_view, transcript
+    from switchboard.jobs.crew_platform_jobs import TICK_SUBJECT
+
+    core = manager.core
+    cp = manager.config.settings.crew_platform
+    cp.loops = {
+        "builder": CrewLoopSpec(count=2, account="claude-a"),
+        "reviewer": CrewLoopSpec(count=1),
+        "planner": CrewLoopSpec(count=1),
+        "qa": CrewLoopSpec(count=2),
+    }
+    fake = manager.runtimes["claude"]
+    now = core.now()
+    for name, status, tokens in (("b1", "running", 123456), ("b2", "idle", 262000)):
+        task = core.create_task(f"crew loop mustafa-{name}", "app")
+        rid = f"r_look_loop_{name}"
+        with core.tx():
+            core.conn.execute(
+                "UPDATE tasks SET status = 'active' WHERE id = ?", (task.id,)
+            )
+            core.conn.execute(
+                "INSERT INTO runs (id, task_id, runtime, role, account, branch,"
+                " status, session_id, last_activity_at, created_at) VALUES"
+                " (?, ?, 'claude', 'build', 'claude-a', ?, ?, ?, ?, ?)",
+                (rid, task.id, f"crew/mustafa-{name}", status, f"sess-{rid}",
+                 now, now),
+            )  # fmt: skip
+            core.conn.execute(
+                "INSERT INTO crew_loops (id, name, role, task_id, run_id, account,"
+                " status, context_tokens, started_at, prompt) VALUES"
+                " (?, ?, 'builder', ?, ?, 'claude-a', 'busy', ?, ?, 'go')",
+                (f"cl_look_{name}", f"mustafa-{name}", task.id, rid, tokens, now),
+            )  # fmt: skip
+        if status == "running":
+            fake._live.add(rid)
+        transcript.append(
+            core, rid, "user", transcript.text_body("You are crew loop mustafa-"
+            f"{name}. Follow .claude/skills/crew-builder/SKILL.md."), source="step",
+        )  # fmt: skip
+        transcript.append(
+            core, rid, "assistant",
+            transcript.text_body("Pulled NEW-12, building the retry budget."),
+        )  # fmt: skip
+    await crew_view.refresh(core, manager.config, ViewPlatform(), manager)
+    for n, line in enumerate(VIEW_TICKS):
+        core.record_event(
+            *TICK_SUBJECT, "crew.tick", line=line, step=line.split()[0], tick=f"t{n}"
+        )
+    start = {"phone": "mustafa-planner1", "desktop": "mustafa-qa2"}
+    return {"loops": [f"mustafa-{k}" for k in VIEW_LOOPS], "start": start}
+
+
+# end 088 T18
 
 
 def make_app(port: int, state: Path) -> FastAPI:
@@ -2219,6 +2355,18 @@ def make_app(port: int, state: Path) -> FastAPI:
         return desk
 
     # end 088 T10
+    # 088 T18
+    view: dict[str, Any] = {}
+
+    @control.post("/crew_view_world")
+    async def crew_view_world() -> dict[str, Any]:
+        if not desk:
+            desk.update(seed_crew_desk(app.state.manager))
+        if not view:
+            view.update(await seed_crew_view(app.state.manager))
+        return view
+
+    # end 088 T18
     app.include_router(control)
     return app
 

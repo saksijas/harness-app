@@ -1,7 +1,7 @@
 // 088 T10 (spec §3, §6): one crew ask as a DecisionCard. Choices: Apply
-// default (a T1 with a default), Answer (a text box in the body), Skip under
-// more; a verdict ask has Approve verdict only. Another person's ask has no
-// choices ("Theirs to rule."). Take recommendation, Forward and Reverse are
+// default (a T1 with a default), Answer (a text box in the body), Skip (088
+// T18: on the same row); a verdict ask has Approve verdict only. Another
+// person's ask has no choices ("Theirs to rule."). Take recommendation, Forward and Reverse are
 // dropped (088 R2), whatever the API still lists.
 import { useEffect, useRef, useState } from "react";
 import { ageText, askTitle, type CrewAsk, type CrewGroup } from "../../api/crewDesk";
@@ -74,8 +74,10 @@ export function CrewAskCard({
   } else if (!answering) {
     if (can("default")) choices.push({ label: "Apply default", tone: "primary", onChoose: onDefault });
     if (can("answer")) choices.push({ label: "Answer", tone: can("default") ? undefined : "primary", onChoose: () => setAnswering(true) });
+    // 088 T18: Skip is the third choice, on the buttons' row (it sat alone
+    // under them as a "more" row)
+    if (can("skip")) choices.push({ label: "Skip", onChoose: onSkip });
   }
-  const more = !verdict && !answering && can("skip") ? [{ label: "Skip", onChoose: onSkip }] : undefined;
   const age = ageText(ask.age_hours);
   const id = ask.ask_id ?? ask.issue ?? "ask";
   return (
@@ -84,7 +86,6 @@ export function CrewAskCard({
       avatar={{ role: ask.person, status: STATUS[group] }}
       title={askTitle(ask)}
       choices={choices}
-      more={more}
       busy={busy}
       body={
         <div className="crew-ask-body" ref={body}>

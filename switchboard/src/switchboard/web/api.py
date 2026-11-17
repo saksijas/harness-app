@@ -801,6 +801,12 @@ def api_router(
     @router.post("/runs/{run_id}/interrupt")
     async def interrupt(run_id: str) -> RunOut:
         found(core.get_run, run_id)
+        # 088 T18: a crew loop's run is never steered (as send, T17)
+        from switchboard.core import crew_loops
+
+        if crew_loops.is_loop_run(core, run_id):
+            raise HTTPException(409, "A crew loop takes no messages.")
+        # end 088 T18
         try:
             await manager.interrupt(run_id)
         except RunClosed as exc:

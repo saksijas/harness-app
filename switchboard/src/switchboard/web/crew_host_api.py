@@ -1,5 +1,6 @@
 """088 T15: the hosted crew loops' controls.
 
+- `GET /crew-platform/host` -> `{state}` (088 T18).
 - `POST /crew-platform/host/{pause|stop|resume}` -> `{state}`, as the
   operator via the web. `stop` stops every live crew loop (code `off`).
   404 for another action, 409 while crew_platform is off.
@@ -23,6 +24,13 @@ class CrewHostOut(BaseModel):
 
 def crew_host_router(manager: Any) -> APIRouter:
     router = APIRouter()
+
+    # 088 T18: the host's state, for the desk's Pause and Resume
+    @router.get("/crew-platform/host")
+    async def read() -> CrewHostOut:
+        return CrewHostOut(state=crew_host.state(manager.core))
+
+    # end 088 T18
 
     @router.post("/crew-platform/host/{action}")
     async def control(action: str) -> CrewHostOut:

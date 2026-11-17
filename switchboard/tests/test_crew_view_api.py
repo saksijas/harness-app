@@ -437,3 +437,27 @@ async def test_start_refused_when_host_not_running(v):
     assert core.conn.execute("SELECT COUNT(*) FROM crew_loops").fetchone()[0] == 0
     rows = (await v.client.get("/api/crew-platform/loops")).json()
     assert {r["startable"] for r in rows} == {False}
+
+
+# 088 T18: the web's interrupt refuses a crew loop's run, as send does; the
+# host's state is a read (the desk's Pause / Resume)
+
+
+async def test_web_interrupt_refuses_crew_loop_run(v):
+    row = await launch(v)
+    run_id = row["run_id"]
+    r = await v.client.post(f"/api/runs/{run_id}/interrupt")
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "A crew loop takes no messages."
+    assert v.h.fake.interrupted == []
+    assert v.h.core.get_run(run_id).status == "running"
+
+
+async def test_host_state_read(v):
+    r = await v.client.get("/api/crew-platform/host")
+    assert r.status_code == 200 and r.json() == {"state": "running"}
+    v.h.core.set_kv(crew_host.KV, "paused")
+    assert (await v.client.get("/api/crew-platform/host")).json() == {"state": "paused"}
+
+
+# end 088 T18

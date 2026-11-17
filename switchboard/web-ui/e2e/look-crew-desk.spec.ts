@@ -124,3 +124,121 @@ test("Crew desk, Asks tab", async ({ page, request }, info) => {
     await shoot(page, "crew-desk-theirs", scheme, who);
   }
 });
+
+// 088 T18: the Loops, Fleet and Tick log tabs and the loop detail, against
+// /_test/crew_view_world: six policy loops (running, idle near its ceiling,
+// parked, two stopped `off`, stopped by an error), crew's fleet read and the
+// tick log. Each project starts its own held loop (dark only); Stop my crew
+// now is confirmed and kept; the desktop's light pass pauses and resumes.
+//
+// Ways it can fail, written first:
+// 1. a loop row misses its role, its state word, its context bar or the
+//    tick's next step, or shows another loop's;
+// 2. a live loop offers Start, or a held or stopped one does not;
+// 3. Stop my crew now stops without asking, or its consequence is wrong;
+// 4. the detail offers a message box or a composer (a loop is never steered),
+//    or misses the transcript;
+// 5. the fleet offers a button, or mixes people;
+// 6. the tick log is oldest first;
+// 7. sideways scroll or an axe failure, light or dark, phone or desktop.
+
+type View = { loops: string[]; start: Record<string, string> };
+const loopRow = (page: Page, name: string) =>
+  page.getByRole("row").filter({ has: page.getByRole("link", { name, exact: true }) });
+
+test("Crew desk, Loops, Fleet and Tick log", async ({ page, request }, info) => {
+  const who = info.project.name;
+  const view = await seed<View>(request, "/_test/crew_view_world");
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/app/crew/loops");
+    const tabs = page.getByRole("navigation", { name: "Crew desk sections" });
+    await expect(tabs.getByRole("link")).toHaveText(["Asks", "Loops", "Fleet", "Tick log"]);
+    await expect(tabs.getByRole("link", { name: "Loops" })).toHaveAttribute("aria-current", "page");
+
+    // 1. six loops: a table; role, state, context, next step
+    const table = page.getByRole("table", { name: "Your loops" });
+    await expect(table.getByRole("link")).toHaveText(view.loops);
+    const b1 = loopRow(page, "mustafa-b1");
+    await expect(b1).toContainText("Builder");
+    await expect(b1).toContainText("Running");
+    await expect(b1.getByRole("meter", { name: "Context" })).toHaveAttribute("aria-valuetext", "123k of 300k");
+    await expect(b1).toContainText("keep b1");
+    await expect(loopRow(page, "mustafa-b2").getByRole("meter")).toHaveAttribute("aria-valuetext", /262k of 300k, near cap/);
+    const r1 = loopRow(page, "mustafa-reviewer1");
+    await expect(r1).toContainText("Reviewer");
+    await expect(r1).toContainText("Parked");
+    await expect(r1).toContainText("hold reviewer1: parked (requests) until 16:00");
+    await expect(loopRow(page, "mustafa-qa1")).toContainText("Stopped");
+    await expect(loopRow(page, "mustafa-qa1")).toContainText("error: rate limited 3 times");
+    // 2. Start on held and stopped loops only
+    await expect(b1.getByRole("button", { name: /^Start/ })).toHaveCount(0);
+    await expect(r1.getByRole("button", { name: "Start mustafa-reviewer1" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pause my crew" })).toBeVisible();
+    await checkPage(page, `crew loops ${scheme} ${who}`);
+    await shoot(page, "crew-desk-loops", scheme, who);
+
+    // 3. Stop my crew now asks first; Keep it stops nothing
+    await page.getByRole("button", { name: "Stop my crew now" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("Each of your loops stops now and stays off until you start it.");
+    await checkPage(page, `crew stop ${scheme} ${who}`);
+    await shoot(page, "crew-desk-stop", scheme, who, { fullPage: false });
+    await dialog.getByRole("button", { name: "Keep it" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(b1).toContainText("Running");
+
+    // 2. Start on this project's held loop
+    if (scheme === "dark") {
+      const held = view.start[who]!;
+      await loopRow(page, held).getByRole("button", { name: `Start ${held}` }).click();
+      await expect(page.getByText(`Starting ${held}.`)).toBeVisible();
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
+    }
+
+    // 4. the detail: the transcript, no message box
+    await page.getByRole("link", { name: "mustafa-b1", exact: true }).click();
+    await expect(page).toHaveURL(/\/crew\/loops\/mustafa-b1$/);
+    await expect(page.getByRole("heading", { level: 2, name: "mustafa-b1" })).toBeVisible();
+    await expect(page.locator(".agent-transcript").getByText("Pulled NEW-12, building the retry budget.")).toBeVisible();
+    await expect(page.locator(".crew-loop-facts")).toContainText("keep b1");
+    await expect(page.locator("main textarea")).toHaveCount(0);
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Send|Steer|Ask)/ })).toHaveCount(0);
+    await checkPage(page, `crew loop ${scheme} ${who}`);
+    await shoot(page, "crew-desk-loop", scheme, who);
+
+    // 5. the fleet: read-only, grouped by person
+    await page.goto("/app/crew/fleet");
+    await expect(page.locator("main h2")).toHaveText([/^Michael 2$/, /^Mustafa 2$/]);
+    const michael = page.getByRole("region", { name: /^Michael/ });
+    await expect(michael).toContainText("michael-b2");
+    await expect(michael).toContainText("RAPTOR");
+    await expect(michael).not.toContainText("mustafa-b1");
+    await expect(page.locator(".crew-fleet").getByRole("button")).toHaveCount(0);
+    await checkPage(page, `crew fleet ${scheme} ${who}`);
+    await shoot(page, "crew-desk-fleet", scheme, who);
+
+    // 6. the tick log, newest first
+    await page.goto("/app/crew/ticks");
+    const lines = page.getByRole("list", { name: "Tick lines" }).getByRole("listitem");
+    await expect(lines.first()).toContainText("hold qa2: off (Mustafa)");
+    await expect(lines.last()).toContainText("keep b1");
+    await checkPage(page, `crew ticks ${scheme} ${who}`);
+    await shoot(page, "crew-desk-ticks", scheme, who);
+  }
+
+  // Pause, then Resume (desktop, last: the host is shared by both projects)
+  if (who === "desktop") {
+    await page.goto("/app/crew/loops");
+    await page.getByRole("button", { name: "Pause my crew" }).click();
+    await expect(page.getByText("Your crew is paused.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+    await expect(page.getByText("Loops you stopped stay off until you start them.")).toBeVisible();
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
+    await checkPage(page, `crew paused light ${who}`);
+    await shoot(page, "crew-desk-paused", "light", who);
+    await page.getByRole("button", { name: "Resume" }).click();
+    await expect(page.getByRole("button", { name: "Pause my crew" })).toBeVisible();
+  }
+});

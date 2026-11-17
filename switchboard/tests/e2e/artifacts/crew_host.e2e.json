@@ -33,6 +33,39 @@
     "worktree_at_origin_staging": true
   },
   {
+    "interrupt": [
+      409,
+      "A crew loop takes no messages."
+    ],
+    "rows": [
+      [
+        "mustafa-b1",
+        "builder",
+        "busy",
+        "claude-a",
+        false,
+        "launched b1: backgrounded \u00b7 <id> \u00b7 b1"
+      ],
+      [
+        "mustafa-reviewer1",
+        "reviewer",
+        "busy",
+        "claude-b",
+        false,
+        "launched reviewer1: backgrounded \u00b7 <id> \u00b7 reviewer1"
+      ],
+      [
+        "mustafa-planner1",
+        "planner",
+        "none",
+        null,
+        true,
+        ""
+      ]
+    ],
+    "step": "1b the crew view's rows match the loops"
+  },
+  {
     "loop_env_has": [
       "CIRCLE_TOKEN",
       "CREW_STATE_DIR",

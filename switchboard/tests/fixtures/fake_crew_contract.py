@@ -178,8 +178,12 @@ def _load(path, default):
 
 
 def _save(path, doc):
-    with open(path, "w") as f:
+    # 088 T18: written whole, then moved in: the E2E harness reads these files
+    # while a rule runs, and a half-written file read as empty JSON (a flake)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
         json.dump(doc, f)
+    os.replace(tmp, path)
 
 
 def _issues():

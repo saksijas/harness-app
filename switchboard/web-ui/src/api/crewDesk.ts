@@ -101,3 +101,99 @@ export function ageText(hours: number | null | undefined): string | null {
   if (hours < 48) return `asked ${Math.round(hours)} h ago`;
   return `asked ${Math.round(hours / 24)} days ago`;
 }
+
+// 088 T18: the crew view (spec §7): your loops, the fleet and the tick log
+// (T17's reads), Start on a held loop, and your crew's host controls (T15).
+export type CrewLoop = S["CrewLoopOut"];
+export type CrewFleet = S["CrewFleetOut"];
+export type CrewTick = S["CrewTickOut"];
+export type CrewHostState = S["CrewHostOut"]["state"];
+export type CrewHostAction = "pause" | "stop" | "resume";
+
+export const crewViewKeys = {
+  loops: ["crew-desk", "loops"] as const,
+  fleet: ["crew-desk", "fleet"] as const,
+  ticks: ["crew-desk", "ticks"] as const,
+  host: ["crew-desk", "host"] as const,
+};
+
+export const useCrewLoops = () =>
+  useQuery({
+    queryKey: crewViewKeys.loops,
+    queryFn: () => unwrap(api.GET("/api/crew-platform/loops")),
+    refetchInterval: 10_000,
+  });
+
+export const useCrewFleet = () =>
+  useQuery({
+    queryKey: crewViewKeys.fleet,
+    queryFn: () => unwrap(api.GET("/api/crew-platform/fleet")),
+    refetchInterval: 30_000,
+  });
+
+export const useCrewTicks = () =>
+  useQuery({
+    queryKey: crewViewKeys.ticks,
+    queryFn: () => unwrap(api.GET("/api/crew-platform/ticks", { params: { query: { limit: 50 } } })),
+    refetchInterval: 15_000,
+  });
+
+export const useCrewHost = () =>
+  useQuery({
+    queryKey: crewViewKeys.host,
+    queryFn: () => unwrap(api.GET("/api/crew-platform/host")),
+    refetchInterval: 15_000,
+  });
+
+export function useCrewHostControl() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (action: CrewHostAction) =>
+      unwrap(api.POST("/api/crew-platform/host/{action}", { params: { path: { action } } })),
+    onSettled: () => void client.invalidateQueries({ queryKey: crewDeskKeys.all }),
+  });
+}
+
+export function useStartLoop() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) =>
+      unwrap(api.POST("/api/crew-platform/loops/{name}/start", { params: { path: { name } } })),
+    onSettled: () => void client.invalidateQueries({ queryKey: crewViewKeys.loops }),
+  });
+}
+
+/** A stop by an error or by the host (crew's code or roster line): danger. */
+export const isHardStop = (code: string | null | undefined): boolean => /^(error|host:)/.test(code ?? "");
+
+/** crew's roster state word, capitalised ("live" reads "Live"). */
+export const fleetStateWord = (state: string): string => (state ? state.charAt(0).toUpperCase() + state.slice(1) : "");
+
+/** A loop's state in a word, with its tone (an icon and a word, DESIGN §7). */
+export function loopState(l: Pick<CrewLoop, "status" | "park_condition" | "code">): {
+  word: string;
+  tone: "working" | "neutral" | "danger" | "attention";
+} {
+  switch (l.status) {
+    case "requested":
+    case "starting":
+      return { word: "Starting", tone: "working" };
+    case "busy":
+      return { word: "Running", tone: "working" };
+    case "idle":
+      return { word: "Idle", tone: "neutral" };
+    case "waiting":
+      return { word: "Waiting", tone: "neutral" };
+  }
+  if (l.park_condition) return { word: "Parked", tone: "neutral" };
+  if (l.code || l.status === "stopped" || l.status === "exited")
+    return { word: "Stopped", tone: isHardStop(l.code) ? "danger" : "neutral" };
+  return { word: "Not started", tone: "neutral" };
+}
+
+/** "123k" for a token count. */
+export const tokensText = (n: number): string => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+
+/** "Builder" for crew's role word. */
+export const roleWord = (role: string): string =>
+  role === "qa" ? "QA" : role ? role.charAt(0).toUpperCase() + role.slice(1) : "";
