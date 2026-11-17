@@ -4,7 +4,10 @@ a request never runs crew.py. Sync, over `core.conn`; writes in `core.tx()`
 (the shape of persona_store). Timestamps arrive as ISO strings from the
 caller."""
 
-from switchboard.core.crew_platform import NeedsDoc
+import hashlib
+import json
+
+from switchboard.core.crew_platform import NeedItem, NeedsDoc
 from switchboard.core.service import Core
 
 KEEP = 50
@@ -52,8 +55,19 @@ def latest(core: Core) -> tuple[NeedsDoc | None, str | None, str | None]:
     return NeedsDoc.model_validate_json(ok["doc"]), ok["at"], stale
 
 
+def skip_marker(item: NeedItem) -> str:
+    """What an ask looks like now: its kind, question, default, due date, PR and
+    recommendation. `crew needs` carries no comment count, so a skip lasts
+    until one of these changes (088 T7 decision)."""
+    seen = item.model_dump(
+        include={"kind", "question", "default", "by_date", "pr", "rec"}
+    )
+    text = json.dumps(seen, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 def skip(core: Core, ask_id: str, marker: str) -> None:
-    """Skip an ask until its comment count (the marker) changes."""
+    """Skip an ask until its marker (`skip_marker`) changes."""
     with core.tx() as conn:
         conn.execute(
             "INSERT OR IGNORE INTO crew_platform_marks"

@@ -25,6 +25,13 @@ class CrewPlatformError(Exception):
         self.code = code
 
 
+class Rec(BaseModel):
+    """A loop's recommendation on an ask: the `· rec <loop>: <answer>` tail."""
+
+    loop: str
+    answer: str
+
+
 class NeedItem(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
@@ -40,7 +47,7 @@ class NeedItem(BaseModel):
     ask_id: str | None = Field(None, alias="askId")
     title: str | None = None
     url: str | None = None
-    rec: str | None = None
+    rec: Rec | None = None
 
 
 class NeedsDoc(BaseModel):

@@ -31,7 +31,9 @@ def make(tmp_path, mode, monkeypatch, **kw):
 async def test_needs_parses_items(tmp_path, monkeypatch):
     doc = await make(tmp_path, "ok", monkeypatch).needs("Mustafa")
     assert doc.items[0].ask_id == "c-1"
-    assert doc.items[0].rec == "yes"
+    assert doc.items[0].rec is not None
+    rec = doc.items[0].rec
+    assert (rec.loop, rec.answer) == ("michael-planner", "yes")
     assert doc.next_sitting == "2026-11-17T14:00:00Z"
     assert doc.unread == []
 

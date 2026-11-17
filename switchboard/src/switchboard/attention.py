@@ -87,6 +87,10 @@ UNREAD_KINDS = UNREAD_KINDS | {
     "branch.pushed", "branch.push_denied", "branch.push_question_closed",
 }  # fmt: skip
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"gate.push_ci"}
+# 088 T7: the platform repo's crew asks and alarms
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"crew.ask", "crew.alarm"}
+UNREAD_KINDS = UNREAD_KINDS | {"crew.ask_open", "crew.decided"}
+# end 088 T7
 # end Orchestrator push_branch
 # 031 Task 3: a composed task's plan approval and ask_operator question
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"compose.plan_ready", "compose.ask"}

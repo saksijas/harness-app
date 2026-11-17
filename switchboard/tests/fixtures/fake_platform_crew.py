@@ -13,7 +13,8 @@ item = {
     "person": "Mustafa", "issue": "JO-1", "kind": "T2", "question": "Ship it?",
     "default": None, "byDate": None, "ageHours": 1.5, "pr": None,
     "subject": None, "askId": "c-1", "title": "A title",
-    "url": "https://linear.app/x/JO-1", "rec": "yes",
+    "url": "https://linear.app/x/JO-1",
+    "rec": {"loop": "michael-planner", "answer": "yes"},
 }  # fmt: skip
 doc = {
     "asOf": "2026-11-17T10:00:00Z", "since": "2026-11-16T10:00:00Z",

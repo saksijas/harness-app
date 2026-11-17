@@ -21,6 +21,7 @@ from switchboard.attention_store import Item, Presence  # Pair Task 3
 from switchboard.channels import (
     approval_cards,  # chat approvals
     connector_cards,  # Connectors Task 3
+    crew_cards,  # 088 T7
     grants_telegram,  # yolo mode
 )
 from switchboard.channels.render import (
@@ -1426,6 +1427,10 @@ class TelegramChannel:
                 self.core, self.manager.config, data, self.gh_runner or run_cmd
             )
         # end Orchestrator push_branch
+        # 088 T7: a platform crew card's buttons (`cw:`)
+        if crew_cards.is_button(data):
+            return await self._crew_button(data, callback)
+        # end 088 T7
         # P2 Task 4: PR watch buttons (`pw:`)
         if data.startswith("pw:"):
             return await self._watch_button(data)
@@ -1495,6 +1500,29 @@ class TelegramChannel:
             return INVALID_BUTTON
         return await self._answer(q, answer, choice, callback.get("message"))
 
+    # 088 T7
+    async def _crew_button(self, data: str, callback: dict[str, Any]) -> str:
+        note = await crew_cards.handle_button(self.manager, data)
+        if note == crew_cards.ANSWER_PROMPT:
+            card_id = (callback.get("message") or {}).get("message_id")
+            self._reply(note, reply_to=card_id)
+        return note
+
+    def _crew_reply(self, reply: dict[str, Any], text: str) -> bool:
+        """A reply to a crew card is the answer to its ask."""
+        row = self.core.message_by_external_id(
+            "telegram", str(reply.get("message_id"))
+        )
+        ask_id = self.core.get_kv(f"crew.card.{row.id}") if row is not None else None
+        if ask_id is None:
+            return False
+        self._reply(
+            crew_cards.answer_with_text(self.manager, ask_id, text),
+            reply_to=reply.get("message_id"),
+        )
+        return True
+
+    # end 088 T7
     async def _on_message(self, message: dict[str, Any]) -> None:
         text = str(message.get("text") or "").strip()
         if not text:
@@ -1504,6 +1532,10 @@ class TelegramChannel:
         self._digest_if_back(name if text.startswith("/") else None)
         # end P1 Task 10
         reply = message.get("reply_to_message")
+        # 088 T7
+        if reply is not None and self._crew_reply(reply, text):
+            return
+        # end 088 T7
         if reply is not None:
             row = self.core.message_by_external_id(
                 "telegram", str(reply.get("message_id"))
