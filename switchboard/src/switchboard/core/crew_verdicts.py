@@ -1,0 +1,186 @@
+"""088 T9: approving a platform PR's verdict from the Crew desk (spec §6).
+
+- `verdict_classes(repo_path)`: `.github/verdict-classes.json` as
+  `git show origin/staging:...` reads it (the table `check-verdict` uses, never
+  the PR's own copy): class key -> the GitHub logins who may give it.
+- `refresh_access(core, config, runner)`: the refresh job stores the classes
+  and your gh login (`gh api user`) when your slice has a verdict ask, so the
+  inbox read decides the button from stored state; a failed read keeps the
+  last good one.
+- `approve(...)`: re-reads the PR's head; if it moved since you looked it
+  refuses, else `gh pr review N --approve --body "verdict: <class> (Mustafa,
+  in writing)"`.
+
+gh runs with `gh_env`: `GH_CONFIG_DIR=crew_platform.gh_config_dir`, or none
+(the daemon user's own login), never the agents' `settings.gh_config_dir`.
+A verdict is approved only from the web, one PR at a time: there is no bulk
+route and Telegram's card for one is a link."""
+
+import json
+import logging
+import os
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel
+
+from switchboard.core.crew_platform import NeedItem
+from switchboard.core.github import Runner, run_cmd
+
+log = logging.getLogger(__name__)
+
+CLASSES_REF = "origin/staging:.github/verdict-classes.json"
+ACCESS_KV = "crew_platform.verdict_access"
+MOVED = "The PR changed since you looked."
+TIMEOUT_S = 30.0
+# crew.py's `verdict_subject`: `[NEW-1 ]#7 at abc1234 money-path`
+_SUBJECT = re.compile(r"#(?P<pr>\d+) at (?P<sha>[0-9a-f]{4,40}) (?P<cls>\S+)$")
+
+
+class ApproveResult(BaseModel):
+    ok: bool
+    reason: str | None = None
+    title: str | None = None
+    head: str | None = None
+
+
+def _key(cls: str) -> str:
+    return cls.strip().replace(" ", "-").casefold()
+
+
+def parse_classes(text: str) -> dict[str, list[str]]:
+    """The file's `classes` as {key: people}. Raises ValueError on any other shape."""
+    data = json.loads(text)
+    if not isinstance(data, dict) or not isinstance(data.get("classes"), list):
+        raise ValueError("verdict-classes.json has no `classes` list")
+    out: dict[str, list[str]] = {}
+    for c in data["classes"]:
+        key, people = c.get("key"), c.get("people")
+        if not isinstance(key, str) or not isinstance(people, list):
+            raise ValueError(f"verdict-classes.json: a class without key/people: {c}")
+        out[key] = [str(p) for p in people]
+    return out
+
+
+async def verdict_classes(
+    repo_path: Path, *, runner: Runner = run_cmd
+) -> dict[str, list[str]]:
+    env = {"PATH": os.environ.get("PATH", os.defpath)}
+    res = await runner(
+        ["git", "-C", str(repo_path), "show", CLASSES_REF], env, TIMEOUT_S
+    )
+    if res.code != 0:
+        raise ValueError(f"git show {CLASSES_REF}: {res.err.strip()[:200]}")
+    return parse_classes(res.out)
+
+
+def can_approve(classes: Mapping[str, list[str]], cls: str, login: str | None) -> bool:
+    if not login:
+        return False
+    people = next((p for k, p in classes.items() if _key(k) == _key(cls)), [])
+    return login.casefold() in {p.casefold() for p in people}
+
+
+def verdict_of(item: NeedItem) -> tuple[int, str, str] | None:
+    """(pr, sha, class) of a verdict ask (a T2 item with a `pr`), else None."""
+    if item.kind != "T2" or item.pr is None or not item.subject:
+        return None
+    m = _SUBJECT.search(" ".join(item.subject.split()))
+    return (int(m["pr"]), m["sha"], m["cls"]) if m else None
+
+
+def gh_env(cp: Any) -> dict[str, str]:
+    """PATH and HOME, plus `crew_platform.gh_config_dir` when set; no token
+    variable, and never the agents' `gh_config_dir`."""
+    env = {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
+    env.setdefault("PATH", os.defpath)
+    env["GH_PROMPT_DISABLED"] = "1"
+    if cp.gh_config_dir is not None:
+        env["GH_CONFIG_DIR"] = str(cp.gh_config_dir)
+    return env
+
+
+def _gh(config: Any) -> str:
+    return str(config.settings.gh_cli or "gh")
+
+
+async def gh_login(gh: str, env: Mapping[str, str], runner: Runner) -> str:
+    res = await runner([gh, "api", "user", "--jq", ".login"], env, TIMEOUT_S)
+    login = res.out.strip()
+    if res.code != 0 or not login:
+        raise ValueError(f"gh api user: {res.err.strip()[:200] or 'no login'}")
+    return login
+
+
+def save_access(core: Any, classes: dict[str, list[str]], login: str) -> None:
+    with core.tx():
+        core.set_kv_tx(ACCESS_KV, json.dumps({"classes": classes, "login": login}))
+
+
+def access(core: Any) -> tuple[dict[str, list[str]], str | None]:
+    """The stored (classes, login); ({}, None) before the first good read."""
+    raw = core.get_kv(ACCESS_KV)
+    if not raw:
+        return {}, None
+    data = json.loads(raw)
+    return data.get("classes") or {}, data.get("login")
+
+
+def wants_access(items: list[NeedItem], person: str) -> bool:
+    return any(
+        i.person.casefold() == person.casefold() and verdict_of(i) for i in items
+    )
+
+
+async def refresh_access(core: Any, config: Any, runner: Runner) -> bool:
+    """Read and store the classes and your login; False (last kept) on failure."""
+    cp = config.settings.crew_platform
+    repo = next((r for r in config.repos if r.alias == cp.repo), None)
+    if repo is None:
+        return False
+    try:
+        classes = await verdict_classes(Path(repo.path), runner=runner)
+        login = await gh_login(_gh(config), gh_env(cp), runner)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        log.warning("verdict access not read: %s", exc)
+        return False
+    save_access(core, classes, login)
+    return True
+
+
+async def approve(
+    repo: str,
+    pr: int,
+    cls: str,
+    seen_sha: str,
+    *,
+    gh_env: Mapping[str, str],
+    runner: Runner = run_cmd,
+    gh: str = "gh",
+) -> ApproveResult:
+    view = await runner(
+        [gh, "pr", "view", str(pr), "--repo", repo, "--json", "headRefOid,title"],
+        gh_env, TIMEOUT_S,
+    )  # fmt: skip
+    if view.code != 0:
+        return ApproveResult(ok=False, reason=f"gh pr view: {view.err.strip()[:200]}")
+    try:
+        data = json.loads(view.out)
+        head, title = str(data["headRefOid"]), data.get("title")
+    except (ValueError, KeyError, TypeError):
+        return ApproveResult(ok=False, reason="gh pr view: unreadable answer")
+    if not head.lower().startswith(seen_sha.lower()):
+        return ApproveResult(ok=False, reason=MOVED, title=title, head=head)
+    body = f"verdict: {cls} (Mustafa, in writing)"
+    review = await runner(
+        [gh, "pr", "review", str(pr), "--repo", repo, "--approve", "--body", body],
+        gh_env, TIMEOUT_S,
+    )  # fmt: skip
+    if review.code != 0:
+        return ApproveResult(
+            ok=False, reason=f"gh pr review: {review.err.strip()[:200]}",
+            title=title, head=head,
+        )  # fmt: skip
+    return ApproveResult(ok=True, title=title, head=head)

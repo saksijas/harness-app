@@ -3100,6 +3100,33 @@
         "title": "CrewSkipIn",
         "type": "object"
       },
+      "CrewVerdictIn": {
+        "properties": {
+          "cls": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Cls",
+            "type": "string"
+          },
+          "pr": {
+            "exclusiveMinimum": 0.0,
+            "title": "Pr",
+            "type": "integer"
+          },
+          "seen_sha": {
+            "pattern": "^[0-9a-fA-F]{4,40}$",
+            "title": "Seen Sha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pr",
+          "cls",
+          "seen_sha"
+        ],
+        "title": "CrewVerdictIn",
+        "type": "object"
+      },
       "DecisionRowOut": {
         "properties": {
           "at": {
@@ -20512,6 +20539,68 @@
           }
         },
         "summary": "Skip"
+      }
+    },
+    "/api/crew-platform/verdict": {
+      "post": {
+        "operationId": "verdict_api_crew_platform_verdict_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewVerdictIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verdict"
       }
     },
     "/api/crew/{action}": {

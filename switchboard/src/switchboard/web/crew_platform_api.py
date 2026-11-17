@@ -14,6 +14,9 @@
   latest snapshot, and then nothing runs.
 - `POST /crew-platform/skip {ask_id}` -> 204: hidden until the ask changes.
 - `POST /crew-platform/refresh` -> 202 `{job_id}`: one `crew needs` run now.
+- `POST /crew-platform/verdict {pr, cls, seen_sha}` -> 202 `{job_id}` (088 T9):
+  approves one PR's verdict (`crew_verdicts.approve`); 403 when your login is
+  not listed for the class, 409 while one for the PR runs. No bulk form.
 
 Mounted inside `api_router`: the login and same-origin guards apply.
 """
@@ -26,7 +29,11 @@ from pydantic import BaseModel, Field
 from switchboard.channels.crew_cards import GONE, ask_key
 from switchboard.core import crew_platform_actions as actions
 from switchboard.core import crew_platform_store as store
-from switchboard.core import job_store, sittings
+from switchboard.core import (
+    crew_verdicts,  # 088 T9
+    job_store,
+    sittings,
+)
 from switchboard.core.crew_platform import NeedItem, Rec
 from switchboard.core.store import iso
 from switchboard.jobs import crew_platform_jobs
@@ -44,6 +51,7 @@ BADGE_GROUPS = ("t2", "past_due", "alarms")
 T2_IN_BULK = "A T2 ask is answered one at a time."
 BULK_KIND = "crew_platform.rule.bulk"
 REFRESH_KIND = "crew_platform.refresh"
+VERDICT_KIND = "crew_platform.verdict"  # 088 T9
 
 
 class CrewAskOut(BaseModel):
@@ -94,10 +102,28 @@ class CrewSkipIn(BaseModel):
     ask_id: str
 
 
-def _actions(item: NeedItem) -> list[Action]:
+# 088 T9
+class CrewVerdictIn(BaseModel):
+    pr: int = Field(gt=0)
+    cls: str = Field(min_length=1, max_length=40)
+    seen_sha: str = Field(pattern=r"^[0-9a-fA-F]{4,40}$")
+
+
+# end 088 T9
+
+
+def _actions(item: NeedItem, access: tuple[dict, str | None]) -> list[Action]:
     """The card's actions in your own slice. A verdict wait (an item with a
-    `pr`) gets none here: Task 9 adds `verdict` when you can approve it."""
-    if ask_key(item) is None or item.kind == "alarm" or item.pr is not None:
+    `pr`) gets only `verdict`, and only when your login may approve it."""
+    # 088 T9
+    if item.pr is not None:
+        verdict = crew_verdicts.verdict_of(item)
+        ok = verdict is not None and crew_verdicts.can_approve(
+            access[0], verdict[2], access[1]
+        )
+        return ["verdict"] if ok else []
+    # end 088 T9
+    if ask_key(item) is None or item.kind == "alarm":
         return []
     if item.kind == "decided":
         return ["reverse"]
@@ -145,6 +171,7 @@ def crew_platform_router(manager: Any) -> APIRouter:
         who = person or me
         doc, as_of, stale = store.latest(core)
         items = _visible(core, doc.items if doc else [])
+        access = crew_verdicts.access(core)  # 088 T9
         groups: dict[str, list[CrewAskOut]] = {g: [] for g in GROUPS}
         badge = 0
         for item in items:
@@ -158,7 +185,7 @@ def crew_platform_router(manager: Any) -> APIRouter:
             groups[group].append(
                 CrewAskOut(
                     **item.model_dump(),
-                    actions=_actions(item) if who == me else [],
+                    actions=_actions(item, access) if who == me else [],
                 )
             )
         people = sorted({i.person for i in (doc.items if doc else [])} | {me} - {""})
@@ -258,10 +285,64 @@ def crew_platform_router(manager: Any) -> APIRouter:
         platform = actions._platform(manager)
 
         async def run() -> None:
-            await crew_platform_jobs.refresh_now(core, manager.config, platform)
+            await crew_platform_jobs.refresh_now(
+                core, manager.config, platform, getattr(manager, "gh_runner", None)
+            )  # 088 T9
 
         return accepted(  # type: ignore[return-value]
             core.start_job(REFRESH_KIND, "now", run)
         )
+
+    # 088 T9: one PR at a time, from the web only (never bulk, never Telegram)
+    @router.post(
+        "/crew-platform/verdict",
+        status_code=202,
+        responses={403: {}, 409: {}},
+    )
+    async def verdict(body: CrewVerdictIn) -> JobAcceptedOut:
+        on()
+        classes, login = crew_verdicts.access(core)
+        if not crew_verdicts.can_approve(classes, body.cls, login):
+            raise HTTPException(
+                403,
+                f"Your GitHub login ({login or 'not read yet'}) is not listed "
+                f"for {body.cls} in .github/verdict-classes.json.",
+            )
+        config = manager.config
+        cp = settings()
+        repo = next((r for r in config.repos if r.alias == cp.repo), None)
+        if repo is None or not repo.github:
+            raise HTTPException(409, f"Repo {cp.repo} has no `github:` (owner/name).")
+        subject = f"pr:{body.pr}"
+        open_ = job_store.find_open(core, VERDICT_KIND, subject)
+        if open_ is not None:
+            live = core._job_tasks.get(open_.id)
+            if live is not None and not live.done():
+                raise HTTPException(409, f"An approval of #{body.pr} is running.")
+        runner = getattr(manager, "gh_runner", None) or crew_verdicts.run_cmd
+
+        async def run() -> dict[str, Any]:
+            result = await crew_verdicts.approve(
+                repo.github, body.pr, body.cls, body.seen_sha,
+                gh_env=crew_verdicts.gh_env(cp), runner=runner,
+                gh=crew_verdicts._gh(config),
+            )  # fmt: skip
+            with core.tx():
+                core._event(
+                    "crew_platform", subject, "crew_platform.verdict",
+                    pr=body.pr, cls=body.cls, seen_sha=body.seen_sha,
+                    ok=result.ok, reason=result.reason, head=result.head,
+                )  # fmt: skip
+            if result.ok:  # as a ruling does: the desk drops the ask sooner
+                await crew_platform_jobs.refresh_now(
+                    core, config, actions._platform(manager), runner
+                )
+            return result.model_dump()
+
+        return accepted(  # type: ignore[return-value]
+            core.start_job(VERDICT_KIND, subject, run)
+        )
+
+    # end 088 T9
 
     return router

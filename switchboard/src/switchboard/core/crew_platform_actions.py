@@ -89,7 +89,12 @@ def start_rule(manager: Any, body: RuleIn) -> job_store.Job:
                 ask_id=body.ask_id, how=body.how, ok=result.reason is None,
                 result=json.loads(json.dumps(out)),
             )  # fmt: skip
-        await crew_platform_jobs.refresh_now(core, config, platform)
+        await crew_platform_jobs.refresh_now(
+            core,
+            config,
+            platform,
+            getattr(manager, "gh_runner", None),  # 088 T9
+        )
         return out
 
     return core.start_job(KIND, body.ask_id, run)

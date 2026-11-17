@@ -25,7 +25,10 @@ from switchboard import attention_store
 from switchboard.attention import Event
 from switchboard.channels import crew_cards
 from switchboard.core import crew_platform_store as store
-from switchboard.core import sittings
+from switchboard.core import (
+    crew_verdicts,  # 088 T9
+    sittings,
+)
 from switchboard.core.crew_platform import (
     CrewPlatform,
     CrewPlatformError,
@@ -50,9 +53,14 @@ def build_platform(config: Any) -> CrewPlatform:
     return CrewPlatform(cp, Path(repo.path), config.settings.db_path.parent)
 
 
-async def refresh_now(core: Core, config: Any, platform: Any = None) -> None:
+async def refresh_now(
+    core: Core,
+    config: Any,
+    platform: Any = None,
+    gh_runner: Any = None,  # 088 T9
+) -> None:
     """One refresh, now (the API's Refresh and the rule job call this)."""
-    await refresh(core, core.clock(), config, platform)
+    await refresh(core, core.clock(), config, platform, gh_runner=gh_runner)
 
 
 # 088 T8
@@ -66,7 +74,12 @@ def refreshing(core: Core) -> bool:
 
 
 async def refresh(
-    core: Core, now: datetime, config: Any, platform: Any = None
+    core: Core,
+    now: datetime,
+    config: Any,
+    platform: Any = None,
+    *,
+    gh_runner: Any = None,  # 088 T9: None: the verdict access is not read
 ) -> None:
     cp = config.settings.crew_platform
     plat = platform or build_platform(config)
@@ -82,6 +95,10 @@ async def refresh(
             store.save_snapshot(core, core.now(), None, str(exc)[:300])
             return
         store.save_snapshot(core, core.now(), doc, None)
+    # 088 T9: the verdict classes and your gh login, for the desk's button
+    if gh_runner is not None and crew_verdicts.wants_access(doc.items, cp.person or ""):
+        await crew_verdicts.refresh_access(core, config, gh_runner)
+    # end 088 T9
     if doc.unread:
         return  # partial: shown, but nothing is sent from it
     # 088 T7: new asks and the sitting summary
@@ -155,7 +172,12 @@ def send_summary(
     return True
 
 
-def register(runner: Any, config: Any, platform: Any = None) -> None:
+def register(
+    runner: Any,
+    config: Any,
+    platform: Any = None,
+    gh_runner: Any = None,  # 088 T9
+) -> None:
     from switchboard.jobs.runner import Job
 
     cp = config.settings.crew_platform
@@ -163,7 +185,7 @@ def register(runner: Any, config: Any, platform: Any = None) -> None:
         return
 
     async def run(core: Core, now: datetime) -> None:
-        await refresh(core, now, config, platform)
+        await refresh(core, now, config, platform, gh_runner=gh_runner)
 
     async def sitting(core: Core, now: datetime) -> None:
         mark = iso(sittings.last_sitting(now))
@@ -171,7 +193,7 @@ def register(runner: Any, config: Any, platform: Any = None) -> None:
             return
         with core.tx():
             core.set_kv_tx(SITTING_KV, mark)
-        await refresh(core, now, config, platform)
+        await refresh(core, now, config, platform, gh_runner=gh_runner)
 
     runner.register(
         Job("crew_platform.refresh", timedelta(minutes=cp.refresh_minutes), run)
