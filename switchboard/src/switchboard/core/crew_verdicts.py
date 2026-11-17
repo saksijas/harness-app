@@ -3,13 +3,14 @@
 - `verdict_classes(repo_path)`: `.github/verdict-classes.json` as
   `git show origin/staging:...` reads it (the table `check-verdict` uses, never
   the PR's own copy): class key -> the GitHub logins who may give it.
-- `refresh_access(core, config, runner)`: the refresh job stores the classes
-  and your gh login (`gh api user`) when your slice has a verdict ask, so the
-  inbox read decides the button from stored state; a failed read keeps the
-  last good one.
+- `refresh_access(core, config, runner, platform)`: the refresh job stores
+  the classes, your gh login (`gh api user`) and (088 R2) your name as crew
+  spells it (the bridge's `whoami`: Slack auth.test through HANDLES) when
+  your slice has a verdict ask, so the inbox read decides the button from
+  stored state; a failed read keeps the last good one.
 - `approve(...)`: re-reads the PR's head; if it moved since you looked it
-  refuses, else `gh pr review N --approve --body "verdict: <class> (Mustafa,
-  in writing)"`.
+  refuses, else `gh pr review N --approve --body "verdict: <class> (<Name>,
+  in writing)"`, the name the refresh stored, never config.
 
 gh runs with `gh_env`: `GH_CONFIG_DIR=crew_platform.gh_config_dir`, or none
 (the daemon user's own login), never the agents' `settings.gh_config_dir`.
@@ -118,9 +119,12 @@ async def gh_login(gh: str, env: Mapping[str, str], runner: Runner) -> str:
     return login
 
 
-def save_access(core: Any, classes: dict[str, list[str]], login: str) -> None:
+def save_access(
+    core: Any, classes: dict[str, list[str]], login: str, person: str | None = None
+) -> None:
+    doc = {"classes": classes, "login": login, "person": person}  # 088 R2
     with core.tx():
-        core.set_kv_tx(ACCESS_KV, json.dumps({"classes": classes, "login": login}))
+        core.set_kv_tx(ACCESS_KV, json.dumps(doc))
 
 
 def access(core: Any) -> tuple[dict[str, list[str]], str | None]:
@@ -132,14 +136,39 @@ def access(core: Any) -> tuple[dict[str, list[str]], str | None]:
     return data.get("classes") or {}, data.get("login")
 
 
+# 088 R2
+def name(core: Any) -> str | None:
+    """Your name as crew spells it (whoami), stored by the refresh; None
+    before the first good read."""
+    raw = core.get_kv(ACCESS_KV)
+    return (json.loads(raw).get("person") or None) if raw else None
+
+
+async def _whoami(platform: Any) -> str | None:
+    if platform is None or not hasattr(platform, "whoami"):
+        return None
+    try:
+        me = await platform.whoami()
+    except Exception as exc:  # crew down, no token: the last good name stays
+        log.warning("whoami not read: %s", getattr(exc, "reason", exc))
+        return None
+    return me.person
+
+
+# end 088 R2
+
+
 def wants_access(items: list[NeedItem], person: str) -> bool:
     return any(
         i.person.casefold() == person.casefold() and verdict_of(i) for i in items
     )
 
 
-async def refresh_access(core: Any, config: Any, runner: Runner) -> bool:
-    """Read and store the classes and your login; False (last kept) on failure."""
+async def refresh_access(
+    core: Any, config: Any, runner: Runner, platform: Any = None
+) -> bool:
+    """Read and store the classes, your login and your name; False (last
+    kept) on failure. A failed whoami keeps the last good name."""
     cp = config.settings.crew_platform
     repo = next((r for r in config.repos if r.alias == cp.repo), None)
     if repo is None:
@@ -150,7 +179,8 @@ async def refresh_access(core: Any, config: Any, runner: Runner) -> bool:
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         log.warning("verdict access not read: %s", exc)
         return False
-    save_access(core, classes, login)
+    person = await _whoami(platform) or name(core)  # 088 R2
+    save_access(core, classes, login, person)
     return True
 
 
@@ -163,6 +193,7 @@ async def approve(
     gh_env: Mapping[str, str],
     runner: Runner = run_cmd,
     gh: str = "gh",
+    person: str,  # 088 R2: whoami's name, as `name(core)` stores it
 ) -> ApproveResult:
     view = await runner(
         [gh, "pr", "view", str(pr), "--repo", repo, "--json", "headRefOid,title"],
@@ -177,7 +208,7 @@ async def approve(
         return ApproveResult(ok=False, reason="gh pr view: unreadable answer")
     if not head.lower().startswith(seen_sha.lower()):
         return ApproveResult(ok=False, reason=MOVED, title=title, head=head)
-    body = f"verdict: {cls} (Mustafa, in writing)"
+    body = f"verdict: {cls} ({person}, in writing)"  # 088 R2
     review = await runner(
         [gh, "pr", "review", str(pr), "--repo", repo, "--approve", "--body", body],
         gh_env, TIMEOUT_S,

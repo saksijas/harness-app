@@ -56,12 +56,10 @@ def latest(core: Core) -> tuple[NeedsDoc | None, str | None, str | None]:
 
 
 def skip_marker(item: NeedItem) -> str:
-    """What an ask looks like now: its kind, question, default, due date, PR and
-    recommendation. `crew needs` carries no comment count, so a skip lasts
-    until one of these changes (088 T7 decision)."""
-    seen = item.model_dump(
-        include={"kind", "question", "default", "by_date", "pr", "rec"}
-    )
+    """What an ask looks like now: its kind, question, default, due date and
+    PR. `crew needs` carries no comment count, so a skip lasts until one of
+    these changes (088 T7 decision; 088 R2: no recommendation)."""
+    seen = item.model_dump(include={"kind", "question", "default", "by_date", "pr"})
     text = json.dumps(seen, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 

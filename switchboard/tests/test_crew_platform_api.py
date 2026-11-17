@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from switchboard.config import CrewPlatformSettings
 from switchboard.core import crew_platform_store as store
 from switchboard.core import job_store
-from switchboard.core.crew_platform import NeedItem, NeedsDoc, RuleResult
+from switchboard.core.crew_platform import NeedItem, NeedsDoc, RuleResult, WhoAmI
 from switchboard.web.api import api_router
 from tests.test_stream import H
 
@@ -54,17 +54,23 @@ class FakePlatform:
         self.rules: list[tuple] = []
         self.gate: asyncio.Event | None = None
         self.next_doc: NeedsDoc | None = None
+        self.person: str | None = ME  # 088 R2: whoami
 
     async def needs(self, person, open_=True):
         self.needs_calls += 1
         return self.next_doc or doc()
 
-    async def rule(self, ask_id, answer, how, rec_loop=None, supersedes=None,
-                   forward=None):  # fmt: skip
-        self.rules.append((ask_id, answer, how))
+    async def rule(self, ask_id, answer, default=False, subject=None):
+        # 088 R2: (ask, answer, "default" or "in-writing")
+        self.rules.append((ask_id, answer, "default" if default else "in-writing"))
         if self.gate is not None:
             await self.gate.wait()
-        return RuleResult(linear="c-new", slack="ts1", ruling="r1", line="line")
+        return RuleResult(linear="ok", slack="posted", ruling="r1", line="line")
+
+    async def whoami(self):  # 088 R2
+        if self.person is None:
+            raise RuntimeError("host: credential SLACK_USER_TOKEN")
+        return WhoAmI(userId="U1", person=self.person)
 
 
 @pytest.fixture
@@ -110,7 +116,7 @@ async def test_inbox_groups_order_and_badge_count(world):
         item("T2", "t2a"),
         item("T1-past", "p1"),
         item("T2", "t2b", person="Ana"),
-        item("T2", "t2c", rec={"loop": "michael-planner", "answer": "keep"}),
+        item("T2", "t2c"),
         unread=["the alarms: unreadable"],
     )
     r = await client.get("/api/crew-platform/inbox")
@@ -130,11 +136,11 @@ async def test_inbox_groups_order_and_badge_count(world):
     assert got["as_of"] and got["next_sitting"] and got["stale_since"] is None
     assert got["refreshing"] is False
     t2a, t2c = g["t2"]
-    assert t2a["actions"] == ["answer", "forward", "skip"]  # no default on T2
-    assert t2c["actions"] == ["rec", "answer", "forward", "skip"]
-    assert t2c["rec"] == {"loop": "michael-planner", "answer": "keep"}
-    assert g["past_due"][0]["actions"] == ["default", "answer", "forward", "skip"]
-    assert g["decided"][0]["actions"] == ["reverse"]
+    # 088 R2: no rec, forward or reverse
+    assert t2a["actions"] == t2c["actions"] == ["answer", "skip"]  # no default
+    assert "rec" not in t2c
+    assert g["past_due"][0]["actions"] == ["default", "answer", "skip"]
+    assert g["decided"][0]["actions"] == []
     assert g["alarms"][0]["actions"] == []
     assert platform.needs_calls == 0  # a read never runs crew.py
 
@@ -161,7 +167,7 @@ async def test_rule_returns_202_and_records_event(world):
     assert r.status_code == 202, r.text
     job = await settle(core, r.json()["job_id"])
     assert job.status == "done", job.error
-    assert platform.rules == [("p1", "no", "in-writing")]
+    assert platform.rules == [("p1", "", "default")]  # 088 R2: crew's default
     events = core.events_for("crew_platform", "p1")
     assert [e["kind"] for e in events] == ["crew_platform.ruled"]
     assert events[0]["ok"] is True
