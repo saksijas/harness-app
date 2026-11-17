@@ -3,7 +3,7 @@
 Spec: `docs/superpowers/specs/2026-11-17-088-crew-inbox-design.md`.
 Plan: `docs/superpowers/plans/2026-11-17-088-crew-in-switchboard.md` (read its Revision 2 first).
 Contract: `docs/superpowers/plans/2026-11-17-088-crew-contract.md` (crew.py as on `origin/staging` 380c435562).
-Branches: spec `088/crew-inbox-spec`, then `088/crew-inbox`, `088/crew-host`, `088/crew-view`, `088/crew-docs`. PRs #250 (spec and plan), #251 and #252 (the stacked builds).
+Branches: spec `088/crew-inbox-spec`, then `088/crew-inbox`, `088/crew-host`, `088/crew-view`, `088/crew-docs`. PRs #250 (spec and plan), #251 (phase 1, `088/crew-inbox`), #252 (phase 2, `088/crew-host`) and the phase 3 PR (`088/crew-view`, with the docs), each stacked on the one before.
 
 ## Revision 2 and why
 
@@ -36,7 +36,7 @@ What changed:
 | T15 | host controls: Pause, Stop now, Resume | 43d4491d; fix 78e0d4a7 |
 | T16 | `CrewHostWorld` E2E | 4936e429 |
 | T17 | loops, fleet and tick-log reads, Start a held loop, orchestrator watching | c3759576 |
-| T18 | Loops, Fleet and Tick log tabs and the loop detail | not built; follow-up |
+| T18 | Loops, Fleet and Tick log tabs, the loop detail (transcript, no message box), host controls on the page, per-loop Start, web interrupt refused for crew loops | `509fa08b` |
 | docs | README, HOW-IT-WORKS, this record | this commit |
 
 ## Decisions
@@ -62,7 +62,9 @@ What changed:
 - Stop latency on the desk equals `refresh_minutes`.
 - A tick timeout can leave straggler `crew-loop` commands.
 - Resume is tied to the old account.
-- T18 (Loops, Fleet, Tick log tabs, loop detail) and the UI for the host controls (today API and Telegram only).
+- On a phone, a loop card shows "Context:" above the bar's own "Context" label (T18).
+- An error from Start or the host controls stays until the next action (T18).
+- The "No loops" empty state names the config key `crew_platform.loops` (wording, your call).
 - Flaky: `RunDetail.test.tsx`, `look-cli-chat`, one unexplained crew host group failure.
 - Failing on main, not from 088: `look-protocol` knobs 8 vs 11; `test_compose_eval` (`evals/set.yaml` missing); `test_compose_restart::test_a_wake_cut_by_the_restart_resumes_once`.
 

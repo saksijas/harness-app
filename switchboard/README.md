@@ -1929,7 +1929,7 @@ crew_platform:
 
 **The crew lane's risk.** Loops run as you: your own credentials, full access, skip-permissions, and no `AskUserQuestion`. Nothing sends a message into a running loop (no Steer). Switchboard's own safety rules do not bound what a crew loop can do; crew's protocol does. Turn it on only for a host and an account you accept that for.
 
-**Controls** (Telegram `/crew pause|stop|resume` and `POST /api/crew-platform/host/{pause|stop|resume}`; the Loops, Fleet and Tick log tabs that put them on the page are still to build, T18):
+**Controls** (the Crew desk's Loops tab, Telegram `/crew pause|stop|resume`, and `POST /api/crew-platform/host/{pause|stop|resume}`):
 - **Pause**: the tick runs nothing more; live loops keep running.
 - **Stop now**: every live loop is stopped and recorded in crew as `off`, then the host is stopped.
 - **Resume**: the tick runs again. It does not restart loops you stopped: crew holds an `off` until the person starts it, so use the loop's own **Start**.
