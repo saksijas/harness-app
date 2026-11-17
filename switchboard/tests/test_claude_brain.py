@@ -261,6 +261,12 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "CIRCLE_TOKEN": "",
         "SWITCHBOARD_CIRCLECI_TOKEN": "",
         # end 081
+        # 088 T4: and the Slack tokens and E2E login (crew.py's alone).
+        "SLACK_USER_TOKEN": "",
+        "SLACK_BOT_TOKEN": "",
+        "E2E_EMAIL": "",
+        "E2E_PASSWORD": "",
+        # end 088 T4
         # M4S Task 8: and the agent sockets and askpass programs.
         "SSH_AUTH_SOCK": "",
         "SSH_AGENT_PID": "",
