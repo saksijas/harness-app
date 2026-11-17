@@ -40,6 +40,7 @@ class LoopRow(TypedDict):
     transcript: str | None
     context_tokens: int | None
     started_at: str | None
+    session_id: str | None  # 088 R3: the shim's `sessionId`
 
 
 def role_of(name: str) -> str:
@@ -67,6 +68,42 @@ def request_launch(
             (loop_id, at),
         )
     return loop_id
+
+
+# 088 R3
+def account_for(settings: Any, name: str) -> str | None:
+    """The account `crew_platform.loops` names for the loop's role (by its
+    name: `mustafa-b1` a builder), else None (any Claude account)."""
+    spec = settings.crew_platform.loops.get(role_of(name))
+    return spec.account if spec is not None else None
+
+
+def loop_of_session(core: Core, session_id: str) -> Any | None:
+    """The loop whose latest run has this session, or None."""
+    return core.conn.execute(
+        "SELECT l.* FROM crew_loops l JOIN runs r ON r.id = l.run_id"
+        " WHERE r.session_id = ? ORDER BY l.started_at DESC LIMIT 1",
+        (session_id,),
+    ).fetchone()
+
+
+def request_resume(core: Core, loop_id: str, prompt: str) -> None:
+    """`claude --bg --resume SID ... continue`: the same loop (its task) runs
+    again and resumes its session; the pump sees its `task_id` set."""
+    with core.tx():
+        core.conn.execute(
+            "UPDATE crew_loops SET status = 'requested', prompt = ?,"
+            " resume_note = NULL, code = NULL, stopped_at = NULL WHERE id = ?",
+            (prompt, loop_id),
+        )
+        core.conn.execute(
+            "INSERT INTO crew_loop_requests (verb, loop_id, at)"
+            " VALUES ('launch', ?, ?)",
+            (loop_id, core.now()),
+        )
+
+
+# end 088 R3
 
 
 def request_stop(core: Core, loop_id: str, code: str) -> None:
@@ -181,6 +218,7 @@ def list_rows(core: Core, config: Any = None) -> list[LoopRow]:
                 ),
                 context_tokens=row["context_tokens"],
                 started_at=row["started_at"],
+                session_id=row["r_session"],  # 088 R3
             )
         )
     return out
@@ -255,6 +293,8 @@ async def _launch(manager: "RunManager", loop_id: str) -> str:
         return "error: no such loop"
     if loop["status"] != "requested":
         return f"error: loop is {loop['status']}"
+    if loop["task_id"] is not None:  # 088 R3: a resume
+        return await _resume(manager, loop)
     if not _room(manager, loop["account"]):
         _set(core, loop_id, status="exited", stopped_at=core.now())
         return "capacity"
@@ -283,6 +323,33 @@ async def _launch(manager: "RunManager", loop_id: str) -> str:
         _set(core, loop_id, status="exited", stopped_at=core.now())
         return f"error: run {run.status}"
     return "started"
+
+
+# 088 R3
+async def _resume(manager: "RunManager", loop: Any) -> str:
+    """A new run of the loop's task resuming its last run's session (on that
+    run's account; `RunManager` falls back to a fresh session elsewhere)."""
+    core = manager.core
+    old = core.get_run(loop["run_id"])
+    if not _room(manager, old.account):
+        _set(core, loop["id"], status="exited", stopped_at=core.now())
+        return "capacity"
+    _set(core, loop["id"], status="starting", started_at=core.now())
+    run = await manager.start_task(
+        loop["task_id"], runtime=old.runtime, prompt=loop["prompt"],
+        account=old.account, resume_from=old,
+    )  # fmt: skip
+    if run is None:
+        _set(core, loop["id"], status="exited", stopped_at=core.now())
+        return "capacity"
+    _set(core, loop["id"], run_id=run.id, account=run.account)
+    if run.status in ("failed", "stopped", "done"):
+        _set(core, loop["id"], status="exited", stopped_at=core.now())
+        return f"error: run {run.status}"
+    return "started"
+
+
+# end 088 R3
 
 
 def _close_task(core: Core, task_id: str) -> None:

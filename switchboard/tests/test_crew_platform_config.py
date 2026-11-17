@@ -132,3 +132,28 @@ def test_doctor_missing_required_or_loops_on_fails(tmp_path, monkeypatch):
 
 
 # end 088 T4
+
+
+# 088 R3: crew's own scheduled tick on this host double-launches with ours.
+# Ways it can fail: a plist or cron line running `crew ... agent --tick` is
+# missed (two actuators launch the same loop), an unrelated job or a
+# commented line warns, or an unreadable crontab fails the doctor.
+def test_crew_own_tick_scheduled(tmp_path):
+    agents = tmp_path / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    (agents / "other.plist").write_text("<string>backup</string>")
+    assert doctor.crew_tick_scheduled(tmp_path, lambda: "") == []
+    cron = (
+        "# */5 * * * * python3 -I scripts/crew/crew.py agent --tick --apply\n"
+        "0 * * * * /usr/bin/true\n"
+    )
+    assert doctor.crew_tick_scheduled(tmp_path, lambda: cron) == []
+    (agents / "xyz.crew.tick.plist").write_text(
+        "<array><string>python3</string><string>scripts/crew/crew.py</string>"
+        "<string>agent</string><string>--tick</string><string>--apply</string>"
+        "</array>"
+    )
+    cron += "*/5 * * * * cd /p && pnpm crew agent --tick --apply >> log 2>&1\n"
+    found = doctor.crew_tick_scheduled(tmp_path, lambda: cron)
+    assert found == [str(agents / "xyz.crew.tick.plist"), "crontab"]
+    assert doctor.crew_tick_scheduled(tmp_path / "nope", lambda: None) == []

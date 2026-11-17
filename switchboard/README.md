@@ -2043,9 +2043,10 @@ switchboard grants list [--json]                    # permission grants in force
 switchboard grants add --repo ALIAS|* [--roles *|LIST] [--kinds *|LIST] [--minutes N] [--reason TEXT]  # run without asking
 switchboard grants revoke GRANT_ID                  # ask again
 switchboard crew-loop list [--json]                 # 088: crew loops this host runs (as the daemon user)
-switchboard crew-loop launch LOOP --prompt-file F [--account A] [--resume-note N]  # waits up to 60 s; prints the id; exit 3: no room
+switchboard crew-loop launch LOOP --prompt-file F [--account A] [--resume-note N] [--resume SESSION]  # waits up to 60 s; prints the id; exit 3: no room; the account defaults to crew_platform.loops' for the role
 switchboard crew-loop stop ID --code C              # waits up to 60 s
-switchboard crew-loop policy                        # writes <state>/crew/agent/policy.json from crew_platform.loops
+switchboard crew-loop policy                        # writes <state>/crew/agent/policy.json (crew's own shape) from crew_platform.loops
+switchboard crew-loop auth [--json]                 # 088 R3: {"loggedIn": ...}: a Claude account is usable; with loops configured the daemon runs crew's own `agent --tick --apply` every crew_platform.tick_minutes with <state>/crew/bin/claude (a shim onto these commands) first on PATH, each line a `crew.tick` event; remove crew's own cron/launchd tick (doctor warns)
 switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
 switchboard scorecard [--day YYYY-MM-DD] [--json]   # 054: one UTC day's scorecard and the metrics crew gets (read-only)
 switchboard spend [--day|--week] [--json]           # 056: token spend by agent, role, task and account (read-only)

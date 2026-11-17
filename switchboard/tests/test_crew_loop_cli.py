@@ -16,7 +16,13 @@ Ways it can fail, written before the code:
 4. a launch the CLI gave up on still starts later, after it reported failure;
 5. stop exits 0 before the run is stopped, or on an unknown id;
 6. list --json is not the `LoopRow` list;
-7. the policy file has the wrong path, host, names, skills or accounts.
+7. the policy file has the wrong path, host, names or skills, or carries
+   keys crew does not have (088 R3: no `harness`, no `account`);
+8. (088 R3) a launch with no `--account` ignores the account the config
+   names for the loop's role;
+9. (088 R3) `--resume SID` starts a fresh loop or session, or resumes a
+   loop of another name;
+10. (088 R3) `auth --json` says logged in with no usable account.
 """
 
 import asyncio
@@ -28,6 +34,7 @@ import pytest
 import switchboard.cli as cli_mod
 from switchboard import crew_loop_cli
 from switchboard.config import CrewLoopSpec, CrewPlatformSettings
+from switchboard.core import account_state as st
 from switchboard.core import crew_loops
 from tests.e2e.m4s_security_harness import run_cli
 from tests.test_crew_loops import h  # noqa: F401 (fixture)
@@ -66,6 +73,8 @@ def prompt(tmp_path):
 
 
 async def test_policy_file_shape(cli, monkeypatch):
+    # 088 R3: crew's own shape: loop keys are crew's local names, no
+    # `harness` and no `account` (the account stays in Switchboard's config)
     monkeypatch.setattr(socket, "gethostname", lambda: "mini.local")
     cli.config.settings.crew_platform = CrewPlatformSettings(
         enabled=True, repo="app", person="Mustafa",
@@ -82,16 +91,12 @@ async def test_policy_file_shape(cli, monkeypatch):
     skill = ".claude/skills/crew-{}/SKILL.md".format
     assert json.loads(path.read_text()) == {
         "hosts": {
-            "mini": {
+            "MINI": {
                 "person": "Mustafa",
-                "harness": "switchboard",
                 "loops": {
-                    "mustafa-b1": {"skill": skill("builder"), "account": "claude-a"},
-                    "mustafa-b2": {"skill": skill("builder"), "account": "claude-a"},
-                    "mustafa-reviewer1": {
-                        "skill": skill("reviewer"),
-                        "account": "claude-b",
-                    },
+                    "b1": {"skill": skill("builder")},
+                    "b2": {"skill": skill("builder")},
+                    "reviewer1": {"skill": skill("reviewer")},
                 },
             }
         }
@@ -101,6 +106,76 @@ async def test_policy_file_shape(cli, monkeypatch):
     cli.config.settings.crew_platform = CrewPlatformSettings()
     code, _, err = run_cli("crew-loop", "policy", "--config", str(cli.tmp))
     assert code == 1 and "person" in err and not path.exists()
+
+
+# 088 R3
+async def test_launch_resolves_account_by_loop_name(cli, prompt):
+    cli.config.settings.crew_platform.loops = {
+        "builder": CrewLoopSpec(count=1, account="claude-b"),
+        "reviewer": CrewLoopSpec(count=1, account="claude-a"),
+    }
+    code, _, err = await daemon(cli, "launch", "mustafa-b1", "--prompt-file", prompt)
+    assert code == 0, err
+    code, _, err = await daemon(
+        cli, "launch", "mustafa-reviewer1", "--prompt-file", prompt
+    )
+    assert code == 0, err
+    got = {r["name"]: r["account"] for r in loops(cli)}
+    assert got == {"mustafa-b1": "claude-b", "mustafa-reviewer1": "claude-a"}
+
+
+async def test_launch_resume_resumes_the_session(cli, prompt):
+    code, out, err = await daemon(cli, "launch", "mustafa-b1", "--prompt-file", prompt)
+    assert code == 0, err
+    loop_id = out.strip()
+    [first] = loops(cli)
+    cli.core.set_session(first["run_id"], "sess-1")
+    code, _, err = await daemon(
+        cli, "stop", loop_id, "--code", "crew tick: claude stop"
+    )
+    assert code == 0, err
+    cont = cli.tmp / "continue.md"
+    cont.write_text("continue")
+    code, out, err = await daemon(
+        cli, "launch", "mustafa-b1", "--prompt-file", str(cont), "--resume", "sess-1"
+    )
+    assert code == 0, err
+    assert out.strip() == loop_id  # the same loop, not a new one
+    [row] = loops(cli)
+    assert row["status"] not in ("stopped", "exited")
+    assert row["run_id"] != first["run_id"] and row["task_id"] == first["task_id"]
+    run = cli.core.get_run(row["run_id"])
+    assert run.session_id == "sess-1" and run.account == first["account"]
+    [(spec, sent)] = cli.fake.resumed  # resumed, not started fresh
+    assert spec.run_id == row["run_id"] and sent == "continue"
+    # an unknown session, or another loop's name: refused, nothing written
+    code, _, err = await daemon(cli, "stop", loop_id, "--code", "off")
+    assert code == 0, err
+    before = cli.core.conn.execute("SELECT COUNT(*) FROM crew_loop_requests").fetchone()
+    code, _, err = await daemon(
+        cli, "launch", "mustafa-b1", "--prompt-file", str(cont), "--resume", "nope"
+    )
+    assert code == 1 and "nope" in err
+    code, _, err = await daemon(
+        cli, "launch", "mustafa-b2", "--prompt-file", str(cont), "--resume", "sess-1"
+    )
+    assert code == 1
+    after = cli.core.conn.execute("SELECT COUNT(*) FROM crew_loop_requests").fetchone()
+    assert tuple(before) == tuple(after)
+
+
+async def test_auth_json(cli):
+    code, out, err = run_cli("crew-loop", "auth", "--json", "--config", str(cli.tmp))
+    assert code == 0, err
+    assert json.loads(out) == {"loggedIn": True}
+    for alias in ("claude-a", "claude-b"):
+        st.set_usable(cli.core, alias, False, "logged out")
+    code, out, err = run_cli("crew-loop", "auth", "--json", "--config", str(cli.tmp))
+    assert code == 0, err
+    assert json.loads(out) == {"loggedIn": False}
+
+
+# end 088 R3
 
 
 async def test_launch_waits_and_prints_id(cli, prompt):
@@ -173,7 +248,8 @@ async def test_list_json(cli, prompt):
     [got] = json.loads(out)
     assert got == crew_loops.list_rows(cli.core, cli.config)[0]
     assert set(got) == {
-        "id", "name", "status", "transcript", "context_tokens", "started_at"
+        "id", "name", "status", "transcript", "context_tokens", "started_at",
+        "session_id",  # 088 R3
     }  # fmt: skip
     assert got["name"] == "mustafa-b1" and got["status"] == "busy"
     code, out, _ = run_cli("crew-loop", "list", "--config", str(cli.tmp))

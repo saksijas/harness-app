@@ -15,6 +15,7 @@ what goes to Telegram from them.
 
 import asyncio
 import logging
+import os
 import weakref
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -49,9 +50,7 @@ async def refresh_now(core: Core, config: Any, platform: Any = None) -> None:
     await refresh(core, core.clock(), config, platform)
 
 
-async def refresh(
-    core: Core, now: datetime, config: Any, platform: Any = None
-) -> None:
+async def refresh(core: Core, now: datetime, config: Any, platform: Any = None) -> None:
     cp = config.settings.crew_platform
     plat = platform or build_platform(config)
     lock = _LOCKS.setdefault(core, asyncio.Lock())
@@ -131,6 +130,80 @@ def send_summary(
     return True
 
 
+# 088 R3: crew's own tick, hosted (contract §3). Every `tick_minutes` while
+# the host state is `running`: write crew's policy, install the `claude`
+# shim (`crew_shim`), link the claude-view, and run `agent --tick --apply`
+# with the shim's dir first on PATH, then the `switchboard` executable's.
+# Each stdout line is a `crew.tick` event (subject `crew_host`/`tick`).
+TICK_TIMEOUT_S = 900.0  # crew waits up to 60 s per launch and per login check
+TICK_SUBJECT = ("crew_host", "tick")
+
+
+def switchboard_executable() -> str | None:
+    """The `switchboard` beside this interpreter (the venv's), else on PATH."""
+    import shutil
+    import sys
+
+    beside = Path(sys.executable).parent / "switchboard"
+    if beside.is_file() and os.access(beside, os.X_OK):
+        return str(beside)
+    found = shutil.which("switchboard")
+    return os.path.abspath(found) if found else None
+
+
+def loops_wanted(config: Any) -> bool:
+    return any(s.count > 0 for s in config.settings.crew_platform.loops.values())
+
+
+def _record(core: Core, tick: str, line: str) -> None:
+    step = (line.split() or [""])[0].rstrip(":")
+    core.record_event(*TICK_SUBJECT, "crew.tick", line=line, step=step, tick=tick)
+
+
+async def tick(core: Core, now: datetime, config: Any, platform: Any = None) -> None:
+    from switchboard import crew_loop_cli, crew_shim
+    from switchboard.core import crew_host, crew_loops
+
+    if crew_host.state(core) != "running":
+        return
+    cp = config.settings.crew_platform
+    stamp = iso(now)
+    crew_dir = config.settings.db_path.parent / "crew"
+    view = crew_dir / "claude-view"
+    exe = switchboard_executable()
+    if exe is None:
+        _record(core, stamp, "error: no `switchboard` executable found for the shim")
+        return
+    try:
+        crew_loop_cli.write_policy(config)
+        shim = crew_shim.install(
+            crew_dir / "bin", exe, config.config_dir, (cp.person or "").lower(), view
+        )
+        crew_shim.refresh_view(view, list(crew_loops.list_rows(core, config)))
+    except OSError as exc:
+        _record(core, stamp, f"error: cannot prepare the tick: {exc}")
+        return
+    path = os.pathsep.join(
+        [str(shim.parent), str(Path(exe).parent), os.environ.get("PATH", os.defpath)]
+    )
+    plat = platform or build_platform(config)
+    try:
+        _, out = await plat.run(
+            "agent", "--tick", "--apply",
+            env={"PATH": path, "CLAUDE_CONFIG_DIR": str(view)},
+            timeout=TICK_TIMEOUT_S,
+        )  # fmt: skip
+    except CrewPlatformError as exc:
+        _record(core, stamp, f"error: {exc.reason}")
+        return
+    for line in out.splitlines():
+        if line.strip():
+            _record(core, stamp, line)
+
+
+# end 088 R3
+
+
 def register(runner: Any, config: Any, platform: Any = None) -> None:
     from switchboard.jobs.runner import Job
 
@@ -153,3 +226,13 @@ def register(runner: Any, config: Any, platform: Any = None) -> None:
         Job("crew_platform.refresh", timedelta(minutes=cp.refresh_minutes), run)
     )
     runner.register(Job("crew_platform.sitting", timedelta(minutes=1), sitting))
+    # 088 R3: only a host that wants loops runs crew's tick
+    if loops_wanted(config):
+
+        async def run_tick(core: Core, now: datetime) -> None:
+            await tick(core, now, config, platform)
+
+        runner.register(
+            Job("crew_platform.tick", timedelta(minutes=cp.tick_minutes), run_tick)
+        )
+    # end 088 R3

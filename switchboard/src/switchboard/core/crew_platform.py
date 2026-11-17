@@ -87,27 +87,33 @@ class CrewPlatform:
                 env[name] = keys.values[name]
         return env
 
-    async def run(self, *args: str) -> tuple[int, str]:
+    async def run(
+        self,
+        *args: str,
+        env: dict[str, str] | None = None,  # 088 R3: the tick's PATH and view
+        timeout: float | None = None,  # 088 R3: the tick's own
+    ) -> tuple[int, str]:
         py = str(self.settings.python)
+        timeout_s = timeout or self.timeout_s
         try:
             proc = await asyncio.create_subprocess_exec(
                 py, "-I", "scripts/crew/crew.py", *args,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                cwd=self.repo_path, env=self._env(),
+                cwd=self.repo_path, env={**self._env(), **(env or {})},
             )  # fmt: skip
         except OSError as exc:
             raise CrewPlatformError(
                 f"cannot run {py}: {exc.strerror or exc}", 127
             ) from exc
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(), timeout=self.timeout_s)
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
         except TimeoutError:
             proc.kill()
             await proc.wait()
             raise CrewPlatformError(
-                f"crew {' '.join(args[:1])} timed out after {self.timeout_s:g}s",
+                f"crew {' '.join(args[:1])} timed out after {timeout_s:g}s",
                 124,
             ) from None
         return proc.returncode or 0, out[:OUTPUT_MAX].decode(errors="replace")

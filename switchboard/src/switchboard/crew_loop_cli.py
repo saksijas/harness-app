@@ -42,8 +42,17 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     )
     la.add_argument("name", metavar="LOOP", help="its fleet name (mustafa-b1)")
     la.add_argument("--prompt-file", required=True, help="the start prompt")
-    la.add_argument("--account", default=None, help="an account alias")
+    la.add_argument(
+        "--account", default=None,
+        help="an account alias (default: crew_platform.loops' for its role)",
+    )  # fmt: skip
     la.add_argument("--resume-note", default=None, help="appended to the prompt")
+    # 088 R3: `claude --bg --resume SID` from crew's tick (the shim)
+    la.add_argument(
+        "--resume", default=None, metavar="SESSION",
+        help="run the loop with this session again, resuming it",
+    )  # fmt: skip
+    # end 088 R3
     add_config_argument(la)
     sp = cmds.add_parser("stop", help="stop a crew loop (its id from list)")
     sp.add_argument("loop_id", metavar="ID")
@@ -53,6 +62,11 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         "policy", help="write crew's policy.json from crew_platform.loops"
     )
     add_config_argument(po)
+    # 088 R3: the shim's `claude auth status --json`
+    au = cmds.add_parser("auth", help="whether a Claude account is usable")
+    au.add_argument("--json", action="store_true")
+    add_config_argument(au)
+    # end 088 R3
 
 
 def _fail(reason: str, code: int = 1) -> int:
@@ -76,7 +90,9 @@ def run(args: argparse.Namespace, config: Config) -> int:
         if args.crew_loop_command == "list":
             return _list(args, config, core)
         if args.crew_loop_command == "launch":
-            return _launch(args, core, prompt)
+            return _launch(args, config, core, prompt)
+        if args.crew_loop_command == "auth":  # 088 R3
+            return _auth(args, config, core)
         return _stop(args, core)
     finally:
         core.conn.close()
@@ -149,13 +165,28 @@ def _no_answer() -> int:
     )
 
 
-def _launch(args: argparse.Namespace, core: Core, prompt: str) -> int:
+def _launch(args: argparse.Namespace, config: Config, core: Core, prompt: str) -> int:
     live = _live(core, args.name)
     if live is not None:
         return _fail(f"live loop exists: {args.name} is {live}")
-    loop_id = crew_loops.request_launch(
-        core, args.name, prompt, args.account, args.resume_note
-    )
+    # 088 R3: a resume runs the session's loop again; a launch takes the
+    # account the config names for the loop's role
+    if args.resume is not None:
+        loop = crew_loops.loop_of_session(core, args.resume)
+        if loop is None:
+            return _fail(f"no crew loop has session {args.resume}")
+        if loop["name"] != args.name:
+            return _fail(
+                f"session {args.resume} is {loop['name']}'s, not {args.name}'s"
+            )
+        loop_id = loop["id"]
+        crew_loops.request_resume(core, loop_id, prompt)
+    else:
+        account = args.account or crew_loops.account_for(config.settings, args.name)
+        loop_id = crew_loops.request_launch(
+            core, args.name, prompt, account, args.resume_note
+        )
+    # end 088 R3
     checkpoint_passive(core.conn)
     req_id = _last_request(core, loop_id)
     result = _wait(core, req_id)
@@ -190,15 +221,38 @@ def _stop(args: argparse.Namespace, core: Core) -> int:
     return _fail(f"{args.loop_id} did not stop: {result}")
 
 
+# 088 R3
+def _auth(args: argparse.Namespace, config: Config, core: Core) -> int:
+    """`loggedIn`: some Claude account is usable (not logged out, not
+    disabled). The shim answers `claude auth status --json` with it."""
+    from switchboard.core import account_state as st
+
+    claude = {a.alias for a in config.accounts if a.provider == "claude"}
+    usable = [
+        s.alias for s in st.list_states(core)
+        if s.alias in claude and s.usable and not s.disabled
+    ]  # fmt: skip
+    if args.json:
+        print(json.dumps({"loggedIn": bool(usable)}))
+    else:
+        print(f"usable: {', '.join(usable)}" if usable else "no usable Claude account")
+    return 0
+
+
+# end 088 R3
+
+
 # --- policy -------------------------------------------------------------------
 
 
 def policy(config: Config, host: str | None = None) -> dict[str, Any]:
-    """crew's policy for this host from `crew_platform.loops`: builder loops
-    are `<person>-b<n>`, the others `<person>-<role><n>`."""
+    """crew's policy for this host from `crew_platform.loops`, in crew's own
+    shape (088 R3): loop keys are crew's local names (`b<n>` for a builder,
+    `<role><n>` otherwise), no `harness` and no `account` (an account stays in
+    Switchboard's config: `crew-loop launch` resolves it by name). The host
+    is crew's `host_name()`."""
     settings = config.settings.crew_platform
     person = settings.person or ""
-    prefix = person.lower()
     loops: dict[str, dict[str, Any]] = {}
     for role in CREW_LOOP_ROLES:
         spec = settings.loops.get(role)
@@ -206,26 +260,27 @@ def policy(config: Config, host: str | None = None) -> dict[str, Any]:
             continue
         short = "b" if role == "builder" else role
         for n in range(1, spec.count + 1):
-            loops[f"{prefix}-{short}{n}"] = {
-                "skill": f".claude/skills/crew-{role}/SKILL.md",
-                "account": spec.account,
-            }
-    host = host or socket.gethostname().split(".")[0]
-    return {
-        "hosts": {host: {"person": person, "harness": "switchboard", "loops": loops}}
-    }
+            loops[f"{short}{n}"] = {"skill": f".claude/skills/crew-{role}/SKILL.md"}
+    host = host or socket.gethostname().split(".")[0].upper()
+    return {"hosts": {host: {"person": person, "loops": loops}}}
+
+
+def write_policy(config: Config) -> Path:
+    """Write `<state>/crew/agent/policy.json` (OSError when it cannot)."""
+    path = config.settings.db_path.parent / "crew" / "agent" / "policy.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(policy(config), indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+    return path
 
 
 def _policy(config: Config) -> int:
     if not config.settings.crew_platform.person:
         return _fail("crew_platform.person is not set")
-    path = config.settings.db_path.parent / "crew" / "agent" / "policy.json"
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(policy(config), indent=2, sort_keys=True) + "\n")
-        os.replace(tmp, path)
+        path = write_policy(config)
     except OSError as exc:
-        return _fail(f"cannot write {path}: {exc}")
+        return _fail(f"cannot write policy.json: {exc}")
     print(f"wrote {path}")
     return 0

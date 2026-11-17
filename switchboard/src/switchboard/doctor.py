@@ -474,10 +474,62 @@ def crew_platform_checks(config: Any) -> list[Check]:
         out.append(Check(
             "crew lane", True, "WARN crew lane: loops run as you", warn=True
         ))  # fmt: skip
+        # 088 R3: Switchboard runs crew's tick; crew's own timer must not
+        found = crew_tick_scheduled(Path.home(), _crontab)
+        if found:
+            out.append(Check(
+                "crew tick", True,
+                f"WARN crew's own scheduled tick is installed ({', '.join(found)}): "
+                "with Switchboard's tick both launch loops; remove it",
+                warn=True,
+            ))  # fmt: skip
+        else:
+            out.append(Check("crew tick", True, "Switchboard runs crew's tick"))
+        # end 088 R3
     return out
 
 
 # end 088 T4
+
+
+# 088 R3
+_CREW_TICK = re.compile(r"\bcrew(?:\.py)?\b.*\bagent\b.*--tick\b", re.S)
+
+
+def _crontab() -> str | None:
+    try:
+        proc = subprocess.run(
+            ["crontab", "-l"], capture_output=True, text=True, timeout=5, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def crew_tick_scheduled(home: Path, crontab: Any) -> list[str]:
+    """Where crew's own `agent --tick` is scheduled for this user: a
+    LaunchAgent plist naming it, or an uncommented crontab line."""
+    found: list[str] = []
+    agents = home / "Library" / "LaunchAgents"
+    try:
+        plists = sorted(agents.glob("*.plist"))
+    except OSError:
+        plists = []
+    for plist in plists:
+        try:
+            text = plist.read_text(errors="replace")
+        except OSError:
+            continue
+        words = re.sub(r"<[^>]+>", " ", text)
+        if _CREW_TICK.search(words):
+            found.append(str(plist))
+    lines = (crontab() or "").splitlines()
+    if any(_CREW_TICK.search(x) for x in lines if not x.lstrip().startswith("#")):
+        found.append("crontab")
+    return found
+
+
+# end 088 R3
 
 
 # mockups Task 5
