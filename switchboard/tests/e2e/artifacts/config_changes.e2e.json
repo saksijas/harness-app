@@ -189,6 +189,9 @@
           "crew.bin",
           "crew.home",
           "crew.protocol_eval_sets",
+          "crew_platform.python",
+          "crew_platform.env_file",
+          "crew_platform.gh_config_dir",
           "code_graph.server",
           "code_graph.builder",
           "tool_gateway.docs_paths",
@@ -232,6 +235,14 @@
             [
               "home_read_allow",
               "home_read_allow: a credential, token or config dir, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "crew_platform.env_file",
+              "crew_platform.env_file: a credential, token or config dir, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "crew_platform.gh_config_dir",
+              "crew_platform.gh_config_dir: a credential, token or config dir, never changed from chat; the operator edits switchboard.yaml by hand"
             ]
           ],
           "a plugin or skill dir": [
@@ -276,6 +287,14 @@
             [
               "code_graph.builder",
               "code_graph.builder: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "crew_platform.python",
+              "crew_platform.python: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "crew_platform.repo",
+              "crew_platform.repo: an executable or CLI path, never changed from chat; the operator edits switchboard.yaml by hand"
             ]
           ],
           "hooks": [
@@ -354,6 +373,14 @@
             [
               "github_issues.operator_login",
               "github_issues.operator_login: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "crew_platform.person",
+              "crew_platform.person: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "crew_platform.email",
+              "crew_platform.email: the web login or binding, never changed from chat; the operator edits switchboard.yaml by hand"
             ],
             [
               "auth",

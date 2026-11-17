@@ -106,13 +106,41 @@ def request_resume(core: Core, loop_id: str, prompt: str) -> None:
 # end 088 R3
 
 
-def request_stop(core: Core, loop_id: str, code: str) -> None:
+def request_stop(core: Core, loop_id: str, code: str) -> int:
+    """The request's id (088 T15 fix 1: Stop now waits for it)."""
     with core.tx():
-        core.conn.execute(
+        cur = core.conn.execute(
             "INSERT INTO crew_loop_requests (verb, loop_id, code, at)"
             " VALUES ('stop', ?, ?, ?)",
             (loop_id, code, core.now()),
         )
+    return int(cur.lastrowid or 0)
+
+
+# 088 T15 fix 1
+async def settle(
+    manager: "RunManager", req_ids: list[int], timeout: float
+) -> dict[int, str]:
+    """Pump until these requests are done (another pump may hold the lock)
+    or `timeout` passes; {request id: result} for the done ones."""
+    core = manager.core
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        await pump(manager)
+        marks = ",".join("?" * len(req_ids))
+        rows = core.conn.execute(
+            f"SELECT id, result FROM crew_loop_requests WHERE id IN ({marks})"
+            " AND done_at IS NOT NULL",
+            req_ids,
+        ).fetchall() if req_ids else []  # fmt: skip
+        done = {int(r["id"]): str(r["result"] or "") for r in rows}
+        if len(done) == len(req_ids) or loop.time() >= deadline:
+            return done
+        await asyncio.sleep(0.1)
+
+
+# end 088 T15 fix 1
 
 
 def _new_id() -> str:
@@ -293,6 +321,14 @@ async def _launch(manager: "RunManager", loop_id: str) -> str:
         return "error: no such loop"
     if loop["status"] != "requested":
         return f"error: loop is {loop['status']}"
+    # 088 T15 fix 1: a tick already running launches nothing once the host is
+    # stopped or paused (its shim reports the failure to crew)
+    from switchboard.core import crew_host
+
+    if (host := crew_host.state(core)) != "running":
+        _set(core, loop_id, status="exited", stopped_at=core.now())
+        return f"host {host}"
+    # end 088 T15 fix 1
     if loop["task_id"] is not None:  # 088 R3: a resume
         return await _resume(manager, loop)
     if not _room(manager, loop["account"]):
