@@ -457,11 +457,20 @@ def crew_platform_checks(config: Any) -> list[Check]:
     else:
         detail = f"{cp.python} {ver[0]}.{ver[1]}"
         out.append(Check("crew_platform python", True, detail))
+    loops_on = any(spec.count > 0 for spec in cp.loops.values())
+    required = ("LINEAR_API_KEY", "SLACK_USER_TOKEN")
     resolved = crew_platform_keys.resolve(cp)
     for name in crew_platform_keys.KEYS:
         src = resolved.sources[name]
-        out.append(Check(f"crew_platform {name}", src != "missing", src))
-    if any(spec.count > 0 for spec in cp.loops.values()):
+        if src != "missing":
+            out.append(Check(f"crew_platform {name}", True, src))
+        elif name in required or loops_on:
+            out.append(Check(f"crew_platform {name}", False, src))
+        else:
+            out.append(
+                Check(f"crew_platform {name}", True, "missing (loops off, not needed)")
+            )
+    if loops_on:
         out.append(Check(
             "crew lane", True, "WARN crew lane: loops run as you", warn=True
         ))  # fmt: skip

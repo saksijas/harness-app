@@ -102,4 +102,33 @@ def test_settings_mounts_crew_platform():
     assert "crew_platform" in Settings.model_fields
 
 
+def _clean_keys(monkeypatch):
+    for k in keys.KEYS:
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_doctor_optional_keys_ok_when_loops_off(tmp_path, monkeypatch):
+    _clean_keys(monkeypatch)
+    monkeypatch.setenv("LINEAR_API_KEY", "a")
+    monkeypatch.setenv("SLACK_USER_TOKEN", "b")
+    s = _on(python=Path(sys.executable))
+    by = {c.name: c for c in doctor.crew_platform_checks(_config(tmp_path, s))}
+    for k in ("CIRCLE_TOKEN", "E2E_EMAIL", "E2E_PASSWORD"):
+        assert by[f"crew_platform {k}"].ok
+        assert "loops off" in by[f"crew_platform {k}"].detail
+
+
+def test_doctor_missing_required_or_loops_on_fails(tmp_path, monkeypatch):
+    _clean_keys(monkeypatch)
+    monkeypatch.setenv("LINEAR_API_KEY", "a")
+    s = _on(python=Path(sys.executable))
+    by = {c.name: c for c in doctor.crew_platform_checks(_config(tmp_path, s))}
+    assert not by["crew_platform SLACK_USER_TOKEN"].ok
+    monkeypatch.setenv("SLACK_USER_TOKEN", "b")
+    s = _on(python=Path(sys.executable), loops={"builder": {"count": 1}})
+    by = {c.name: c for c in doctor.crew_platform_checks(_config(tmp_path, s))}
+    assert not by["crew_platform CIRCLE_TOKEN"].ok
+    assert by["crew lane"].warn
+
+
 # end 088 T4
