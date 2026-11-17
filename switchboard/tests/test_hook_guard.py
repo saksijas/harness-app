@@ -621,6 +621,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # 032 Task 2, a deliberate change: a study queue row; no configuration
         "queue_study",
         # end 032 Task 2
+        # 088 T15, a deliberate change: a kv row, an event and crew loop stop
+        # requests; no configuration
+        "crew_host_pause", "crew_host_stop", "crew_host_resume",
+        # end 088 T15
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

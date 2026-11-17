@@ -228,7 +228,10 @@
                 "mcp__switchboard__crew_undrain",
                 "mcp__switchboard__crew_stop_all",
                 "mcp__switchboard__waive_plan",
-                "mcp__switchboard__queue_study"
+                "mcp__switchboard__queue_study",
+                "mcp__switchboard__crew_host_pause",
+                "mcp__switchboard__crew_host_stop",
+                "mcp__switchboard__crew_host_resume"
               ],
               "mcp_servers": [
                 "switchboard"

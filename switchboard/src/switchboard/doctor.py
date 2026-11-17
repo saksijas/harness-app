@@ -486,6 +486,15 @@ def crew_platform_checks(config: Any) -> list[Check]:
         else:
             out.append(Check("crew tick", True, "Switchboard runs crew's tick"))
         # end 088 R3
+        # 088 T15: crew finds this host's `fleet` line by the policy's email
+        if not cp.email:
+            out.append(Check(
+                "crew email", True,
+                "WARN crew_platform.email is not set: crew's `fleet` line for "
+                "you never applies to these loops",
+                warn=True,
+            ))  # fmt: skip
+        # end 088 T15
     return out
 
 

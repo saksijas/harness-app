@@ -57,7 +57,9 @@ REPOS = [
 # in the task-control rule.
 # 032 Task 2, a deliberate change: queue_study in the tool list and the study
 # rule after the crew rule.
-CHAT_PROMPT_SHA256 = "89f07d3d0365c1f8f6b58c3ced94d19c796bed08db05a031790a887262db3c56"
+# 088 T15, a deliberate change: the crew host tools in the tool list and a
+# sentence on them in the crew rule.
+CHAT_PROMPT_SHA256 = "a2a70cc1021eaf7448281b99e8f76965cd451cff656021f3d23f1a41b9e72216"
 F22_WORDS = (
     "create_delivery", "deliver_linear_issue", "deliver_github_issue", "recipe",
 )  # fmt: skip

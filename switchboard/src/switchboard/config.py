@@ -1824,6 +1824,10 @@ class CrewPlatformSettings(BaseModel):
     gh_config_dir: Path | None = None
     loops: dict[str, CrewLoopSpec] = Field(default_factory=dict)
     tick_minutes: int = Field(5, ge=1, le=60)
+    # 088 T15: crew's policy `email` (contract §3.6): the controls' `fleet ·
+    # <email>: …` line finds this host's loops by it
+    email: str | None = None
+    # end 088 T15
 
     @model_validator(mode="after")
     def _needs(self) -> Self:

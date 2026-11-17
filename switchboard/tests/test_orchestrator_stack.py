@@ -465,7 +465,8 @@ def test_tool_list_policy_and_prompt_agree():
     # 052 Task 5, a deliberate change: + the three crew tools last
     # direct mode, a deliberate change: + waive_plan last
     # 032 Task 2, a deliberate change: + queue_study last
-    assert names[-45:-43] == ("create_stack_review", "rerun_stack_review")
+    # 088 T15, a deliberate change: + the three crew host tools last
+    assert names[-48:-46] == ("create_stack_review", "rerun_stack_review")
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

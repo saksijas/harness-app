@@ -219,6 +219,12 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"waive_plan"}
 TOOL_NAMES = (*TOOL_NAMES, "queue_study")
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"queue_study"}
 # end 032 Task 2
+# 088 T15: the hosted crew loops' pause, stop and resume, on the operator's
+# own message only (a worker's text must never stop or resume the loops).
+CREW_HOST_TOOLS = ("crew_host_pause", "crew_host_stop", "crew_host_resume")
+TOOL_NAMES = (*TOOL_NAMES, *CREW_HOST_TOOLS)
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | set(CREW_HOST_TOOLS)
+# end 088 T15
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

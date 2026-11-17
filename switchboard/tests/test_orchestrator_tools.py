@@ -122,6 +122,10 @@ TOOL_NAMES = [
     # the operator's message
     "queue_study",
     # end 032 Task 2
+    # 088 T15, a deliberate change: the hosted crew loops' pause, stop and
+    # resume on the operator's message
+    "crew_host_pause", "crew_host_stop", "crew_host_resume",
+    # end 088 T15
 ]  # fmt: skip
 
 

@@ -1052,6 +1052,11 @@ def api_router(
 
     router.include_router(crew_router(manager))
     # end 052 Task 4
+    # 088 T15: the hosted crew loops' pause, stop and resume
+    from switchboard.web.crew_host_api import crew_host_router
+
+    router.include_router(crew_host_router(manager))
+    # end 088 T15
     # 054 Task 5: the scorecard and the knobs
     from switchboard.web.protocol_api import protocol_router
 

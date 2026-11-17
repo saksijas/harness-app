@@ -110,7 +110,8 @@ HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
     "/stop <run_id>, /grants, /watch <PR>, /watches, /new (a new chat session), "
     "/gate (the 034 checklist), /drain [reason], /undrain, /stopall, "
-    "/stopall off (crew, when it is on). "
+    "/stopall off (crew, when it is on), "
+    "/crew pause|stop|resume (your crew loops, 088 T15). "
     "Answer a question with its buttons or by replying to it."
 )
 NEW_SESSION_TEXT = "New session started. Earlier sessions are in the web chat."  # 051
@@ -1695,6 +1696,10 @@ class TelegramChannel:
         elif name in ("/drain", "/undrain", "/stopall"):
             reply = await self._crew(name, arg)
         # end 052 Task 4
+        # 088 T15: the hosted crew loops' controls, as the operator
+        elif name == "/crew":
+            reply = await self._crew_host(arg)
+        # end 088 T15
         else:
             reply = HELP
         self._reply(reply)  # Pair Task 3
@@ -1728,6 +1733,38 @@ class TelegramChannel:
         return text
 
     # end 052 Task 4
+
+    # 088 T15
+    async def _crew_host(self, arg: str) -> str:
+        """`/crew pause|stop|resume`: Switchboard's crew tick, as the operator
+        via Telegram."""
+        from switchboard.core import crew_host
+
+        if not self.manager.config.settings.crew_platform.enabled:
+            return "crew_platform is off (crew_platform.enabled: false)."
+        word = arg.lower()
+        by, via = "operator", "telegram"
+        if word == "pause":
+            crew_host.pause(self.core, by=by, via=via)
+            return "Crew loops paused: the tick launches and stops nothing."
+        if word == "stop":
+            names = await crew_host.stop_now(self.core, self.manager, by=by, via=via)
+            return (
+                f"Crew loops stopped ({len(names)} stopped, code off). "
+                "/crew resume runs the tick again."
+            )
+        if word == "resume":
+            crew_host.resume(self.core, by=by, via=via)
+            return (
+                "Crew loops running: the tick runs again; crew's rules decide "
+                "which loops come back."
+            )
+        return (
+            "Use /crew pause, /crew stop or /crew resume "
+            f"(now {crew_host.state(self.core)})."
+        )
+
+    # end 088 T15
 
     # 034 Task 4
     def _gate(self, arg: str) -> str:

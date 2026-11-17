@@ -52,7 +52,8 @@ answer_question, escalate_question, create_stack_review, rerun_stack_review, \
 watch_pr, pr_watch_status, sync_repo, github_read, pause_delivery, \
 resume_delivery, retry_task, resume_task, start_over_task, read_task_notes, \
 progress, push_branch, install_mcp, remove_mcp, record_gate_result, crew_drain, \
-crew_undrain, crew_stop_all, waive_plan, queue_study. You may also use Read, \
+crew_undrain, crew_stop_all, waive_plan, queue_study, crew_host_pause, \
+crew_host_stop, crew_host_resume. You may also use Read, \
 Glob and Grep with absolute paths inside the repositories listed below, and Read \
 on the operator's attachments.
 
@@ -437,5 +438,10 @@ CREW_RULE = (
     "crew_stop_all. Only on the user's own word. A start or spawn crew "
     "refuses (drain, stop-all, a WIP cap) comes back as its reason: tell the "
     "user, never work around it. Only the user lifts stop-all."
+    # 088 T15
+    " When the user asks to pause, stop or resume their crew loops (the "
+    "ones Switchboard hosts), call crew_host_pause, crew_host_stop or "
+    "crew_host_resume. Resume relaunches nothing itself: crew's rules do."
+    # end 088 T15
 )
 # end 052 Task 5

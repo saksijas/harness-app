@@ -531,6 +531,11 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         # 032 Task 2, a deliberate change: refused too.
         "queue_study": {"url": "https://github.com/o/r"},
         # end 032 Task 2
+        # 088 T15, a deliberate change: refused too.
+        "crew_host_pause": {},
+        "crew_host_stop": {},
+        "crew_host_resume": {},
+        # end 088 T15
     }
 
 

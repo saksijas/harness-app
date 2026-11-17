@@ -1380,6 +1380,29 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"url": {"type": "string", "maxLength": 300}}, ["url"]),
     ),
     # end 032 Task 2
+    # 088 T15: the hosted crew loops' controls (user-wake tools)
+    (
+        "crew_host_pause",
+        "Pause Switchboard's crew tick when the user asks: crew's loops are "
+        "neither launched nor stopped by the tick; live loops keep running. "
+        "Only while you handle a user message.",
+        _schema({}, []),
+    ),
+    (
+        "crew_host_stop",
+        "Stop crew's loops now when the user asks: every live crew loop stops "
+        "(code off) and the tick runs nothing until resumed. Only while you "
+        "handle a user message.",
+        _schema({}, []),
+    ),
+    (
+        "crew_host_resume",
+        "Resume Switchboard's crew tick when the user asks. It relaunches "
+        "nothing itself: crew's own rules decide which loops come back. Only "
+        "while you handle a user message.",
+        _schema({}, []),
+    ),
+    # end 088 T15
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -3639,6 +3662,46 @@ class OrchestratorTools(ComposeTools):
         })  # fmt: skip
 
     # end 032 Task 2
+
+    # 088 T15: the hosted crew loops' controls, on the operator's own message
+    # (each tool checks the wake first), audited as `operator_ask.acted`.
+    async def _crew_host(self, tool: str) -> ToolResult:
+        from switchboard.core import crew_host
+
+        if not self.manager.config.settings.crew_platform.enabled:
+            return _error(
+                f"{tool}: crew_platform is off (crew_platform.enabled: false)"
+            )
+        if refused := self._operator_audit(tool, None, {}):
+            return refused
+        by, via = "orchestrator", "chat"
+        if tool == "crew_host_pause":
+            crew_host.pause(self.core, by=by, via=via)
+        elif tool == "crew_host_stop":
+            await crew_host.stop_now(self.core, self.manager, by=by, via=via)
+        else:
+            crew_host.resume(self.core, by=by, via=via)
+        return _ok({"state": crew_host.state(self.core)})
+
+    @_guarded
+    async def crew_host_pause(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_host_pause runs"):
+            return refused
+        return await self._crew_host("crew_host_pause")
+
+    @_guarded
+    async def crew_host_stop(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_host_stop runs"):
+            return refused
+        return await self._crew_host("crew_host_stop")
+
+    @_guarded
+    async def crew_host_resume(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_host_resume runs"):
+            return refused
+        return await self._crew_host("crew_host_resume")
+
+    # end 088 T15
 
     # 052 Task 5: crew's drain and stop-all from the operator's own message
     # (each tool checks the wake first), audited as `operator_ask.acted`

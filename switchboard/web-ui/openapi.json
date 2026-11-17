@@ -2743,6 +2743,24 @@
         "title": "CrewFlagOut",
         "type": "object"
       },
+      "CrewHostOut": {
+        "properties": {
+          "state": {
+            "enum": [
+              "running",
+              "paused",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "CrewHostOut",
+        "type": "object"
+      },
       "CrewOut": {
         "properties": {
           "available": {
@@ -19875,6 +19893,61 @@
           }
         },
         "summary": "Read Crew"
+      }
+    },
+    "/api/crew-platform/host/{action}": {
+      "post": {
+        "operationId": "control_api_crew_platform_host__action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewHostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Control"
       }
     },
     "/api/crew/{action}": {

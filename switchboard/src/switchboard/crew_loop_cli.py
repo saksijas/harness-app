@@ -262,7 +262,12 @@ def policy(config: Config, host: str | None = None) -> dict[str, Any]:
         for n in range(1, spec.count + 1):
             loops[f"{short}{n}"] = {"skill": f".claude/skills/crew-{role}/SKILL.md"}
     host = host or socket.gethostname().split(".")[0].upper()
-    return {"hosts": {host: {"person": person, "loops": loops}}}
+    entry: dict[str, Any] = {"person": person, "loops": loops}
+    # 088 T15: the operator's email, so the controls' `fleet` line applies
+    if settings.email:
+        entry["email"] = settings.email
+    # end 088 T15
+    return {"hosts": {host: entry}}
 
 
 def write_policy(config: Config) -> Path:

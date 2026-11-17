@@ -1302,6 +1302,11 @@ def _variants(name: str, ids: dict[str, str]) -> list[dict[str, Any]]:
         # 032 Task 2: a study queued (a user-wake tool)
         "queue_study": [{"url": "https://github.com/probe/probe"}],
         # end 032 Task 2
+        # 088 T15: the crew host controls (user-wake tools)
+        "crew_host_pause": [{}],
+        "crew_host_stop": [{}],
+        "crew_host_resume": [{}],
+        # end 088 T15
     }
     # 031 Task 10: Core's publishes on the composed tasks (`composed_targets`)
     for key in ("composed_foreign", "composed_own"):
