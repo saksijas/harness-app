@@ -2667,6 +2667,165 @@
         "title": "CreatedTaskOut",
         "type": "object"
       },
+      "CrewAskOut": {
+        "description": "A `NeedItem` in the API's snake_case, plus what the card may do.",
+        "properties": {
+          "actions": {
+            "items": {
+              "enum": [
+                "default",
+                "rec",
+                "answer",
+                "forward",
+                "skip",
+                "reverse",
+                "verdict"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "age_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Hours"
+          },
+          "ask_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ask Id"
+          },
+          "by_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By Date"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "pr": {
+            "title": "Pr"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "rec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "person",
+          "kind",
+          "question"
+        ],
+        "title": "CrewAskOut",
+        "type": "object"
+      },
+      "CrewBulkIn": {
+        "properties": {
+          "ask_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ask Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ask_ids"
+        ],
+        "title": "CrewBulkIn",
+        "type": "object"
+      },
       "CrewCaptainOut": {
         "properties": {
           "number": {
@@ -2743,6 +2902,124 @@
         "title": "CrewFlagOut",
         "type": "object"
       },
+      "CrewInboxGroupsOut": {
+        "properties": {
+          "alarms": {
+            "items": {
+              "$ref": "#/components/schemas/CrewAskOut"
+            },
+            "title": "Alarms",
+            "type": "array"
+          },
+          "decided": {
+            "items": {
+              "$ref": "#/components/schemas/CrewAskOut"
+            },
+            "title": "Decided",
+            "type": "array"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/CrewAskOut"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "past_due": {
+            "items": {
+              "$ref": "#/components/schemas/CrewAskOut"
+            },
+            "title": "Past Due",
+            "type": "array"
+          },
+          "t2": {
+            "items": {
+              "$ref": "#/components/schemas/CrewAskOut"
+            },
+            "title": "T2",
+            "type": "array"
+          }
+        },
+        "title": "CrewInboxGroupsOut",
+        "type": "object"
+      },
+      "CrewInboxOut": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "badge": {
+            "title": "Badge",
+            "type": "integer"
+          },
+          "groups": {
+            "$ref": "#/components/schemas/CrewInboxGroupsOut"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "next_sitting": {
+            "title": "Next Sitting",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "type": "string"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "refreshing": {
+            "title": "Refreshing",
+            "type": "boolean"
+          },
+          "stale_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Since"
+          },
+          "unread": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unread",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "refreshing",
+          "stale_since",
+          "next_sitting",
+          "unread",
+          "people",
+          "person",
+          "mine",
+          "badge",
+          "groups"
+        ],
+        "title": "CrewInboxOut",
+        "type": "object"
+      },
       "CrewOut": {
         "properties": {
           "available": {
@@ -2808,6 +3085,19 @@
           "enabled"
         ],
         "title": "CrewOut",
+        "type": "object"
+      },
+      "CrewSkipIn": {
+        "properties": {
+          "ask_id": {
+            "title": "Ask Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ask_id"
+        ],
+        "title": "CrewSkipIn",
         "type": "object"
       },
       "DecisionRowOut": {
@@ -11880,6 +12170,25 @@
         "title": "ReadyOut",
         "type": "object"
       },
+      "Rec": {
+        "description": "A loop's recommendation on an ask: the `\u00b7 rec <loop>: <answer>` tail.",
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "loop": {
+            "title": "Loop",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loop",
+          "answer"
+        ],
+        "title": "Rec",
+        "type": "object"
+      },
       "ReceiptOut": {
         "properties": {
           "argv": {
@@ -12665,6 +12974,67 @@
           "operator"
         ],
         "title": "RoutedOut",
+        "type": "object"
+      },
+      "RuleIn": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "ask_id": {
+            "title": "Ask Id",
+            "type": "string"
+          },
+          "forward": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forward"
+          },
+          "how": {
+            "enum": [
+              "in-writing",
+              "on-rec",
+              "default"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "rec_loop": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rec Loop"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes"
+          }
+        },
+        "required": [
+          "ask_id",
+          "answer",
+          "how"
+        ],
+        "title": "RuleIn",
         "type": "object"
       },
       "RunDetailOut": {
@@ -19875,6 +20245,273 @@
           }
         },
         "summary": "Read Crew"
+      }
+    },
+    "/api/crew-platform/inbox": {
+      "get": {
+        "operationId": "inbox_api_crew_platform_inbox_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Person"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrewInboxOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inbox"
+      }
+    },
+    "/api/crew-platform/refresh": {
+      "post": {
+        "operationId": "refresh_api_crew_platform_refresh_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh"
+      }
+    },
+    "/api/crew-platform/rule": {
+      "post": {
+        "operationId": "rule_api_crew_platform_rule_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Rule"
+      }
+    },
+    "/api/crew-platform/rule/bulk": {
+      "post": {
+        "operationId": "rule_bulk_api_crew_platform_rule_bulk_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewBulkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Rule Bulk"
+      }
+    },
+    "/api/crew-platform/skip": {
+      "post": {
+        "operationId": "skip_api_crew_platform_skip_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrewSkipIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skip"
       }
     },
     "/api/crew/{action}": {

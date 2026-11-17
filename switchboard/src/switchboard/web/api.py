@@ -1052,6 +1052,11 @@ def api_router(
 
     router.include_router(crew_router(manager))
     # end 052 Task 4
+    # 088 T8: the Crew desk (the platform repo's crew asks)
+    from switchboard.web.crew_platform_api import crew_platform_router
+
+    router.include_router(crew_platform_router(manager))
+    # end 088 T8
     # 054 Task 5: the scorecard and the knobs
     from switchboard.web.protocol_api import protocol_router
 

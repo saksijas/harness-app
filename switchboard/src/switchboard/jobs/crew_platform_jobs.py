@@ -49,6 +49,16 @@ async def refresh_now(core: Core, config: Any, platform: Any = None) -> None:
     await refresh(core, core.clock(), config, platform)
 
 
+# 088 T8
+def refreshing(core: Core) -> bool:
+    """True while a `crew needs` run holds the refresh lock (the desk's read)."""
+    lock = _LOCKS.get(core)
+    return lock is not None and lock.locked()
+
+
+# end 088 T8
+
+
 async def refresh(
     core: Core, now: datetime, config: Any, platform: Any = None
 ) -> None:
