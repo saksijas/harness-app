@@ -1799,6 +1799,56 @@ class CrewSettings(BaseModel):
 # end 052 Task 1
 
 
+# 088 T4: the platform repo's crew protocol, read and ruled from Switchboard
+# (spec 088). Off by default.
+CREW_LOOP_ROLES = ("builder", "reviewer", "briefer", "planner", "qa", "scheduler")
+
+
+class CrewLoopSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count: int = Field(0, ge=0, le=8)
+    account: str | None = None
+
+
+class CrewPlatformSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    repo: str | None = None  # a repos.yaml alias
+    person: str | None = None
+    python: Path = Path("/usr/bin/python3")
+    env_file: Path | None = None
+    refresh_minutes: int = Field(10, ge=2, le=120)
+    timeout_s: float = Field(60, ge=5, le=600)
+    gh_config_dir: Path | None = None
+    loops: dict[str, CrewLoopSpec] = Field(default_factory=dict)
+    tick_minutes: int = Field(5, ge=1, le=60)
+
+    @model_validator(mode="after")
+    def _needs(self) -> Self:
+        if self.enabled and not self.repo:
+            raise ValueError("crew_platform.repo is required when enabled")
+        if self.enabled and not self.person:
+            raise ValueError("crew_platform.person is required when enabled")
+        for key in ("python", "env_file", "gh_config_dir"):
+            path = getattr(self, key)
+            if path is not None and not path.is_absolute():
+                raise ValueError(
+                    f"crew_platform.{key} must be an absolute path, not {path}"
+                )
+        for role in self.loops:
+            if role not in CREW_LOOP_ROLES:
+                raise ValueError(
+                    f"crew_platform.loops.{role}: unknown role "
+                    f"(one of {', '.join(CREW_LOOP_ROLES)})"
+                )
+        return self
+
+
+# end 088 T4
+
+
 # 086 T5
 class TelegramSettings(BaseModel):
     """Telegram button behaviour (086 §5), both off by default.
@@ -1861,6 +1911,11 @@ class Settings(BaseModel):
     # 031 Task 1
     compose: ComposeSettings = Field(default_factory=ComposeSettings)
     crew: CrewSettings = Field(default_factory=CrewSettings)  # 052 Task 1
+    # 088 T4
+    crew_platform: CrewPlatformSettings = Field(
+        default_factory=CrewPlatformSettings
+    )
+    # end 088 T4
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
     turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042

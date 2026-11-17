@@ -417,6 +417,60 @@ def crew_check(crew_settings: Any) -> Check:
 # end 052 Task 1
 
 
+# 088 T4
+def crew_platform_checks(config: Any) -> list[Check]:
+    """crew_platform: repo and crew.py found, python 3.10+, each key's source
+    (never its value), and a WARN when loops run as the operator."""
+    from switchboard.core import crew_platform_keys
+
+    cp = config.settings.crew_platform
+    if not cp.enabled:
+        return [Check("crew_platform", True, "off (crew_platform.enabled: false)")]
+    repo = next((r for r in config.repos if r.alias == cp.repo), None)
+    if repo is None:
+        return [Check(
+            "crew_platform", False,
+            f"repo {cp.repo!r} is not in repos.yaml",
+        )]  # fmt: skip
+    out: list[Check] = []
+    script = Path(repo.path) / "scripts" / "crew" / "crew.py"
+    if script.is_file():
+        out.append(Check("crew_platform", True, f"{script} found"))
+    else:
+        out.append(Check("crew_platform", False, f"{script} not found"))
+    try:
+        proc = subprocess.run(
+            [str(cp.python), "-c", "import sys;print(sys.version_info[:2])"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )  # fmt: skip
+        nums = re.findall(r"\d+", proc.stdout)
+        ver = (int(nums[0]), int(nums[1])) if proc.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, IndexError):
+        ver = None
+    if ver is None:
+        out.append(Check("crew_platform python", False, f"{cp.python} did not run"))
+    elif ver < (3, 10):
+        out.append(Check(
+            "crew_platform python", False,
+            f"{cp.python} is {ver[0]}.{ver[1]}; crew.py needs 3.10+",
+        ))  # fmt: skip
+    else:
+        detail = f"{cp.python} {ver[0]}.{ver[1]}"
+        out.append(Check("crew_platform python", True, detail))
+    resolved = crew_platform_keys.resolve(cp)
+    for name in crew_platform_keys.KEYS:
+        src = resolved.sources[name]
+        out.append(Check(f"crew_platform {name}", src != "missing", src))
+    if any(spec.count > 0 for spec in cp.loops.values()):
+        out.append(Check(
+            "crew lane", True, "WARN crew lane: loops run as you", warn=True
+        ))  # fmt: skip
+    return out
+
+
+# end 088 T4
+
+
 # mockups Task 5
 def _mockup_renderer(config: Config) -> Check:
     """The headless Chrome or Chromium that turns SVG and HTML mockups into
@@ -3791,6 +3845,7 @@ def run_checks(
         _mockup_renderer(config),  # mockups Task 5
         *_doc_pages_mermaid(config),  # 087 T4
         crew_check(config.settings.crew),  # 052 Task 1
+        *crew_platform_checks(config),  # 088 T4
         code_graph_check(config),  # 042 Task 4
         *_repo_setups(config),
         _plugin_dir(config),

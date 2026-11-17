@@ -60,6 +60,10 @@ SCRUB_ENVS = (*SCRUB_ENVS, *MODEL_CREDENTIAL_ENVS)
 CIRCLECI_ENVS = ("CIRCLECI_TOKEN", "CIRCLE_TOKEN", "SWITCHBOARD_CIRCLECI_TOKEN")
 SCRUB_ENVS = (*SCRUB_ENVS, *CIRCLECI_ENVS)
 # end 081
+# 088 T4: the Slack tokens reach only the crew.py subprocess and crew_loop runs.
+SLACK_ENVS = ("SLACK_USER_TOKEN", "SLACK_BOT_TOKEN")
+SCRUB_ENVS = (*SCRUB_ENVS, *SLACK_ENVS)
+# end 088 T4
 
 
 def model_key_envs(config: "Config") -> dict[Path, tuple[str, ...]]:

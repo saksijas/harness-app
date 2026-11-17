@@ -1,0 +1,105 @@
+# 088 T4
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from switchboard import doctor
+from switchboard.config import CrewPlatformSettings, Settings
+from switchboard.core import crew_platform_keys as keys
+from switchboard.runtimes import env
+
+
+def _on(**kw):
+    base = {"enabled": True, "repo": "platform", "person": "m"}
+    return CrewPlatformSettings(**{**base, **kw})
+
+
+def test_enabled_needs_repo_and_person():
+    with pytest.raises(ValidationError, match=r"crew_platform\.repo"):
+        CrewPlatformSettings(enabled=True, person="m")
+    with pytest.raises(ValidationError, match=r"crew_platform\.person"):
+        CrewPlatformSettings(enabled=True, repo="platform")
+    with pytest.raises(ValidationError, match=r"crew_platform\.env_file"):
+        _on(env_file=Path("rel/env"))
+
+
+def test_unknown_loop_role_refused():
+    with pytest.raises(ValidationError, match="loops"):
+        _on(loops={"janitor": {"count": 1}})
+    assert _on(loops={"builder": {"count": 2}}).loops["builder"].count == 2
+
+
+def test_env_wins_over_file(tmp_path):
+    f = tmp_path / "e"
+    f.write_text("LINEAR_API_KEY=from-file\n")
+    k = keys.resolve(_on(env_file=f), {"LINEAR_API_KEY": "from-env"})
+    assert k.values["LINEAR_API_KEY"] == "from-env"
+    assert k.sources["LINEAR_API_KEY"] == "env"
+
+
+def test_file_fills_missing(tmp_path):
+    f = tmp_path / "e"
+    f.write_text("# c\nexport SLACK_USER_TOKEN=xoxp-secret\nCIRCLE_TOKEN='q'\n")
+    k = keys.resolve(_on(env_file=f), {})
+    assert k.sources["SLACK_USER_TOKEN"] == "env_file"
+    assert k.values["SLACK_USER_TOKEN"] == "xoxp-secret"
+    assert k.values["CIRCLE_TOKEN"] == "q"
+
+
+def test_missing_reported():
+    k = keys.resolve(_on(), {})
+    assert set(k.sources) == set(keys.KEYS)
+    assert all(v == "missing" for v in k.sources.values())
+    assert k.values == {}
+
+
+def test_slack_token_scrubbed():
+    assert env.is_scrubbed("SLACK_USER_TOKEN")
+    assert env.is_scrubbed("SLACK_BOT_TOKEN")
+
+
+def _config(tmp_path, settings, with_script=True):
+    repo = tmp_path / "platform"
+    (repo / "scripts/crew").mkdir(parents=True, exist_ok=True)
+    if with_script:
+        (repo / "scripts/crew/crew.py").write_text("")
+    return SimpleNamespace(
+        settings=SimpleNamespace(crew_platform=settings),
+        repos=[SimpleNamespace(alias="platform", path=repo)],
+    )
+
+
+def test_doctor_off(tmp_path):
+    (c,) = doctor.crew_platform_checks(_config(tmp_path, CrewPlatformSettings()))
+    assert c.ok and "off" in c.detail
+
+
+def test_doctor_reports_sources_not_values(tmp_path, monkeypatch):
+    monkeypatch.setenv("LINEAR_API_KEY", "lin-secret-value")
+    monkeypatch.delenv("SLACK_USER_TOKEN", raising=False)
+    f = tmp_path / "e"
+    f.write_text("SLACK_USER_TOKEN=xoxp-token-text\n")
+    s = _on(env_file=f, python=Path(sys.executable), loops={"builder": {"count": 1}})
+    checks = doctor.crew_platform_checks(_config(tmp_path, s))
+    text = "\n".join(c.detail for c in checks)
+    assert "env_file" in text and "env" in text and "missing" in text
+    assert "xoxp-token-text" not in text and "lin-secret-value" not in text
+    assert any(c.warn and "loops run as you" in c.detail for c in checks)
+
+
+def test_doctor_bad_repo_and_script(tmp_path):
+    s = _on(repo="nope")
+    assert not doctor.crew_platform_checks(_config(tmp_path, s))[0].ok
+    s = _on()
+    cs = doctor.crew_platform_checks(_config(tmp_path, s, with_script=False))
+    assert any(not c.ok and "crew.py" in c.detail for c in cs)
+
+
+def test_settings_mounts_crew_platform():
+    assert "crew_platform" in Settings.model_fields
+
+
+# end 088 T4
