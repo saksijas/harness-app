@@ -26,6 +26,7 @@ from switchboard.core.persona_resolve import (
 )
 from switchboard.core.runs import (
     WORKFLOW_OWNED_MESSAGE,  # M4 Task 8
+    CrewLoopRun,  # 088 T17
     PublicationInProgress,  # M4 Task 8
     RunClosed,
     RunManager,
@@ -789,6 +790,10 @@ def api_router(
         # end workspace Task 7
         try:
             await manager.send(run_id, body.text, body.mode)
+        # 088 T17
+        except CrewLoopRun as exc:
+            raise HTTPException(409, "A crew loop takes no messages.") from exc
+        # end 088 T17
         except RunClosed as exc:
             raise HTTPException(409, "run is closed") from exc
         return SentOut(status="sent")

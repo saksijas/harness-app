@@ -916,6 +916,7 @@ def build(
         job_runner,
         config,
         gh_runner=manager.gh_runner,  # 088 T9
+        manager=manager,  # 088 T17
     )
     # end 088 T7
     # 086 T7: the notification monitor, every minute; its one notice (on a

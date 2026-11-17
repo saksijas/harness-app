@@ -130,7 +130,8 @@ def test_the_schema_has_mode_and_persona_and_the_list_is_still_closed() -> None:
     # 032 Task 2, a deliberate change: + queue_study
     # 088 T15, a deliberate change: + crew_host_pause, crew_host_stop,
     # crew_host_resume
-    assert len(TOOL_SPECS) == 59
+    # 088 T17, a deliberate change: + crew_loops, crew_fleet, crew_needs
+    assert len(TOOL_SPECS) == 62
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

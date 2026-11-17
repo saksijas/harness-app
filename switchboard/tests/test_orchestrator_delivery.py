@@ -536,6 +536,11 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "crew_host_stop": {},
         "crew_host_resume": {},
         # end 088 T15
+        # 088 T17, a deliberate change: refused too.
+        "crew_loops": {},
+        "crew_fleet": {},
+        "crew_needs": {},
+        # end 088 T17
     }
 
 

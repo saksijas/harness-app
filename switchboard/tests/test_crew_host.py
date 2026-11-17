@@ -303,7 +303,10 @@ async def test_telegram_crew_pause(tmp_path, config):
     assert crew_host.state(env.core) == "paused"
     assert (await _say(env, "/crew stop", 4)).startswith("Crew loops stopped")
     assert crew_host.state(env.core) == "stopped"
-    assert (await _say(env, "/crew resume", 5)).startswith("Crew loops running")
+    assert (await _say(env, "/crew resume", 5)) == (  # 088 T17
+        "Crew tick on. Loops you stopped stay off until you start them on the "
+        "Crew desk."
+    )
     assert crew_host.state(env.core) == "running"
     ev = host_events(env.core)
     assert [e["action"] for e in ev] == ["pause", "stop", "resume"]

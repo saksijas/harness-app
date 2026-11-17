@@ -231,7 +231,10 @@
                 "mcp__switchboard__queue_study",
                 "mcp__switchboard__crew_host_pause",
                 "mcp__switchboard__crew_host_stop",
-                "mcp__switchboard__crew_host_resume"
+                "mcp__switchboard__crew_host_resume",
+                "mcp__switchboard__crew_loops",
+                "mcp__switchboard__crew_fleet",
+                "mcp__switchboard__crew_needs"
               ],
               "mcp_servers": [
                 "switchboard"

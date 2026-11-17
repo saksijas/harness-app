@@ -248,11 +248,29 @@ async def tick(core: Core, now: datetime, config: Any, platform: Any = None) -> 
 # end 088 R3
 
 
+# 088 T17: the crew view's stored reads (crew's loops and fleet), every
+# `refresh_minutes`, beside the asks
+async def refresh_view(
+    core: Core, config: Any, platform: Any = None, manager: Any = None
+) -> None:
+    from switchboard.core import crew_view
+
+    plat = platform or build_platform(config)
+    try:
+        await crew_view.refresh(core, config, plat, manager)
+    except Exception:  # never stops the refresh job
+        log.exception("crew view refresh failed")
+
+
+# end 088 T17
+
+
 def register(
     runner: Any,
     config: Any,
     platform: Any = None,
     gh_runner: Any = None,  # 088 T9
+    manager: Any = None,  # 088 T17: a loop stop wakes the orchestrator
 ) -> None:
     from switchboard.jobs.runner import Job
 
@@ -262,6 +280,7 @@ def register(
 
     async def run(core: Core, now: datetime) -> None:
         await refresh(core, now, config, platform, gh_runner=gh_runner)
+        await refresh_view(core, config, platform, manager)  # 088 T17
 
     async def sitting(core: Core, now: datetime) -> None:
         mark = iso(sittings.last_sitting(now))

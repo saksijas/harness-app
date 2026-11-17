@@ -625,6 +625,9 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # requests; no configuration
         "crew_host_pause", "crew_host_stop", "crew_host_resume",
         # end 088 T15
+        # 088 T17, a deliberate change: stored reads; no configuration
+        "crew_loops", "crew_fleet", "crew_needs",
+        # end 088 T17
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

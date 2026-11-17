@@ -105,6 +105,14 @@ class RunClosed(Exception):
     pass
 
 
+# 088 T17: no code path sends a message into a crew loop's run
+class CrewLoopRun(RunClosed):
+    """A crew loop's run takes no message: crew alone drives it."""
+
+
+# end 088 T17
+
+
 class WorkspaceBusy(Exception):
     """Another run, or a start still in flight, holds this task's workspace."""
 
@@ -5705,6 +5713,12 @@ class RunManager:
         run = self.core.get_run(run_id)
         if run.status in ("done", "stopped"):
             raise RunClosed(run_id)
+        # 088 T17: a crew loop's run is never steered
+        from switchboard.core import crew_loops
+
+        if crew_loops.is_loop_run(self.core, run_id):
+            raise CrewLoopRun(f"{run_id} is a crew loop's run: it takes no message")
+        # end 088 T17
         # 052 Task 3: under stop-all only the operator's own words reach a run
         if self.crew is not None and self.crew.stop_all_on and source != "operator":
             from switchboard.core.crew_link import StopAllOn

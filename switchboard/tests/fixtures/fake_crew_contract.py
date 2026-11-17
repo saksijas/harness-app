@@ -45,6 +45,9 @@ class _Daily:
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         pass
 
+    class Unreachable(Exception):  # 088 T17
+        pass
+
 
 daily = _Daily()
 
@@ -263,6 +266,101 @@ def post(thread, line, *, channel=None, environ=None, state=STATE, opener=None,
 
 
 # end 088 R2
+
+
+# 088 T17: the fleet and loop readers. The scenario's `roster` is crew's
+# own reading already: {"loops": roster_loops' rows, "named": fleet_named's
+# entries}; `records` are crew's record files, as read_records returns them.
+import re  # noqa: E402
+
+STOPPED_KEPT = timedelta(hours=24)
+PARKED_EVENT = re.compile(r"^stopped · .*\(parked: (?P<condition>[a-z-]+)\)$")
+PARKED_STATE = re.compile(r"^stopped \(parked: ([a-z-]+)\)$")
+HOST = "MAC"
+
+
+def host_name():
+    return HOST
+
+
+def thread_ts(thread, state=STATE):
+    if SCENARIO.get("no_roster"):
+        return None, "'roster' is not a thread ts"
+    return "1793123206.742409", None
+
+
+def thread_messages(token, opener, thread, channel=None, pages=50):
+    if MODE == "slack_error":
+        raise SlackError("missing_scope")
+    if MODE == "slack_down":
+        raise daily.Unreachable("timeout")
+    return [{"ts": "1.0", "text": "roster"}]
+
+
+def roster_loops(records, messages, at):
+    roster = SCENARIO.get("roster") or {}
+    return list(roster.get("loops", [])), dict(roster.get("left_out", {}))
+
+
+def fleet_named(messages):
+    return list((SCENARIO.get("roster") or {}).get("named", []))
+
+
+def fleet(messages, at):
+    return ["fleet (roster thread):"] + [
+        f"  {row['person']}@{row['machine']} {row['loop']}"
+        for row in roster_loops([], messages, at)[0]
+    ]
+
+
+def split_loop(loop, person=None):
+    loop = loop or ""
+    if person:
+        head, local = loop[: len(person) + 1], loop[len(person) + 1 :]
+        if local and head.casefold() == f"{person}-".casefold():
+            return person.casefold(), local
+        return None, loop
+    m = re.fullmatch(r"([A-Za-z]+)-(b\d+|[a-z]+(?:-?\d+)?)", loop)
+    return (m[1].casefold(), m[2]) if m else (None, loop)
+
+
+def local_loop(loop, person=None):
+    return split_loop(loop, person)[1]
+
+
+def fleet_loop(loop, person):
+    return f"{person.lower()}-{local_loop(loop, person)}"
+
+
+def role_of(loop):
+    loop = local_loop(loop)
+    if re.fullmatch(r"b\d+", loop):
+        return "builder"
+    return re.sub(r"-?\d+$", "", loop)
+
+
+def loop_role(loop, skill):
+    named = re.search(r"crew-([a-z-]+)/SKILL\.md$", skill or "")
+    return named.group(1) if named else re.sub(r"\d+$", "", role_of(loop))
+
+
+def rotate_at(loop, skill):
+    return 300_000 if loop_role(loop, skill) in ("builder", "briefer") else 200_000
+
+
+def read_records(state=STATE):
+    return list(SCENARIO.get("records", []))
+
+
+def launch_prompt(loop, person, host, skill, note=None):
+    prompt = (
+        f"You are crew loop {fleet_loop(loop, person)} on {host}, started by "
+        f"{person}. Follow the role skill at {skill}."
+    )
+    return prompt + (f" Resume from the note at {note}." if note else "")
+
+
+# end 088 T17
 
 
 for _name in SCENARIO.get("missing", []):

@@ -94,6 +94,67 @@ def _tail(err: bytes | None, env: dict[str, str]) -> str:
 # end 088 R1
 
 
+# 088 T17: the crew view's reads (bridge `status-fleet` and `loops`)
+class FleetLoop(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    name: str
+    role: str
+    state: str
+    since: str | None = None
+    host: str | None = None
+    work: str | None = None
+    last: str | None = None
+    last_at: str | None = Field(None, alias="lastAt")
+
+
+class FleetPerson(BaseModel):
+    person: str
+    loops: list[FleetLoop] = Field(default_factory=list)
+
+
+class FleetDoc(BaseModel):
+    """crew's `status --fleet`, read through the bridge."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    as_of: str = Field(alias="asOf")
+    people: list[FleetPerson] = Field(default_factory=list)
+    lines: list[str] = Field(default_factory=list)
+
+
+class LoopRecord(BaseModel):
+    """crew's record of a loop on this host (`<person>@<HOST>-<loop>.json`)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    code: str | None = None
+    started_at: str | None = None
+    stopped_at: str | None = None
+    reset_at: str | None = None
+    by: str | None = None
+
+
+class LoopInfo(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    role: str
+    ceiling: int
+    record: LoopRecord | None = None
+
+
+class LoopsDoc(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    host: str
+    loops: dict[str, LoopInfo] = Field(default_factory=dict)  # by policy key
+    unread: list[str] = Field(default_factory=list)
+
+
+# end 088 T17
+
+
 class RuleResult(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -267,3 +328,27 @@ class CrewPlatform:
         return RuleResult.model_validate(self._json(code, out, "rule", tail))
 
     # end 088 R2
+
+    # 088 T17: the crew view, through crew's own readers
+    async def fleet(self) -> FleetDoc:
+        code, out, tail = await self.bridge("status-fleet")
+        return FleetDoc.model_validate(self._json(code, out, "status-fleet", tail))
+
+    async def loops(self, person: str, loops: dict[str, str]) -> LoopsDoc:
+        """`loops`: policy key -> skill path."""
+        args = ["loops", f"--person={person}"]
+        args += [f"--loop={k}={v}" for k, v in loops.items()]
+        code, out, tail = await self.bridge(*args)
+        return LoopsDoc.model_validate(self._json(code, out, "loops", tail))
+
+    async def launch_prompt(self, key: str, person: str, skill: str) -> str:
+        """crew's own `launch_prompt` for a policy loop on this host."""
+        code, out, tail = await self.bridge(
+            "launch-prompt", key, f"--person={person}", f"--skill={skill}"
+        )
+        obj = self._json(code, out, "launch-prompt", tail)
+        if code != 0 or not isinstance(obj.get("prompt"), str):
+            raise CrewPlatformError(str(obj.get("reason") or "no prompt"), code or 2)
+        return obj["prompt"]
+
+    # end 088 T17

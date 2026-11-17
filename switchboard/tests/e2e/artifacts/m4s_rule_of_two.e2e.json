@@ -541,7 +541,10 @@
                 "repo",
                 "commit_subjects_untrusted",
                 "github_untrusted",
-                "task_notes_untrusted"
+                "task_notes_untrusted",
+                "crew_loop_stopped",
+                "crew_fleet",
+                "crew_needs"
               ]
             },
             "repo": null,
@@ -976,7 +979,10 @@
                 "repo",
                 "commit_subjects_untrusted",
                 "github_untrusted",
-                "task_notes_untrusted"
+                "task_notes_untrusted",
+                "crew_loop_stopped",
+                "crew_fleet",
+                "crew_needs"
               ]
             },
             "repo": null,
@@ -1589,7 +1595,10 @@
                 "repo",
                 "commit_subjects_untrusted",
                 "github_untrusted",
-                "task_notes_untrusted"
+                "task_notes_untrusted",
+                "crew_loop_stopped",
+                "crew_fleet",
+                "crew_needs"
               ]
             },
             "repo": null,

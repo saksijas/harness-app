@@ -21,6 +21,15 @@ writes nothing):
 - `lint LINE`: crew's `lint_line`.
 - `rule ASK-ID --answer TEXT [--default] [--subject S]` (088 R2): a ruling
   written through crew. See `rule` below.
+- (088 T17) `status-fleet`: crew's `status --fleet` read (the roster thread
+  through `thread_messages`, then `roster_loops` and `fleet_named`, as
+  crew's `fleet` reads them) as `{asOf, people, lines}`, `lines` being
+  crew's own `fleet` text;
+- (088 T17) `loops --person P [--loop KEY=SKILL ...]`: per policy loop its
+  fleet name, role (`loop_role`), context ceiling (`rotate_at`) and crew's
+  record of it on this host (`read_records`);
+- (088 T17) `launch-prompt KEY --person P --skill S`: crew's own
+  `launch_prompt` for this host (`host_name`).
 
 The answer is one JSON object on stdout. Exit codes: 0 done; 1 partial
 (`needs` with `unread`, a `rule` half done) or refused (`lint`, `whoami`,
@@ -32,9 +41,11 @@ import contextlib
 import inspect
 import json
 import os
+import re  # 088 T17
 import sys
 import traceback
 import urllib.request
+from datetime import timedelta  # 088 T17
 
 # The crew names the bridge calls, each with the leading parameters it passes
 # (by name, in order). A name that is gone, or a function whose parameters no
@@ -65,6 +76,22 @@ CALLS = {
     "post": ("thread", "line"),
     "_posted": ("thread", "line", "extra"),
     # end 088 R2
+    # 088 T17: status-fleet, loops, launch-prompt
+    "thread_ts": ("thread", "state"),
+    "thread_messages": ("token", "opener", "thread"),
+    "roster_loops": ("records", "messages", "at"),
+    "fleet_named": ("messages",),
+    "fleet": ("messages", "at"),
+    "role_of": ("loop",),
+    "split_loop": ("loop", "person"),
+    "local_loop": ("loop", "person"),
+    "fleet_loop": ("loop", "person"),
+    "loop_role": ("loop", "skill"),
+    "rotate_at": ("loop", "skill"),
+    "read_records": ("state",),
+    "host_name": (),
+    "launch_prompt": ("loop", "person", "host", "skill", "note"),
+    # end 088 T17
 }
 # Names the bridge reads or catches, with what they must be.
 VALUES = {
@@ -74,6 +101,13 @@ VALUES = {
     "daily.NoRedirect": type,
     "APPLY_ISSUE": str,  # 088 R2: the issue's state, as apply-default reads it
     "APPLY_DEFAULT_MAX": int,  # 088 R2: an answer's characters on the line
+    # 088 T17
+    "STATE": str,
+    "STOPPED_KEPT": timedelta,
+    "PARKED_EVENT": re.Pattern,
+    "PARKED_STATE": re.Pattern,
+    "daily.Unreachable": type,
+    # end 088 T17
 }
 # The NeedsDoc item fields the bridge takes from each crew item.
 ITEM_KEYS = (
@@ -416,6 +450,158 @@ def rule(crew, ask_id: str, answer, use_default: bool, subject) -> tuple:
 
 # end 088 R2
 
+# 088 T17: the crew view's reads, through crew's own readers.
+#
+# `status-fleet` is crew's `status --fleet` (`status_fleet`) without its
+# text: the same token (`user_token`), thread (`thread_ts('roster')`) and
+# read (`thread_messages`), then the rows crew's `fleet` prints, taken from
+# the readers it prints them from: `roster_loops` (a loop a machine line
+# names) and `fleet_named` (a loop only protocol 9's fleet-wide lines name),
+# with `fleet`'s own leave-outs. `lines` is crew's `fleet` text itself, so
+# the desk can show crew's words. A Slack refusal (crew's exit 1) and no
+# token or thread (exit 2) are exit 2 here: nothing read.
+
+
+def _person_of(crew, name: str) -> str:
+    """The person a fleet-wide name starts with, as written (`Michael-b2`)."""
+    prefix, _local = crew.split_loop(name, None)
+    return name[: len(prefix)] if prefix else ""
+
+
+def _stamp_of(crew, ts: float) -> str:
+    from datetime import datetime, timezone
+
+    utc = timezone.utc  # noqa: UP017 (Python 3.10: the platform's interpreter)
+    return crew.stamp(datetime.fromtimestamp(ts, utc))
+
+
+def status_fleet(crew) -> tuple:
+    token, why = crew.user_token(os.environ)
+    if not token:
+        raise fail(2, str(why))
+    ts, problem = crew.thread_ts("roster", crew.STATE)
+    if problem:
+        raise fail(2, f"refused: {problem}")
+    opener = urllib.request.build_opener(crew.daily.NoRedirect)
+    try:
+        messages = crew.thread_messages(token, opener, ts)
+    except crew.SlackError as exc:
+        raise fail(2, f"slack refused the read: {exc}") from None
+    except crew.daily.Unreachable as exc:
+        raise fail(2, f"slack unreachable ({exc})") from None
+    at = crew.now_utc()
+    loops, left_out = crew.roster_loops([], messages, at)
+    people: dict = {}
+
+    def add(person: str, row: dict) -> None:
+        key = person.casefold()
+        entry = people.setdefault(key, {"person": person, "loops": []})
+        entry["loops"].append(row)
+
+    for lp in loops:
+        stopped = lp.get("stoppedAt")
+        parked = (
+            crew.PARKED_EVENT.search(lp.get("lastEvent") or "") if stopped else None
+        )
+        state = (
+            f"parked ({parked['condition']})" if parked
+            else "stopped" if stopped else "live"
+        )  # fmt: skip
+        add(lp["person"], {
+            "name": crew.fleet_loop(lp["loop"], lp["person"]),
+            "role": crew.role_of(lp["loop"]),
+            "state": state,
+            "since": stopped or lp.get("startedAt"),
+            "host": lp.get("machine"),
+            "work": lp.get("work"),
+            "last": lp.get("lastEvent"),
+            "lastAt": lp.get("lastEventAt"),
+        })  # fmt: skip
+    listed = {f"{lp['person']}-{lp['loop']}".casefold() for lp in loops}
+    latest, fleet_wide = {}, set()
+    for e in crew.fleet_named(messages):  # oldest first: the last line stands
+        latest[e["name"].casefold()] = e
+        if not e["machine"]:
+            fleet_wide.add(e["name"].casefold())
+    kept = crew.STOPPED_KEPT.total_seconds()
+    for name, e in sorted(latest.items(), key=lambda item: item[1]["name"]):
+        ago = at.timestamp() - e["ts"]
+        if (
+            name not in fleet_wide or name in listed
+            or e["ts"] <= left_out.get(name, -1)
+            or (e["head"] == "stopped" and ago > kept)
+        ):  # fmt: skip
+            continue
+        parked = crew.PARKED_STATE.match(e["state"])
+        person = _person_of(crew, e["name"])
+        add(person, {
+            "name": crew.fleet_loop(e["name"], person) if person else e["name"],
+            "role": crew.role_of(e["name"]),
+            "state": f"parked ({parked[1]})" if parked else e["state"],
+            "since": None,
+            "host": None,
+            "work": None,
+            "last": e["line"],
+            "lastAt": _stamp_of(crew, e["ts"]),
+        })  # fmt: skip
+    doc = {
+        "asOf": crew.stamp(at),
+        "people": [people[k] for k in sorted(people)],
+        "lines": [str(x) for x in crew.fleet(messages, at)],
+    }
+    return 0, doc
+
+
+def _pairs(loops) -> dict:
+    out = {}
+    for pair in loops or []:
+        key, sep, skill = pair.partition("=")
+        if not sep or not key:
+            raise fail(2, f"--loop {pair!r} is not KEY=SKILL")
+        out[key] = skill
+    return out
+
+
+def loops_info(crew, person: str, loops) -> tuple:
+    """Per policy loop: crew's fleet name, role and ceiling, and crew's
+    record of it on this host (code, start, stop, reset). `unread`: the
+    record files crew could not read."""
+    host = crew.host_name()
+    records = crew.read_records(crew.STATE)
+    unread = [str(r["unreadable"]) for r in records if "unreadable" in r]
+    mine: dict = {}
+    for r in records:
+        if (
+            "unreadable" in r
+            or str(r.get("person", "")).casefold() != person.casefold()
+        ):
+            continue
+        if str(r.get("host", "")).casefold() != host.casefold():
+            continue
+        mine[crew.local_loop(r.get("loop") or "", person)] = r
+    out = {}
+    for key, skill in _pairs(loops).items():
+        rec = mine.get(crew.local_loop(key, person))
+        out[key] = {
+            "name": crew.fleet_loop(key, person),
+            "role": crew.loop_role(key, skill),
+            "ceiling": crew.rotate_at(key, skill),
+            "record": None if rec is None else {
+                k: rec.get(k)
+                for k in ("code", "started_at", "stopped_at", "reset_at", "by")
+            },
+        }  # fmt: skip
+    return (1 if unread else 0), {"host": host, "loops": out, "unread": unread}
+
+
+def launch_prompt(crew, key: str, person: str, skill: str) -> tuple:
+    host = crew.host_name()
+    prompt = crew.launch_prompt(key, person, host, skill, None)
+    return 0, {"prompt": prompt, "host": host, "name": crew.fleet_loop(key, person)}
+
+
+# end 088 T17
+
 
 VERBS = {
     "check": lambda crew, a: (0, check(crew)),
@@ -424,6 +610,10 @@ VERBS = {
     "lint": lambda crew, a: lint(crew, a.line),
     # 088 R2
     "rule": lambda crew, a: rule(crew, a.ask_id, a.answer, a.default, a.subject),
+    # 088 T17
+    "status-fleet": lambda crew, a: status_fleet(crew),
+    "loops": lambda crew, a: loops_info(crew, a.person, a.loop),
+    "launch-prompt": lambda crew, a: launch_prompt(crew, a.key, a.person, a.skill),
 }
 
 
@@ -441,6 +631,16 @@ def parse(argv):
     r.add_argument("--answer", default="")
     r.add_argument("--default", action="store_true")
     r.add_argument("--subject")
+    # 088 T17
+    sub.add_parser("status-fleet")
+    lo = sub.add_parser("loops")
+    lo.add_argument("--person", required=True)
+    lo.add_argument("--loop", action="append", default=[], metavar="KEY=SKILL")
+    lp = sub.add_parser("launch-prompt")
+    lp.add_argument("key")
+    lp.add_argument("--person", required=True)
+    lp.add_argument("--skill", required=True)
+    # end 088 T17
     return ap.parse_args(argv)
 
 

@@ -510,6 +510,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew-platform/fleet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fleet */
+        get: operations["fleet_api_crew_platform_fleet_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew-platform/host/{action}": {
         parameters: {
             query?: never;
@@ -538,6 +555,40 @@ export interface paths {
         get: operations["inbox_api_crew_platform_inbox_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew-platform/loops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Loops */
+        get: operations["loops_api_crew_platform_loops_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew-platform/loops/{name}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Loop */
+        post: operations["start_loop_api_crew_platform_loops__name__start_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -606,6 +657,23 @@ export interface paths {
         put?: never;
         /** Skip */
         post: operations["skip_api_crew_platform_skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew-platform/ticks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ticks */
+        get: operations["ticks_api_crew_platform_ticks_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4524,6 +4592,47 @@ export interface components {
             /** Reason */
             reason: string | null;
         };
+        /** CrewFleetLoopOut */
+        CrewFleetLoopOut: {
+            /** Host */
+            host?: string | null;
+            /** Last */
+            last?: string | null;
+            /** Last At */
+            last_at?: string | null;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** Since */
+            since?: string | null;
+            /** State */
+            state: string;
+            /** Work */
+            work?: string | null;
+        };
+        /** CrewFleetOut */
+        CrewFleetOut: {
+            /** As Of */
+            as_of: string | null;
+            /** Lines */
+            lines: string[];
+            /** People */
+            people: components["schemas"]["CrewFleetPersonOut"][];
+            /** Refreshing */
+            refreshing: boolean;
+            /** Stale Reason */
+            stale_reason: string | null;
+            /** Stale Since */
+            stale_since: string | null;
+        };
+        /** CrewFleetPersonOut */
+        CrewFleetPersonOut: {
+            /** Loops */
+            loops: components["schemas"]["CrewFleetLoopOut"][];
+            /** Person */
+            person: string;
+        };
         /** CrewHostOut */
         CrewHostOut: {
             /**
@@ -4569,6 +4678,54 @@ export interface components {
             /** Unread */
             unread: string[];
         };
+        /**
+         * CrewLoopOut
+         * @description A loop of this host. `role`, `ceiling` and `code` are crew's (its last
+         *     `loops` read: `loop_role`, `rotate_at`, the record's stop code), else
+         *     null; `status` is Switchboard's (`none`: never run here).
+         */
+        CrewLoopOut: {
+            /** Account */
+            account: string | null;
+            /** Account Usage Pct */
+            account_usage_pct: number | null;
+            /** Ceiling */
+            ceiling: number | null;
+            /** Code */
+            code: string | null;
+            /** Context Tokens */
+            context_tokens: number | null;
+            /** Id */
+            id: string | null;
+            /** Job */
+            job: string | null;
+            /** Last Line */
+            last_line: string | null;
+            /** Name */
+            name: string;
+            /** Next Step */
+            next_step: string | null;
+            /** Park Condition */
+            park_condition: string | null;
+            /** Role */
+            role: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Startable */
+            startable: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "none" | "requested" | "starting" | "busy" | "idle" | "waiting" | "exited" | "stopped";
+        };
+        /** CrewLoopStartOut */
+        CrewLoopStartOut: {
+            /** Loop Id */
+            loop_id: string;
+            /** Name */
+            name: string;
+        };
         /** CrewOut */
         CrewOut: {
             /**
@@ -4591,6 +4748,17 @@ export interface components {
         CrewSkipIn: {
             /** Ask Id */
             ask_id: string;
+        };
+        /** CrewTickOut */
+        CrewTickOut: {
+            /** At */
+            at: string;
+            /** Line */
+            line: string;
+            /** Step */
+            step: string | null;
+            /** Tick */
+            tick: string | null;
         };
         /** CrewVerdictIn */
         CrewVerdictIn: {
@@ -10515,6 +10683,37 @@ export interface operations {
             };
         };
     };
+    fleet_api_crew_platform_fleet_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewFleetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     control_api_crew_platform_host__action__post: {
         parameters: {
             query?: never;
@@ -10578,6 +10777,91 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    loops_api_crew_platform_loops_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewLoopOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_loop_api_crew_platform_loops__name__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewLoopStartOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -10727,6 +11011,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ticks_api_crew_platform_ticks_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewTickOut"][];
+                };
             };
             /** @description Validation Error */
             422: {

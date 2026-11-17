@@ -282,6 +282,32 @@ async def pump(manager: "RunManager") -> None:
                     " WHERE id = ?",
                     (core.now(), result, req["id"]),
                 )
+        await _ended(manager)  # 088 T17
+
+
+# 088 T17
+async def _ended(manager: "RunManager") -> None:
+    """A loop whose run ended by itself is `exited` once. A failed run is a
+    stop crew could not record: reported (`crew_view.loop_stopped`) as
+    `error: run failed`; any other end is crew's to report (its record)."""
+    from switchboard.core import crew_view
+
+    core = manager.core
+    rows = core.conn.execute(
+        "SELECT l.id, l.name, l.run_id, r.status AS r_status FROM crew_loops l"
+        " JOIN runs r ON r.id = l.run_id WHERE l.status = 'starting'"
+        " AND r.status IN ('done', 'failed', 'stopped')"
+    ).fetchall()
+    for row in rows:
+        _set(core, row["id"], status="exited", stopped_at=core.now())
+        if row["r_status"] == "failed":
+            await crew_view.loop_stopped(
+                core, manager, row["name"], "error: run failed",
+                source="run", run_id=row["run_id"],
+            )  # fmt: skip
+
+
+# end 088 T17
 
 
 def _set(core: Core, loop_id: str, **cols: Any) -> None:

@@ -271,3 +271,120 @@ def test_daemon_never_imports_crew():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert out.stdout.strip() == "False"
+
+
+# 088 T17: the crew view's verbs (crew's own readers, through the fake)
+SLACK = {"SLACK_USER_TOKEN": "xoxp-1"}
+NOW_TS = 1794927600.0  # the fake crew's now: 2026-11-17 15:00 UTC
+ROSTER = {
+    "loops": [
+        {"person": "Michael", "machine": "RAPTOR", "loop": "b2",
+         "startedAt": "2026-11-17T12:00:00Z", "lastEvent": "pull NEW-12",
+         "lastEventAt": "2026-11-17T14:00:00Z", "work": "NEW-12"},
+        {"person": "Michael", "machine": "RAPTOR", "loop": "qa-3",
+         "startedAt": "2026-11-17T12:00:00Z", "stoppedAt": "2026-11-17T13:00:00Z",
+         "lastEvent": "stopped · Michael-qa-3 (parked: stage-deploy)",
+         "lastEventAt": "2026-11-17T13:00:00Z", "work": None},
+    ],
+    "named": [
+        {"ts": NOW_TS - 300, "name": "Oscar-b1", "head": "heartbeat",
+         "state": "running", "rest": "",
+         "line": "heartbeat · Oscar-b1: running", "start": None, "machine": False},
+        {"ts": NOW_TS - 200, "name": "Oscar-reviewer-1", "head": "stopped",
+         "state": "stopped (parked: requests)", "rest": "",
+         "line": "stopped · Oscar-reviewer-1 (parked: requests)", "start": None,
+         "machine": False},
+        {"ts": NOW_TS - 100, "name": "Michael-b2", "head": "heartbeat",
+         "state": "running", "rest": "",
+         "line": "heartbeat · Michael-b2: running", "start": None, "machine": False},
+    ],
+}  # fmt: skip
+
+
+def test_status_fleet_rows_from_crews_readers(tmp_path):
+    repo = checkout(tmp_path, {"roster": ROSTER})
+    code, doc = bridge(repo, "status-fleet", env=SLACK)
+    assert code == 0, doc
+    assert doc["asOf"] == "2026-11-17T15:00:00Z"
+    assert [p["person"] for p in doc["people"]] == ["Michael", "Oscar"]
+    michael = {lp["name"]: lp for lp in doc["people"][0]["loops"]}
+    assert set(michael) == {"michael-b2", "michael-qa-3"}  # b2 listed once
+    assert michael["michael-b2"]["state"] == "live"
+    assert (michael["michael-b2"]["role"], michael["michael-b2"]["work"]) == (
+        "builder", "NEW-12"
+    )  # fmt: skip
+    assert michael["michael-qa-3"]["state"] == "parked (stage-deploy)"
+    oscar = {lp["name"]: lp for lp in doc["people"][1]["loops"]}
+    assert oscar["oscar-b1"]["state"] == "running"
+    assert oscar["oscar-reviewer-1"]["state"] == "parked (requests)"
+    assert oscar["oscar-b1"]["host"] is None
+    # a stop over 24 hours old is left out, as crew's `fleet` leaves it out
+    old = {**ROSTER, "named": [{**ROSTER["named"][1], "ts": NOW_TS - 90000}]}
+    code, doc = bridge(checkout(tmp_path / "old", {"roster": old}), "status-fleet",
+                       env=SLACK)  # fmt: skip
+    assert [p["person"] for p in doc["people"]] == ["Michael"]
+    assert doc["lines"][0] == "fleet (roster thread):"
+
+
+@pytest.mark.parametrize(
+    ("scenario", "env", "reason"),
+    [
+        ({}, {}, "host: credential SLACK_USER_TOKEN"),
+        ({"no_roster": True}, SLACK, "refused: 'roster' is not a thread ts"),
+        ({"mode": "slack_error"}, SLACK, "slack refused the read: missing_scope"),
+        ({"mode": "slack_down"}, SLACK, "slack unreachable (timeout)"),
+    ],
+)
+def test_status_fleet_nothing_read_exits_2(tmp_path, scenario, env, reason):
+    code, out = bridge(checkout(tmp_path, scenario), "status-fleet", env=env)
+    assert (code, out["reason"]) == (2, reason)
+    assert "people" not in out
+
+
+def test_loops_roles_ceilings_and_records(tmp_path):
+    records = [
+        {"person": "Mustafa", "host": "MAC", "loop": "b1", "code": "off",
+         "started_at": "2026-11-17T12:00:00Z", "stopped_at": "2026-11-17T13:00:00Z"},
+        {"person": "Mustafa", "host": "OTHER", "loop": "reviewer1", "code": "done",
+         "stopped_at": "2026-11-17T13:00:00Z"},
+        {"person": "Michael", "host": "MAC", "loop": "reviewer1", "code": "limit",
+         "stopped_at": "2026-11-17T13:00:00Z"},
+    ]  # fmt: skip
+    repo = checkout(tmp_path, {"records": records})
+    code, doc = bridge(
+        repo, "loops", "--person", "Mustafa",
+        "--loop", "b1=.claude/skills/crew-builder/SKILL.md",
+        "--loop", "reviewer1=.claude/skills/crew-reviewer/SKILL.md",
+    )  # fmt: skip
+    assert code == 0, doc
+    assert doc["host"] == "MAC"
+    b1, r1 = doc["loops"]["b1"], doc["loops"]["reviewer1"]
+    assert (b1["name"], b1["role"], b1["ceiling"]) == ("mustafa-b1", "builder", 300000)
+    assert b1["record"]["code"] == "off"
+    # another host's or another person's record is not this loop's
+    assert (r1["role"], r1["ceiling"], r1["record"]) == ("reviewer", 200000, None)
+    unread = checkout(tmp_path / "u", {"records": [{"unreadable": "x@MAC-b1.json"}]})
+    code, doc = bridge(unread, "loops", "--person", "Mustafa", "--loop", "b1=s")
+    assert (code, doc["unread"]) == (1, ["x@MAC-b1.json"])
+
+
+def test_launch_prompt_is_crews(tmp_path):
+    code, doc = bridge(
+        checkout(tmp_path), "launch-prompt", "b1", "--person", "Mustafa",
+        "--skill", ".claude/skills/crew-builder/SKILL.md",
+    )  # fmt: skip
+    assert code == 0
+    assert doc["prompt"] == (
+        "You are crew loop mustafa-b1 on MAC, started by Mustafa. Follow the role "
+        "skill at .claude/skills/crew-builder/SKILL.md."
+    )
+
+
+def test_view_verbs_are_checked(tmp_path):
+    repo = checkout(tmp_path, {"missing": ["roster_loops", "launch_prompt"]})
+    code, out = bridge(repo, "launch-prompt", "b1", "--person", "M", "--skill", "s")
+    assert code == 4
+    assert {"roster_loops", "launch_prompt"} <= set(out["missing"])
+
+
+# end 088 T17

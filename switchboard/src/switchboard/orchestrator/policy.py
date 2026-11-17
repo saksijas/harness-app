@@ -225,6 +225,10 @@ CREW_HOST_TOOLS = ("crew_host_pause", "crew_host_stop", "crew_host_resume")
 TOOL_NAMES = (*TOOL_NAMES, *CREW_HOST_TOOLS)
 USER_WAKE_TOOLS = USER_WAKE_TOOLS | set(CREW_HOST_TOOLS)
 # end 088 T15
+# 088 T17: the crew view, read only (ungated, below)
+CREW_VIEW_TOOLS = ("crew_loops", "crew_fleet", "crew_needs")
+TOOL_NAMES = (*TOOL_NAMES, *CREW_VIEW_TOOLS)
+# end 088 T17
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",
@@ -298,6 +302,13 @@ UNGATED_TOOLS: dict[str, str] = {
     "run, or an agent of the wake's own tasks (a user wake: any); never "
     "outside it, never through a symlink; it starts, steers or stops no run",
     # end orchestrator first
+    # 088 T17
+    "crew_loops": "read-only: Core's stored crew loop rows and crew's last "
+    "stored read; it runs no crew and sends nothing to a loop",
+    "crew_fleet": "read-only: crew's last stored fleet read, the loops' "
+    "lines fenced; it runs no crew",
+    "crew_needs": "read-only: crew's last stored asks, fenced; it rules on nothing",
+    # end 088 T17
 }
 # end M4S Task 2
 
@@ -328,6 +339,7 @@ NON_USER_SESSION_TOOLS = (
     "reply_to_user",
     "progress",  # Orchestrator control: real numbers in a run_idle wake
     "push_branch",  # Orchestrator push_branch: operator-started tasks only
+    *CREW_VIEW_TOOLS,  # 088 T17: a crew loop's stop wakes read them
 )
 
 

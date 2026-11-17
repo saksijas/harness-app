@@ -150,6 +150,23 @@ UNREAD_KINDS = UNREAD_KINDS | {"orchestrator.limit_recovered"}
 # interrupt through the real gate and outbox
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"notify.test"}
 # end 086 T7
+# 088 T17: a hosted crew loop stopped on an error or a host problem (an
+# Interrupt; `crew_stop_interrupts` decides, before any item is made). A
+# park, a rotation, a limit or an `off` makes no item at all.
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"crew.loop.stopped"}
+ROTATION_CODES = frozenset({"error: context", "shift"})
+
+
+def crew_stop_interrupts(code: str | None) -> bool:
+    """A crew stop code the operator must hear about: `error`, `error: …`
+    (but `error: context`, a rotation) and `host: …` (crew contract §3.5)."""
+    code = (code or "").strip()
+    if code in ROTATION_CODES:
+        return False
+    return code == "error" or code.startswith(("error:", "host:"))
+
+
+# end 088 T17
 # 075 Task 1: no new pr.merged item is an interrupt; kept for the old rows
 SILENT_KINDS = frozenset({"pr.merged"})
 CLOSE_EXEMPT = frozenset({"pr.merged", "task.stopped", "pr.ready", "review.ready"})

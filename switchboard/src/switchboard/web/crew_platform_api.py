@@ -17,24 +17,38 @@
 - `POST /crew-platform/verdict {pr, cls, seen_sha}` -> 202 `{job_id}` (088 T9):
   approves one PR's verdict (`crew_verdicts.approve`); 403 when your login is
   not listed for the class, 409 while one for the PR runs. No bulk form.
+- (088 T17) `GET /crew-platform/loops` -> `[CrewLoopOut]`: this host's loops
+  (crew's policy and every loop Switchboard ran), from the database and
+  crew's stored `loops` read (`crew_view`). `GET /crew-platform/fleet` ->
+  `CrewFleetOut`: crew's stored `status --fleet` read. `GET
+  /crew-platform/ticks?limit=50` -> the newest `crew.tick` lines. A read
+  never runs crew.
+- (088 T17) `POST /crew-platform/loops/{name}/start` -> 202 `{loop_id}`: a
+  loop held off (crew has no command that lifts a person's own `off`)
+  launched through `crew_loops.request_launch` with crew's own
+  `launch_prompt`. 404 for a loop the policy does not have; 409 while the
+  host is not `running` or while the loop is live.
 
 Mounted inside `api_router`: the login and same-origin guards apply.
 """
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from switchboard.channels.crew_cards import GONE, ask_key
-from switchboard.core import crew_platform_actions as actions
-from switchboard.core import crew_platform_store as store
-from switchboard.core import (
+from switchboard.core import (  # 088 T17
+    crew_host,
+    crew_loops,
     crew_verdicts,  # 088 T9
+    crew_view,
     job_store,
     sittings,
 )
-from switchboard.core.crew_platform import NeedItem
+from switchboard.core import crew_platform_actions as actions
+from switchboard.core import crew_platform_store as store
+from switchboard.core.crew_platform import CrewPlatformError, NeedItem
 from switchboard.core.store import iso
 from switchboard.jobs import crew_platform_jobs
 from switchboard.web.jobs_api import JobAcceptedOut, accepted
@@ -140,6 +154,163 @@ class CrewVerdictIn(BaseModel):
 
 
 # end 088 T9
+
+
+# 088 T17: the crew view
+LIVE = ("requested", "starting", "busy", "idle", "waiting")
+LoopStatus = Literal[
+    "none", "requested", "starting", "busy", "idle", "waiting", "exited", "stopped"
+]
+
+
+class CrewLoopOut(BaseModel):
+    """A loop of this host. `role`, `ceiling` and `code` are crew's (its last
+    `loops` read: `loop_role`, `rotate_at`, the record's stop code), else
+    null; `status` is Switchboard's (`none`: never run here)."""
+
+    id: str | None
+    name: str
+    role: str
+    status: LoopStatus
+    park_condition: str | None
+    code: str | None
+    account: str | None
+    account_usage_pct: int | None
+    context_tokens: int | None
+    ceiling: int | None
+    job: str | None  # crew's roster read of the loop's work
+    last_line: str | None
+    next_step: str | None  # the newest tick line naming the loop
+    run_id: str | None
+    startable: bool  # in the policy, not live, and the host is running
+
+
+class CrewFleetLoopOut(BaseModel):
+    name: str
+    role: str
+    state: str
+    since: str | None = None
+    host: str | None = None
+    work: str | None = None
+    last: str | None = None
+    last_at: str | None = None
+
+
+class CrewFleetPersonOut(BaseModel):
+    person: str
+    loops: list[CrewFleetLoopOut]
+
+
+class CrewFleetOut(BaseModel):
+    as_of: str | None
+    refreshing: bool
+    stale_since: str | None
+    stale_reason: str | None
+    people: list[CrewFleetPersonOut]
+    lines: list[str]  # crew's own `status --fleet` text
+
+
+class CrewTickOut(BaseModel):
+    at: str
+    tick: str | None
+    step: str | None
+    line: str
+
+
+class CrewLoopStartOut(BaseModel):
+    loop_id: str
+    name: str
+
+
+def _park(code: str | None) -> str | None:
+    head = "parked:"
+    return code[len(head) :].strip() if code and code.startswith(head) else None
+
+
+def crew_loops_out(manager: Any) -> list[CrewLoopOut]:
+    """The loops rows (also the orchestrator's `crew_loops`). Reads only."""
+    from switchboard.web.workspace_api import last_line
+
+    core = manager.core
+    config = manager.config
+    person = config.settings.crew_platform.person or ""
+    policy = crew_view.policy_loops(config) if person else {}
+    keys = {crew_view.fleet_name(person, k): k for k in policy}
+    newest: dict[str, Any] = {}
+    status: dict[str, str] = {r["id"]: r["status"] for r in crew_loops.list_rows(core)}
+    for row in core.conn.execute(
+        "SELECT * FROM crew_loops ORDER BY started_at IS NULL,"
+        " started_at DESC, rowid DESC"
+    ).fetchall():
+        newest.setdefault(row["name"], row)
+    names = list(keys) + sorted(n for n in newest if n not in keys)
+    for n in names:
+        keys.setdefault(n, crew_view.local_key(person, n))
+    info = crew_view.loops_info(core)
+    fleet_doc, _at, _stale, _why = crew_view.fleet(core)
+    work = {
+        lp.name.casefold(): lp.work
+        for p in (fleet_doc.people if fleet_doc else [])
+        for lp in p.loops
+    }
+    steps = crew_view.next_steps(core, {n: keys[n] for n in names})
+    running = crew_host.state(core) == "running"
+    out = []
+    for name in names:
+        row = newest.get(name)
+        li = info.loops.get(keys[name]) if info else None
+        rec = li.record if li else None
+        st = status.get(row["id"], "none") if row is not None else "none"
+        code = rec.code if rec is not None and rec.stopped_at else None
+        if code is None and rec is None and row is not None and st == "stopped":
+            code = row["code"]
+        run_id = row["run_id"] if row is not None else None
+        out.append(
+            CrewLoopOut(
+                id=row["id"] if row is not None else None,
+                name=name,
+                role=li.role if li else crew_loops.role_of(name),
+                status=st,  # type: ignore[arg-type]
+                park_condition=_park(code),
+                code=code,
+                account=row["account"] if row is not None else None,
+                account_usage_pct=crew_view.usage_pct(
+                    core, row["account"] if row is not None else None
+                ),
+                context_tokens=row["context_tokens"] if row is not None else None,
+                ceiling=li.ceiling if li else None,
+                job=work.get(name.casefold()),
+                last_line=(last_line(core, run_id) or None) if run_id else None,
+                next_step=steps.get(name),
+                run_id=run_id,
+                startable=running and name in policy_names(policy, person)
+                and st not in LIVE,
+            )
+        )  # fmt: skip
+    return out
+
+
+def policy_names(policy: dict[str, str], person: str) -> set[str]:
+    return {crew_view.fleet_name(person, k) for k in policy}
+
+
+def crew_fleet_out(core: Any) -> CrewFleetOut:
+    doc, as_of, stale, why = crew_view.fleet(core)
+    people = [
+        CrewFleetPersonOut(
+            person=p.person,
+            loops=[CrewFleetLoopOut(**lp.model_dump()) for lp in p.loops],
+        )
+        for p in (doc.people if doc else [])
+    ]
+    return CrewFleetOut(
+        as_of=as_of, refreshing=crew_view.refreshing(core), stale_since=stale,
+        stale_reason=why if stale else None, people=people,
+        lines=doc.lines if doc else [],
+    )  # fmt: skip
+
+
+# end 088 T17
 
 
 def _actions(item: NeedItem, access: tuple[dict, str | None]) -> list[Action]:
@@ -379,5 +550,63 @@ def crew_platform_router(manager: Any) -> APIRouter:
         )
 
     # end 088 T9
+
+    # 088 T17: the crew view's reads, and Start for a held loop
+    @router.get("/crew-platform/loops")
+    async def loops() -> list[CrewLoopOut]:
+        return crew_loops_out(manager)
+
+    @router.get("/crew-platform/fleet")
+    async def fleet() -> CrewFleetOut:
+        return crew_fleet_out(core)
+
+    @router.get("/crew-platform/ticks")
+    async def ticks(limit: int = Query(50, ge=1, le=500)) -> list[CrewTickOut]:
+        return [CrewTickOut(**t) for t in crew_view.ticks(core, limit)]
+
+    @router.post(
+        "/crew-platform/loops/{name}/start",
+        status_code=202,
+        responses={404: {}, 409: {}, 502: {}},
+    )
+    async def start_loop(name: str) -> CrewLoopStartOut:
+        on()
+        config = manager.config
+        person = settings().person or ""
+        policy = crew_view.policy_loops(config)
+        key = crew_view.local_key(person, name)
+        if name not in policy_names(policy, person) or key not in policy:
+            raise HTTPException(404, f"{name} is not one of your crew's loops.")
+
+        def refuse() -> None:
+            host = crew_host.state(core)
+            if host != "running":
+                raise HTTPException(
+                    409, f"Your crew is {host}: resume it before starting a loop."
+                )
+            if any(
+                r["name"] == name and r["status"] in LIVE
+                for r in crew_loops.list_rows(core)
+            ):
+                raise HTTPException(409, f"{name} is already running.")
+
+        refuse()
+        try:
+            prompt = await actions._platform(manager).launch_prompt(
+                key, person, policy[key]
+            )
+        except CrewPlatformError as exc:
+            raise HTTPException(502, f"crew: {exc.reason}") from exc
+        refuse()  # again: a tick or a second click may have launched it
+        loop_id = crew_loops.request_launch(
+            core, name, prompt, crew_loops.account_for(config.settings, name), None
+        )
+        core.record_event(
+            crew_view.SUBJECT, name, "crew.loop.start", loop_id=loop_id,
+            by="operator", via="web",
+        )  # fmt: skip
+        return CrewLoopStartOut(loop_id=loop_id, name=name)
+
+    # end 088 T17
 
     return router

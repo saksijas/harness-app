@@ -7,6 +7,7 @@ It adds a detached `git worktree` of `origin/staging` in a temp dir (nothing
 in the platform repo is checked out, changed, committed or pushed; the
 worktree is removed afterwards) and runs, through `CrewPlatform`:
 - `check`: every crew name the bridge calls exists with its parameters;
+- (088 T17) `loops` and `launch-prompt`: crew's role, ceiling and prompt;
 - `needs`: with LINEAR_API_KEY (environment, or ~/jo-bots/.env as the env
   file),
   a NeedsDoc whose ask items carry an askId. Without a key it must say
@@ -73,6 +74,15 @@ async def test_bridge_against_staging(staging, tmp_path):
         tmp_path,
     )
     assert plat.check_sync() == []
+    # 088 T17: the crew view's verbs that read no network
+    skill = ".claude/skills/crew-builder/SKILL.md"
+    info = await plat.loops("Mustafa", {"b1": skill, "reviewer1": skill.replace(
+        "builder", "reviewer")})  # fmt: skip
+    assert (info.loops["b1"].role, info.loops["b1"].ceiling) == ("builder", 300000)
+    assert info.loops["reviewer1"].ceiling == 200000
+    prompt = await plat.launch_prompt("b1", "Mustafa", skill)
+    assert prompt.startswith("You are crew loop mustafa-b1 on ") and skill in prompt
+    # end 088 T17
     try:
         doc = await plat.needs(None)
     except CrewPlatformError as exc:

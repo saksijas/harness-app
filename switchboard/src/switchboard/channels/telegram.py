@@ -1755,9 +1755,10 @@ class TelegramChannel:
             )
         if word == "resume":
             crew_host.resume(self.core, by=by, via=via)
+            # 088 T17: crew holds a person's own `off`; Start lifts it
             return (
-                "Crew loops running: the tick runs again; crew's rules decide "
-                "which loops come back."
+                "Crew tick on. Loops you stopped stay off until you start them "
+                "on the Crew desk."
             )
         return (
             "Use /crew pause, /crew stop or /crew resume "
