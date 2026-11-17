@@ -1668,8 +1668,8 @@ class DeskPlatform:
     async def needs(self, person: Any, open_: bool = True) -> Any:
         return self.doc()
 
-    async def rule(self, ask_id: str, answer: str, how: str, rec_loop: Any = None,
-                   supersedes: Any = None, forward: Any = None) -> Any:  # fmt: skip
+    async def rule(self, ask_id: str, answer: str, default: bool = False,
+                   subject: Any = None) -> Any:  # fmt: skip  # 088 T11: R2's call
         from switchboard.core.crew_platform import RuleResult
 
         if answer.startswith("refuse"):  # crew refuses: the ask stays

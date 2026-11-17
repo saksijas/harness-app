@@ -55,6 +55,22 @@ def latest(core: Core) -> tuple[NeedsDoc | None, str | None, str | None]:
     return NeedsDoc.model_validate_json(ok["doc"]), ok["at"], stale
 
 
+# 088 T11
+def stale_reason(core: Core) -> str | None:
+    """Why the newest failure after the last ok snapshot failed (None when
+    the last run was ok)."""
+    ok = core.conn.execute(
+        "SELECT id FROM crew_needs_snapshots WHERE ok = 1 ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    row = core.conn.execute(
+        "SELECT reason FROM crew_needs_snapshots WHERE ok = 0 AND id > ?"
+        " ORDER BY id DESC LIMIT 1",
+        (ok["id"] if ok is not None else 0,),
+    ).fetchone()
+    return row["reason"] if row is not None else None
+
+
+# end 088 T11
 def skip_marker(item: NeedItem) -> str:
     """What an ask looks like now: its kind, question, default, due date and
     PR. `crew needs` carries no comment count, so a skip lasts until one of

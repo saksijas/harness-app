@@ -171,7 +171,8 @@ export function CrewAsks() {
       </div>
       {data.stale_since && (
         <Notice tone="warning" title="Stale">
-          The last read failed at {fullStamp(data.stale_since)}. Showing the read before it.
+          Stale since {fullStamp(data.stale_since)}
+          {data.stale_reason ? ` · ${data.stale_reason}` : ""}. Showing the read before it.
         </Notice>
       )}
       {data.unread.length > 0 && <Notice tone="warning">Not read: {data.unread.join("; ")}</Notice>}

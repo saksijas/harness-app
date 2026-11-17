@@ -132,7 +132,7 @@ def need_asks(issue, entries, now):
                 "person": person, "issue": issue, "kind": kind,
                 "question": a["question"],
                 "default": None if kind == "T2" else a.get("default"),
-                "byDate": a.get("byDate"), "ageHours": 2.0, "pr": None,
+                "byDate": a.get("byDate"), "ageHours": 2.0, "pr": a.get("pr"),
                 "subject": a.get("subject"),
             }  # fmt: skip
             if MODE == "item_reshaped":
@@ -149,12 +149,13 @@ def needs_items(now, key, opener=None, run=None, state=STATE, repo="x/y"):
         raise KeyError("nodes")
     since = now - timedelta(days=1)
     items = []
-    for issue in SCENARIO.get("issues", []):
+    for issue in _issues():  # 088 T11: what was written is read back
         entries = parse_issue_rulings(issue["comments"])
         items += need_asks(issue["identifier"], entries, now)
     if os.path.isdir(os.path.join(state, "posted")):  # alarms: crew's own claims
         items.append({
-            "person": NEEDS_SEAT, "issue": None, "kind": "alarm",
+            "person": SCENARIO.get("alarm_person", NEEDS_SEAT),  # 088 T11
+            "issue": None, "kind": "alarm",
             "question": "alarm · credential: gh", "default": None,
             "byDate": None, "ageHours": 1.0, "pr": None, "subject": None,
         })  # fmt: skip

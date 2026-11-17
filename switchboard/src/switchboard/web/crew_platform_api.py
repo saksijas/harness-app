@@ -114,6 +114,7 @@ class CrewInboxOut(BaseModel):
     as_of: str | None
     refreshing: bool
     stale_since: str | None
+    stale_reason: str | None = None  # 088 T11
     next_sitting: str
     unread: list[str]
     people: list[str]
@@ -220,6 +221,7 @@ def crew_platform_router(manager: Any) -> APIRouter:
             as_of=as_of,
             refreshing=crew_platform_jobs.refreshing(core),
             stale_since=stale,
+            stale_reason=store.stale_reason(core) if stale else None,  # 088 T11
             next_sitting=iso(sittings.next_sitting(core.clock())),
             unread=doc.unread if doc else [],
             people=people,

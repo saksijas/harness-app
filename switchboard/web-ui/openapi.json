@@ -2983,6 +2983,17 @@
             "title": "Refreshing",
             "type": "boolean"
           },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Reason"
+          },
           "stale_since": {
             "anyOf": [
               {

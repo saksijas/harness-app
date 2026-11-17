@@ -4537,6 +4537,8 @@ export interface components {
             person: string;
             /** Refreshing */
             refreshing: boolean;
+            /** Stale Reason */
+            stale_reason?: string | null;
             /** Stale Since */
             stale_since: string | null;
             /** Unread */

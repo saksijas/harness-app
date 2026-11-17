@@ -112,7 +112,7 @@ The docs page (`/app/docs/:docId`, `pages/DocPages.tsx`) and its links. Core's w
 
 The Crew desk (`/app/crew`, `pages/CrewDesk.tsx`): the platform crew's asks. crew's own words (a refusal, the "not read" parts, an alarm line) are shown as text.
 
-**Page.** "Crew desk", the tab "Asks" (nav "Crew desk sections"); the rail and More place "Crew desk" with the badge "{n} crew asks need you" (your T2, past due and alarms); the shortcut `g d` "Go to Crew desk". "As of {age} · Refresh", "Next sitting 17:00 ET · in 3 h", "Whose asks". "Not read: …", "Stale" ("The last read failed at {time}. Showing the read before it.").
+**Page.** "Crew desk", the tab "Asks" (nav "Crew desk sections"); the rail and More place "Crew desk" with the badge "{n} crew asks need you" (your T2, past due and alarms); the shortcut `g d` "Go to Crew desk". "As of {age} · Refresh", "Next sitting 17:00 ET · in 3 h", "Whose asks". "Not read: …", "Stale" ("Stale since {time} · {reason}. Showing the read before it.").
 
 **Groups.** "Needs you", "Past due", "Open", "Alarms", "Decided without you", each with its count.
 
