@@ -2798,6 +2798,16 @@
               }
             ],
             "title": "Url"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrewVerdictOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3125,6 +3135,85 @@
           "seen_sha"
         ],
         "title": "CrewVerdictIn",
+        "type": "object"
+      },
+      "CrewVerdictOut": {
+        "description": "A verdict ask's PR: class and sha from the ask, the rest as the refresh\njob last read it (`gh pr view`); null details when not read.",
+        "properties": {
+          "additions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additions"
+          },
+          "changed_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed Files"
+          },
+          "cls": {
+            "title": "Cls",
+            "type": "string"
+          },
+          "deletions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deletions"
+          },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
+          "pr": {
+            "title": "Pr",
+            "type": "integer"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "pr",
+          "cls",
+          "sha"
+        ],
+        "title": "CrewVerdictOut",
         "type": "object"
       },
       "DecisionRowOut": {

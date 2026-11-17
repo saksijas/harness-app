@@ -4476,6 +4476,7 @@ export interface components {
             title?: string | null;
             /** Url */
             url?: string | null;
+            verdict?: components["schemas"]["CrewVerdictOut"] | null;
         };
         /** CrewBulkIn */
         CrewBulkIn: {
@@ -4573,6 +4574,29 @@ export interface components {
             pr: number;
             /** Seen Sha */
             seen_sha: string;
+        };
+        /**
+         * CrewVerdictOut
+         * @description A verdict ask's PR: class and sha from the ask, the rest as the refresh
+         *     job last read it (`gh pr view`); null details when not read.
+         */
+        CrewVerdictOut: {
+            /** Additions */
+            additions?: number | null;
+            /** Changed Files */
+            changed_files?: number | null;
+            /** Cls */
+            cls: string;
+            /** Deletions */
+            deletions?: number | null;
+            /** Head Sha */
+            head_sha?: string | null;
+            /** Pr */
+            pr: number;
+            /** Sha */
+            sha: string;
+            /** Title */
+            title?: string | null;
         };
         /** DecisionRowOut */
         DecisionRowOut: {

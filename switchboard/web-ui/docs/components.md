@@ -38,3 +38,7 @@ The 086 states are in the gallery at `/_dev/gallery?set=086` (086 T9).
 <!-- 087 T9 -->
 087 (doc pages) adds no component. The docs page (`pages/DocPages.tsx`) composes `PageHeader`, `Row` with a `StatusPill` per page, a `Badge` per finding kind, `Notice`, `Button` and `EmptyState`; "Open" is an `<a class="ui-btn">` (the Button primitive's look on a link, since it opens a new tab). Its states are shot by `e2e/docpages-087.spec.ts` (`pnpm e2e:docpages`), not in the gallery.
 <!-- end 087 T9 -->
+
+<!-- 088 T10 -->
+088 adds `DecisionCard` kind `crew_ask` ("Crew ask"). The Crew desk (`pages/CrewDesk.tsx`, `components/crew/*`) composes `PageHeader`, `SectionTabs`, `SnapshotStatus`, `DecisionCard`, `Row`, `Notice`, `StickyActionBar`, `Button`, `EmptyState` and `ConfirmDialog` (the verdict confirm). Its states are shot by `e2e/look-crew-desk.spec.ts`, not in the gallery.
+<!-- end 088 T10 -->

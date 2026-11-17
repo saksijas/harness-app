@@ -13,6 +13,10 @@
 
 gh runs with `gh_env`: `GH_CONFIG_DIR=crew_platform.gh_config_dir`, or none
 (the daemon user's own login), never the agents' `settings.gh_config_dir`.
+088 T10: `refresh_prs` stores, per verdict ask in your slice, the PR's title,
+head sha and diff stat (`gh pr view --json`), for the desk's confirm dialog;
+`pr_details(core)` reads them back. A failed view keeps the last good one.
+
 A verdict is approved only from the web, one PR at a time: there is no bulk
 route and Telegram's card for one is a link."""
 
@@ -184,3 +188,67 @@ async def approve(
             title=title, head=head,
         )  # fmt: skip
     return ApproveResult(ok=True, title=title, head=head)
+
+
+# 088 T10: the PR details the confirm dialog shows, stored by the refresh job
+PRS_KV = "crew_platform.verdict_prs"
+PR_FIELDS = "title,headRefOid,additions,deletions,changedFiles"
+
+
+class VerdictPr(BaseModel):
+    title: str | None = None
+    head_sha: str | None = None
+    additions: int | None = None
+    deletions: int | None = None
+    changed_files: int | None = None
+
+
+def pr_details(core: Any) -> dict[int, VerdictPr]:
+    """The stored details by PR number; {} before the first good read."""
+    raw = core.get_kv(PRS_KV)
+    if not raw:
+        return {}
+    return {int(k): VerdictPr.model_validate(v) for k, v in json.loads(raw).items()}
+
+
+async def refresh_prs(
+    core: Any, config: Any, items: list[NeedItem], runner: Runner
+) -> None:
+    """`gh pr view` each verdict ask's PR in your slice and store the details;
+    PRs no longer asked are dropped, a failed view keeps the last good one."""
+    cp = config.settings.crew_platform
+    repo = next((r for r in config.repos if r.alias == cp.repo), None)
+    if repo is None or not repo.github:
+        return
+    person = (cp.person or "").casefold()
+    wanted = sorted(
+        {v[0] for i in items if i.person.casefold() == person and (v := verdict_of(i))}
+    )
+    old = pr_details(core)
+    out: dict[int, VerdictPr] = {}
+    for pr in wanted:
+        res = await runner(
+            [_gh(config), "pr", "view", str(pr), "--repo", repo.github,
+             "--json", PR_FIELDS],
+            gh_env(cp), TIMEOUT_S,
+        )  # fmt: skip
+        try:
+            if res.code != 0:
+                raise ValueError(res.err.strip()[:200])
+            data = json.loads(res.out)
+            out[pr] = VerdictPr(
+                title=data.get("title"), head_sha=data.get("headRefOid"),
+                additions=data.get("additions"), deletions=data.get("deletions"),
+                changed_files=data.get("changedFiles"),
+            )  # fmt: skip
+        except (ValueError, TypeError, AttributeError) as exc:
+            log.warning("verdict PR #%s not read: %s", pr, exc)
+            if pr in old:
+                out[pr] = old[pr]
+    with core.tx():
+        core.set_kv_tx(
+            PRS_KV, json.dumps({str(k): v.model_dump() for k, v in out.items()})
+        )
+
+
+# end 088 T10

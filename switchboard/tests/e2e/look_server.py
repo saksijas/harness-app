@@ -106,6 +106,12 @@ its hold and frugal mode for Agents → Spend and Home's Spend card;
 054 Task 7: `POST /_test/protocol_world` turns crew on with the fake crew
 for the Scorecard tile and the Knobs card; `POST /_test/protocol_off` turns
 it off.
+088 T10: `POST /_test/crew_desk_world` -> `{phone|desktop: {past, open}}`:
+the Crew desk (`/app/crew`): crew_platform on for "Mustafa" with a stored
+`crew needs` snapshot (every group, a verdict ask with its access and PR
+details, Ana's slice, a partial read) and a fake platform whose `rule` drops
+the ask (an `open-*` ask's ruling posts no Slack line; an answer starting
+"refuse" is refused in crew's words).
 034 Task 7: `POST /_test/gate_world` -> `{gate: {passed, total}}`: one
 gate for both projects (the checklist is global): G1 and G2 passed, G3
 failed with a note, and interrupts on earlier days (one day over the target).
@@ -1636,6 +1642,183 @@ def seed_plan(core: Core, state_dir: Path) -> dict[str, dict[str, str]]:
 # end plan view
 
 
+# 088 T10: the Crew desk's world
+DESK_ME = "Mustafa"
+HEAD7 = "abc1234def5678abc1234def5678abc1234def56"
+
+
+class DeskPlatform:
+    """`crew needs` answers the asks still open; `crew rule` closes one (an
+    `open-*` ask's ruling reaches Linear but not Slack)."""
+
+    def __init__(self, items: list[Any], unread: list[str]) -> None:
+        self.items = items
+        self.unread = unread
+
+    def doc(self) -> Any:
+        from switchboard.core.crew_platform import NeedsDoc
+
+        return NeedsDoc.model_validate({
+            "asOf": "2026-11-17T15:00:00Z", "since": "2026-11-16T22:00:00Z",
+            "nextSitting": "2026-11-17T22:00:00Z",
+            "items": [i.model_dump(by_alias=True) for i in self.items],
+            "unread": self.unread,
+        })  # fmt: skip
+
+    async def needs(self, person: Any, open_: bool = True) -> Any:
+        return self.doc()
+
+    async def rule(self, ask_id: str, answer: str, how: str, rec_loop: Any = None,
+                   supersedes: Any = None, forward: Any = None) -> Any:  # fmt: skip
+        from switchboard.core.crew_platform import RuleResult
+
+        if answer.startswith("refuse"):  # crew refuses: the ask stays
+            return RuleResult(reason="already ruled: keep SQLite (Mustafa, in writing)")
+        self.items = [i for i in self.items if i.ask_id != ask_id]
+        slack = None if ask_id.startswith("open-") else "1731855600.000100"
+        return RuleResult(linear="c-1", slack=slack, ruling="r-1", line="line")
+
+
+def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
+    from switchboard.config import CrewPlatformSettings
+    from switchboard.core import crew_platform_store, crew_verdicts
+    from switchboard.core.crew_platform import NeedItem
+
+    config = manager.config
+    config.settings.crew_platform = CrewPlatformSettings(
+        enabled=True, repo=config.repos[0].alias, person=DESK_ME
+    )
+
+    def ask(kind: str, ask_id: str | None, title: str | None, question: str,
+            **kw: Any) -> NeedItem:  # fmt: skip
+        n = 100 + len(items)
+        return NeedItem.model_validate({
+            "person": DESK_ME, "issue": f"NEW-{n}", "kind": kind, "question": question,
+            "askId": ask_id, "title": title, "ageHours": 5.0,
+            "url": f"https://linear.app/jo/issue/NEW-{n}", **kw,
+        })  # fmt: skip
+
+    items: list[NeedItem] = []
+    items.append(
+        ask(
+            "T2",
+            "t2-ledger",
+            "the ledger's database",
+            "Postgres 16 or keep SQLite for the ledger?",
+        )
+    )
+    items.append(
+        ask(
+            "T2",
+            "v7",
+            "the LTV cap verdict",
+            "Verdict on #7",
+            pr=7,
+            subject="NEW-9 #7 at abc1234 money-path",
+        )
+    )
+    out: dict[str, dict[str, str]] = {}
+    for who in ("phone", "desktop"):
+        items.append(
+            ask(
+                "T1-past",
+                f"past-{who}",
+                f"the {who} retry budget",
+                "Retry a failed sync 3 or 5 times?",
+                default="3",
+                byDate="2026-11-17",
+            )
+        )
+        items.append(
+            ask(
+                "T1",
+                f"open-{who}",
+                f"the {who} cache window",
+                "Cache the rates for 10 or 30 minutes?",
+                default="10",
+                byDate="2026-11-17",
+            )
+        )
+        out[who] = {
+            "past": f"the {who} retry budget (NEW-{100 + len(items) - 2})",
+            "open": f"the {who} cache window (NEW-{100 + len(items) - 1})",
+        }
+    items.append(
+        ask(
+            "T1-unreadable",
+            "unread-1",
+            "the export format",
+            "CSV or Parquet for the nightly export?",
+            default="CSV",
+        )
+    )
+    items.append(
+        ask(
+            "alarm",
+            None,
+            None,
+            "michael-planner stopped: host: credential SLACK_USER_TOKEN",
+        )
+    )
+    items.append(
+        ask(
+            "decided",
+            None,
+            "the queue's retry order",
+            "michael-planner decided: oldest first",
+        )
+    )
+    items.append(
+        ask(
+            "T2", "ana-1", "the onboarding copy", "Short or long welcome?", person="Ana"
+        )
+    )
+    platform = DeskPlatform(items, ["the alarms: Linear timed out"])
+    manager.crew_platform = platform
+    # A ruling's refresh re-reads the verdict access and PR details through
+    # manager.gh_runner: answer those calls here (no git, gh or network), and
+    # hand every other call to the real runner.
+    real = manager.gh_runner
+
+    async def desk_gh(argv: list[str], env: Any, timeout: float) -> Any:
+        from switchboard.core.github import CmdResult
+
+        if crew_verdicts.CLASSES_REF in argv:
+            return CmdResult(0, json.dumps({"classes": [
+                {"key": "money-path", "people": ["saksijas"]}]}), "")  # fmt: skip
+        if argv[1:3] == ["api", "user"]:
+            return CmdResult(0, "saksijas\n", "")
+        if argv[1:3] == ["pr", "view"] and argv[2:4] == ["view", "7"]:
+            return CmdResult(0, json.dumps({
+                "title": "Sizer: cap the LTV at 80%", "headRefOid": HEAD7,
+                "additions": 12, "deletions": 3, "changedFiles": 2}), "")  # fmt: skip
+        return await real(argv, env, timeout)
+
+    manager.gh_runner = desk_gh
+    core = manager.core
+    crew_platform_store.save_snapshot(core, core.now(), platform.doc(), None)
+    crew_verdicts.save_access(core, {"money-path": ["saksijas"]}, "saksijas")
+    with core.tx():
+        core.set_kv_tx(
+            crew_verdicts.PRS_KV,
+            json.dumps(
+                {
+                    "7": {
+                        "title": "Sizer: cap the LTV at 80%",
+                        "head_sha": HEAD7,
+                        "additions": 12,
+                        "deletions": 3,
+                        "changed_files": 2,
+                    }
+                }
+            ),
+        )
+    return out
+
+
+# end 088 T10
+
+
 def make_app(port: int, state: Path) -> FastAPI:
     app = p2e_server.make_app(port, state)
     core = app.state.core
@@ -1871,6 +2054,7 @@ def make_app(port: int, state: Path) -> FastAPI:
         protocol_saved.setdefault("crew", manager.config.settings.crew)
         manager.config.settings.crew = fake.settings
         manager.crew = CrewLink(core, fake.settings)
+
         def trial(old: Any, new: Any, **over: Any) -> dict[str, Any]:
             return {"outcome": "running", "old_value": old, "new_value": new,
                     "signal": None, "started_at": "2026-11-03T23:00:00+00:00",
@@ -2025,6 +2209,16 @@ def make_app(port: int, state: Path) -> FastAPI:
         return plans
 
     # end plan view
+    # 088 T10
+    desk: dict[str, dict[str, str]] = {}
+
+    @control.post("/crew_desk_world")
+    async def crew_desk_world() -> dict[str, dict[str, str]]:
+        if not desk:
+            desk.update(seed_crew_desk(app.state.manager))
+        return desk
+
+    # end 088 T10
     app.include_router(control)
     return app
 

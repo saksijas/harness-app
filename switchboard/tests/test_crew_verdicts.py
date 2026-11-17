@@ -10,6 +10,9 @@ Ways it can fail, written down before the code (AGENTS.md):
 5. a verdict can be approved in bulk, or from Telegram;
 6. the inbox read runs git or gh to decide whether to show the button;
 7. a double click posts two approvals.
+8. (088 T10) the confirm dialog's PR details (title, head sha, diff stat) are
+   read by gh during the inbox read, read for another person's slice, or lost
+   when one refresh's `gh pr view` fails.
 """
 
 import asyncio
@@ -50,6 +53,7 @@ class FakeGh:
         self.classes = classes
         self.calls: list[tuple[list[str], dict[str, str]]] = []
         self.gate: asyncio.Event | None = None
+        self.view_code = 0  # 088 T10
 
     def argv(self, needle):
         return [a for a, _ in self.calls if needle in a]
@@ -62,7 +66,10 @@ class FakeGh:
         if argv[1:3] == ["api", "user"]:
             return CmdResult(0, f"{self.login}\n", "")
         if argv[1:3] == ["pr", "view"]:
-            body = {"headRefOid": self.head, "title": "Sizer: cap the LTV"}
+            if self.view_code:  # 088 T10
+                return CmdResult(self.view_code, "", "HTTP 502")
+            body = {"headRefOid": self.head, "title": "Sizer: cap the LTV",
+                    "additions": 12, "deletions": 3, "changedFiles": 2}  # fmt: skip
             return CmdResult(0, json.dumps(body), "")
         if argv[1:3] == ["pr", "review"]:
             if self.gate is not None:
@@ -251,3 +258,48 @@ async def test_refresh_reads_access_only_with_a_verdict_ask(world):
     gh.login = ""
     await crew_platform_jobs.refresh(core, core.clock(), config, platform, gh_runner=gh)
     assert crew_verdicts.access(core) == (classes, login)
+
+
+# 088 T10
+async def test_refresh_stores_verdict_pr_details(world):
+    client, core, gh, config, _ = world
+    platform = FakePlatform()
+    platform.next_doc = doc(
+        verdict_item(), verdict_item("security", pr=8, person="Ana")
+    )
+    await crew_platform_jobs.refresh(core, core.clock(), config, platform, gh_runner=gh)
+    views = gh.argv("view")
+    assert [v[3] for v in views] == ["7"]  # your slice only
+    assert views[0][4:] == [
+        "--repo", "jo-solutions/platform",
+        "--json", "title,headRefOid,additions,deletions,changedFiles",
+    ]  # fmt: skip
+    calls = len(gh.calls)
+    got = (await client.get("/api/crew-platform/inbox")).json()
+    assert len(gh.calls) == calls  # the read ran no gh
+    expected = {
+        "pr": 7, "cls": "money-path", "sha": "abc1234",
+        "title": "Sizer: cap the LTV", "head_sha": HEAD,
+        "additions": 12, "deletions": 3, "changed_files": 2,
+    }  # fmt: skip
+    (mine,) = got["groups"]["t2"]
+    assert mine["verdict"] == expected
+    theirs = (await client.get("/api/crew-platform/inbox?person=Ana")).json()
+    # another person's verdict: the class and PR from the ask, no details
+    assert theirs["groups"]["t2"][0]["verdict"] == {
+        "pr": 8, "cls": "security", "sha": "abc1234", "title": None,
+        "head_sha": None, "additions": None, "deletions": None, "changed_files": None,
+    }  # fmt: skip
+    # a failed `gh pr view` keeps the last good details
+    gh.view_code = 1
+    await crew_platform_jobs.refresh(core, core.clock(), config, platform, gh_runner=gh)
+    got = (await client.get("/api/crew-platform/inbox")).json()
+    assert got["groups"]["t2"][0]["verdict"] == expected
+    # a plain T2 ask has no verdict
+    platform.next_doc = doc(item("T2", "t2a"))
+    await crew_platform_jobs.refresh(core, core.clock(), config, platform, gh_runner=gh)
+    got = (await client.get("/api/crew-platform/inbox")).json()
+    assert got["groups"]["t2"][0]["verdict"] is None
+
+
+# end 088 T10

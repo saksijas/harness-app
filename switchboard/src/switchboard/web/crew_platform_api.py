@@ -54,6 +54,34 @@ REFRESH_KIND = "crew_platform.refresh"
 VERDICT_KIND = "crew_platform.verdict"  # 088 T9
 
 
+# 088 T10
+class CrewVerdictOut(BaseModel):
+    """A verdict ask's PR: class and sha from the ask, the rest as the refresh
+    job last read it (`gh pr view`); null details when not read."""
+
+    pr: int
+    cls: str
+    sha: str
+    title: str | None = None
+    head_sha: str | None = None
+    additions: int | None = None
+    deletions: int | None = None
+    changed_files: int | None = None
+
+
+def _verdict(item: NeedItem, prs: dict[int, Any]) -> CrewVerdictOut | None:
+    v = crew_verdicts.verdict_of(item)
+    if v is None:
+        return None
+    details = prs.get(v[0])
+    return CrewVerdictOut(
+        pr=v[0], cls=v[2], sha=v[1], **(details.model_dump() if details else {})
+    )
+
+
+# end 088 T10
+
+
 class CrewAskOut(BaseModel):
     """A `NeedItem` in the API's snake_case, plus what the card may do."""
 
@@ -71,6 +99,7 @@ class CrewAskOut(BaseModel):
     url: str | None = None
     rec: Rec | None = None
     actions: list[Action] = Field(default_factory=list)
+    verdict: CrewVerdictOut | None = None  # 088 T10
 
 
 class CrewInboxGroupsOut(BaseModel):
@@ -172,6 +201,7 @@ def crew_platform_router(manager: Any) -> APIRouter:
         doc, as_of, stale = store.latest(core)
         items = _visible(core, doc.items if doc else [])
         access = crew_verdicts.access(core)  # 088 T9
+        prs = crew_verdicts.pr_details(core)  # 088 T10
         groups: dict[str, list[CrewAskOut]] = {g: [] for g in GROUPS}
         badge = 0
         for item in items:
@@ -186,6 +216,7 @@ def crew_platform_router(manager: Any) -> APIRouter:
                 CrewAskOut(
                     **item.model_dump(),
                     actions=_actions(item, access) if who == me else [],
+                    verdict=_verdict(item, prs),  # 088 T10
                 )
             )
         people = sorted({i.person for i in (doc.items if doc else [])} | {me} - {""})
