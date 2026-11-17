@@ -6,7 +6,9 @@ Ways it can fail, written down before the code (AGENTS.md):
 2. the PR's head moved since the operator looked and the approval still posts;
 3. the approval runs under the agents' gh login (`gh_config_dir`) instead of
    `crew_platform.gh_config_dir` or the daemon user's own login;
-4. the review body is not exactly `verdict: <class> (Mustafa, in writing)`;
+4. the review body is not exactly `verdict: <class> (<Name>, in writing)`,
+   the name from whoami (088 R2), never config; with no name read, nothing
+   posts;
 5. a verdict can be approved in bulk, or from Telegram;
 6. the inbox read runs git or gh to decide whether to show the button;
 7. a double click posts two approvals.
@@ -97,9 +99,9 @@ async def world(harness, config, tmp_path):
         yield client, harness.core, gh, config, app
 
 
-async def read_access(core, config, gh):
-    """What the refresh job stores: the classes and your gh login."""
-    await crew_verdicts.refresh_access(core, config, gh)
+async def read_access(core, config, gh, platform=None):
+    """What the refresh job stores: the classes, your gh login and your name."""
+    await crew_verdicts.refresh_access(core, config, gh, platform or FakePlatform())
 
 
 def test_verdict_classes_and_can_approve():
@@ -251,3 +253,27 @@ async def test_refresh_reads_access_only_with_a_verdict_ask(world):
     gh.login = ""
     await crew_platform_jobs.refresh(core, core.clock(), config, platform, gh_runner=gh)
     assert crew_verdicts.access(core) == (classes, login)
+
+
+# 088 R2: the review body's name is whoami's, stored by the refresh
+async def test_review_body_names_whoami_never_config(world):
+    client, core, gh, config, _ = world
+    seed(core, verdict_item())
+    nobody = FakePlatform()
+    nobody.person = None  # whoami fails: no name is read
+    await read_access(core, config, gh, nobody)
+    assert crew_verdicts.name(core) is None
+    body = {"pr": 7, "cls": "money-path", "seen_sha": "abc1234"}
+    r = await client.post("/api/crew-platform/verdict", json=body)
+    assert r.status_code == 409
+    assert gh.argv("review") == []
+    other = FakePlatform()
+    other.person = "Dhaval"  # config says Mustafa; Slack says Dhaval
+    await read_access(core, config, gh, other)
+    await read_access(core, config, gh, nobody)  # a failed whoami keeps it
+    assert crew_verdicts.name(core) == "Dhaval"
+    r = await client.post("/api/crew-platform/verdict", json=body)
+    assert r.status_code == 202, r.text
+    await settle(core, r.json()["job_id"])
+    (review,) = gh.argv("review")
+    assert review[-1] == "verdict: money-path (Dhaval, in writing)"

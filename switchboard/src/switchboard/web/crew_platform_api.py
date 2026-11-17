@@ -34,12 +34,13 @@ from switchboard.core import (
     job_store,
     sittings,
 )
-from switchboard.core.crew_platform import NeedItem, Rec
+from switchboard.core.crew_platform import NeedItem
 from switchboard.core.store import iso
 from switchboard.jobs import crew_platform_jobs
 from switchboard.web.jobs_api import JobAcceptedOut, accepted
 
-Action = Literal["default", "rec", "answer", "forward", "skip", "reverse", "verdict"]
+# 088 R2: no rec, forward or reverse (forms the protocol does not have)
+Action = Literal["default", "answer", "skip", "verdict"]
 GROUPS: dict[str, tuple[str, ...]] = {
     "t2": ("T2",),
     "past_due": ("T1-past", "T1-unreadable"),
@@ -69,7 +70,6 @@ class CrewAskOut(BaseModel):
     ask_id: str | None = None
     title: str | None = None
     url: str | None = None
-    rec: Rec | None = None
     actions: list[Action] = Field(default_factory=list)
 
 
@@ -123,16 +123,12 @@ def _actions(item: NeedItem, access: tuple[dict, str | None]) -> list[Action]:
         )
         return ["verdict"] if ok else []
     # end 088 T9
-    if ask_key(item) is None or item.kind == "alarm":
+    if ask_key(item) is None or item.kind in ("alarm", "decided"):  # 088 R2
         return []
-    if item.kind == "decided":
-        return ["reverse"]
     out: list[Action] = []
     if item.kind != "T2" and item.default:
         out.append("default")
-    if item.rec:
-        out.append("rec")
-    return [*out, "answer", "forward", "skip"]
+    return [*out, "answer", "skip"]
 
 
 def _group(kind: str) -> str | None:
@@ -308,6 +304,12 @@ def crew_platform_router(manager: Any) -> APIRouter:
                 f"Your GitHub login ({login or 'not read yet'}) is not listed "
                 f"for {body.cls} in .github/verdict-classes.json.",
             )
+        # 088 R2: the review body names you as crew does (whoami), never config
+        person = crew_verdicts.name(core)
+        if person is None:
+            raise HTTPException(
+                409, "Your name is not read yet (Slack auth.test): refresh the desk."
+            )
         config = manager.config
         cp = settings()
         repo = next((r for r in config.repos if r.alias == cp.repo), None)
@@ -325,7 +327,7 @@ def crew_platform_router(manager: Any) -> APIRouter:
             result = await crew_verdicts.approve(
                 repo.github, body.pr, body.cls, body.seen_sha,
                 gh_env=crew_verdicts.gh_env(cp), runner=runner,
-                gh=crew_verdicts._gh(config),
+                gh=crew_verdicts._gh(config), person=person,
             )  # fmt: skip
             with core.tx():
                 core._event(

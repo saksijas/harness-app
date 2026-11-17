@@ -1,10 +1,11 @@
 """Ruling on a platform crew ask as a job (088 T7). Telegram's buttons and the
-web API both call `start_rule`; the job runs `crew rule`, records the result
-as a `crew_platform.ruled` event, then refreshes the snapshot. Ways it can
-fail, written down first: a second press for an ask whose rule job still runs
-(RuleBusy); Apply default on a T2 ask or an ask with no default (NoDefault);
-crew refusing the ruling (the result carries its reason, nothing is hidden);
-crew down (the job fails with its reason)."""
+web API both call `start_rule`; the job runs the bridge's `rule` (088 R2:
+crew re-reads the ask, writes the Linear comment and posts the line),
+records the result as a `crew_platform.ruled` event, then refreshes the
+snapshot. Ways it can fail, written down first: a second press for an ask
+whose rule job still runs (RuleBusy); Apply default on a T2 ask or an ask
+with no default (NoDefault); crew refusing the ruling (the result carries
+its reason, nothing is hidden); crew down (the job fails with its reason)."""
 
 import json
 from typing import Any, Literal
@@ -26,11 +27,11 @@ class NoDefault(Exception):
 
 class RuleIn(BaseModel):
     ask_id: str
-    answer: str
-    how: Literal["in-writing", "on-rec", "default"]
-    rec_loop: str | None = None
-    supersedes: str | None = None
-    forward: str | None = None
+    answer: str = ""
+    # 088 R2: `(Name, in writing)` either way; `default` applies the ask's own
+    # default as crew re-reads it (no rec, forward, reverse or supersedes:
+    # forms the protocol does not have)
+    how: Literal["in-writing", "default"]
 
 
 def _platform(manager: Any) -> Any:
@@ -52,29 +53,29 @@ def start_rule(manager: Any, body: RuleIn) -> job_store.Job:
         live = core._job_tasks.get(open_.id)
         if live is not None and not live.done():
             raise RuleBusy(f"a ruling for {body.ask_id} is already running")
-    answer, how = body.answer, body.how
-    if how == "default":
-        doc, _as_of, _stale = crew_platform_store.latest(core)
-        item = next(
-            (
-                i for i in (doc.items if doc else [])
-                if (i.ask_id or i.issue or i.subject) == body.ask_id
-            ),
-            None,
-        )  # fmt: skip
+    doc, _as_of, _stale = crew_platform_store.latest(core)
+    item = next(
+        (
+            i for i in (doc.items if doc else [])
+            if (i.ask_id or i.issue or i.subject) == body.ask_id
+        ),
+        None,
+    )  # fmt: skip
+    default = body.how == "default"
+    if default:  # a fast refusal; the bridge checks again on its re-read
         if item is not None and item.kind == "T2":
             raise NoDefault("A T2 ask has no default")
         if item is None or not item.default:
             raise NoDefault("That ask has no default")
-        answer, how = item.default, "in-writing"
+    # 088 R2: the subject picks one ask of a comment that holds several
+    subject = item.subject if item is not None else None
     platform = _platform(manager)
 
     async def run() -> dict[str, Any]:
         try:
             result = await platform.rule(
-                body.ask_id, answer, how, body.rec_loop, body.supersedes,
-                body.forward,
-            )  # fmt: skip
+                body.ask_id, body.answer, default=default, subject=subject
+            )
         except Exception as exc:
             with core.tx():
                 core._event(

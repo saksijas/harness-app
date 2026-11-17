@@ -2,7 +2,9 @@
 Switchboard never reimplements the protocol: it runs crew.py, and (088 R1)
 the protocol bridge (crew_bridge/bridge.py), which imports crew in its own
 process and prints JSON. The child env is exactly PATH, HOME, CREW_STATE_DIR
-and the keys `crew_platform_keys.resolve` finds; nothing else is inherited."""
+and the keys `crew_platform_keys.resolve` finds; nothing else is inherited.
+(088 R2) A failure's reason ends with the child's last stderr lines, any key
+value replaced by `[key]` (the keys are only ever in the env)."""
 
 import asyncio
 import json
@@ -20,6 +22,7 @@ OUTPUT_MAX = 2 * 1024 * 1024
 BRIDGE = Path(__file__).resolve().parent.parent / "crew_bridge" / "bridge.py"
 # end 088 R1
 RESOLVED_KEYS = ("LINEAR_API_KEY", "SLACK_USER_TOKEN", "CIRCLE_TOKEN")
+STDERR_LINES = 20  # 088 R2: the stderr tail kept in a failure's reason
 
 
 class CrewPlatformError(Exception):
@@ -27,13 +30,6 @@ class CrewPlatformError(Exception):
         super().__init__(reason)
         self.reason = reason
         self.code = code
-
-
-class Rec(BaseModel):
-    """A loop's recommendation on an ask: the `· rec <loop>: <answer>` tail."""
-
-    loop: str
-    answer: str
 
 
 class NeedItem(BaseModel):
@@ -51,7 +47,6 @@ class NeedItem(BaseModel):
     ask_id: str | None = Field(None, alias="askId")
     title: str | None = None
     url: str | None = None
-    rec: Rec | None = None
 
 
 class NeedsDoc(BaseModel):
@@ -83,6 +78,19 @@ def _obj(out: str) -> dict[str, Any] | None:
     return obj if isinstance(obj, dict) else None
 
 
+# 088 R2
+def _tail(err: bytes | None, env: dict[str, str]) -> str:
+    """The child's last stderr lines, each key value it was given replaced."""
+    text = (err or b"")[-64 * 1024 :].decode(errors="replace")
+    for name in RESOLVED_KEYS:
+        value = env.get(name)
+        if value and len(value) >= 4:
+            text = text.replace(value, "[key]")
+    lines = [ln.rstrip()[:300] for ln in text.splitlines() if ln.strip()]
+    return "\n".join(lines[-STDERR_LINES:])
+
+
+# end 088 R2
 # end 088 R1
 
 
@@ -113,8 +121,9 @@ class CrewPlatform:
                 env[name] = keys.values[name]
         return env
 
-    async def run(self, *args: str) -> tuple[int, str]:
-        """crew.py itself, for the commands it has (`post`, `lint`, ...)."""
+    async def run(self, *args: str) -> tuple[int, str, str]:
+        """crew.py itself, for the commands it has (`post`, `lint`, ...):
+        (exit code, stdout, stderr tail)."""
         return await self._exec(
             ["scripts/crew/crew.py", *args], f"crew {' '.join(args[:1])}"
         )
@@ -123,7 +132,7 @@ class CrewPlatform:
     def _bridge_argv(self, *args: str) -> list[str]:
         return [str(BRIDGE), "--repo", str(self.repo_path), *args]
 
-    async def bridge(self, *args: str) -> tuple[int, str]:
+    async def bridge(self, *args: str) -> tuple[int, str, str]:
         """The protocol bridge: crew's functions, imported in its own process."""
         return await self._exec(
             self._bridge_argv(*args), f"bridge {' '.join(args[:1])}"
@@ -151,27 +160,30 @@ class CrewPlatform:
         out = proc.stdout[:OUTPUT_MAX].decode(errors="replace")
         if proc.returncode == 4:
             return [str(n) for n in (_obj(out) or {}).get("missing") or ["?"]]
-        self._json(proc.returncode, out, "check")
+        self._json(proc.returncode, out, "check", _tail(proc.stderr, self._env()))
         return []
 
     # end 088 R1
 
-    async def _exec(self, argv: list[str], label: str) -> tuple[int, str]:
+    async def _exec(self, argv: list[str], label: str) -> tuple[int, str, str]:
         py = str(self.settings.python)
+        env = self._env()
         try:
             proc = await asyncio.create_subprocess_exec(
                 py, "-I", *argv,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                cwd=self.repo_path, env=self._env(),
+                stderr=subprocess.PIPE,  # 088 R2: its tail, for a failure
+                cwd=self.repo_path, env=env,
             )  # fmt: skip
         except OSError as exc:
             raise CrewPlatformError(
                 f"cannot run {py}: {exc.strerror or exc}", 127
             ) from exc
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(), timeout=self.timeout_s)
+            out, err = await asyncio.wait_for(
+                proc.communicate(), timeout=self.timeout_s
+            )
         except TimeoutError:
             proc.kill()
             await proc.wait()
@@ -179,10 +191,15 @@ class CrewPlatform:
                 f"{label} timed out after {self.timeout_s:g}s",
                 124,
             ) from None
-        return proc.returncode or 0, out[:OUTPUT_MAX].decode(errors="replace")
+        code = proc.returncode or 0
+        return code, out[:OUTPUT_MAX].decode(errors="replace"), _tail(err, env)
 
     @staticmethod
-    def _json(code: int, out: str, what: str) -> dict[str, Any]:
+    def _json(code: int, out: str, what: str, tail: str = "") -> dict[str, Any]:
+        # 088 R2: a failure's reason carries the stderr tail
+        def failed(reason: str) -> CrewPlatformError:
+            return CrewPlatformError(f"{reason}\n{tail}" if tail else reason, code)
+
         if code not in (0, 1):
             reason = (out.strip().splitlines() or [f"crew {what} failed"])[0]
             try:
@@ -191,50 +208,51 @@ class CrewPlatform:
                 obj = None
             if isinstance(obj, dict) and obj.get("reason"):
                 reason = str(obj["reason"])
-            raise CrewPlatformError(reason, code)
+            raise failed(reason)
         try:
             obj = json.loads(out)
         except ValueError:
             obj = None
         if not isinstance(obj, dict):
-            raise CrewPlatformError(f"crew {what}: output is not JSON", code)
+            raise failed(f"crew {what}: output is not JSON")
         return obj
 
     async def needs(self, person: str | None) -> NeedsDoc:
         # 088 R1: crew's needs pipeline through the bridge (exit 4: protocol
         # changed, raised with its reason like any other failure)
         args = ["needs"] + (["--person", person] if person else [])
-        code, out = await self.bridge(*args)
-        return NeedsDoc.model_validate(self._json(code, out, "needs"))
+        code, out, tail = await self.bridge(*args)
+        return NeedsDoc.model_validate(self._json(code, out, "needs", tail))
 
     # 088 R1
     async def whoami(self) -> WhoAmI:
-        code, out = await self.bridge("whoami")
-        return WhoAmI.model_validate(self._json(code, out, "whoami"))
+        code, out, tail = await self.bridge("whoami")
+        return WhoAmI.model_validate(self._json(code, out, "whoami", tail))
 
     async def lint(self, line: str) -> tuple[bool, str | None]:
-        code, out = await self.bridge("lint", line)
-        obj = self._json(code, out, "lint")
+        code, out, tail = await self.bridge("lint", line)
+        obj = self._json(code, out, "lint", tail)
         return bool(obj.get("ok")), obj.get("reason")
 
     # end 088 R1
 
+    # 088 R2: a ruling written through crew (the bridge's `rule` verb)
     async def rule(
         self,
         ask_id: str,
         answer: str,
-        how: str,
-        rec_loop: str | None = None,
-        supersedes: str | None = None,
-        forward: str | None = None,
+        default: bool = False,
+        subject: str | None = None,
     ) -> RuleResult:
-        args = ["rule", ask_id, "--answer", answer, "--how", how]
-        if rec_loop:
-            args += ["--rec-loop", rec_loop]
-        if supersedes:
-            args += ["--supersedes", supersedes]
-        if forward:
-            args += ["--forward", forward]
-        args.append("--json")
-        code, out = await self.run(*args)
-        return RuleResult.model_validate(self._json(code, out, "rule"))
+        """Exit 0 or 1 is a result (1: refused, or half done, with `reason`);
+        2 and 4 raise CrewPlatformError."""
+        # `--x=value`: an answer that starts with `-` stays a value
+        args = ["rule", ask_id, f"--answer={answer}"]
+        if default:
+            args.append("--default")
+        if subject:
+            args.append(f"--subject={subject}")
+        code, out, tail = await self.bridge(*args)
+        return RuleResult.model_validate(self._json(code, out, "rule", tail))
+
+    # end 088 R2

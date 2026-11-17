@@ -2674,11 +2674,8 @@
             "items": {
               "enum": [
                 "default",
-                "rec",
                 "answer",
-                "forward",
                 "skip",
-                "reverse",
                 "verdict"
               ],
               "type": "string"
@@ -2755,16 +2752,6 @@
           "question": {
             "title": "Question",
             "type": "string"
-          },
-          "rec": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Rec"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "subject": {
             "anyOf": [
@@ -12197,25 +12184,6 @@
         "title": "ReadyOut",
         "type": "object"
       },
-      "Rec": {
-        "description": "A loop's recommendation on an ask: the `\u00b7 rec <loop>: <answer>` tail.",
-        "properties": {
-          "answer": {
-            "title": "Answer",
-            "type": "string"
-          },
-          "loop": {
-            "title": "Loop",
-            "type": "string"
-          }
-        },
-        "required": [
-          "loop",
-          "answer"
-        ],
-        "title": "Rec",
-        "type": "object"
-      },
       "ReceiptOut": {
         "properties": {
           "argv": {
@@ -13006,6 +12974,7 @@
       "RuleIn": {
         "properties": {
           "answer": {
+            "default": "",
             "title": "Answer",
             "type": "string"
           },
@@ -13013,52 +12982,17 @@
             "title": "Ask Id",
             "type": "string"
           },
-          "forward": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Forward"
-          },
           "how": {
             "enum": [
               "in-writing",
-              "on-rec",
               "default"
             ],
             "title": "How",
             "type": "string"
-          },
-          "rec_loop": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rec Loop"
-          },
-          "supersedes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Supersedes"
           }
         },
         "required": [
           "ask_id",
-          "answer",
           "how"
         ],
         "title": "RuleIn",

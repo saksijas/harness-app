@@ -85,4 +85,3 @@ async def test_bridge_against_staging(staging, tmp_path):
         f"{len(doc.unread)} unread, next sitting {doc.next_sitting}"
     )
     assert all(i.ask_id for i in asks), [i for i in asks if not i.ask_id]
-    assert all(i.rec is None for i in doc.items)

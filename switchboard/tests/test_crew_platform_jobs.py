@@ -189,3 +189,22 @@ async def test_callback_def_on_t2_refused(tmp_path, config):
     await env.channel.handle_update(cw_update("def", "c-9"))
     assert env.api.acks == [("cb1", "A T2 ask has no default")]
     assert started == []
+
+
+# 088 R2 (R1 follow-up): an alarm or a decided line has no ask comment id;
+# it gets a key from its text, so an alarm reaches Telegram once
+async def test_alarm_without_ask_id_sent_once(world):
+    alarm = item("alarm", None, question="alarm · not-restarted: b1", default=None)
+    other = item("alarm", None, question="alarm · not-restarted: b2", default=None)
+    platform = FakePlatform(doc(alarm, other))
+    await run(world, platform, at(11))
+    await run(world, platform, at(11, 10))
+    texts = [world.core.get_message(m).text for m, _b in world.posted]
+    assert sum("not-restarted: b1" in t for t in texts) == 1
+    assert sum("not-restarted: b2" in t for t in texts) == 1
+    from switchboard.channels import crew_cards
+
+    key = crew_cards.ask_key(alarm)
+    assert key.startswith("alarm:") and len(key) == len("alarm:") + 12
+    assert key == crew_cards.ask_key(alarm.model_copy())  # stable
+    assert crew_cards.ask_key(other) != key

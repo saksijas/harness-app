@@ -3,9 +3,13 @@ the protocol bridge. It has only the contract names the bridge uses, with
 their real parameter names, and simplified rules (the real ones stay in
 crew). The scenario is `.fake_crew.json` at the checkout root (two levels up,
 as crew's own ROOT): {"mode", "issues", "unread", "user_id", "missing",
-"reshape", "lint_refuse"}. `needs_items` calls `need_asks` through the module
-global, as crew's does, so the bridge's ask-id wrapper is exercised."""
+"reshape", "lint_refuse", "issue_state"}. 088 R2: the rule names keep
+Linear's comments and the posted lines in `.fake_linear.json` and
+`.fake_posted.json` beside it, so a rerun sees what the first run wrote.
+`needs_items` calls `need_asks` through the module global, as crew's does,
+so the bridge's ask-id wrapper is exercised."""
 
+import hashlib  # 088 R2
 import json
 import os
 import sys
@@ -80,11 +84,29 @@ def lint_line(text):
 
 
 def ask_key(issue, question):
-    return f"ask:{issue}:{' '.join((question or '').split())}"
+    q = " ".join((question or "").split()).encode()
+    return f"ask:{issue}:{hashlib.sha256(q).hexdigest()}"  # 088 R2: as crew's
 
 
 def parse_issue_rulings(comments):
-    return list(comments)  # the scenario's comments are already entries
+    """The scenario's comments are already entries; 088 R2: a written comment
+    (one with a body) reads its `ruled <subject>: <answer> (<actor>, <how>)`
+    line."""
+    out = []
+    for c in comments:
+        if "kind" in c:
+            out.append(c)
+            continue
+        for line in (c.get("body") or "").splitlines():
+            if line.startswith("ruled ") and line.endswith(")") and ": " in line:
+                subject, rest = line[len("ruled ") :].split(": ", 1)
+                answer, paren = rest.rsplit(" (", 1)
+                actor = paren[:-1].split(", ", 1)[0]
+                out.append({
+                    "kind": "ruled", "subject": subject, "answer": answer,
+                    "actor": actor, "commentId": c.get("id"), "line": line,
+                })  # fmt: skip
+    return out
 
 
 def open_asks(issue, entries, doubtful=None):
@@ -137,6 +159,109 @@ def needs_items(now, key, opener=None, run=None, state=STATE, repo="x/y"):
             "byDate": None, "ageHours": 1.0, "pr": None, "subject": None,
         })  # fmt: skip
     return items, since, list(SCENARIO.get("unread", []))
+
+
+# 088 R2: the names `rule` calls
+APPLY_ISSUE = "query apply issue"
+APPLY_DEFAULT_MAX = 160
+BACKUPS = {"Michael": ("Dhaval", "Oscar"), "Mustafa": ("Dhaval", "Michael", "Oscar")}
+_LINEAR = os.path.join(ROOT, ".fake_linear.json")
+_POSTED = os.path.join(ROOT, ".fake_posted.json")
+
+
+def _load(path, default):
+    return json.load(open(path)) if os.path.exists(path) else default
+
+
+def _save(path, doc):
+    with open(path, "w") as f:
+        json.dump(doc, f)
+
+
+def _issues():
+    return _load(_LINEAR, SCENARIO.get("issues", []))
+
+
+def linear(query, variables, key, opener=None):
+    if MODE == "linear_error":
+        raise LinearError("Linear HTTP 401")
+    if "comment(id" in query:
+        for issue in _issues():
+            if any(c.get("commentId", c.get("id")) == variables["id"]
+                   for c in issue["comments"]):  # fmt: skip
+                ident = issue["identifier"]
+                issue = {"id": f"i-{ident}", "identifier": ident}
+                return {"comment": {"id": variables["id"], "issue": issue}}
+        return {"comment": None}
+    if query == APPLY_ISSUE:
+        state = SCENARIO.get("issue_state", "started")
+        return {"issue": {"id": variables["id"], "state": {"type": state}}}
+    raise AssertionError(query)
+
+
+def issue_comments(key, issue, opener=None):
+    found = next(i for i in _issues() if i["identifier"] == issue)
+    return f"i-{issue}", found["comments"]
+
+
+def claimed_comment(issue, body, key, *, api_key, state=STATE, opener=None, at=None):
+    if MODE == "linear_unsure":
+        return "unsure", f"Linear unreachable (timeout); {key} on {issue} kept"
+    issues = _issues()
+    found = next(i for i in issues if i["identifier"] == issue)
+    if any(f"Key {key}" in (c.get("body") or "") for c in found["comments"]):
+        return "exists", f"already on {issue}"
+    n = sum(len(i["comments"]) for i in issues)
+    found["comments"].append({"id": f"w-{n}", "body": body, "author": "Mustafa"})
+    _save(_LINEAR, issues)
+    return "filed", f"filed on {issue}"
+
+
+def backups_of(owners):
+    names = [HANDLES.get(o, o) for o in owners or ()]
+    backups = tuple(dict.fromkeys(
+        b for n in names for b in BACKUPS.get(n, ()) if b not in names
+    ))  # fmt: skip
+    return names, backups, [n for n in names if not BACKUPS.get(n)]
+
+
+def _people(owners):
+    return list(dict.fromkeys(HANDLES.get(o, o) for o in owners or ())) or [NEEDS_SEAT]
+
+
+def _about(entry):
+    subject, issue = entry["subject"], entry["issue"]
+    return subject if subject and subject.startswith(issue) else f"{issue} · {subject}"
+
+
+def _mention(name):
+    return next((f"<@{u}>" for u, who in HANDLES.items() if who == name), name)
+
+
+def event_head(text):
+    return text.split(" ", 1)[0] if text else None
+
+
+def sent_problem(text, head):
+    return None
+
+
+def _posted(thread, line, extra, state=STATE, channel=None):
+    return [line, extra] in _load(_POSTED, [])
+
+
+def post(thread, line, *, channel=None, environ=None, state=STATE, opener=None,
+         extra=None, at=None, host=None, run=None):  # fmt: skip
+    if MODE == "slack_down":
+        return 1, "slack unreachable (timeout); the line may be in the thread"
+    done = _load(_POSTED, [])
+    if [line, extra] in done:
+        return 1, "refused: an equal line was posted at 1.1"
+    _save(_POSTED, [*done, [line, extra]])
+    return 0, f"posted 1.{len(done) + 1} in {thread}"
+
+
+# end 088 R2
 
 
 for _name in SCENARIO.get("missing", []):

@@ -4450,7 +4450,7 @@ export interface components {
          */
         CrewAskOut: {
             /** Actions */
-            actions?: ("default" | "rec" | "answer" | "forward" | "skip" | "reverse" | "verdict")[];
+            actions?: ("default" | "answer" | "skip" | "verdict")[];
             /** Age Hours */
             age_hours?: number | null;
             /** Ask Id */
@@ -4469,7 +4469,6 @@ export interface components {
             pr?: unknown;
             /** Question */
             question: string;
-            rec?: components["schemas"]["Rec"] | null;
             /** Subject */
             subject?: string | null;
             /** Title */
@@ -7441,16 +7440,6 @@ export interface components {
             pr: components["schemas"]["PrWatchLineOut"];
             task: components["schemas"]["TaskOut"];
         };
-        /**
-         * Rec
-         * @description A loop's recommendation on an ask: the `· rec <loop>: <answer>` tail.
-         */
-        Rec: {
-            /** Answer */
-            answer: string;
-            /** Loop */
-            loop: string;
-        };
         /** ReceiptOut */
         ReceiptOut: {
             /** Argv */
@@ -7713,21 +7702,18 @@ export interface components {
         };
         /** RuleIn */
         RuleIn: {
-            /** Answer */
+            /**
+             * Answer
+             * @default
+             */
             answer: string;
             /** Ask Id */
             ask_id: string;
-            /** Forward */
-            forward?: string | null;
             /**
              * How
              * @enum {string}
              */
-            how: "in-writing" | "on-rec" | "default";
-            /** Rec Loop */
-            rec_loop?: string | null;
-            /** Supersedes */
-            supersedes?: string | null;
+            how: "in-writing" | "default";
         };
         /** RunDetailOut */
         RunDetailOut: {

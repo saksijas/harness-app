@@ -14,7 +14,6 @@ item = {
     "default": None, "byDate": None, "ageHours": 1.5, "pr": None,
     "subject": None, "askId": "c-1", "title": "A title",
     "url": "https://linear.app/x/JO-1",
-    "rec": {"loop": "michael-planner", "answer": "yes"},
 }  # fmt: skip
 doc = {
     "asOf": "2026-11-17T10:00:00Z", "since": "2026-11-16T10:00:00Z",
@@ -23,6 +22,12 @@ doc = {
 
 if mode == "env":
     print(json.dumps({"env": dict(os.environ), "args": args, "cwd": os.getcwd()}))
+elif mode == "stderr":  # 088 R2: a failure with a key on stderr
+    for n in range(30):
+        print(f"trace line {n}", file=sys.stderr)
+    print(f"leak {os.environ.get('LINEAR_API_KEY')}", file=sys.stderr)
+    print(json.dumps({"reason": "bridge rule: KeyError: 'x'"}))
+    sys.exit(2)
 elif mode == "sleep":
     time.sleep(60)
 elif mode == "credential":

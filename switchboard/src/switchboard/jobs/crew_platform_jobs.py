@@ -97,7 +97,7 @@ async def refresh(
         store.save_snapshot(core, core.now(), doc, None)
     # 088 T9: the verdict classes and your gh login, for the desk's button
     if gh_runner is not None and crew_verdicts.wants_access(doc.items, cp.person or ""):
-        await crew_verdicts.refresh_access(core, config, gh_runner)
+        await crew_verdicts.refresh_access(core, config, gh_runner, plat)  # 088 R2
     # end 088 T9
     if doc.unread:
         return  # partial: shown, but nothing is sent from it
