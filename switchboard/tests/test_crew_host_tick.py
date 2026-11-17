@@ -196,7 +196,7 @@ class Recorder:
 
     async def run(self, *args, **kw):
         self.calls.append((args, kw))
-        return 0, "skip: last applied tick 2 min ago\n"
+        return 0, "skip: last applied tick 2 min ago\n", ""
 
 
 async def test_paused_or_stopped_host_runs_nothing(host):

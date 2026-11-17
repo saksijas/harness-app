@@ -118,7 +118,9 @@ async def _crew_stop(
 
     try:
         plat = platform or _platform(config)
-        code, out = await plat.run("stop", name, "--person", person, "--code", "off")
+        code, out, _err = await plat.run(
+            "stop", name, "--person", person, "--code", "off"
+        )
     except CrewPlatformError as exc:
         return exc.code, exc.reason
     except Exception as exc:  # a crew that cannot run never undoes Stop now

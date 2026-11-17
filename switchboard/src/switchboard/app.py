@@ -912,7 +912,11 @@ def build(
     # 088 T7: the platform crew snapshot job and its sitting refresh
     from switchboard.jobs import crew_platform_jobs
 
-    crew_platform_jobs.register(job_runner, config)
+    crew_platform_jobs.register(
+        job_runner,
+        config,
+        gh_runner=manager.gh_runner,  # 088 T9
+    )
     # end 088 T7
     # 086 T7: the notification monitor, every minute; its one notice (on a
     # change to fail while sends go out) is a Core notice to Telegram

@@ -82,7 +82,7 @@ def loop_of_session(core: Core, session_id: str) -> Any | None:
     """The loop whose latest run has this session, or None."""
     return core.conn.execute(
         "SELECT l.* FROM crew_loops l JOIN runs r ON r.id = l.run_id"
-        " WHERE r.session_id = ? ORDER BY l.started_at DESC LIMIT 1",
+        " WHERE r.session_id = ? ORDER BY l.started_at DESC, l.rowid DESC LIMIT 1",
         (session_id,),
     ).fetchone()
 
@@ -234,7 +234,7 @@ def list_rows(core: Core, config: Any = None) -> list[LoopRow]:
         " r.session_id AS r_session, r.worktree AS r_worktree,"
         " r.account AS r_account FROM crew_loops l"
         " LEFT JOIN runs r ON r.id = l.run_id"
-        " ORDER BY l.started_at IS NULL, l.started_at DESC, l.id"
+        " ORDER BY l.started_at IS NULL, l.started_at DESC, l.rowid DESC"
     ).fetchall():
         out.append(
             LoopRow(

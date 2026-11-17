@@ -157,3 +157,26 @@ def test_crew_own_tick_scheduled(tmp_path):
     found = doctor.crew_tick_scheduled(tmp_path, lambda: cron)
     assert found == [str(agents / "xyz.crew.tick.plist"), "crontab"]
     assert doctor.crew_tick_scheduled(tmp_path / "nope", lambda: None) == []
+
+
+# 088 R1
+CONTRACT = Path(__file__).parent / "fixtures" / "fake_crew_contract.py"
+
+
+def test_doctor_names_missing_crew_names(tmp_path):
+    s = _on(python=Path(sys.executable))
+    config = _config(tmp_path, s)
+    script = tmp_path / "platform" / "scripts/crew/crew.py"
+    script.write_bytes(CONTRACT.read_bytes())
+    by = {c.name: c for c in doctor.crew_platform_checks(config)}
+    assert by["crew_platform protocol"].ok
+    (tmp_path / "platform" / ".fake_crew.json").write_text(
+        '{"missing": ["lint_line", "open_asks"]}'
+    )
+    by = {c.name: c for c in doctor.crew_platform_checks(config)}
+    c = by["crew_platform protocol"]
+    assert not c.ok
+    assert "protocol changed: lint_line, open_asks" in c.detail
+
+
+# end 088 R1

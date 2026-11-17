@@ -527,6 +527,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/crew-platform/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inbox */
+        get: operations["inbox_api_crew_platform_inbox_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew-platform/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh */
+        post: operations["refresh_api_crew_platform_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew-platform/rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rule */
+        post: operations["rule_api_crew_platform_rule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew-platform/rule/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rule Bulk */
+        post: operations["rule_bulk_api_crew_platform_rule_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew-platform/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip */
+        post: operations["skip_api_crew_platform_skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/crew-platform/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verdict */
+        post: operations["verdict_api_crew_platform_verdict_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/crew/{action}": {
         parameters: {
             query?: never;
@@ -4359,6 +4461,44 @@ export interface components {
             /** Worktree */
             worktree: string | null;
         };
+        /**
+         * CrewAskOut
+         * @description A `NeedItem` in the API's snake_case, plus what the card may do.
+         */
+        CrewAskOut: {
+            /** Actions */
+            actions?: ("default" | "answer" | "skip" | "verdict")[];
+            /** Age Hours */
+            age_hours?: number | null;
+            /** Ask Id */
+            ask_id?: string | null;
+            /** By Date */
+            by_date?: string | null;
+            /** Default */
+            default?: string | null;
+            /** Issue */
+            issue?: string | null;
+            /** Kind */
+            kind: string;
+            /** Person */
+            person: string;
+            /** Pr */
+            pr?: unknown;
+            /** Question */
+            question: string;
+            /** Subject */
+            subject?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Url */
+            url?: string | null;
+            verdict?: components["schemas"]["CrewVerdictOut"] | null;
+        };
+        /** CrewBulkIn */
+        CrewBulkIn: {
+            /** Ask Ids */
+            ask_ids: string[];
+        };
         /** CrewCaptainOut */
         CrewCaptainOut: {
             /** Number */
@@ -4392,6 +4532,43 @@ export interface components {
              */
             state: "running" | "paused" | "stopped";
         };
+        /** CrewInboxGroupsOut */
+        CrewInboxGroupsOut: {
+            /** Alarms */
+            alarms?: components["schemas"]["CrewAskOut"][];
+            /** Decided */
+            decided?: components["schemas"]["CrewAskOut"][];
+            /** Open */
+            open?: components["schemas"]["CrewAskOut"][];
+            /** Past Due */
+            past_due?: components["schemas"]["CrewAskOut"][];
+            /** T2 */
+            t2?: components["schemas"]["CrewAskOut"][];
+        };
+        /** CrewInboxOut */
+        CrewInboxOut: {
+            /** As Of */
+            as_of: string | null;
+            /** Badge */
+            badge: number;
+            groups: components["schemas"]["CrewInboxGroupsOut"];
+            /** Mine */
+            mine: boolean;
+            /** Next Sitting */
+            next_sitting: string;
+            /** People */
+            people: string[];
+            /** Person */
+            person: string;
+            /** Refreshing */
+            refreshing: boolean;
+            /** Stale Reason */
+            stale_reason?: string | null;
+            /** Stale Since */
+            stale_since: string | null;
+            /** Unread */
+            unread: string[];
+        };
         /** CrewOut */
         CrewOut: {
             /**
@@ -4409,6 +4586,43 @@ export interface components {
             /** Note */
             note?: string | null;
             stop_all?: components["schemas"]["CrewFlagOut"] | null;
+        };
+        /** CrewSkipIn */
+        CrewSkipIn: {
+            /** Ask Id */
+            ask_id: string;
+        };
+        /** CrewVerdictIn */
+        CrewVerdictIn: {
+            /** Cls */
+            cls: string;
+            /** Pr */
+            pr: number;
+            /** Seen Sha */
+            seen_sha: string;
+        };
+        /**
+         * CrewVerdictOut
+         * @description A verdict ask's PR: class and sha from the ask, the rest as the refresh
+         *     job last read it (`gh pr view`); null details when not read.
+         */
+        CrewVerdictOut: {
+            /** Additions */
+            additions?: number | null;
+            /** Changed Files */
+            changed_files?: number | null;
+            /** Cls */
+            cls: string;
+            /** Deletions */
+            deletions?: number | null;
+            /** Head Sha */
+            head_sha?: string | null;
+            /** Pr */
+            pr: number;
+            /** Sha */
+            sha: string;
+            /** Title */
+            title?: string | null;
         };
         /** DecisionRowOut */
         DecisionRowOut: {
@@ -7537,6 +7751,21 @@ export interface components {
             /** Orchestrator */
             orchestrator: number;
         };
+        /** RuleIn */
+        RuleIn: {
+            /**
+             * Answer
+             * @default
+             */
+            answer: string;
+            /** Ask Id */
+            ask_id: string;
+            /**
+             * How
+             * @enum {string}
+             */
+            how: "in-writing" | "default";
+        };
         /** RunDetailOut */
         RunDetailOut: {
             /** Account */
@@ -10307,6 +10536,246 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CrewHostOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inbox_api_crew_platform_inbox_get: {
+        parameters: {
+            query?: {
+                person?: string | null;
+            };
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrewInboxOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_api_crew_platform_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAcceptedOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_api_crew_platform_rule_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAcceptedOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rule_bulk_api_crew_platform_rule_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrewBulkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAcceptedOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    skip_api_crew_platform_skip_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrewSkipIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verdict_api_crew_platform_verdict_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CrewVerdictIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAcceptedOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

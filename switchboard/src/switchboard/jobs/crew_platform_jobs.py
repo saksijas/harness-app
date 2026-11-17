@@ -1,9 +1,10 @@
 """088 T7: the platform repo's `crew needs`, kept as stored snapshots, and
 what goes to Telegram from them.
 
-- `crew_platform.refresh` (every `refresh_minutes`) runs `crew needs` for the
-  configured person (`crew_platform.person`, the name crew.py spells; never a
-  name written here) and saves the result. A failed run keeps the last good
+- `crew_platform.refresh` (every `refresh_minutes`) runs `crew needs` for
+  every person (the desk can show any slice) and saves the result; only the
+  configured person's slice (`crew_platform.person`, the name crew.py
+  spells) goes to Telegram. A failed run keeps the last good
   snapshot. A partial run (`unread` non-empty) is saved but sends nothing.
 - `crew_platform.sitting` (every minute) refreshes once more when a sitting
   has passed since the last refresh it made for one.
@@ -25,8 +26,16 @@ from switchboard import attention_store
 from switchboard.attention import Event
 from switchboard.channels import crew_cards
 from switchboard.core import crew_platform_store as store
-from switchboard.core import sittings
-from switchboard.core.crew_platform import CrewPlatform, CrewPlatformError, NeedsDoc
+from switchboard.core import (
+    crew_verdicts,  # 088 T9
+    sittings,
+)
+from switchboard.core.crew_platform import (
+    CrewPlatform,
+    CrewPlatformError,
+    NeedItem,
+    NeedsDoc,
+)
 from switchboard.core.service import Core
 from switchboard.core.store import iso
 from switchboard.prwatch import notices
@@ -45,18 +54,40 @@ def build_platform(config: Any) -> CrewPlatform:
     return CrewPlatform(cp, Path(repo.path), config.settings.db_path.parent)
 
 
-async def refresh_now(core: Core, config: Any, platform: Any = None) -> None:
+async def refresh_now(
+    core: Core,
+    config: Any,
+    platform: Any = None,
+    gh_runner: Any = None,  # 088 T9
+) -> None:
     """One refresh, now (the API's Refresh and the rule job call this)."""
-    await refresh(core, core.clock(), config, platform)
+    await refresh(core, core.clock(), config, platform, gh_runner=gh_runner)
 
 
-async def refresh(core: Core, now: datetime, config: Any, platform: Any = None) -> None:
+# 088 T8
+def refreshing(core: Core) -> bool:
+    """True while a `crew needs` run holds the refresh lock (the desk's read)."""
+    lock = _LOCKS.get(core)
+    return lock is not None and lock.locked()
+
+
+# end 088 T8
+
+
+async def refresh(
+    core: Core,
+    now: datetime,
+    config: Any,
+    platform: Any = None,
+    *,
+    gh_runner: Any = None,  # 088 T9: None: the verdict access is not read
+) -> None:
     cp = config.settings.crew_platform
     plat = platform or build_platform(config)
     lock = _LOCKS.setdefault(core, asyncio.Lock())
     async with lock:
         try:
-            doc = await plat.needs(cp.person)
+            doc = await plat.needs(None)  # every slice; the desk can show any
         except CrewPlatformError as exc:
             store.save_snapshot(core, core.now(), None, exc.reason)
             return
@@ -65,11 +96,16 @@ async def refresh(core: Core, now: datetime, config: Any, platform: Any = None) 
             store.save_snapshot(core, core.now(), None, str(exc)[:300])
             return
         store.save_snapshot(core, core.now(), doc, None)
+    # 088 T9: the verdict classes and your gh login, for the desk's button
+    if gh_runner is not None and crew_verdicts.wants_access(doc.items, cp.person or ""):
+        await crew_verdicts.refresh_access(core, config, gh_runner, plat)  # 088 R2
+        await crew_verdicts.refresh_prs(core, config, doc.items, gh_runner)  # 088 T10
+    # end 088 T9
     if doc.unread:
         return  # partial: shown, but nothing is sent from it
     # 088 T7: new asks and the sitting summary
     base_url = config.settings.base_url
-    send_new(core, doc, now, base_url)
+    send_new(core, doc, now, base_url, cp.person or "")
     send_summary(core, doc, now, cp.person or "", base_url)
     # end 088 T7
 
@@ -83,12 +119,19 @@ def _message(core: Core, text: str, event: Event) -> str:
     return mid
 
 
-def send_new(core: Core, doc: NeedsDoc, now: datetime, base_url: str) -> int:
+def mine(doc: NeedsDoc, person: str) -> list[NeedItem]:
+    """The configured person's slice: only it goes to Telegram."""
+    return [i for i in doc.items if i.person.casefold() == person.casefold()]
+
+
+def send_new(
+    core: Core, doc: NeedsDoc, now: datetime, base_url: str, person: str
+) -> int:
     """Send every unsent eligible item; returns how many went out."""
     if sittings.quiet(now):
         return 0
     sent = 0
-    for item in doc.items:
+    for item in mine(doc, person):
         ask_id = crew_cards.ask_key(item)
         if ask_id is None or item.kind not in crew_cards.SENT_KINDS:
             continue
@@ -107,9 +150,10 @@ def send_new(core: Core, doc: NeedsDoc, now: datetime, base_url: str) -> int:
 
 
 def summary_line(doc: NeedsDoc, person: str) -> str:
-    t2 = sum(1 for i in doc.items if i.kind == "T2")
-    t1 = sum(1 for i in doc.items if i.kind.startswith("T1"))
-    decided = sum(1 for i in doc.items if i.kind == "decided")
+    items = mine(doc, person)
+    t2 = sum(1 for i in items if i.kind == "T2")
+    t1 = sum(1 for i in items if i.kind.startswith("T1"))
+    decided = sum(1 for i in items if i.kind == "decided")
     return f"{person}: {t2} T2 · {t1} T1 · {decided} decided · open Crew desk"
 
 
@@ -188,7 +232,7 @@ async def tick(core: Core, now: datetime, config: Any, platform: Any = None) -> 
     )
     plat = platform or build_platform(config)
     try:
-        _, out = await plat.run(
+        _, out, _err = await plat.run(
             "agent", "--tick", "--apply",
             env={"PATH": path, "CLAUDE_CONFIG_DIR": str(view)},
             timeout=TICK_TIMEOUT_S,
@@ -204,7 +248,12 @@ async def tick(core: Core, now: datetime, config: Any, platform: Any = None) -> 
 # end 088 R3
 
 
-def register(runner: Any, config: Any, platform: Any = None) -> None:
+def register(
+    runner: Any,
+    config: Any,
+    platform: Any = None,
+    gh_runner: Any = None,  # 088 T9
+) -> None:
     from switchboard.jobs.runner import Job
 
     cp = config.settings.crew_platform
@@ -212,7 +261,7 @@ def register(runner: Any, config: Any, platform: Any = None) -> None:
         return
 
     async def run(core: Core, now: datetime) -> None:
-        await refresh(core, now, config, platform)
+        await refresh(core, now, config, platform, gh_runner=gh_runner)
 
     async def sitting(core: Core, now: datetime) -> None:
         mark = iso(sittings.last_sitting(now))
@@ -220,7 +269,7 @@ def register(runner: Any, config: Any, platform: Any = None) -> None:
             return
         with core.tx():
             core.set_kv_tx(SITTING_KV, mark)
-        await refresh(core, now, config, platform)
+        await refresh(core, now, config, platform, gh_runner=gh_runner)
 
     runner.register(
         Job("crew_platform.refresh", timedelta(minutes=cp.refresh_minutes), run)

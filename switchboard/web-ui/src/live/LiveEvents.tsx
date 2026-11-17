@@ -11,6 +11,7 @@ import {
 import { agentKeys } from "../api/agents"; // 048 Task 5
 import { notifyJobEvent } from "../api/jobs"; // 075d
 import { situationKeys } from "../api/situation"; // 050 Task 3
+import { crewDeskKeys } from "../api/crewDesk"; // 088 T10
 import { ghIssueKeys, keys, linearKeys, prWatchKeys, stackKeys } from "../api/queries";
 import type { ActivityPage, ApiEvent } from "../api/types";
 
@@ -38,7 +39,9 @@ export function keysFor(event: ApiEvent): QueryKey[] {
   // ended, a run's status)
   const agents = movesAgents(event) ? [...tree, agentKeys.all] : tree;
   // 050 Task 3: the task card (plan Q13)
-  return movesSituation(event) ? [...agents, situationKeys.all] : agents;
+  const situation = movesSituation(event) ? [...agents, situationKeys.all] : agents;
+  // 088 T10: a ruling, skip, verdict or refresh moves the Crew desk
+  return event.subject_type === "crew_platform" ? [...situation, crewDeskKeys.all] : situation;
 }
 
 // 050 Task 3: what can change a task's card: a run's status, a step, a

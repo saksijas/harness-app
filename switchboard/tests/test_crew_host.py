@@ -145,8 +145,8 @@ class CrewStop:
         ).fetchone()
         self.calls.append((args, row["status"] if row else None))
         if self.out is not None:
-            return self.code, self.out
-        return self.code, f"stopped · mustafa@MAC {name} (off)\n"
+            return self.code, self.out, ""
+        return self.code, f"stopped · mustafa@MAC {name} (off)\n", ""
 
 
 async def test_stop_now_records_off_through_crews_own_stop(h):  # noqa: F811

@@ -39,6 +39,7 @@ const Jam = page(() => import("./pages/Jam"), "Jam"); // 047 Task 8
 const DevGallery = page(() => import("./pages/DevGallery"), "DevGallery"); // 083 T3
 const Changes = page(() => import("./pages/Changes"), "Changes"); /* 086 T3 */
 const DocPages = page(() => import("./pages/DocPages"), "DocPages"); /* 087 T9 */
+const CrewDesk = page(() => import("./pages/CrewDesk"), "CrewDesk"); /* 088 T10 */
 // end 083
 
 // repolish Task 4
@@ -81,6 +82,7 @@ export function App() {
         <Route path="/_dev/gallery" element={<DevGallery />} /> {/* 083 T3: dev-only, unlinked; in the build so `vite preview` serves it */}
         {/* 047 Task 8: Jam, two panes (a new jam, or a stored one) */}
         <Route path="/jam" element={<Jam />} />
+        <Route path="/crew/*" element={<CrewDesk />} /> {/* 088 T10 */}
         <Route path="/jam/:jamId" element={<Jam />} />
         <Route path="/docs/:docId" element={<DocPages />} /> {/* 087 T9 */}
         <Route path="/inbox" element={<Redirect to="/" />} />
