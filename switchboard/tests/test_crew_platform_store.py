@@ -54,3 +54,21 @@ def test_skip_until_marker_changes(core: Core) -> None:
     assert ("ask1", "4") not in store.skipped(core)
     store.mark_sent(core, "ask1", "question")
     assert store.skipped(core) == {("ask1", "3")}
+
+
+def test_prunes_failures_when_no_ok_row(core: Core) -> None:
+    for n in range(60):
+        store.save_snapshot(core, f"2026-11-17T10:{n:02d}:00", None, "down")
+    row = core.conn.execute("SELECT COUNT(*) AS n FROM crew_needs_snapshots")
+    assert row.fetchone()["n"] == 50
+    assert store.latest(core) == (None, None, "2026-11-17T10:10:00")
+
+
+def test_ok_row_survives_a_long_run_of_failures(core: Core) -> None:
+    store.save_snapshot(core, "t0", _doc(2), None)
+    for n in range(60):
+        store.save_snapshot(core, f"f{n:02d}", None, "down")
+    row = core.conn.execute("SELECT COUNT(*) AS n FROM crew_needs_snapshots")
+    assert row.fetchone()["n"] == 51
+    doc, as_of, stale = store.latest(core)
+    assert doc == _doc(2) and as_of == "t0" and stale == "f00"

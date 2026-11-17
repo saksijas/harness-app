@@ -27,8 +27,8 @@ def save_snapshot(
         conn.execute(
             "DELETE FROM crew_needs_snapshots WHERE id NOT IN"
             " (SELECT id FROM crew_needs_snapshots ORDER BY id DESC LIMIT ?)"
-            " AND id NOT IN (SELECT MAX(id) FROM crew_needs_snapshots"
-            " WHERE ok = 1)",
+            " AND id NOT IN (SELECT id FROM crew_needs_snapshots"
+            " WHERE ok = 1 ORDER BY id DESC LIMIT 1)",
             (KEEP,),
         )
 
