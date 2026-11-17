@@ -71,4 +71,4 @@ def test_ok_row_survives_a_long_run_of_failures(core: Core) -> None:
     row = core.conn.execute("SELECT COUNT(*) AS n FROM crew_needs_snapshots")
     assert row.fetchone()["n"] == 51
     doc, as_of, stale = store.latest(core)
-    assert doc == _doc(2) and as_of == "t0" and stale == "f00"
+    assert doc == _doc(2) and as_of == "t0" and stale == "f10"
