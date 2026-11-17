@@ -49,6 +49,15 @@ async def test_credential_exit_2_raises_reason(tmp_path, monkeypatch):
     assert exc.value.code == 2
 
 
+async def test_rule_exit_2_reason_from_json(tmp_path, monkeypatch):
+    with pytest.raises(CrewPlatformError) as exc:
+        await make(tmp_path, "rule_credential", monkeypatch).rule(
+            "c-1", "yes", "in-writing"
+        )
+    assert exc.value.reason == "host: credential LINEAR_API_KEY"
+    assert exc.value.code == 2
+
+
 async def test_timeout_kills_and_raises(tmp_path, monkeypatch):
     cp = make(tmp_path, "sleep", monkeypatch)
     cp.timeout_s = 0.3

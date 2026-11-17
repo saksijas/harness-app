@@ -109,6 +109,12 @@ class CrewPlatform:
     def _json(code: int, out: str, what: str) -> dict[str, Any]:
         if code not in (0, 1):
             reason = (out.strip().splitlines() or [f"crew {what} failed"])[0]
+            try:
+                obj = json.loads(out)
+            except ValueError:
+                obj = None
+            if isinstance(obj, dict) and obj.get("reason"):
+                reason = str(obj["reason"])
             raise CrewPlatformError(reason, code)
         try:
             obj = json.loads(out)

@@ -27,6 +27,11 @@ elif mode == "sleep":
 elif mode == "credential":
     print("host: credential SLACK_USER_TOKEN")
     sys.exit(2)
+elif mode == "rule_credential":
+    reason = "host: credential LINEAR_API_KEY"
+    print(json.dumps({"linear": "skipped", "slack": "skipped", "ruling": None,
+                      "line": None, "reason": reason}))  # fmt: skip
+    sys.exit(2)
 elif mode == "partial":
     doc["unread"] = ["the alarms: store unreadable"]
     print(json.dumps(doc))
