@@ -438,6 +438,10 @@ def crew_platform_checks(config: Any) -> list[Check]:
         out.append(Check("crew_platform", True, f"{script} found"))
     else:
         out.append(Check("crew_platform", False, f"{script} not found"))
+    # 088 R1: every crew name the protocol bridge calls is still there
+    if script.is_file():
+        out.append(_crew_protocol_check(config, cp, Path(repo.path)))
+    # end 088 R1
     try:
         proc = subprocess.run(
             [str(cp.python), "-c", "import sys;print(sys.version_info[:2])"],
@@ -478,6 +482,29 @@ def crew_platform_checks(config: Any) -> list[Check]:
 
 
 # end 088 T4
+
+
+# 088 R1
+def _crew_protocol_check(config: Any, cp: Any, repo: Path) -> Check:
+    """The bridge's `check`: a FAIL names each crew name that is gone."""
+    from switchboard.core.crew_platform import CrewPlatform, CrewPlatformError
+
+    db_path = getattr(config.settings, "db_path", None)
+    state = Path(db_path).parent if db_path else repo / ".switchboard-doctor"
+    try:
+        gone = CrewPlatform(cp, repo, state).check_sync()
+    except CrewPlatformError as exc:
+        return Check("crew_platform protocol", False, f"bridge check: {exc.reason}")
+    if gone:
+        return Check(
+            "crew_platform protocol", False,
+            f"protocol changed: {', '.join(gone)} (crew.py no longer has "
+            "them; the desk is not read and nothing is sent)",
+        )  # fmt: skip
+    return Check("crew_platform protocol", True, "every crew name the bridge calls")
+
+
+# end 088 R1
 
 
 # mockups Task 5

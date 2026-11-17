@@ -127,6 +127,32 @@ async def test_failed_refresh_keeps_last_snapshot(world):
     assert stale is not None
 
 
+# 088 R1
+async def test_protocol_changed_saves_failed_snapshot(world, tmp_path):
+    import shutil
+    import sys
+
+    from switchboard.core.crew_platform import CrewPlatform
+
+    repo = tmp_path / "platform"
+    (repo / "scripts" / "crew").mkdir(parents=True)
+    fake = Path(__file__).parent / "fixtures" / "fake_crew_contract.py"
+    shutil.copy(fake, repo / "scripts" / "crew" / "crew.py")
+    (repo / ".fake_crew.json").write_text('{"missing": ["need_asks"]}')
+    settings = CrewPlatformSettings(python=Path(sys.executable))
+    plat = CrewPlatform(settings, repo, tmp_path / "state")
+    await run(world, plat, at(11))
+    row = world.core.conn.execute(
+        "SELECT ok, reason FROM crew_needs_snapshots ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert (row["ok"], row["reason"]) == (0, "protocol changed: need_asks")
+    assert world.posted == []
+    assert not (repo / ".fake_called").exists()
+
+
+# end 088 R1
+
+
 async def test_sitting_summary_once_per_sitting(world):
     platform = FakePlatform(doc(item(), item("T1-past", "c-2"), item("decided", "c-3")))
     await run(world, platform, at(10, 5))

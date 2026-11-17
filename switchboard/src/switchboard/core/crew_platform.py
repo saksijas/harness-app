@@ -1,7 +1,8 @@
 """The platform repo's `scripts/crew/crew.py` as a subprocess (088 T5).
-Switchboard never reimplements the protocol: it runs crew.py and reads its
-JSON. The child env is exactly PATH, HOME, CREW_STATE_DIR and the keys
-`crew_platform_keys.resolve` finds; nothing else is inherited."""
+Switchboard never reimplements the protocol: it runs crew.py, and (088 R1)
+the protocol bridge (crew_bridge/bridge.py), which imports crew in its own
+process and prints JSON. The child env is exactly PATH, HOME, CREW_STATE_DIR
+and the keys `crew_platform_keys.resolve` finds; nothing else is inherited."""
 
 import asyncio
 import json
@@ -15,6 +16,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from switchboard.core import crew_platform_keys
 
 OUTPUT_MAX = 2 * 1024 * 1024
+# 088 R1: the protocol bridge, run as its own process (never imported here)
+BRIDGE = Path(__file__).resolve().parent.parent / "crew_bridge" / "bridge.py"
+# end 088 R1
 RESOLVED_KEYS = ("LINEAR_API_KEY", "SLACK_USER_TOKEN", "CIRCLE_TOKEN")
 
 
@@ -60,6 +64,28 @@ class NeedsDoc(BaseModel):
     unread: list[str] = Field(default_factory=list)
 
 
+# 088 R1
+class WhoAmI(BaseModel):
+    """The Slack token's user and crew's name for them (HANDLES)."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    user_id: str | None = Field(None, alias="userId")
+    person: str | None = None
+    reason: str | None = None
+
+
+def _obj(out: str) -> dict[str, Any] | None:
+    try:
+        obj = json.loads(out)
+    except ValueError:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+# end 088 R1
+
+
 class RuleResult(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -88,10 +114,53 @@ class CrewPlatform:
         return env
 
     async def run(self, *args: str) -> tuple[int, str]:
+        """crew.py itself, for the commands it has (`post`, `lint`, ...)."""
+        return await self._exec(
+            ["scripts/crew/crew.py", *args], f"crew {' '.join(args[:1])}"
+        )
+
+    # 088 R1
+    def _bridge_argv(self, *args: str) -> list[str]:
+        return [str(BRIDGE), "--repo", str(self.repo_path), *args]
+
+    async def bridge(self, *args: str) -> tuple[int, str]:
+        """The protocol bridge: crew's functions, imported in its own process."""
+        return await self._exec(
+            self._bridge_argv(*args), f"bridge {' '.join(args[:1])}"
+        )
+
+    def check_sync(self) -> list[str]:
+        """The crew names the bridge needs that are gone ([] when none), for
+        doctor. Raises CrewPlatformError when the check itself cannot run."""
+        py = str(self.settings.python)
+        try:
+            proc = subprocess.run(
+                [py, "-I", *self._bridge_argv("check")],
+                stdin=subprocess.DEVNULL, capture_output=True,
+                cwd=self.repo_path, env=self._env(),
+                timeout=self.timeout_s, check=False,
+            )  # fmt: skip
+        except OSError as exc:
+            raise CrewPlatformError(
+                f"cannot run {py}: {exc.strerror or exc}", 127
+            ) from exc
+        except subprocess.TimeoutExpired:
+            raise CrewPlatformError(
+                f"bridge check timed out after {self.timeout_s:g}s", 124
+            ) from None
+        out = proc.stdout[:OUTPUT_MAX].decode(errors="replace")
+        if proc.returncode == 4:
+            return [str(n) for n in (_obj(out) or {}).get("missing") or ["?"]]
+        self._json(proc.returncode, out, "check")
+        return []
+
+    # end 088 R1
+
+    async def _exec(self, argv: list[str], label: str) -> tuple[int, str]:
         py = str(self.settings.python)
         try:
             proc = await asyncio.create_subprocess_exec(
-                py, "-I", "scripts/crew/crew.py", *args,
+                py, "-I", *argv,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -107,7 +176,7 @@ class CrewPlatform:
             proc.kill()
             await proc.wait()
             raise CrewPlatformError(
-                f"crew {' '.join(args[:1])} timed out after {self.timeout_s:g}s",
+                f"{label} timed out after {self.timeout_s:g}s",
                 124,
             ) from None
         return proc.returncode or 0, out[:OUTPUT_MAX].decode(errors="replace")
@@ -131,15 +200,24 @@ class CrewPlatform:
             raise CrewPlatformError(f"crew {what}: output is not JSON", code)
         return obj
 
-    async def needs(self, person: str | None, open_: bool = True) -> NeedsDoc:
-        args = ["needs"]
-        if person:
-            args += ["--person", person]
-        args.append("--json")
-        if open_:
-            args.append("--open")
-        code, out = await self.run(*args)
+    async def needs(self, person: str | None) -> NeedsDoc:
+        # 088 R1: crew's needs pipeline through the bridge (exit 4: protocol
+        # changed, raised with its reason like any other failure)
+        args = ["needs"] + (["--person", person] if person else [])
+        code, out = await self.bridge(*args)
         return NeedsDoc.model_validate(self._json(code, out, "needs"))
+
+    # 088 R1
+    async def whoami(self) -> WhoAmI:
+        code, out = await self.bridge("whoami")
+        return WhoAmI.model_validate(self._json(code, out, "whoami"))
+
+    async def lint(self, line: str) -> tuple[bool, str | None]:
+        code, out = await self.bridge("lint", line)
+        obj = self._json(code, out, "lint")
+        return bool(obj.get("ok")), obj.get("reason")
+
+    # end 088 R1
 
     async def rule(
         self,
