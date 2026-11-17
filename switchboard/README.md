@@ -1901,6 +1901,45 @@ overrides the location). Without a build it still starts: `/` then shows the M1 
 `web-ui/` (the typed client is generated from it; `tests/test_openapi.py` and the Vitest
 schema test fail while either is stale).
 
+## Crew desk (088)
+
+<!-- 088 docs -->
+The Crew desk (`/crew`, the Asks tab today) is where you rule on your crew protocol's asks and verdicts, and where Switchboard hosts your crew loops as the host actuator. It is off by default.
+
+```yaml
+# switchboard.yaml
+crew_platform:
+  enabled: true
+  repo: platform              # a repos.yaml alias: the platform checkout that holds scripts/crew/crew.py
+  person: mustafa             # whose asks the desk shows
+  email: you@example.com      # crew's policy `email`: how the controls find this host's loops
+  python: /usr/bin/python3    # absolute; runs crew.py and the bridge (stdlib only, 3.10+)
+  env_file: /abs/path/crew.env   # optional, absolute
+  gh_config_dir: /abs/path/gh    # optional, absolute: GH_CONFIG_DIR for crew's gh calls
+  refresh_minutes: 10         # 2..120: how often the desk re-reads crew (also the latency of Stop now reaching the desk)
+  tick_minutes: 5             # 1..60: how often crew's own tick runs here
+  timeout_s: 60               # 5..600 per crew.py call
+  loops:                      # how many of each role to host (0..8), optional account per role
+    builder: {count: 1, account: main}
+```
+
+**Where the keys come from.** `LINEAR_API_KEY`, `SLACK_USER_TOKEN` and `CIRCLE_TOKEN` are read from the daemon's environment first, then from `env_file`, once per job. They reach only the `crew.py` subprocess and `crew_loop` runs, never any other run. `switchboard doctor` prints each key's source (`env`, `env_file` or missing), never its value.
+
+**The principle.** Switchboard runs crew's code from the platform checkout and never changes the protocol. It copies no regex, kind rule or tick decision: reads and rulings go through a Switchboard-owned bridge that imports `crew.py`, and the tick is crew's own `agent --tick --apply`. When crew renames or reshapes something the bridge needs, the desk shows "not read: protocol changed (...)", doctor names the missing function, and nothing is written. Switchboard follows the protocol; it does not move it. A ruling is written as `ruled <subject>: <answer> (<Name>, in writing)`, and the name comes from your Slack token, not config.
+
+**The crew lane's risk.** Loops run as you: your own credentials, full access, skip-permissions, and no `AskUserQuestion`. Nothing sends a message into a running loop (no Steer). Switchboard's own safety rules do not bound what a crew loop can do; crew's protocol does. Turn it on only for a host and an account you accept that for.
+
+**Controls** (Telegram `/crew pause|stop|resume` and `POST /api/crew-platform/host/{pause|stop|resume}`; the Loops, Fleet and Tick log tabs that put them on the page are still to build, T18):
+- **Pause**: the tick runs nothing more; live loops keep running.
+- **Stop now**: every live loop is stopped and recorded in crew as `off`, then the host is stopped.
+- **Resume**: the tick runs again. It does not restart loops you stopped: crew holds an `off` until the person starts it, so use the loop's own **Start**.
+- **Start** (per loop): starts a loop crew is holding.
+
+**Do not also run crew's own scheduled tick on this host.** Switchboard shares crew's state dir (`<state>/crew`), tick lock and records; two ticks would fight over them. Doctor warns when it sees one.
+
+Spec: `docs/superpowers/specs/2026-11-17-088-crew-inbox-design.md`. Plan and record: `docs/superpowers/plans/2026-11-17-088-crew-in-switchboard.md`, `...-execution.md`.
+<!-- end 088 docs -->
+
 ## Access
 
 Tailscale only; there is no other login. Every request (API, dashboard, M1 pages) must
