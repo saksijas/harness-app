@@ -37,6 +37,7 @@ This is the long version of the [README](README.md)'s "How it works": what the p
   - <!-- 076 -->[5u. A PR opens only on a reviewed head](#5u-a-pr-opens-only-on-a-reviewed-head)<!-- end 076 -->
   - <!-- 080 -->[5v. The review post-filter](#5v-the-review-post-filter)<!-- end 080 -->
   - <!-- 079 -->[5w. The reviewer wiki](#5w-the-reviewer-wiki)<!-- end 079 -->
+  - <!-- 088 docs -->[5x. The Crew desk: your crew protocol, run from Switchboard](#5x-the-crew-desk-your-crew-protocol-run-from-switchboard)<!-- end 088 docs -->
    - [5b. The attention gate](#5b-the-attention-gate)
 6. [Safety: the Rule of Two](#6-safety-the-rule-of-two)
    - [Connectors](#connectors)
@@ -1752,6 +1753,22 @@ Rules (the calibration, the operator's preferences) say what to do; the wiki hol
 - **Later (079b):** upkeep by a maintainer turn, the weekly lint, the Wiki tab.
 
 <!-- end 079 -->
+
+## 5x. The Crew desk: your crew protocol, run from Switchboard
+
+<!-- 088 docs -->
+Spec: `docs/superpowers/specs/2026-11-17-088-crew-inbox-design.md`. Plan and record: `docs/superpowers/plans/2026-11-17-088-crew-in-switchboard.md`, `2026-11-17-088-crew-in-switchboard-execution.md`. Off unless `crew_platform.enabled`. This is not 052's adapter: 052 calls the `crew` CLI for fleet rules; 088 runs the platform repo's `scripts/crew/crew.py` for your asks, verdicts and loops.
+
+**The bridge** (`crew_bridge/bridge.py`). Its own process (`python3 -I bridge.py --repo R <verb>`), never imported by the daemon. It puts `scripts/crew` on `sys.path`, imports `crew` and prints JSON. Verbs: `check` (every crew name it needs exists, else exit 4 with the missing names), `needs`, `whoami`, `lint`, `rule` and `status-fleet`. Every verb runs `check` first, so a reshaped crew function fails loudly ("protocol changed") and reads or writes nothing. `rule` re-reads the issue with crew's functions, refuses a closed ask or a non-owner, writes the Linear comment and a `Key` line (a rerun writes nothing), lints the Slack line and posts it with `crew post rulings`.
+
+**Snapshot reads** (`core/crew_platform*.py`, migration 53). `jobs/crew_platform_jobs.py` refreshes every `refresh_minutes`; `GET /api/crew-platform/*` answers from stored snapshots, so `crew.py` never runs inside a request and a warm read stays under 500 ms. A partial read shows the items it got plus "not read: ...", Telegram sends nothing new from it, and the badge counts only what was read. Sittings are 10:00 and 17:00 ET on weekdays and 10:00 on weekends; nothing goes to Telegram 23:00-06:00 ET.
+
+**The claude shim** (`crew_bridge/crew_shim.py`, `core/crew_loops.py`). Every `tick_minutes` the daemon runs crew's real `agent --tick --apply` with `<state>/crew/bin/claude` first on `PATH`. The shim answers the calls the tick makes: `agents --json` from the `crew_loops` rows, `--bg -n LOOP ...` and `--bg --resume` through `switchboard crew-loop launch`, `stop` and `rm` through `crew-loop stop`, `daemon status` and `auth status --json`. Any other call exits 2. The CLI writes request rows that a daemon pump (every second) consumes, because the CLI cannot reach the running daemon otherwise. Switchboard's `CREW_STATE_DIR` is `<state>/crew`, so post keys, alarms, records, resume notes and `tick.lock` are crew's own.
+
+**The crew lane.** A `crew_loop` run is started from a `crew_loops` row with full access, the operator's credentials, skip-permissions and no `AskUserQuestion`. The stall checker and the task cap never stop one; a restart resumes it with its session. Nothing steers it.
+
+**Controls** (`core/crew_host.py`, kv `crew_platform.host_state`: `running`, `paused`, `stopped`). Pause stops the tick only; Stop now stops each loop through crew's own `stop --code off` and then the host; Resume reopens the tick but crew holds a person's `off`, so each loop returns on its own Start. Verdicts are approved only from the web, one at a time.
+<!-- end 088 docs -->
 
 ## 6. Safety: the Rule of Two
 

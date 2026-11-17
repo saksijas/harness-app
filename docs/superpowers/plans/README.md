@@ -57,3 +57,5 @@ An exit gate grants only the authority described by the following plan. It does 
 031 design B (the orchestrator composes workflows): [plan](2026-10-19-switchboard-031-orchestrator-composes.md), its [pre-flight](2026-10-19-switchboard-031-preflight.md) and the [runbook with estimates](2026-10-21-switchboard-031-runbook.md) for building it through Switchboard, one delivery per task.
 
 Meeting to plan (the planning process as a skill, with templates): [spec](../specs/2026-10-28-meeting-to-plan-process.md) and the [process doc](../process/meeting-to-plan.md).
+
+088 Crew in Switchboard (rule on your crew protocol's asks and verdicts, host your crew loops): [spec](../specs/2026-11-17-088-crew-inbox-design.md), [plan](2026-11-17-088-crew-in-switchboard.md), [contract](2026-11-17-088-crew-contract.md) and the [execution record](2026-11-17-088-crew-in-switchboard-execution.md).
