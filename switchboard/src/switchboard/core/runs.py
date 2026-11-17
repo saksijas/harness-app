@@ -7,6 +7,7 @@ import shutil  # 031 Task 6
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
+from functools import partial  # 088 T13
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol  # M4 Task 8: Protocol
 
@@ -28,6 +29,7 @@ from switchboard.core import (  # M4R Task 8: hook_guard
     capacity,
     caps,  # M4R Task 12
     cooldowns,
+    crew_loops,  # 088 T13
     hook_guard,
     knobs,  # 054 Task 2
     mcp_pins,  # M4S Task 12
@@ -1414,7 +1416,7 @@ class RunManager:
             task, snap.capability, run.runtime, helper=helper, pair_role=pair_role
         )
         # end agents gh
-        return RunSpec(
+        spec = RunSpec(  # 088 T13: was `return RunSpec(`
             run_id=run.id,
             cwd=Path(run.worktree or ""),
             config_dir=account.config_dir,
@@ -1520,6 +1522,24 @@ class RunManager:
             and "Bash" in (snap.tools or ("Bash",))
             and bool(self.config.settings.tool_gateway.tools_for(snap.role)),
         )
+        # 088 T13: the crew lane: full access with skip-permissions, no
+        # AskUserQuestion, the operator's own gh login (never the daemon's),
+        # and the crew keys plus CREW_STATE_DIR. No other run gets those.
+        if self._crew_loop(task.id) is not None:
+            spec = dataclasses.replace(
+                spec, full_access=True, skip_permissions=True, no_ask=True,
+                gh=None, gh_fallback=False,
+                env={**spec.env, **crew_loops.crew_env(self.config.settings)},
+            )  # fmt: skip
+        # end 088 T13
+        return spec
+
+    # 088 T13
+    def _crew_loop(self, task_id: str) -> Any | None:
+        """The crew loop this task runs (core/crew_loops.py), or None."""
+        return crew_loops.loop_for_task(self.core, task_id)
+
+    # end 088 T13
 
     # 012: the tool gateway
     def sb_tool_names(self, run: Run) -> tuple[str, ...]:
@@ -2248,6 +2268,13 @@ class RunManager:
             else None
         )
         # end 032 Task 3
+        # 088 T13: a crew loop (never a step, a composed agent, a jam or a study)
+        crew_loop = (
+            self._crew_loop(task_id)
+            if launch is None and agent is None and jam is None and study is None
+            else None
+        )
+        # end 088 T13
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -2458,6 +2485,28 @@ class RunManager:
             elif study is not None:
                 path, branch = study, ""
             # end 032 Task 3
+            # 088 T13: a crew loop's worktree is off origin/staging (fetched
+            # first, off the event loop); the copy-list and port block as a
+            # manual run's
+            elif crew_loop is not None:
+                fresh = not (
+                    self.config.settings.worktree_root / repo.alias / task.id
+                ).exists()
+                lease_or_wait(self.core, task.id, self.config.settings)
+                path, branch = await asyncio.to_thread(
+                    partial(
+                        worktrees.ensure_worktree,
+                        repo,
+                        self.config.settings.worktree_root,
+                        task.id,
+                        git_config=git_config,
+                        base=crew_loops.STAGING_BASE,
+                    )
+                )
+                if repo.workspace.copy:
+                    await self._copy_for_manual_run(task.id, repo, path, fresh)
+                self.core.set_task_worktree(task.id, str(path), branch)
+            # end 088 T13
             else:
                 # P1 Task 3: a manual run's new worktree gets the operator's
                 # copy-list (a delivery's build worktree gets it in
@@ -2625,7 +2674,8 @@ class RunManager:
         # branch), never the worktree, fenced as data after the prompt (a
         # step's Core-composed prompt carries its own, at its trusted base).
         # 031 Task 6: a research agent has no repo (B-R7)
-        elif agent is None or agent.capability != "research":
+        # 088 T13: a crew loop's prompt is exactly its start sentence and note
+        elif crew_loop is None and (agent is None or agent.capability != "research"):
             from switchboard.workflow import repo_instructions
 
             section = await asyncio.to_thread(
@@ -2668,13 +2718,17 @@ class RunManager:
             if spec.full_access:
                 self.core.record_event(
                     "run", run.id, FULL_ACCESS_EVENT, on=True,
-                    source=full_access_source(self.config, task.repo),
+                    source=full_access_source(self.config, task.repo)
+                    if crew_loop is None
+                    else "crew_loop",  # 088 T13
                 )  # fmt: skip
             # skip permissions: likewise, no per-call audit after it
             if spec.skip_permissions:
                 self.core.record_event(
                     "run", run.id, SKIP_PERMISSIONS_EVENT, on=True,
-                    source=skip_permissions_source(self.config, task.repo),
+                    source=skip_permissions_source(self.config, task.repo)
+                    if crew_loop is None
+                    else "crew_loop",  # 088 T13
                 )  # fmt: skip
             # end skip permissions
             if resume and jam is not None:
@@ -3529,6 +3583,10 @@ class RunManager:
         from switchboard.workflow import checkpoint
 
         try:
+            # 088 T13: a crew loop's list shows it (the tick rotates on it)
+            if use.used_tokens > 0 and crew_loops.is_loop_run(self.core, run_id):
+                crew_loops.record_context(self.core, run_id, use.used_tokens)
+            # end 088 T13
             limit = knobs.value(  # 054 Task 2: crew may tune it
                 self.core, self.config.settings, "compose.context_handoff_percent"
             )
@@ -5882,6 +5940,19 @@ class RunManager:
                     self.heartbeat.forget(verdict.run_id)
                     continue
                 # end Pair Task 11
+                # 088 T13: a crew loop runs until it or the tick stops it (its
+                # parks are `crew wait`); only a session that is gone ends
+                # it, stopped with no question, so the list shows `exited`
+                if crew_loops.is_loop_run(self.core, verdict.run_id):
+                    if verdict.cause not in ("session_gone", "never_started"):
+                        self.heartbeat.forget(verdict.run_id)
+                        continue
+                    await self.stall_stop(
+                        verdict.run_id, cause=verdict.cause, status="stopped"
+                    )
+                    self.heartbeat.forget(verdict.run_id)
+                    continue  # never the stall handler's question
+                # end 088 T13
                 # Pair Task 18: a run that never got a session is a crash
                 # (Task 14's path: restarted once per (task, step), then one
                 # question), never a stall.

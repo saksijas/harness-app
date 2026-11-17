@@ -966,6 +966,17 @@ def build(
 
         job_runner.register(Job(doc_pages_job.JOB, doc_pages_job.EVERY, run_doc_pages))
     # end 087 T7
+    # 088 T13: `switchboard crew-loop` writes requests; this consumes them
+    if settings.crew_platform.enabled:
+        from switchboard.core import crew_loops
+
+        async def run_crew_loop_pump(job_core: Any, now: Any) -> None:
+            await crew_loops.pump(manager)
+
+        job_runner.register(
+            Job("crew_platform.pump", timedelta(seconds=1), run_crew_loop_pump)
+        )
+    # end 088 T13
 
     async def tick_forever() -> None:
         while True:

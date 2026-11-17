@@ -208,6 +208,10 @@ class RunSpec:
     # the call on the host. Claude only, never a helper, a study or a jam.
     sb_tool: bool = False
     # end 012
+    # 088 T13: a crew loop (core/crew_loops.py): AskUserQuestion is taken
+    # away (protocol 9 loops never ask in session). Claude only.
+    no_ask: bool = False
+    # end 088 T13
 
     def __post_init__(self) -> None:
         # 012

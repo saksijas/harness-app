@@ -428,7 +428,11 @@ def budget(core: Core, task_id: str, settings: BudgetSettings) -> Budget:
         tokens=0 if row is None else int(row["tokens"]),
         cost_usd=0.0 if row is None else float(row["cost_usd"]),
         cost_complete=True if row is None else bool(row["cost_complete"]),
-        cap_minutes=cap(settings.max_task_minutes, "minutes"),
+        # 088 T13: a crew loop runs until it or the tick stops it
+        cap_minutes=None
+        if _crew_loop_task(core, task_id)
+        else cap(settings.max_task_minutes, "minutes"),
+        # end 088 T13
         cap_tokens=None if cap_tokens is None else round(cap_tokens),
         cap_cost_usd=cap(settings.max_task_cost_usd, "cost_usd"),
         extended_minutes=extended["minutes"],
@@ -436,6 +440,16 @@ def budget(core: Core, task_id: str, settings: BudgetSettings) -> Budget:
         extended_cost_usd=extended["cost_usd"],
         cap_question_id=None if row is None else row["cap_question_id"],
     )
+
+
+# 088 T13
+def _crew_loop_task(core: Core, task_id: str) -> bool:
+    from switchboard.core import crew_loops
+
+    return crew_loops.loop_for_task(core, task_id) is not None
+
+
+# end 088 T13
 
 
 # P2c Task 6: helper usage counts against the parent's caps (one level down).
