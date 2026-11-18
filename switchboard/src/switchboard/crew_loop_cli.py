@@ -63,7 +63,7 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     )
     add_config_argument(po)
     # 088 R3: the shim's `claude auth status --json`
-    au = cmds.add_parser("auth", help="whether a Claude account is usable")
+    au = cmds.add_parser("auth", help="whether a loop account is usable")
     au.add_argument("--json", action="store_true")
     add_config_argument(au)
     # end 088 R3
@@ -223,11 +223,16 @@ def _stop(args: argparse.Namespace, core: Core) -> int:
 
 # 088 R3
 def _auth(args: argparse.Namespace, config: Config, core: Core) -> int:
-    """`loggedIn`: some Claude account is usable (not logged out, not
-    disabled). The shim answers `claude auth status --json` with it."""
+    """`loggedIn`: some Claude account, or an account `crew_platform.loops`
+    names (089: a Codex one too), is usable (not logged out, not disabled).
+    The shim answers `claude auth status --json` with it."""
     from switchboard.core import account_state as st
 
     claude = {a.alias for a in config.accounts if a.provider == "claude"}
+    # 089: a loop's named account counts whatever its provider
+    named = {s.account for s in config.settings.crew_platform.loops.values()}
+    claude |= {a for a in named if a is not None}
+    # end 089
     usable = [
         s.alias for s in st.list_states(core)
         if s.alias in claude and s.usable and not s.disabled
@@ -235,7 +240,7 @@ def _auth(args: argparse.Namespace, config: Config, core: Core) -> int:
     if args.json:
         print(json.dumps({"loggedIn": bool(usable)}))
     else:
-        print(f"usable: {', '.join(usable)}" if usable else "no usable Claude account")
+        print(f"usable: {', '.join(usable)}" if usable else "no usable loop account")
     return 0
 
 

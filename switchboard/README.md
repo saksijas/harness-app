@@ -1921,7 +1921,10 @@ crew_platform:
   timeout_s: 60               # 5..600 per crew.py call
   loops:                      # how many of each role to host (0..8), optional account per role
     builder: {count: 1, account: main}
+    reviewer: {count: 1, account: codex-a}   # 089: a Codex account runs the loop on Codex
 ```
+
+<!-- 089 -->**A loop on a Codex account** runs on Codex: the `danger-full-access` sandbox with approvals `never` (the crew lane's full access and skip-permissions), the same crew keys and `CREW_STATE_DIR`, and a question it asks (`requestUserInput`) declined unanswered, never put to you. crew's tick sees it like a Claude loop (`claude agents --json` lists its Codex thread id as `sessionId`; `--bg --resume` resumes that thread, or starts a fresh one with crew's launch prompt when Codex no longer has it). crew cannot read a Codex loop's context (it reads Claude transcripts), so its tick warns `context unread` and never rotates it at the ceiling. With no account named, a loop runs on any Claude account.<!-- end 089 -->
 
 **Where the keys come from.** `LINEAR_API_KEY`, `SLACK_USER_TOKEN` and `CIRCLE_TOKEN` are read from the daemon's environment first, then from `env_file`, once per job. They reach only the `crew.py` subprocess and `crew_loop` runs, never any other run. `switchboard doctor` prints each key's source (`env`, `env_file` or missing), never its value.
 
@@ -2085,7 +2088,7 @@ switchboard crew-loop list [--json]                 # 088: crew loops this host 
 switchboard crew-loop launch LOOP --prompt-file F [--account A] [--resume-note N] [--resume SESSION]  # waits up to 60 s; prints the id; exit 3: no room; the account defaults to crew_platform.loops' for the role
 switchboard crew-loop stop ID --code C              # waits up to 60 s
 switchboard crew-loop policy                        # writes <state>/crew/agent/policy.json (crew's own shape) from crew_platform.loops
-switchboard crew-loop auth [--json]                 # 088 R3: {"loggedIn": ...}: a Claude account is usable; with loops configured the daemon runs crew's own `agent --tick --apply` every crew_platform.tick_minutes with <state>/crew/bin/claude (a shim onto these commands) first on PATH, each line a `crew.tick` event; remove crew's own cron/launchd tick (doctor warns)
+switchboard crew-loop auth [--json]                 # 088 R3: {"loggedIn": ...}: a Claude account (089: or an account crew_platform.loops names) is usable; with loops configured the daemon runs crew's own `agent --tick --apply` every crew_platform.tick_minutes with <state>/crew/bin/claude (a shim onto these commands) first on PATH, each line a `crew.tick` event; remove crew's own cron/launchd tick (doctor warns)
 switchboard gate [--json]                           # 034: the gate checklist (k/n) and interrupts per day (read-only)
 switchboard scorecard [--day YYYY-MM-DD] [--json]   # 054: one UTC day's scorecard and the metrics crew gets (read-only)
 switchboard spend [--day|--week] [--json]           # 056: token spend by agent, role, task and account (read-only)

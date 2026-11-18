@@ -8,6 +8,10 @@ full access with skip-permissions, no AskUserQuestion, and the operator's
 crew keys plus CREW_STATE_DIR (`crew_env`). Those keys reach crew-loop runs
 and nothing else.
 
+089: a loop runs on its account's provider (`provider_of`): a Codex account
+gives a Codex run (full access is Codex's `danger-full-access` sandbox with
+approvals `never`; its questions are declined unasked, `runtimes/codex.py`).
+
 A launch never queues: no room (the shared slot or the account) answers
 `capacity` and the tick holds the loop itself.
 """
@@ -73,7 +77,8 @@ def request_launch(
 # 088 R3
 def account_for(settings: Any, name: str) -> str | None:
     """The account `crew_platform.loops` names for the loop's role (by its
-    name: `mustafa-b1` a builder), else None (any Claude account)."""
+    name: `mustafa-b1` a builder), else None (any Claude account). 089: any
+    provider's account."""
     spec = settings.crew_platform.loops.get(role_of(name))
     return spec.account if spec is not None else None
 
@@ -89,11 +94,14 @@ def loop_of_session(core: Core, session_id: str) -> Any | None:
 
 def request_resume(core: Core, loop_id: str, prompt: str) -> None:
     """`claude --bg --resume SID ... continue`: the same loop (its task) runs
-    again and resumes its session; the pump sees its `task_id` set."""
+    again and resumes its session; the pump sees its `task_id` set.
+    089: `prompt` (crew's `continue`) goes in `resume_note`; `prompt` keeps
+    crew's launch prompt, which a fresh session restates when the old one
+    cannot be resumed (`RunManager._stopped_fallback`)."""
     with core.tx():
         core.conn.execute(
-            "UPDATE crew_loops SET status = 'requested', prompt = ?,"
-            " resume_note = NULL, code = NULL, stopped_at = NULL WHERE id = ?",
+            "UPDATE crew_loops SET status = 'requested', resume_note = ?,"
+            " code = NULL, stopped_at = NULL WHERE id = ?",
             (prompt, loop_id),
         )
         core.conn.execute(
@@ -224,9 +232,13 @@ def _status(row: Any) -> str:
 
 def list_rows(core: Core, config: Any = None) -> list[LoopRow]:
     """Every loop, newest first, from the database only (the CLI reads it
-    out of process). With `config`, each row names its transcript."""
+    out of process). With `config`, each row names its transcript.
+    089: only a Claude account's run has one (a Codex thread keeps no Claude
+    transcript; crew warns `context unread` and never rotates it)."""
     accounts: dict[str, Path] = (
-        {a.alias: a.config_dir for a in config.accounts} if config is not None else {}
+        {a.alias: a.config_dir for a in config.accounts if a.provider == "claude"}
+        if config is not None
+        else {}
     )
     out: list[LoopRow] = []
     for row in core.conn.execute(
@@ -318,9 +330,22 @@ def _set(core: Core, loop_id: str, **cols: Any) -> None:
         )
 
 
+# 089
+def provider_of(config: Any, account: str | None) -> str:
+    """The runtime a loop on `account` runs on: its provider (`claude` or
+    `codex`); `claude` when none is named or the alias is not configured
+    (`_room` then finds no room)."""
+    if account is None:
+        return "claude"
+    return next((a.provider for a in config.accounts if a.alias == account), "claude")
+
+
+# end 089
+
+
 def _room(manager: "RunManager", account: str | None) -> bool:
     """The shared slot is free and the account (any Claude one when none is
-    named) can take a run now."""
+    named) can take a run now. 089: on the account's own provider."""
     if not manager.global_slot_free():
         return False
     core = manager.core
@@ -331,7 +356,7 @@ def _room(manager: "RunManager", account: str | None) -> bool:
     )
     selection = capacity.select_account(
         core,
-        "claude",
+        provider_of(manager.config, account),  # 089: was "claude"
         exclude=exclude,
         skip_percent=manager.config.settings.usage_skip_percent,
     )
@@ -364,15 +389,19 @@ async def _launch(manager: "RunManager", loop_id: str) -> str:
     if not settings.repo:
         _set(core, loop_id, status="exited", stopped_at=core.now())
         return "error: crew_platform.repo is not set"
+    runtime = provider_of(manager.config, loop["account"])  # 089
     task = core.create_task(
-        loop["name"], settings.repo, workflow="manual", origin="crew"
-    )
+        loop["name"], settings.repo, workflow="manual", origin="crew",
+        runtime=runtime,  # 089: the task's runtime is its account's provider
+    )  # fmt: skip
     _set(core, loop_id, task_id=task.id, status="starting", started_at=core.now())
     prompt = loop["prompt"]
     if loop["resume_note"]:
         prompt = f"{prompt}\n\n{loop['resume_note']}"
     try:
-        run = await manager.start_task(task.id, prompt=prompt, account=loop["account"])
+        run = await manager.start_task(
+            task.id, runtime=runtime, prompt=prompt, account=loop["account"]
+        )  # 089: runtime
     except Exception:
         _close_task(core, task.id)
         raise
@@ -398,7 +427,8 @@ async def _resume(manager: "RunManager", loop: Any) -> str:
         return "capacity"
     _set(core, loop["id"], status="starting", started_at=core.now())
     run = await manager.start_task(
-        loop["task_id"], runtime=old.runtime, prompt=loop["prompt"],
+        loop["task_id"], runtime=old.runtime,
+        prompt=loop["resume_note"] or loop["prompt"],  # 089: crew's resume text
         account=old.account, resume_from=old,
     )  # fmt: skip
     if run is None:

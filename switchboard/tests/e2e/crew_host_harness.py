@@ -115,7 +115,10 @@ def held(loop):
 
 def context_tokens(sid):
     view = os.environ["CLAUDE_CONFIG_DIR"]
-    [path] = glob.glob(os.path.join(view, "projects", "*", sid + ".jsonl"))
+    found = glob.glob(os.path.join(view, "projects", "*", sid + ".jsonl"))
+    if len(found) != 1:  # as crew: `warning: context unread`, never a stop
+        return None
+    [path] = found
     last = None
     with open(path) as f:
         for line in f:
@@ -163,7 +166,9 @@ for op in plan["ops"]:
         s = session(loop)
         tokens = context_tokens(s["sessionId"])
         print(f"context {loop}: {tokens}")
-        if tokens >= op["ceiling"]:
+        if tokens is None:
+            print(f"keep {loop}: warning: context unread")
+        elif tokens >= op["ceiling"]:
             close(loop, s)
             launch(loop, True)
         else:
@@ -186,6 +191,11 @@ class CrewHostWorld(World):
     plan says so), the fake `crew.py`, and the real tick."""
 
     ACCOUNTS = ("claude-a", "claude-b", "claude-c")
+    LOOPS: ClassVar[dict[str, dict[str, Any]]] = {
+        "builder": {"count": 1, "account": "claude-a"},
+        "reviewer": {"count": 1, "account": "claude-b"},
+        "planner": {"count": 1, "account": "claude-c"},
+    }
     PERSON = "Mustafa"
     SECRETS: ClassVar[dict[str, str]] = {
         "LINEAR_API_KEY": "lin_secret",
@@ -217,11 +227,7 @@ class CrewHostWorld(World):
             "email": "mustafa@example.test",
             "python": sys.executable,
             "env_file": str(env_file),
-            "loops": {
-                "builder": {"count": 1, "account": "claude-a"},
-                "reviewer": {"count": 1, "account": "claude-b"},
-                "planner": {"count": 1, "account": "claude-c"},
-            },
+            "loops": self.LOOPS,
         }
         path.write_text(yaml.safe_dump(data))
         # the crew jobs never fire from the job runner: the test runs the tick
@@ -367,3 +373,69 @@ class CrewHostWorld(World):
 
     def set_run(self, run_id: str, status: str) -> None:
         self.call(self.core.set_run_status, run_id, status)
+
+
+# 089
+class CrewCodexWorld(CrewHostWorld):
+    """089: the reviewer loop on a Codex account (`codex-a`), run by the real
+    CodexRuntime against the scripted app-server (`codex_script`); the
+    builder stays on Claude's FakeRuntime. What each Codex app-server was
+    started with is captured at the process boundary (`codex_envs`, as
+    fa_harness does) and every spec the runtime opened (`codex_specs`).
+
+    More ways this could lie (scenario `test_crew_host_codex`):
+    11. the loop "runs on Codex" only in a row: the run's runtime, the
+        app-server's thread/start and turn/start are what is checked;
+    12. full access is on the spec but not in what Codex is sent (sandbox,
+        approval policy), or the crew keys never reach the app-server's env;
+    13. a Codex question still reaches the operator (a question row);
+    14. a resume opens a fresh thread (or the fallback forgets crew's
+        launch prompt)."""
+
+    ACCOUNTS = ("claude-a", "claude-b", "codex-a")
+    LOOPS: ClassVar[dict[str, dict[str, Any]]] = {
+        "builder": {"count": 1, "account": "claude-a"},
+        "reviewer": {"count": 1, "account": "codex-a"},
+    }
+
+    def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
+        kw.setdefault("codex_runtime", "app_server")
+        super().__init__(tmp_path, monkeypatch, **kw)
+        from switchboard.runtimes.codex import CodexRuntime
+
+        self.codex_envs: list[tuple[str, dict[str, str]]] = []
+        self.codex_specs: list[Any] = []
+        world = self
+        real_conn, real_start = CodexRuntime._connection, CodexRuntime.start
+        real_resume = CodexRuntime.resume
+
+        def _connection(rt: Any, spec: Any, env: Any, *a: Any, **k: Any) -> Any:
+            world.codex_envs.append((spec.run_id, dict(env)))
+            return real_conn(rt, spec, env, *a, **k)
+
+        async def start(rt: Any, spec: Any, prompt: str) -> None:
+            world.codex_specs.append(spec)
+            await real_start(rt, spec, prompt)
+
+        async def resume(rt: Any, spec: Any, prompt: str) -> None:
+            world.codex_specs.append(spec)
+            await real_resume(rt, spec, prompt)
+
+        monkeypatch.setattr(CodexRuntime, "_connection", _connection)
+        monkeypatch.setattr(CodexRuntime, "start", start)
+        monkeypatch.setattr(CodexRuntime, "resume", resume)
+
+    def wait_run(self, run_id: str, *statuses: str) -> str:
+        """The run's status once it is one of `statuses`."""
+        return str(
+            self.wait(
+                lambda: (
+                    (st := self.call(self.core.get_run, run_id).status) in statuses
+                    and st
+                ),
+                f"run {run_id} {statuses}",
+            )
+        )
+
+
+# end 089
