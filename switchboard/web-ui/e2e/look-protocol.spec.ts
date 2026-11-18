@@ -38,7 +38,9 @@ test("Scorecard and Knobs", async ({ page, request }, info) => {
       const card = page.getByRole("region", { name: "Knobs" });
       await expect(card).toBeVisible();
       const list = card.getByRole("list", { name: "Knobs" });
-      await expect(list.getByRole("listitem")).toHaveCount(8);
+      // core/knobs.KNOBS: 054's eight, then review.github_rounds (055),
+      // code_graph.rebuild_debounce_s and compose.max_parallel_builders (013)
+      await expect(list.getByRole("listitem")).toHaveCount(11);
       const retry = list.getByRole("listitem").filter({ hasText: "Retries per task" });
       await expect(retry).toContainText("1–5");
       await expect(retry).toContainText("moved by crew");
