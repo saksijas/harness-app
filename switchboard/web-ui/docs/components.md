@@ -46,3 +46,7 @@ The 086 states are in the gallery at `/_dev/gallery?set=086` (086 T9).
 <!-- 088 T18 -->
 088 T18 adds no component. The Loops, Fleet and Tick log tabs and the loop detail (`components/crew/CrewLoops.tsx`, `CrewFleet.tsx`, `CrewTickLog.tsx`, `CrewLoopDetail.tsx`) compose `Row` (a table at five loops or more, the `Worktrees` table), `Badge`, `SpendBar` (the context bar against crew's ceiling), `Button`, `ConfirmDialog` (Stop my crew now), `EmptyState`, `Notice` and the Workspace `Transcript` (no `AgentComposer`). The Asks card's Skip is now a third choice on the buttons' row. Shot by `e2e/look-crew-desk.spec.ts`.
 <!-- end 088 T18 -->
+
+<!-- 089 -->
+089 adds no component. The Supervisor tab and the agent page (`components/crew/CrewSupervisor.tsx`, `CrewAgent.tsx`, which replace 088's `CrewLoops`, `CrewLoopDetail` and `CrewTickLog`) compose `Row` + `Badge` (Needs attention, `CrewAttention.tsx`), `Tile` on a `Board` (a card per agent: several facts, the whole card a link), `EmptyState`, the 088 host controls (`CrewHostControls.tsx`) and tick lines (`CrewTickLines.tsx`). Shot by `e2e/look-crew-desk.spec.ts`.
+<!-- end 089 -->

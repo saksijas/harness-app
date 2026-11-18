@@ -115,7 +115,8 @@ the ask (an `open-*` ask's ruling posts no Slack line; an answer starting
 088 T18: `POST /_test/crew_view_world` -> `{loops, start: {phone|desktop}}`:
 the desk's world plus six policy loops (running, idle near its ceiling,
 parked, two stopped `off`, stopped by an error), crew's loops and fleet reads
-and the tick log; each project starts its own held loop.
+and the tick log (089: its newest tick failed once); each project starts
+its own held loop.
 034 Task 7: `POST /_test/gate_world` -> `{gate: {passed, total}}`: one
 gate for both projects (the checklist is global): G1 and G2 passed, G3
 failed with a note, and interrupts on earlier days (one day over the target).
@@ -1948,6 +1949,11 @@ async def seed_crew_view(manager: Any) -> dict[str, Any]:
         core.record_event(
             *TICK_SUBJECT, "crew.tick", line=line, step=line.split()[0], tick=f"t{n}"
         )
+    # 089: the newest tick also failed once (the Supervisor's "Tick failed")
+    core.record_event(
+        *TICK_SUBJECT, "crew.tick", line="error: cannot reach Linear", step="error",
+        tick=f"t{len(VIEW_TICKS) - 1}",
+    )  # fmt: skip
     start = {"phone": "mustafa-planner1", "desktop": "mustafa-qa2"}
     return {"loops": [f"mustafa-{k}" for k in VIEW_LOOPS], "start": start}
 

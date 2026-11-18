@@ -4772,6 +4772,8 @@ export interface components {
             at: string;
             /** Line */
             line: string;
+            /** Loop */
+            loop?: string | null;
             /** Step */
             step: string | null;
             /** Tick */
@@ -11075,6 +11077,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                loop?: string | null;
             };
             header?: {
                 "tailscale-user-login"?: string | null;

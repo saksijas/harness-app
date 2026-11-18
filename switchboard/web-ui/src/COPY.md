@@ -126,9 +126,9 @@ The Crew desk (`/app/crew`, `pages/CrewDesk.tsx`): the platform crew's asks. cre
 <!-- end 088 T10 -->
 
 <!-- 088 T18 -->
-**Tabs.** "Asks", "Loops", "Fleet", "Tick log".
+**Tabs.** "Asks", "Loops", "Fleet", "Tick log" (089: now "Supervisor", "Asks", "Fleet"; see 089 below).
 
-**Loops.** "Your crew" with "Running", "Paused" or "Stopped"; "Pause my crew", "Stop my crew now" (asks "Stop your crew now?", "Each of your loops stops now and stays off until you start it.", "Keep it" / "Stop my crew now"), "Resume" with "Resume runs the tick again. Loops you stopped stay off until you start them." Toasts "Your crew is paused.", "Your crew is stopped.", "Your crew is running.". The table ("Your loops"; rows under five loops): "Loop", "State", "Context", "Next step", "Account", "Actions". States: "Starting", "Running", "Idle", "Waiting", "Parked" (with crew's condition), "Stopped" (with crew's code), "Not started". Roles: "Builder", "Reviewer", "Planner", "QA", …. The context bar: "Context 123k of 300k" ("Near cap" from 80 %). "{account} · 42% used". "Start" (named "Start {loop}"), toast "Starting {loop}.". Errors: "Could not load your loops.", "Could not start the loop", "Could not change your crew". Empty: "No loops" ("Your loops show here once crew_platform.loops names them in the config.").
+**Loops** (089: the tab and its table are gone; the host controls, the states, the roles, the context bar and "Start" live on as the Supervisor tab and the agent page). "Your crew" with "Running", "Paused" or "Stopped"; "Pause my crew", "Stop my crew now" (asks "Stop your crew now?", "Each of your loops stops now and stays off until you start it.", "Keep it" / "Stop my crew now"), "Resume" with "Resume runs the tick again. Loops you stopped stay off until you start them." Toasts "Your crew is paused.", "Your crew is stopped.", "Your crew is running.". The table ("Your loops"; rows under five loops): "Loop", "State", "Context", "Next step", "Account", "Actions". States: "Starting", "Running", "Idle", "Waiting", "Parked" (with crew's condition), "Stopped" (with crew's code), "Not started". Roles: "Builder", "Reviewer", "Planner", "QA", …. The context bar: "Context 123k of 300k" ("Near cap" from 80 %). "{account} · 42% used". "Start" (named "Start {loop}"), toast "Starting {loop}.". Errors: "Could not load your loops.", "Could not start the loop", "Could not change your crew". Empty: "No loops" ("Your loops show here once crew_platform.loops names them in the config.").
 
 **Loop detail.** "All loops", the loop's name, its state, role and account, the context bar, "Next step", "Working on", "Last line", "Run: {state} · started {age}", the transcript. No message box. No run: "Not run on this host yet" ("Its transcript shows here once the tick or Start runs it."). Unknown: "Not one of your loops" ("{name} is not in your crew's policy.").
 
@@ -136,3 +136,13 @@ The Crew desk (`/app/crew`, `pages/CrewDesk.tsx`): the platform crew's asks. cre
 
 **Tick log.** "Tick lines": the age, then crew's line, newest first. "No ticks yet" ("Lines show here after your crew's tick runs.", "Your loops"); "Could not load the tick log.".
 <!-- end 088 T18 -->
+
+<!-- 089 -->
+## 089 words (Crew desk: supervisor, agents, ticks)
+
+**Tabs.** "Supervisor" (`/crew`, the default), "Asks" (`/crew/asks`; the Telegram summary's link goes here), "Fleet". The 088 Loops and Tick log links open Supervisor (a loop's link opens its agent page). Fleet's empty action is "Supervisor".
+
+**Supervisor.** "{person} · Supervisor", then "Your crew" and its controls (088 T18's words). "Needs attention {n}": one row per item, a badge word then the text: "Needs you" / "Past due" (the ask's name, to its group on Asks), "Alarm" (crew's line), "Tick failed" ("{agent}: {line}" or the line), "Stopped" ("{agent}: {code}", an error or host stop), "Parked" ("{agent}: {condition}"), "Waiting" ("{agent} is waiting"), "Held" ("{agent}: {code}", stopped by `off` or a request). Empty: "Nothing needs you" ("Asks, stopped agents and failed ticks show here."). "Agents {n}": a card per agent: its short name ("b1"), role and state; what it is doing (crew's work, else the run's last line, else why it is not running; none: "Nothing in hand"); "Last tick {age} · {line}". Empty: "No agents hosted" ("Your agents show here once crew_platform.loops names them in the config.", "See the fleet"). "Latest ticks": the newest ten tick lines, each with its agent's link; empty "No ticks yet" ("Lines show here after your crew's tick runs.").
+
+**Agent page** (`/crew/agent/{name}`, 088's loop detail). "Supervisor" back link, "{short name} · {role}", the state with crew's condition or code, "Working on {work}", the account, "Start" when held. "Needs attention {n}" (this agent's items; empty "Nothing needs you", "A stop, a park or a failed tick of this agent shows here."). "Ticks": this agent's tick lines, newest first; empty "No ticks yet" ("Lines show here after your crew's tick names this agent."). Then 088's context bar, "Next step", "Last line" and transcript. Unknown: "Not one of your loops" with "Supervisor".
+<!-- end 089 -->

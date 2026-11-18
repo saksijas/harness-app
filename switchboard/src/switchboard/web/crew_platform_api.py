@@ -21,8 +21,9 @@
   (crew's policy and every loop Switchboard ran), from the database and
   crew's stored `loops` read (`crew_view`). `GET /crew-platform/fleet` ->
   `CrewFleetOut`: crew's stored `status --fleet` read. `GET
-  /crew-platform/ticks?limit=50` -> the newest `crew.tick` lines. A read
-  never runs crew.
+  /crew-platform/ticks?limit=50` -> the newest `crew.tick` lines, each with
+  the loop it names (089); `&loop=<fleet name>` keeps one loop's lines. A
+  read never runs crew.
 - (088 T17) `POST /crew-platform/loops/{name}/start` -> 202 `{loop_id}`: a
   loop held off (crew has no command that lifts a person's own `off`)
   launched through `crew_loops.request_launch` with crew's own
@@ -215,6 +216,7 @@ class CrewTickOut(BaseModel):
     tick: str | None
     step: str | None
     line: str
+    loop: str | None = None  # 089: the loop the line names (its fleet name)
 
 
 class CrewLoopStartOut(BaseModel):
@@ -235,7 +237,7 @@ def crew_loops_out(manager: Any) -> list[CrewLoopOut]:
     config = manager.config
     person = config.settings.crew_platform.person or ""
     policy = crew_view.policy_loops(config) if person else {}
-    keys = {crew_view.fleet_name(person, k): k for k in policy}
+    keys = crew_view.loop_keys(core, config)  # 089: shared with the tick log
     newest: dict[str, Any] = {}
     status: dict[str, str] = {r["id"]: r["status"] for r in crew_loops.list_rows(core)}
     for row in core.conn.execute(
@@ -243,9 +245,7 @@ def crew_loops_out(manager: Any) -> list[CrewLoopOut]:
         " started_at DESC, rowid DESC"
     ).fetchall():
         newest.setdefault(row["name"], row)
-    names = list(keys) + sorted(n for n in newest if n not in keys)
-    for n in names:
-        keys.setdefault(n, crew_view.local_key(person, n))
+    names = list(keys)
     info = crew_view.loops_info(core)
     fleet_doc, _at, _stale, _why = crew_view.fleet(core)
     work = {
@@ -561,8 +561,12 @@ def crew_platform_router(manager: Any) -> APIRouter:
         return crew_fleet_out(core)
 
     @router.get("/crew-platform/ticks")
-    async def ticks(limit: int = Query(50, ge=1, le=500)) -> list[CrewTickOut]:
-        return [CrewTickOut(**t) for t in crew_view.ticks(core, limit)]
+    async def ticks(
+        limit: int = Query(50, ge=1, le=500), loop: str | None = None
+    ) -> list[CrewTickOut]:
+        # 089: each line names its loop; `loop` keeps only that loop's lines
+        keys = crew_view.loop_keys(core, manager.config)
+        return [CrewTickOut(**t) for t in crew_view.ticks(core, limit, keys, loop)]
 
     @router.post(
         "/crew-platform/loops/{name}/start",
