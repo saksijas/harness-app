@@ -539,8 +539,8 @@ class Orchestrator:
     # 078
     def _recover_kept(self) -> None:
         """Re-submit the wakes kept in kv before a restart (the stale ones
-        dropped); a composed task's counts as woken for its kind meanwhile
-        (ComposeWaker.kept), so a repeat folds into it. Never raises."""
+        dropped, and a composed task's: compose/recover.py wakes those).
+        Never raises."""
         if not self.replay_after_limit:
             return
         try:
@@ -553,12 +553,11 @@ class Orchestrator:
             log.exception("the wakes kept over a usage limit were not read")
             return
         events, _ = self._current(events)
+        # A composed task's wake is not replayed: compose/recover.py gave each
+        # open composed task its one wake at this boot (B-R18), and a replay
+        # would wake it twice.
+        events = [e for e in events if not (e.kind == TASK_WAKE and e.reason)]
         for event in events:
-            if self.compose is not None:
-                try:
-                    self.compose.kept(event)
-                except Exception:
-                    log.exception("a kept %s wake was not folded", event.kind)
             self.submit(dataclasses.replace(event, replayed=True))
 
     # end 078
