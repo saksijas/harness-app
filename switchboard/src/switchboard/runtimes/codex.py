@@ -222,6 +222,12 @@ ROUTINE_OFF_AGENT = (
     "ask.\n\n"
 )
 # end M4 Task 13b
+# 089: a crew loop's question (RunSpec.no_ask), declined unanswered
+CREW_NO_ASK_NOTE = (
+    "[switchboard] a crew loop never asks in session: Codex's question was "
+    "declined unanswered"
+)
+# end 089
 # P2c Task 2: `request_agent` (worker_tools.codex_helper_tool), registered
 # with the routine tool on the same experimental opt-in and thread/start.
 HELPER_EVENT = "run.runtime.helper_tool"  # {registered, thread}, new threads
@@ -2040,6 +2046,13 @@ class CodexRuntime:
         questions = params.get("questions") or []
         asked = [q for q in questions if not q.get("isSecret")]
         answers: dict[str, Any] = {q["id"]: {"answers": []} for q in questions}
+        # 089: a crew loop never asks in session (Claude's no AskUserQuestion):
+        # its questions are declined unanswered, never put to the operator
+        if session.spec.no_ask:
+            assert self.callbacks
+            await self.callbacks.message(session.spec.run_id, CREW_NO_ASK_NOTE)
+            return {"answers": answers}
+        # end 089
         if asked:
             body = {
                 "questions": [

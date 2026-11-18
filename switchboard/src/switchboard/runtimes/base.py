@@ -209,7 +209,8 @@ class RunSpec:
     sb_tool: bool = False
     # end 012
     # 088 T13: a crew loop (core/crew_loops.py): AskUserQuestion is taken
-    # away (protocol 9 loops never ask in session). Claude only.
+    # away (protocol 9 loops never ask in session). 089: on Codex, its
+    # requestUserInput is declined unanswered (runtimes/codex.py).
     no_ask: bool = False
     # end 088 T13
 

@@ -2033,6 +2033,10 @@ class RunManager:
         lines = agent_ask.tail(self.core, asked)
         tail = agent_ask._cut("\n\n".join(lines), self.STOPPED_TAIL_MAX)
         parts = [build_prompt(task, capability), self.RESUME_STOPPED_PROMPT]
+        # 089: a crew loop restates crew's launch prompt, not the task
+        if (loop := self._crew_loop(task.id)) is not None and loop["prompt"]:
+            parts[0] = str(loop["prompt"])
+        # end 089
         if tail:
             parts.append(
                 "The previous session could not be resumed. The newest part of "

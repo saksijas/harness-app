@@ -5,7 +5,8 @@ launch, the crew view's rows (088 T18), the crew lane, a limit's return,
 a rotation (and a continue), a restart, a capacity refusal, an unsupported
 call, Pause, Stop now, Resume.
 Writes `crew_host.e2e.json`. The ways it could lie are in
-`crew_host_harness.py`.
+`crew_host_harness.py`. 089: `test_crew_host_codex` runs the reviewer loop on
+a Codex account (`CrewCodexWorld`) and writes `crew_host_codex.e2e.json`.
 """
 
 import dataclasses
@@ -390,3 +391,201 @@ def git_rev(w: CrewHostWorld, cwd: Path, rev: str) -> str:
     from tests.e2e.m4_harness import git
 
     return git("rev-parse", rev, cwd=cwd)
+
+
+# 089: the reviewer loop on a Codex account ------------------------------------
+def _codex_question() -> dict:
+    return {
+        "request": "item/tool/requestUserInput",
+        "name": "u1",
+        "params": {
+            "threadId": "$thread", "turnId": "$turn", "itemId": "i1",
+            "questions": [{
+                "id": "q1", "header": "Scope", "isOther": True, "isSecret": False,
+                "question": "Review PR 12 too?",
+                "options": [{"label": "yes", "description": ""}],
+            }],
+        },
+    }  # fmt: skip
+
+
+def _usage(tokens: int) -> dict:
+    last = {"totalTokens": tokens, "inputTokens": tokens, "cachedInputTokens": 0,
+            "outputTokens": 0, "reasoningOutputTokens": 0}  # fmt: skip
+    return {"token_usage": {"total": last, "last": last,
+                            "modelContextWindow": 272_000}}  # fmt: skip
+
+
+def _turn_text(params: dict) -> str:
+    return "".join(i.get("text", "") for i in params.get("input") or [])
+
+
+def test_crew_host_codex(tmp_path, monkeypatch):
+    """089: `crew_platform.loops.reviewer: {account: codex-a}` launches a
+    Codex run through crew's tick, shows live to the shim like a Claude
+    loop, never asks, is resumed on its thread (or, when Codex refuses the
+    thread, restarted with crew's launch prompt), and stops."""
+    from switchboard.core.runs import FULL_ACCESS_EVENT, RunManager
+    from switchboard.crew_shim import sessions
+    from switchboard.runtimes.codex import CREW_NO_ASK_NOTE
+    from tests.e2e.crew_host_harness import CrewCodexWorld
+    from tests.e2e.m4_harness import codex_received, codex_reply, codex_script
+
+    w = CrewCodexWorld(tmp_path, monkeypatch)
+    log = codex_script(w, {"launches": [
+        {"turns": [[_usage(42_000), _codex_question()]]},  # the launch
+        {"turns": [[]]},  # `continue`: resumes its thread
+        {"resume_error": {"code": -32600, "message": "no rollout for thread"},
+         "turns": [[]]},  # `continue` again: the thread is gone
+    ]})  # fmt: skip
+    w.start()
+    try:
+        state = w.crew_dir
+
+        # 1. the tick launches the reviewer on codex-a -----------------------
+        w.plan({"op": "ensure", "loop": "reviewer1"})
+        lines = w.run_tick()
+        assert "login True" in lines, lines
+        launched = [x for x in lines if x.startswith("launched reviewer1: backgr")]
+        assert launched, lines
+        run_id = w.run_of_loop("mustafa-reviewer1")
+        run = w.call(w.core.get_run, run_id)
+        assert (run.runtime, run.account) == ("codex", "codex-a")
+        assert git_rev(w, Path(run.worktree), "HEAD") == git_rev(
+            w, w.repo_path, "origin/staging"
+        )
+        u1 = w.wait(lambda: codex_reply(log, "u1"), "Codex's question answered")
+        w.wait_run(run_id, "idle")
+        [start] = codex_received(log, "thread/start")
+        [turn] = codex_received(log, "turn/start")
+        assert start["sandbox"] == "danger-full-access", start
+        assert start["approvalPolicy"] == "never"
+        assert turn["sandboxPolicy"] == {"type": "dangerFullAccess"}
+        assert turn["approvalPolicy"] == "never"
+        assert _turn_text(turn).startswith("You are crew loop mustafa-reviewer1 on ")
+        env = dict(next(e for r, e in w.codex_envs if r == run_id))
+        assert {k: env.get(k) for k in w.SECRETS} == w.SECRETS
+        assert env["CREW_STATE_DIR"] == str(state)
+        [spec] = [s for s in w.codex_specs if s.run_id == run_id]
+        assert spec.no_ask and spec.full_access and spec.gh is None
+        # the question was declined unasked: no question row, the reply empty
+        assert u1["result"] == {"answers": {"q1": {"answers": []}}}
+        questions = w.call(lambda: w.core.conn.execute(
+            "SELECT COUNT(*) FROM questions WHERE run_id = ?", (run_id,)
+        ).fetchone()[0])  # fmt: skip
+        assert questions == 0
+        notes = [e.get("text") for e in w.call(w.core.events_for, "run", run_id)
+                 if e["kind"] == "run.message"]  # fmt: skip
+        assert CREW_NO_ASK_NOTE in notes, notes
+        fa = [e for e in w.call(w.core.events_for, "run", run_id)
+              if e["kind"] == FULL_ACCESS_EVENT]  # fmt: skip
+        assert [e["source"] for e in fa] == ["crew_loop"]
+        w.record(
+            "1 the tick launches a Codex reviewer",
+            tick=clean(lines),
+            run=[run.runtime, run.account],
+            worktree_at_origin_staging=True,
+            thread_start={k: start[k] for k in ("sandbox", "approvalPolicy")},
+            turn_start={k: turn[k] for k in ("sandboxPolicy", "approvalPolicy")},
+            crew_keys_in_env=sorted(k for k in w.SECRETS if k in env),
+            crew_state_dir=env["CREW_STATE_DIR"] == str(state),
+            question_reply=u1["result"],
+            question_rows=questions,
+            full_access_source=[e["source"] for e in fa],
+        )
+
+        # 2. the shim shows it live; crew keeps it and cannot read its context
+        rows = w.loops()
+        listed = sessions(rows, "mustafa")
+        [mine] = [s for s in listed if s["name"] == "reviewer1"]
+        sid = mine["sessionId"]
+        assert sid == run.session_id and sid.startswith("thr_fake_")
+        assert (mine["status"], mine["state"]) == ("idle", "running")
+        rev = w.loop("mustafa-reviewer1")
+        assert rev["transcript"] is None  # no Claude transcript to link
+        assert rev["context_tokens"] == 42_000  # Switchboard's own count
+        w.plan({"op": "ensure", "loop": "reviewer1"},
+               {"op": "rotate", "loop": "reviewer1", "ceiling": 1})  # fmt: skip
+        kept = w.run_tick()
+        assert "keep reviewer1" in kept and not [
+            x for x in kept if x.startswith(("launched", "alarm", "close"))
+        ], kept
+        assert "keep reviewer1: warning: context unread" in kept
+        view = state / "claude-view" / "projects" / "x"
+        assert not (view / f"{sid}.jsonl").exists()
+        w.record(
+            "2 shown live like a Claude loop; context unread",
+            shim=[{k: v for k, v in mine.items() if k != "id"}
+                  | {"sessionId": "<thread>"}],
+            tick=clean(kept),
+            transcript=rev["transcript"],
+            context_tokens=rev["context_tokens"],
+            claude_view_link=False,
+        )  # fmt: skip
+
+        # 3. `continue`: stop, then --bg --resume <thread>: the same thread --
+        w.plan({"op": "continue", "loop": "reviewer1"})
+        cont = w.run_tick()
+        assert "close reviewer1: stop exit 0" in cont, cont
+        assert any(x.startswith("continue reviewer1: exit 0 backgr") for x in cont)
+        assert w.call(w.core.get_run, run_id).status == "stopped"
+        run2 = w.run_of_loop("mustafa-reviewer1")
+        assert run2 != run_id and w.loop("mustafa-reviewer1")["id"] == rev["id"]
+        r2 = w.call(w.core.get_run, run2)
+        assert (r2.runtime, r2.account, r2.session_id) == ("codex", "codex-a", sid)
+        w.wait(lambda: len(codex_received(log, "turn/start")) == 2, "resumed turn")
+        [resumed] = codex_received(log, "thread/resume")
+        assert resumed["threadId"] == sid
+        assert len(codex_received(log, "thread/start")) == 1  # no fresh thread
+        assert _turn_text(codex_received(log, "turn/start")[1]) == "continue"
+        w.wait_run(run2, "idle")
+        w.record(
+            "3 continue resumes the Codex thread",
+            tick=clean(cont),
+            same_loop=True,
+            same_thread=True,
+            prompt="continue",
+        )
+
+        # 4. `continue` once Codex has lost the thread: a fresh thread told
+        # crew's launch prompt, the resume line and the transcript tail
+        w.plan({"op": "continue", "loop": "reviewer1"})
+        lost = w.run_tick()
+        assert any(x.startswith("continue reviewer1: exit 0 backgr") for x in lost)
+        run3 = w.run_of_loop("mustafa-reviewer1")
+        w.wait(lambda: len(codex_received(log, "turn/start")) == 3, "fresh turn")
+        assert len(codex_received(log, "thread/resume")) == 2
+        assert len(codex_received(log, "thread/start")) == 2  # the fallback
+        text = _turn_text(codex_received(log, "turn/start")[2])
+        launch_prompt = _turn_text(turn)
+        assert text.startswith(launch_prompt), text
+        assert RunManager.RESUME_STOPPED_PROMPT in text
+        r3 = w.call(w.core.get_run, run3)
+        assert r3.runtime == "codex" and r3.session_id != sid
+        w.wait_run(run3, "idle")
+        assert sessions(w.loops(), "mustafa")[0]["sessionId"] == r3.session_id
+        w.record(
+            "4 a lost thread restarts with crew's launch prompt",
+            tick=clean(lost),
+            prompt_head=sentence(text.split("\n\n")[0], state),
+            resume_line=RunManager.RESUME_STOPPED_PROMPT in text,
+            new_thread=r3.session_id != sid,
+        )
+
+        # 5. crew stops it: gone from the shim, its run stopped ----------------
+        short = w.loop("mustafa-reviewer1")["id"].split("_", 1)[1]
+        w.plan({"op": "raw", "argv": ["stop", short]})
+        stop = w.run_tick()
+        assert stop[-1] == "raw exit 0: ", stop
+        assert w.loop("mustafa-reviewer1")["status"] == "stopped"
+        assert w.call(w.core.get_run, run3).status == "stopped"
+        assert not [s for s in sessions(w.loops(), "mustafa")
+                    if s["name"] == "reviewer1"]  # fmt: skip
+        w.record("5 crew stops the Codex loop", tick=clean(stop),
+                 loop="stopped", listed=False)  # fmt: skip
+    finally:
+        w.stop()
+    w.write_artifact("crew_host_codex")
+
+
+# end 089
