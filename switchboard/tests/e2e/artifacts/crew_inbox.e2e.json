@@ -1,0 +1,253 @@
+{
+  "worlds": {
+    "failures": [
+      {
+        "inbox": {
+          "badge": 2,
+          "groups": {
+            "past_due": [
+              "c-2"
+            ],
+            "t2": [
+              "c-1"
+            ]
+          },
+          "stale_since": false,
+          "unread": []
+        },
+        "step": "0 a good read"
+      },
+      {
+        "inbox": {
+          "badge": 2,
+          "groups": {
+            "past_due": [
+              "c-2"
+            ],
+            "t2": [
+              "c-1"
+            ]
+          },
+          "stale_since": true,
+          "unread": []
+        },
+        "job": "done",
+        "stale_reason": "Linear HTTP 401; nothing listed",
+        "step": "7 a stale snapshot"
+      },
+      {
+        "inbox": {
+          "badge": 2,
+          "groups": {
+            "past_due": [
+              "c-2"
+            ],
+            "t2": [
+              "c-1"
+            ]
+          },
+          "stale_since": true,
+          "unread": []
+        },
+        "linear": [],
+        "reads_after": 0,
+        "rule": "failed",
+        "rule_error": "protocol changed: need_asks",
+        "stale_reason": "protocol changed: need_asks",
+        "step": "4 a protocol change",
+        "thread": []
+      },
+      {
+        "error": null,
+        "linear": [
+          "ruled NEW-1 Q1: yes (Mustafa, in writing)\nKey rule:NEW-1:9bc09a039728f6d164c790b140a96694fa15dc1609eac8bb76ccad074f33d953"
+        ],
+        "result": {
+          "line": "ruled <@U1> NEW-1 Q1: yes (Mustafa, in writing)",
+          "linear": "ok",
+          "reason": "slack unreachable (timeout); the line may be in the thread",
+          "ruling": "ruled NEW-1 Q1: yes (Mustafa, in writing)",
+          "slack": "error"
+        },
+        "status": "done",
+        "step": "6a slack fails",
+        "thread": []
+      },
+      {
+        "linear": [
+          "ruled NEW-1 Q1: yes (Mustafa, in writing)\nKey rule:NEW-1:9bc09a039728f6d164c790b140a96694fa15dc1609eac8bb76ccad074f33d953"
+        ],
+        "result": {
+          "line": "ruled <@U1> NEW-1 Q1: yes (Mustafa, in writing)",
+          "linear": "skipped",
+          "reason": null,
+          "ruling": "ruled NEW-1 Q1: yes (Mustafa, in writing)",
+          "slack": "posted"
+        },
+        "step": "6b retry slack",
+        "thread": [
+          "ruled <@U1> NEW-1 Q1: yes (Mustafa, in writing)"
+        ]
+      }
+    ],
+    "rulings": [
+      {
+        "actions": {
+          "T1": [
+            "default",
+            "answer",
+            "skip"
+          ],
+          "T2": [
+            "answer",
+            "skip"
+          ]
+        },
+        "inbox": {
+          "badge": 2,
+          "groups": {
+            "past_due": [
+              "c-2"
+            ],
+            "t2": [
+              "c-1"
+            ]
+          },
+          "stale_since": false,
+          "unread": []
+        },
+        "step": "1 the snapshot"
+      },
+      {
+        "inbox": {
+          "badge": 1,
+          "groups": {
+            "t2": [
+              "c-1"
+            ]
+          },
+          "stale_since": false,
+          "unread": []
+        },
+        "linear": [
+          "ruled NEW-1 Q2: snake (Mustafa, in writing)\nKey rule:NEW-1:fdb538bb342a68035bca5c859d0a6591012436bc655b2aee5603b6c4bedd0a17"
+        ],
+        "result": {
+          "line": "ruled <@U1> NEW-1 Q2: snake (Mustafa, in writing)",
+          "linear": "ok",
+          "reason": null,
+          "ruling": "ruled NEW-1 Q2: snake (Mustafa, in writing)",
+          "slack": "posted"
+        },
+        "step": "2 apply default",
+        "thread": [
+          "ruled <@U1> NEW-1 Q2: snake (Mustafa, in writing)"
+        ]
+      },
+      {
+        "detail": "A T2 ask is answered one at a time.",
+        "status": 422,
+        "step": "5 bulk refused with a T2",
+        "written": [
+          1,
+          1
+        ]
+      },
+      {
+        "inbox": {
+          "badge": 0,
+          "groups": {},
+          "stale_since": false,
+          "unread": []
+        },
+        "result": {
+          "line": "ruled <@U1> NEW-1 Q1: ship it, behind the flag (Dhaval, in writing)",
+          "linear": "ok",
+          "reason": null,
+          "ruling": "ruled NEW-1 Q1: ship it, behind the flag (Dhaval, in writing)",
+          "slack": "posted"
+        },
+        "ruling": "ruled NEW-1 Q1: ship it, behind the flag (Dhaval, in writing)",
+        "step": "3 a typed T2 answer",
+        "thread": [
+          "ruled <@U1> NEW-1 Q2: snake (Mustafa, in writing)",
+          "ruled <@U1> NEW-1 Q1: ship it, behind the flag (Dhaval, in writing)"
+        ]
+      },
+      {
+        "back": {
+          "badge": 1,
+          "groups": {
+            "t2": [
+              "c-3"
+            ]
+          },
+          "stale_since": false,
+          "unread": []
+        },
+        "hidden": {
+          "badge": 0,
+          "groups": {},
+          "stale_since": false,
+          "unread": []
+        },
+        "step": "8 skip until changed"
+      }
+    ],
+    "telegram": [
+      {
+        "alarm": "alarm: alarm \u00b7 credential: ***",
+        "kinds": [
+          "T1-past",
+          "T2",
+          "alarm"
+        ],
+        "reads": true,
+        "step": "12 an alarm reaches Telegram once"
+      },
+      {
+        "ack": "Ruling started.",
+        "linear": [
+          "ruled NEW-1 Q2: snake (Dhaval, in writing)\nKey rule:NEW-1:fdb538bb342a68035bca5c859d0a6591012436bc655b2aee5603b6c4bedd0a17",
+          "ruled NEW-1 Q1: ship it (Dhaval, in writing)\nKey rule:NEW-1:9bc09a039728f6d164c790b140a96694fa15dc1609eac8bb76ccad074f33d953"
+        ],
+        "step": "9a buttons and replies rule through the job",
+        "thread": [
+          "ruled <@U2> NEW-1 Q2: snake (Dhaval, in writing)",
+          "ruled <@U2> NEW-1 Q1: ship it (Dhaval, in writing)"
+        ]
+      },
+      {
+        "held_until": "06:00 ET",
+        "sent_after": [
+          "T2: Rotate the key?"
+        ],
+        "step": "9b quiet hours hold until 06:00"
+      }
+    ],
+    "verdict_and_env": [
+      {
+        "approved": [
+          "pr",
+          "review",
+          "--body",
+          "verdict: money-path (Mustafa, in writing)"
+        ],
+        "moved": "The PR changed since you looked.",
+        "reviews_while_moved": 0,
+        "step": "10 the verdict sha guard"
+      },
+      {
+        "blanked": [
+          "LINEAR_API_KEY",
+          "SLACK_USER_TOKEN"
+        ],
+        "daemon_had_them": [
+          "LINEAR_API_KEY",
+          "SLACK_USER_TOKEN"
+        ],
+        "step": "11 a manual run's env has no crew keys"
+      }
+    ]
+  }
+}

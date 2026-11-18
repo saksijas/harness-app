@@ -93,15 +93,21 @@ _RUNS = (
     "SELECT r.*, t.title AS t_title, t.repo AS t_repo, t.mode AS t_mode,"
     " t.workflow AS t_workflow, t.status AS t_status,"
     " ca.capability AS capability, hr.kind AS helper_kind,"
+    " cl.role AS crew_role, cl.name AS crew_name,"  # 088 T17
     " EXISTS(SELECT 1 FROM jams j WHERE j.task_id = t.id) AS is_jam"
     " FROM runs r JOIN tasks t ON t.id = r.task_id"
     " LEFT JOIN compose_agents ca ON ca.agent_id = r.task_id"
     " LEFT JOIN helper_requests hr ON hr.child_task_id = r.task_id"
+    # 088 T17: a crew loop's run (its task is the loop's)
+    " LEFT JOIN crew_loops cl ON cl.task_id = r.task_id"
+    # end 088 T17
 )
 
 
 def run_role(row: Any) -> str:
     """Spec §3.3 / plan P8, from one row of `_RUNS`."""
+    if row["crew_role"]:  # 088 T17
+        return f"crew · {row['crew_role']}"
     if row["capability"]:
         return f"agent · {row['capability']}"
     if row["helper_kind"]:
@@ -147,12 +153,14 @@ def _run_rows(
         )  # fmt: skip
         out.append(
             AgentDetailOut(
-                id=run.id, source="run", role=run_role(row), label=row["t_title"],
+                id=run.id, source="run", role=run_role(row),
+                label=row["crew_name"] or row["t_title"],  # 088 T17
                 repo=row["t_repo"], task_id=run.task_id, account=run.account,
                 state=word, started_at=run.created_at,
                 ended_at=run.last_activity_at if word in ENDED else None,
                 last_line=last_line(core, run.id), run_id=run.id,
-                can_steer=word not in ENDED and row["t_status"] not in CLOSED_TASK,
+                can_steer=word not in ENDED and row["t_status"] not in CLOSED_TASK
+                and not row["crew_role"],  # 088 T17: crew drives a crew loop
                 cost_usd=None, parent_id=None, worktree=run.worktree,
             )
         )  # fmt: skip

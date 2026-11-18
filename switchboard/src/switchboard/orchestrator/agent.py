@@ -186,6 +186,7 @@ KEPT_WAKES_KEY = "orch.kept_wakes"
 REPLAY_KINDS = (
     "run_idle", "task_start_failed", "question", "events", "routine_question",
     "plan_run", "task_event",
+    "crew_loop_stopped",  # 088 T17
 )  # fmt: skip
 KEPT_MAX_AGE = timedelta(hours=12)
 RESET_GRACE_S = 5.0
@@ -239,6 +240,10 @@ def _wake_key(e: "WakeEvent") -> tuple[Any, ...]:
 # wake with other info events; the snapshot lists the pending ones).
 INFO_KINDS = ("run_idle", "question", "task_start_failed", "routine_question")
 # end M4 Task 16
+# 088 T17: a hosted crew loop stopped on an error or a host problem
+CREW_LOOP_STOPPED = "crew_loop_stopped"
+INFO_KINDS = (*INFO_KINDS, CREW_LOOP_STOPPED)
+# end 088 T17
 
 
 # M4 Task 16
@@ -591,6 +596,13 @@ class Orchestrator:
             if started_by_operator(self.core, run.id):
                 return None
             # end Pair Task 4
+            # 088 T17: crew drives a crew loop; its turns are not news (its
+            # stops are: CREW_LOOP_STOPPED)
+            from switchboard.core import crew_loops
+
+            if crew_loops.is_loop_run(self.core, run.id):
+                return None
+            # end 088 T17
             title = self._named(task)  # M4L Task 6; M4S final fix C2
             # M4S final fix C: the worker's summary, fenced as data.
             summary = fence("run_summary", self._idle_summary(run.id))
@@ -651,6 +663,23 @@ class Orchestrator:
                 about_question=q.id if q.kind == "permission" else None,
                 subject=f"question:{q.id}",  # 078
             )
+        # 088 T17: a crew loop's error or host stop (crew_view.loop_stopped);
+        # the loop name and code are crew's words, fenced as data
+        if kind == CREW_LOOP_STOPPED:
+            what = fence(
+                "crew_loop_stop",
+                f"loop {data.get('loop')}: code {data.get('code')} "
+                f"(from {data.get('source')})",
+            )
+            return WakeEvent(
+                CREW_LOOP_STOPPED,
+                "One of the operator's hosted crew loops stopped on an error or "
+                f"a host problem:\n{what}\nRead it with crew_loops; tell the "
+                "operator with reply_to_user only if they must act. Crew decides "
+                "whether the loop comes back; a crew loop takes no message.",
+                subject=f"crew_loop:{data.get('loop')}:{data.get('code')}",
+            )
+        # end 088 T17
         return None
 
     # M4S final fix C2

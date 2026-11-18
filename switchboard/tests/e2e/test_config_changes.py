@@ -424,12 +424,20 @@ DENIED_CASES = {
         "delivery.check_worker_cli": "/tmp/evil/check",
         "code_graph.server": "/tmp/evil/graphify-mcp",
         "code_graph.builder": "/tmp/evil/graphify",
+        # 088 T15 fix 1: the python crew.py runs under, and the repo it runs from
+        "crew_platform.python": "/tmp/evil/python3",
+        "crew_platform.repo": "app",
+        # end 088 T15 fix 1
     },
     "a credential, token or config dir": {
         "gh_config_dir": "/tmp/evil/gh-config",
         "linear_config_dir": "/tmp/evil/linear",
         "telegram_token_file": "/tmp/evil/token",
         "home_read_allow": ["/tmp/evil"],
+        # 088 T15 fix 1: where crew's keys and gh's login are read from
+        "crew_platform.env_file": "/tmp/evil/crew.env",
+        "crew_platform.gh_config_dir": "/tmp/evil/gh-config",
+        # end 088 T15 fix 1
     },
     "hooks": {
         "hooks.events": [
@@ -463,6 +471,11 @@ DENIED_CASES = {
         "web_base_url": "https://evil.example.com",
         "telegram_chat_id": 99,
         "github_issues.operator_login": "evil",
+        # 088 T15 fix 1: who crew's rulings and loops sign as, and the
+        # controls' `fleet` line this host follows
+        "crew_platform.person": "evil",
+        "crew_platform.email": "evil@example.com",
+        # end 088 T15 fix 1
         "auth": {"google_client_id": "x", "allowed_emails": ["evil@example.com"]},
         "push": {"vapid_public_key": P256, "subject": "mailto:evil@example.com"},
     },

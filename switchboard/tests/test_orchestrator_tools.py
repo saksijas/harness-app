@@ -122,6 +122,13 @@ TOOL_NAMES = [
     # the operator's message
     "queue_study",
     # end 032 Task 2
+    # 088 T15, a deliberate change: the hosted crew loops' pause, stop and
+    # resume on the operator's message
+    "crew_host_pause", "crew_host_stop", "crew_host_resume",
+    # end 088 T15
+    # 088 T17, a deliberate change: the crew view's stored reads (ungated)
+    "crew_loops", "crew_fleet", "crew_needs",
+    # end 088 T17
 ]  # fmt: skip
 
 
@@ -363,7 +370,9 @@ async def test_no_tool_raises_on_garbage(env, name) -> None:
         result = await method(args)
         # Orchestrator control: progress takes no required argument either
         # fullaccess: integrations_status reads like status (no argument)
-        if name in ("status", "integrations_status") or (
+        # 088 T17: the crew view's reads take no argument either
+        no_args = ("status", "integrations_status", "crew_loops", "crew_fleet")
+        if name in (*no_args, "crew_needs") or (
             name == "progress" and not args
         ):
             payload(result)

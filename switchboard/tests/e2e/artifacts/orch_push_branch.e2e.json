@@ -7,7 +7,10 @@
       "close_task",
       "reply_to_user",
       "progress",
-      "push_branch"
+      "push_branch",
+      "crew_loops",
+      "crew_fleet",
+      "crew_needs"
     ],
     "step": "0 classification",
     "ungated": {

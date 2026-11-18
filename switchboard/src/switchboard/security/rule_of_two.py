@@ -156,6 +156,12 @@ ROLE_INPUTS: dict[str, tuple[str, ...]] = {
         # end Orchestrator repo tools
         # Orchestrator control: read_task_notes (fenced, user wake only)
         "task_notes_untrusted",
+        # 088 T17: a crew loop's stop (its name and code, fenced) and the
+        # crew view's reads (crew_fleet, crew_needs: fenced)
+        "crew_loop_stopped",
+        "crew_fleet",
+        "crew_needs",
+        # end 088 T17
     ),
 }
 # M4S Task 19: the repository's instruction files, read at a trusted commit

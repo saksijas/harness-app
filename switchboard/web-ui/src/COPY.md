@@ -106,3 +106,33 @@ The docs page (`/app/docs/:docId`, `pages/DocPages.tsx`) and its links. Core's w
 
 **Links.** The task page: "Pages · briefing · review · questions" (the ready pages of the latest plan version with pages; " (plan v1, older version)" when they are older). A jam output, per version: the same line ("Pages · not ready yet" before any is ready), or "Make pages" on a draft, then "Pages asked for".
 <!-- end 087 T9 -->
+
+<!-- 088 T10 -->
+## 088 words (Crew desk)
+
+The Crew desk (`/app/crew`, `pages/CrewDesk.tsx`): the platform crew's asks. crew's own words (a refusal, the "not read" parts, an alarm line) are shown as text.
+
+**Page.** "Crew desk", the tab "Asks" (nav "Crew desk sections"); the rail and More place "Crew desk" with the badge "{n} crew asks need you" (your T2, past due and alarms); the shortcut `g d` "Go to Crew desk". "As of {age} · Refresh", "Next sitting 17:00 ET · in 3 h", "Whose asks". "Not read: …", "Stale" ("Stale since {time} · {reason}. Showing the read before it.").
+
+**Groups.** "Needs you", "Past due", "Open", "Alarms", "Decided without you", each with its count.
+
+**Cards.** The name first, then the id ("the ledger's database (NEW-100)"); "Default: {answer}", "PR #7 · money-path", "asked 5 h ago · due {date}", "Open NEW-100 in Linear"; another person's: "Theirs to rule." Choices: "Apply default", "Answer" ("Your answer", "Send answer", "Cancel"), "Skip"; a verdict: "Approve verdict". "Pick for Apply defaults".
+
+**Results.** Toasts "Ruled on Linear and posted to #slop.", "Ruled on Linear. Slack not posted." with "Retry Slack", "Applied {n} defaults.", "Skipped until it changes.", "Verdict approved on GitHub." A refusal stays on the card: "Crew refused" and crew's reason; a failed call "Could not rule". The bar: "Apply defaults (n)", "Clear".
+
+**Verdict dialog.** "Approve the verdict?", "#7 {title}", "Class: {class}", "Asked at {sha} · head {sha}", "+12 −3 · 2 files", "The PR's details are not read yet.", "The PR changed since this ask, so the approval will be refused.", "This approves the PR on GitHub under your own login.", "Keep it" / "Approve verdict".
+
+**Empty and error.** "Nothing to rule on" / "Nothing for {person}" ("New asks show here after the next read.", "Refresh"); "Could not load crew asks." with Retry; "Could not refresh".
+<!-- end 088 T10 -->
+
+<!-- 088 T18 -->
+**Tabs.** "Asks", "Loops", "Fleet", "Tick log".
+
+**Loops.** "Your crew" with "Running", "Paused" or "Stopped"; "Pause my crew", "Stop my crew now" (asks "Stop your crew now?", "Each of your loops stops now and stays off until you start it.", "Keep it" / "Stop my crew now"), "Resume" with "Resume runs the tick again. Loops you stopped stay off until you start them." Toasts "Your crew is paused.", "Your crew is stopped.", "Your crew is running.". The table ("Your loops"; rows under five loops): "Loop", "State", "Context", "Next step", "Account", "Actions". States: "Starting", "Running", "Idle", "Waiting", "Parked" (with crew's condition), "Stopped" (with crew's code), "Not started". Roles: "Builder", "Reviewer", "Planner", "QA", …. The context bar: "Context 123k of 300k" ("Near cap" from 80 %). "{account} · 42% used". "Start" (named "Start {loop}"), toast "Starting {loop}.". Errors: "Could not load your loops.", "Could not start the loop", "Could not change your crew". Empty: "No loops" ("Your loops show here once crew_platform.loops names them in the config.").
+
+**Loop detail.** "All loops", the loop's name, its state, role and account, the context bar, "Next step", "Working on", "Last line", "Run: {state} · started {age}", the transcript. No message box. No run: "Not run on this host yet" ("Its transcript shows here once the tick or Start runs it."). Unknown: "Not one of your loops" ("{name} is not in your crew's policy.").
+
+**Fleet.** "As of {age}", one group per person with its count; each loop: crew's state word ("Live", "Parked", "Stopped"), its name, then role · host · work · last line · age. Read-only. "No fleet read yet" ("The fleet shows here after the next read.", "Your loops"); "Could not load the fleet.".
+
+**Tick log.** "Tick lines": the age, then crew's line, newest first. "No ticks yet" ("Lines show here after your crew's tick runs.", "Your loops"); "Could not load the tick log.".
+<!-- end 088 T18 -->

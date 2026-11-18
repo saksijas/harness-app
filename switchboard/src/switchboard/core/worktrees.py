@@ -198,6 +198,7 @@ def daemon_git(
 
 
 GIT_TIMEOUT_SECONDS = 10.0
+BASE_FETCH_TIMEOUT_SECONDS = 120.0  # 088 T13: ensure_worktree(base=...)
 MAX_CHANGED_FILES = 200
 _DIFF = ("--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv")
 
@@ -999,6 +1000,7 @@ def ensure_worktree(
     task_id: str,
     *,
     git_config: str | None = None,  # M4S Task 13: see check_git_config
+    base: str | None = None,  # 088 T13: a crew loop's `origin/staging`
 ) -> tuple[Path, str]:
     branch = f"sb/{task_id}"
     path = root / repo.alias / task_id
@@ -1012,6 +1014,26 @@ def ensure_worktree(
     # config (a filter there would run on the checkout), and the worktree's
     # links stay absolute (ABSOLUTE_LINKS).
     _no_global(repo.path, ["worktree", "prune"], None)
+    # 088 T13: a named base is fetched first, then branched from (never
+    # tracked); a fetch that fails leaves the base as it was (logged)
+    if base is not None:
+        try:
+            _no_global(
+                repo.path,
+                ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin"],
+                BASE_FETCH_TIMEOUT_SECONDS,
+            )
+        except WorktreeError as exc:
+            log.warning("fetching origin for %s failed: %s", task_id, exc)
+        check_git_config(repo, git_config)
+        _no_global(
+            repo.path,
+            ["worktree", "add", "--no-track", "-b", branch, str(path), base],
+            None,
+        )
+        exclude_artifacts(repo)
+        return path, branch
+    # end 088 T13
     check_git_config(repo, git_config)  # M4S Task 13: right before the add
     if _no_global(repo.path, ["branch", "--list", branch], None):
         _no_global(repo.path, ["worktree", "add", str(path), branch], None)

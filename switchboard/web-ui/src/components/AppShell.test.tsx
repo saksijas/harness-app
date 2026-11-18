@@ -18,7 +18,7 @@ describe("AppShell (repolish Task 4; 086 T4)", () => {
     mockMatchMedia(true);
     renderApp(<App />, { route: "/" });
     const nav = await main();
-    expect(labels(nav)).toEqual(["Inbox", "Runs", "Activity", "Chat", "Jam", "Settings"]);
+    expect(labels(nav)).toEqual(["Inbox", "Runs", "Activity", "Chat", "Jam", "Crew desk", "Settings"] /* 088 T10 */);
     expect(nav.querySelector("button")).toBeNull();
     expect(document.querySelector(".nav-rail nav")).not.toBeNull();
     expect(document.querySelector(".tabbar")).toBeNull();
@@ -91,7 +91,7 @@ describe("AppShell (repolish Task 4; 086 T4)", () => {
     fireEvent.click(more);
     const sheet = await screen.findByRole("dialog", { name: "More" });
     const names = within(sheet).getAllByRole("link").map((a) => a.textContent);
-    expect(names).toEqual(["Chat", "Jam", "Settings"]);
+    expect(names).toEqual(["Chat", "Jam", "Crew desk", "Settings"]); // 088 T10
     expect(within(sheet).getByRole("link", { name: "Jam" })).toHaveAttribute("aria-current", "page");
     fireEvent.click(within(sheet).getByRole("link", { name: "Settings" }));
     await waitFor(() => expect(router.location.pathname).toBe("/settings"));

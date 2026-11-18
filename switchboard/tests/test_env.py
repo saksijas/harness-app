@@ -69,6 +69,9 @@ def test_scrubbed_overrides_default_is_exactly_the_secrets_and_github_names() ->
     # 081 (deliberate change): and the CircleCI token names
     expected |= {"CIRCLECI_TOKEN", "CIRCLE_TOKEN", "SWITCHBOARD_CIRCLECI_TOKEN"}
     # end 081
+    # 088 T4 (deliberate change): and the Slack token names
+    expected |= {"SLACK_USER_TOKEN", "SLACK_BOT_TOKEN", "E2E_EMAIL", "E2E_PASSWORD"}
+    # end 088 T4
     assert scrubbed_overrides({}) == {name: "" for name in expected}
 
 

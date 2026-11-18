@@ -21,6 +21,7 @@ from switchboard.attention_store import Item, Presence  # Pair Task 3
 from switchboard.channels import (
     approval_cards,  # chat approvals
     connector_cards,  # Connectors Task 3
+    crew_cards,  # 088 T7
     grants_telegram,  # yolo mode
 )
 from switchboard.channels.render import (
@@ -109,7 +110,8 @@ HELP = (
     "Write to me to talk to the orchestrator. Shortcuts: /status, /inbox, "
     "/stop <run_id>, /grants, /watch <PR>, /watches, /new (a new chat session), "
     "/gate (the 034 checklist), /drain [reason], /undrain, /stopall, "
-    "/stopall off (crew, when it is on). "
+    "/stopall off (crew, when it is on), "
+    "/crew pause|stop|resume (your crew loops, 088 T15). "
     "Answer a question with its buttons or by replying to it."
 )
 NEW_SESSION_TEXT = "New session started. Earlier sessions are in the web chat."  # 051
@@ -1426,6 +1428,10 @@ class TelegramChannel:
                 self.core, self.manager.config, data, self.gh_runner or run_cmd
             )
         # end Orchestrator push_branch
+        # 088 T7: a platform crew card's buttons (`cw:`)
+        if crew_cards.is_button(data):
+            return await self._crew_button(data, callback)
+        # end 088 T7
         # P2 Task 4: PR watch buttons (`pw:`)
         if data.startswith("pw:"):
             return await self._watch_button(data)
@@ -1495,6 +1501,29 @@ class TelegramChannel:
             return INVALID_BUTTON
         return await self._answer(q, answer, choice, callback.get("message"))
 
+    # 088 T7
+    async def _crew_button(self, data: str, callback: dict[str, Any]) -> str:
+        note = await crew_cards.handle_button(self.manager, data)
+        if note == crew_cards.ANSWER_PROMPT:
+            card_id = (callback.get("message") or {}).get("message_id")
+            self._reply(note, reply_to=card_id)
+        return note
+
+    def _crew_reply(self, reply: dict[str, Any], text: str) -> bool:
+        """A reply to a crew card is the answer to its ask."""
+        row = self.core.message_by_external_id(
+            "telegram", str(reply.get("message_id"))
+        )
+        ask_id = self.core.get_kv(f"crew.card.{row.id}") if row is not None else None
+        if ask_id is None:
+            return False
+        self._reply(
+            crew_cards.answer_with_text(self.manager, ask_id, text),
+            reply_to=reply.get("message_id"),
+        )
+        return True
+
+    # end 088 T7
     async def _on_message(self, message: dict[str, Any]) -> None:
         text = str(message.get("text") or "").strip()
         if not text:
@@ -1504,6 +1533,10 @@ class TelegramChannel:
         self._digest_if_back(name if text.startswith("/") else None)
         # end P1 Task 10
         reply = message.get("reply_to_message")
+        # 088 T7
+        if reply is not None and self._crew_reply(reply, text):
+            return
+        # end 088 T7
         if reply is not None:
             row = self.core.message_by_external_id(
                 "telegram", str(reply.get("message_id"))
@@ -1663,6 +1696,10 @@ class TelegramChannel:
         elif name in ("/drain", "/undrain", "/stopall"):
             reply = await self._crew(name, arg)
         # end 052 Task 4
+        # 088 T15: the hosted crew loops' controls, as the operator
+        elif name == "/crew":
+            reply = await self._crew_host(arg)
+        # end 088 T15
         else:
             reply = HELP
         self._reply(reply)  # Pair Task 3
@@ -1696,6 +1733,39 @@ class TelegramChannel:
         return text
 
     # end 052 Task 4
+
+    # 088 T15
+    async def _crew_host(self, arg: str) -> str:
+        """`/crew pause|stop|resume`: Switchboard's crew tick, as the operator
+        via Telegram."""
+        from switchboard.core import crew_host
+
+        if not self.manager.config.settings.crew_platform.enabled:
+            return "crew_platform is off (crew_platform.enabled: false)."
+        word = arg.lower()
+        by, via = "operator", "telegram"
+        if word == "pause":
+            crew_host.pause(self.core, by=by, via=via)
+            return "Crew loops paused: the tick launches and stops nothing."
+        if word == "stop":
+            names = await crew_host.stop_now(self.core, self.manager, by=by, via=via)
+            return (
+                f"Crew loops stopped ({len(names)} stopped, code off). "
+                "/crew resume runs the tick again."
+            )
+        if word == "resume":
+            crew_host.resume(self.core, by=by, via=via)
+            # 088 T17: crew holds a person's own `off`; Start lifts it
+            return (
+                "Crew tick on. Loops you stopped stay off until you start them "
+                "on the Crew desk."
+            )
+        return (
+            "Use /crew pause, /crew stop or /crew resume "
+            f"(now {crew_host.state(self.core)})."
+        )
+
+    # end 088 T15
 
     # 034 Task 4
     def _gate(self, arg: str) -> str:

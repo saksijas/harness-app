@@ -824,6 +824,11 @@ class ClaudeRuntime:
         if spec.full_access:
             extra["tools"] += [t for t in sorted(WEB_TOOLS) if t not in extra["tools"]]
         # end fullaccess
+        # 088 T13: a crew loop never asks in session
+        if spec.no_ask:
+            extra["tools"] = [t for t in extra["tools"] if t != "AskUserQuestion"]
+            extra["disallowed_tools"] = ["AskUserQuestion"]
+        # end 088 T13
         # Connectors Task 5: the servers Switchboard passes; on a connector
         # run none may pose as a claude.ai connector (its tools would read
         # as the connector's).

@@ -1472,6 +1472,43 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 087 T1
+    # 088 T6: the platform repo's crew asks (core/crew_platform_store.py).
+    # Snapshots of `crew needs` (ok=0 rows are failed runs, doc 'null'; the
+    # last 50 are kept). Marks: `skipped` (marker = the item's comment count)
+    # and `sent` (marker = the item kind), once per primary key.
+    (
+        53,
+        (
+            "CREATE TABLE crew_needs_snapshots(id INTEGER PRIMARY KEY,"
+            " at TEXT NOT NULL, ok INTEGER NOT NULL, doc TEXT NOT NULL,"
+            " reason TEXT)",
+            "CREATE TABLE crew_platform_marks(ask_id TEXT NOT NULL,"
+            " kind TEXT NOT NULL CHECK (kind IN ('skipped', 'sent')),"
+            " marker TEXT NOT NULL, at TEXT NOT NULL,"
+            " PRIMARY KEY (ask_id, kind, marker))",
+        ),
+    ),
+    # end 088 T6
+    # 088 T13: crew loops Switchboard hosts (core/crew_loops.py). The CLI
+    # writes `crew_loop_requests`; the daemon's pump consumes them.
+    (
+        54,
+        (
+            "CREATE TABLE crew_loops(id TEXT PRIMARY KEY, name TEXT NOT NULL,"
+            " role TEXT NOT NULL, task_id TEXT, run_id TEXT, account TEXT,"
+            " status TEXT NOT NULL CHECK (status IN ('requested','starting',"
+            "'busy','idle','waiting','exited','stopped')),"
+            " code TEXT, context_tokens INTEGER, started_at TEXT,"
+            " stopped_at TEXT, prompt TEXT NOT NULL, resume_note TEXT)",
+            "CREATE TABLE crew_loop_requests(id INTEGER PRIMARY KEY,"
+            " verb TEXT NOT NULL CHECK (verb IN ('launch','stop')),"
+            " loop_id TEXT NOT NULL, code TEXT, at TEXT NOT NULL,"
+            " done_at TEXT, result TEXT)",
+            "CREATE INDEX crew_loops_task ON crew_loops(task_id)",
+            "CREATE INDEX crew_loops_run ON crew_loops(run_id)",
+        ),
+    ),
+    # end 088 T13
 ]
 
 

@@ -1380,6 +1380,53 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({"url": {"type": "string", "maxLength": 300}}, ["url"]),
     ),
     # end 032 Task 2
+    # 088 T15: the hosted crew loops' controls (user-wake tools)
+    (
+        "crew_host_pause",
+        "Pause Switchboard's crew tick when the user asks: crew's loops are "
+        "neither launched nor stopped by the tick; live loops keep running. "
+        "Only while you handle a user message.",
+        _schema({}, []),
+    ),
+    (
+        "crew_host_stop",
+        "Stop crew's loops now when the user asks: every live crew loop stops "
+        "(code off) and the tick runs nothing until resumed. Only while you "
+        "handle a user message.",
+        _schema({}, []),
+    ),
+    (
+        "crew_host_resume",
+        "Resume Switchboard's crew tick when the user asks. It relaunches "
+        "nothing itself: crew's own rules decide which loops come back. Only "
+        "while you handle a user message.",
+        _schema({}, []),
+    ),
+    # end 088 T15
+    # 088 T17: the crew view, read only (stored reads; crew never runs)
+    (
+        "crew_loops",
+        "Your hosted crew loops as the Crew desk shows them: each loop's role, "
+        "status, crew's stop code (parked: <condition>, error: …, host: …, "
+        "off), account, context tokens against crew's ceiling, its work and "
+        "the tick's next step for it. Read only; a crew loop takes no message.",
+        _schema({}, []),
+    ),
+    (
+        "crew_fleet",
+        "The whole crew fleet from crew's roster read (status --fleet), by "
+        "person, as last stored; the loops' own lines come back fenced. Read "
+        "only.",
+        _schema({}, []),
+    ),
+    (
+        "crew_needs",
+        "Your crew asks (crew needs) as last stored: T2, past due, open, "
+        "alarms and decided, fenced. Read only: the operator rules on the "
+        "Crew desk.",
+        _schema({}, []),
+    ),
+    # end 088 T17
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1431,7 +1478,7 @@ class OrchestratorTools(ComposeTools):
     # end 031 Task 5
     # 031 Task 6
     spawn_agent = _guarded(ComposeTools.spawn_agent)
-    message_agent = _guarded(ComposeTools.message_agent)
+    # 088 T17: message_agent is defined below (it refuses a crew loop)
     stop_agent = _guarded(ComposeTools.stop_agent)
     # end 031 Task 6
     # 031 Task 7
@@ -1926,6 +1973,8 @@ class OrchestratorTools(ComposeTools):
         # end M4S Task 2
         if blocked := self._user_only(run_id):
             return blocked
+        if refused := self._crew_loop_run(run_id):  # 088 T17
+            return refused
         # 031 Task 14: a workflow's step run is Switchboard's (Deliver's
         # steer went with it; message_agent steers a composed task's agents)
         if refused := self._step_run(run_id):
@@ -1948,6 +1997,8 @@ class OrchestratorTools(ComposeTools):
         # end M4S Task 2
         if blocked := self._user_only(run_id):
             return blocked
+        if refused := self._crew_loop_run(run_id):  # 088 T17
+            return refused
         if refused := self._step_run(run_id):  # 031 Task 14
             return refused
         try:
@@ -1976,6 +2027,31 @@ class OrchestratorTools(ComposeTools):
         )
 
     # end 031 Task 14
+
+    # 088 T17: no message or interrupt reaches a crew loop's run
+    def _crew_loop_run(self, ident: str) -> ToolResult | None:
+        """Refuse a run, task or agent id that is a crew loop's."""
+        from switchboard.core import crew_loops
+
+        ident = (ident or "").strip()
+        loop = crew_loops.is_loop_run(self.core, ident) or (
+            crew_loops.loop_for_task(self.core, ident) is not None
+        )
+        if not loop:
+            return None
+        return _error(
+            f"{ident} is a crew loop's: crew alone drives it, and it takes no "
+            "message or interrupt (read it with crew_loops)"
+        )
+
+    @_guarded
+    async def message_agent(self, args: dict[str, Any]) -> ToolResult:
+        raw = args.get("agent_id") if isinstance(args, dict) else None
+        if isinstance(raw, str) and (refused := self._crew_loop_run(raw)):
+            return refused
+        return await ComposeTools.message_agent(self, args)
+
+    # end 088 T17
 
     def _user_only(self, run_id: str) -> ToolResult | None:
         """Refuse to touch a run blocked on a question only the user answers.
@@ -3639,6 +3715,93 @@ class OrchestratorTools(ComposeTools):
         })  # fmt: skip
 
     # end 032 Task 2
+
+    # 088 T15: the hosted crew loops' controls, on the operator's own message
+    # (each tool checks the wake first), audited as `operator_ask.acted`.
+    async def _crew_host(self, tool: str) -> ToolResult:
+        from switchboard.core import crew_host
+
+        if not self.manager.config.settings.crew_platform.enabled:
+            return _error(
+                f"{tool}: crew_platform is off (crew_platform.enabled: false)"
+            )
+        if refused := self._operator_audit(tool, None, {}):
+            return refused
+        by, via = "orchestrator", "chat"
+        if tool == "crew_host_pause":
+            crew_host.pause(self.core, by=by, via=via)
+        elif tool == "crew_host_stop":
+            await crew_host.stop_now(self.core, self.manager, by=by, via=via)
+        else:
+            crew_host.resume(self.core, by=by, via=via)
+        return _ok({"state": crew_host.state(self.core)})
+
+    @_guarded
+    async def crew_host_pause(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_host_pause runs"):
+            return refused
+        return await self._crew_host("crew_host_pause")
+
+    @_guarded
+    async def crew_host_stop(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_host_stop runs"):
+            return refused
+        return await self._crew_host("crew_host_stop")
+
+    @_guarded
+    async def crew_host_resume(self, args: dict[str, Any]) -> ToolResult:
+        if refused := self._needs_user_message("crew_host_resume runs"):
+            return refused
+        return await self._crew_host("crew_host_resume")
+
+    # end 088 T15
+
+    # 088 T17: the crew view's stored reads (crew never runs here)
+    @_guarded
+    async def crew_loops(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.web.crew_platform_api import crew_loops_out
+
+        keep = {
+            "name", "role", "status", "code", "park_condition", "account",
+            "account_usage_pct", "context_tokens", "ceiling", "job",
+            "next_step", "run_id",
+        }  # fmt: skip
+        rows = [r.model_dump(include=keep) for r in crew_loops_out(self.manager)]
+        return _ok({"loops": rows})
+
+    @_guarded
+    async def crew_fleet(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.web.crew_platform_api import crew_fleet_out
+        from switchboard.workflow.prompting import fence
+
+        got = crew_fleet_out(self.core)
+        people = json.dumps([p.model_dump() for p in got.people], sort_keys=True)
+        return _ok(
+            {
+                "as_of": got.as_of,
+                "stale_since": got.stale_since,
+                "fleet": fence("crew_fleet", people),
+            }
+        )
+
+    @_guarded
+    async def crew_needs(self, args: dict[str, Any]) -> ToolResult:
+        from switchboard.core import crew_platform_store as store
+        from switchboard.workflow.prompting import fence
+
+        doc, as_of, stale = store.latest(self.core)
+        items = [i.model_dump(exclude_none=True) for i in (doc.items if doc else [])]
+        asks = json.dumps(items, sort_keys=True, default=str)
+        return _ok(
+            {
+                "as_of": as_of,
+                "stale_since": stale,
+                "unread": list(doc.unread) if doc else [],
+                "asks": fence("crew_needs", asks),
+            }
+        )
+
+    # end 088 T17
 
     # 052 Task 5: crew's drain and stop-all from the operator's own message
     # (each tool checks the wake first), audited as `operator_ask.acted`

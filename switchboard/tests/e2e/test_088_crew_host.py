@@ -1,0 +1,392 @@
+"""088 T16: Switchboard hosts crew's loops, end to end (CrewHostWorld).
+
+One daemon, one state dir, eleven scenarios in the order a host lives them:
+launch, the crew view's rows (088 T18), the crew lane, a limit's return,
+a rotation (and a continue), a restart, a capacity refusal, an unsupported
+call, Pause, Stop now, Resume.
+Writes `crew_host.e2e.json`. The ways it could lie are in
+`crew_host_harness.py`.
+"""
+
+import dataclasses
+import re
+from pathlib import Path
+
+import pytest
+
+from switchboard.core import usage
+from switchboard.runtimes.claude import ClaudeRuntime
+from tests.e2e.crew_host_harness import CrewHostWorld
+from tests.e2e.m4s_security_harness import run_cli
+from tests.test_claude_runtime import FakeClient
+
+SHORT_ID = re.compile(r"\b[0-9a-f]{12}\b")
+
+
+@pytest.fixture
+def w(tmp_path, monkeypatch):
+    world = CrewHostWorld(tmp_path, monkeypatch)
+    world.start()
+    yield world
+    world.stop()
+
+
+def clean(lines: list[str]) -> list[str]:
+    return [SHORT_ID.sub("<id>", x) for x in lines]
+
+
+HOST = re.compile(r" on [A-Z0-9_-]+, started by ")
+
+
+def sentence(prompt: str, state: Path) -> str:
+    return HOST.sub(" on <host>, started by ", prompt.replace(str(state), "<crew>"))
+
+
+def statuses(w: CrewHostWorld) -> dict[str, str]:
+    """Per fleet name: its live status if it has a live loop, else the status
+    of its last row (the rows of one name share the frozen clock's stamps)."""
+    out: dict[str, str] = {}
+    for r in w.loops():
+        if r["name"] not in out or r["status"] in ("busy", "idle", "waiting"):
+            out[r["name"]] = r["status"]
+    return out
+
+
+def requests(w: CrewHostWorld) -> list[list]:
+    rows = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT q.verb, q.result, q.code, l.name FROM crew_loop_requests q"
+            " JOIN crew_loops l ON l.id = q.loop_id ORDER BY q.id"
+        ).fetchall()
+    )
+    return [list(r) for r in rows]
+
+
+def started_prompts(w: CrewHostWorld) -> list[str]:
+    return [p for _, p in w.fake("claude").started]
+
+
+async def _noop(*a, **kw):
+    return None
+
+
+def test_crew_host(w: CrewHostWorld):
+    fake = w.fake("claude")
+    state = w.crew_dir
+
+    # 1. the tick launches two loops --------------------------------------
+    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer1"})
+    lines = w.run_tick()
+    assert lines[0] == "sessions " and lines[1] == "login True", lines
+    launched = [x for x in lines if x.startswith("launched ")]
+    assert len(launched) == 2 and not [x for x in lines if x.startswith("alarm")]
+    assert statuses(w) == {"mustafa-b1": "busy", "mustafa-reviewer1": "busy"}
+    b1 = w.loop("mustafa-b1")
+    rev = w.loop("mustafa-reviewer1")
+    assert launched[0].endswith(f"backgrounded · {b1['id'].split('_')[1]} · b1")
+    run_b1 = w.run_of_loop("mustafa-b1")
+    spec_b1, prompt_b1 = w.spec_of(run_b1)
+    assert prompt_b1.startswith("You are crew loop mustafa-b1 on ")
+    run = w.call(w.core.get_run, run_b1)
+    assert run.account == "claude-a" and run.status == "running"
+    worktree = Path(run.worktree)
+    staging = git_rev(w, w.repo_path, "origin/staging")
+    assert git_rev(w, worktree, "HEAD") == staging  # off origin/staging
+    assert worktree != w.repo_path
+    w.record(
+        "1 tick launches two loops",
+        tick=clean(lines),
+        loops=statuses(w),
+        accounts=[w.call(w.core.get_run, w.run_of_loop(n)).account for n in
+                  ("mustafa-b1", "mustafa-reviewer1")],
+        requests=requests(w),
+        prompt=sentence(prompt_b1, state),
+        worktree_at_origin_staging=True,
+    )  # fmt: skip
+
+    # 088 T18
+    # 1b. the crew view's loop rows are the world's loops; a loop is not
+    # interrupted from the web
+    view = w.api("GET", "/api/crew-platform/loops").json()
+    rows = {r["name"]: r for r in view}
+    world = statuses(w)
+    assert {n: rows[n]["status"] for n in world} == world
+    assert {n: rows[n]["run_id"] for n in world} == {n: w.run_of_loop(n) for n in world}
+    assert rows["mustafa-planner1"]["status"] == "none"  # wanted, never run
+    assert [r["startable"] for r in view] == [
+        r["status"] not in ("busy", "idle", "waiting") for r in view
+    ]
+    assert w.api("GET", "/api/crew-platform/host").json() == {"state": "running"}
+    stopped = w.api("POST", f"/api/runs/{run_b1}/interrupt")
+    assert stopped.status_code == 409
+    assert w.call(w.core.get_run, run_b1).status == "running"
+    w.record(
+        "1b the crew view's rows match the loops",
+        rows=[[r["name"], r["role"], r["status"], r["account"], r["startable"],
+               clean([r["next_step"] or ""])[0]] for r in view],
+        interrupt=[stopped.status_code, stopped.json()["detail"]],
+    )  # fmt: skip
+    # end 088 T18
+
+    # 6. the crew lane has the keys and CREW_STATE_DIR; a manual run has not
+    plain = w.call(w.core.create_task, "plain", "app")
+    plain_run = w.call(w.manager.start_task, plain.id, account="claude-c")
+    plain_spec = next(s for s, _ in fake.started if s.run_id == plain_run.id)
+    keys = sorted(CrewHostWorld.SECRETS)
+    assert all(spec_b1.env[k] == CrewHostWorld.SECRETS[k] for k in keys)
+    assert spec_b1.env["CREW_STATE_DIR"] == str(state)
+    assert spec_b1.full_access and spec_b1.skip_permissions
+    assert not [k for k in (*keys, "CREW_STATE_DIR") if k in plain_spec.env]
+    assert not any(v in CrewHostWorld.SECRETS.values() for v in plain_spec.env.values())
+    w.record(
+        "6 the crew lane's env",
+        loop_env_has=sorted(k for k in (*keys, "CREW_STATE_DIR") if k in spec_b1.env),
+        manual_run_env_has=sorted(
+            k for k in (*keys, "CREW_STATE_DIR") if k in plain_spec.env
+        ),
+        loop_lane=[spec_b1.full_access, spec_b1.skip_permissions, spec_b1.no_ask],
+        manual_lane=[
+            plain_spec.full_access, plain_spec.skip_permissions, plain_spec.no_ask
+        ],
+    )  # fmt: skip
+
+    # 7. AskUserQuestion is disallowed in the Agent SDK options of the loop
+    import asyncio
+
+    async def sdk_options() -> dict:
+        FakeClient.instances.clear()
+        rt = ClaudeRuntime(client_factory=FakeClient)
+        rt.callbacks = type(
+            "CB", (), {"activity": _noop, "session_started": _noop,
+                       "record_runtime_event": _noop}
+        )()  # fmt: skip
+        loop_spec = dataclasses.replace(spec_b1, run_id="r_sdk_check")
+        await rt.start(loop_spec, "go")
+        opts = FakeClient.instances[0].options
+        await rt.close("r_sdk_check")
+        return {"disallowed": opts.disallowed_tools, "tools": list(opts.tools or [])}
+
+    opts = asyncio.run(sdk_options())
+    assert opts["disallowed"] == ["AskUserQuestion"]
+    assert "AskUserQuestion" not in opts["tools"]
+    w.record("7 AskUserQuestion", disallowed_tools=opts["disallowed"], in_tools=False)
+
+    # 2. a limit stop comes back at its reset ----------------------------------
+    w.set_run(run_b1, "done")  # the loop wrote `limit` and its session ended
+    assert statuses(w)["mustafa-b1"] == "exited"
+    w.plan({"op": "wait", "loop": "b1", "why": "limit, resets 17:00"},
+           {"op": "ensure", "loop": "reviewer1"})  # fmt: skip
+    before = len(requests(w))
+    wait_lines = w.run_tick()
+    assert "wait b1: limit, resets 17:00" in wait_lines
+    assert len(requests(w)) == before  # nothing launched before the reset
+    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer1"})
+    back_lines = w.run_tick()
+    assert "close b1: rm exit 0" in back_lines and "keep reviewer1" in back_lines
+    assert any(x.startswith("launched b1") for x in back_lines)
+    b1_new = w.loop("mustafa-b1", "busy")
+    assert b1_new["id"] != b1["id"]
+    run_b1b = w.run_of_loop("mustafa-b1", "busy")
+    assert w.call(w.core.get_run, run_b1b).status == "running"
+    w.record(
+        "2 limit comes back at its reset",
+        before_reset=clean(wait_lines),
+        at_reset=clean(back_lines),
+        requests=requests(w)[before:],
+        loops=statuses(w),
+    )
+
+    # 3. a rotation at the ceiling launches with the resume note ------------
+    w.write_transcript("mustafa-b1", 310_000)
+    run_id = w.run_of_loop("mustafa-b1", "busy")
+    w.call(fake.report_context, run_id, 310_000, 1_000_000)
+    w.set_run(run_id, "idle")
+    assert w.loop("mustafa-b1", "idle")["context_tokens"] == 310_000
+    w.plan({"op": "rotate", "loop": "b1", "ceiling": 300_000},
+           {"op": "ensure", "loop": "reviewer1"})  # fmt: skip
+    rot = w.run_tick()
+    assert "context b1: 310000" in rot  # read through the claude-view
+    assert "close b1: stop exit 0" in rot
+    note = f"Resume from the note at {state}/agent/b1.resume.md."
+    run_b1c = w.run_of_loop("mustafa-b1", "busy")
+    assert run_b1c != run_id
+    _, rot_prompt = w.spec_of(run_b1c)
+    assert rot_prompt.endswith(note), rot_prompt
+    old = w.call(w.core.get_run, run_id)
+    assert old.status == "stopped"
+    w.record(
+        "3 rotation at the ceiling",
+        tick=clean(rot),
+        prompt=sentence(rot_prompt, state),
+        old_loop=[x["status"] for x in w.loops() if x["name"] == "mustafa-b1"],
+        requests=requests(w)[-2:],
+    )
+
+    # 3b. a dead turn's `continue`: --bg --resume SID, the same loop -----------
+    run_rev = w.run_of_loop("mustafa-reviewer1")
+    sid_rev = w.call(w.core.get_run, run_rev).session_id
+    w.set_run(run_rev, "idle")
+    w.plan({"op": "continue", "loop": "reviewer1"})
+    cont = w.run_tick()
+    assert any(x.startswith("continue reviewer1: exit 0 backgrounded") for x in cont)
+    rev_after = w.loop("mustafa-reviewer1")
+    assert rev_after["id"] == rev["id"] and rev_after["status"] == "busy"
+    assert rev_after["session_id"] == sid_rev  # resumed, not fresh
+    new_rev_run = w.run_of_loop("mustafa-reviewer1")
+    assert new_rev_run != run_rev
+    resumed = [(s.run_id, p) for s, p in fake.started + fake.resumed
+               if s.run_id == new_rev_run]  # fmt: skip
+    assert resumed and resumed[-1][1] == "continue"
+    w.record(
+        "3b continue resumes the session",
+        tick=clean(cont),
+        same_loop=rev_after["id"] == rev["id"],
+        prompt=resumed[-1][1],
+        requests=requests(w)[-2:],
+    )
+
+    # 8. restart_keeps_loops ---------------------------------------------------
+    sessions_before = {
+        r["name"]: r["session_id"]
+        for r in w.loops()
+        if r["status"] in ("busy", "idle", "waiting")
+    }
+    runs_before = {n: w.run_of_loop(n, "busy") for n in sessions_before}
+    w.restart()
+    fake = w.fake("claude")
+    resumed_runs = {s.run_id for s, _ in fake.resumed}
+    assert resumed_runs == {*runs_before.values(), plain_run.id}, resumed_runs
+    after = {r["name"]: r["session_id"] for r in w.loops()
+             if r["status"] in ("busy", "idle", "waiting")}  # fmt: skip
+    assert after == sessions_before
+    assert not fake.started  # nothing relaunched
+    relaunched, runs_resumed = len(fake.started), len(fake.resumed)
+    # idle 60 minutes: the stall checker and the task cap leave the loops be
+    for name, run_id in runs_before.items():
+        w.probe.cpu[4000 + len(name)] = 3.0
+        fake.pids[run_id] = 4000 + len(name)
+        w.call(fake.open_tool, run_id, "t-wait", "Bash", {"command": "crew wait"})
+    ctl = plain_run  # a manual run, resumed too: the stall control
+    fake.pids[ctl.id] = 4999
+    w.probe.cpu[4999] = 3.0
+    w.call(fake.open_tool, ctl.id, "t-wait", "Bash", {"command": "crew wait"})
+    acted: list[str] = []
+    for _ in range(60):
+        w.clock.advance(__import__("datetime").timedelta(minutes=1))
+        acted += w.call(w.manager.check_stalls)
+    assert not set(acted) & set(runs_before.values()), acted
+    assert ctl.id in acted  # the same idle call stalls any other run
+    cap = w.config.settings.budget.model_copy(update={"max_task_minutes": 1})
+    caps = {
+        n: w.call(usage.budget, w.core, _task_of(w, n), cap) for n in sessions_before
+    }
+    assert all(c.cap_minutes is None for c in caps.values())
+    still = {r["name"]: r["status"] for r in w.loops()
+             if r["name"] in sessions_before and r["status"] != "stopped"}  # fmt: skip
+    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer1"})
+    post = w.run_tick()
+    assert "keep b1" in post and "keep reviewer1" in post
+    assert not [x for x in post if x.startswith("launched")]
+    w.record(
+        "8 restart_keeps_loops",
+        resumed_with_their_sessions=True,
+        relaunched=relaunched,
+        runs_resumed=runs_resumed,
+        after_60_idle_minutes=still,
+        task_cap_minutes=sorted({c.cap_minutes for c in caps.values()}, key=str),
+        control_run_stalled=ctl.id in acted,
+        next_tick=clean(post),
+    )
+
+    # 9. capacity refusal shows as a clean launch failure ----------------------
+    # the stalled control run was restarted once and waits on claude-c's
+    # question: the account has no room for the planner
+    assert [r.account for r in w.call(w.core.list_runs) if r.status == "waiting"] == [
+        "claude-c"
+    ]
+    w.plan({"op": "ensure", "loop": "planner1"})
+    cap_lines = w.run_tick()
+    alarm = [x for x in cap_lines if x.startswith("alarm planner1:")]
+    assert alarm and "capacity" in alarm[0], cap_lines
+    assert statuses(w).get("mustafa-planner1") == "exited"
+    w.record("9 capacity refusal", tick=clean(cap_lines),
+             queued=w.call(lambda: w.core.conn.execute(
+                 "SELECT COUNT(*) FROM tasks WHERE status = 'queued'"
+             ).fetchone()[0]))  # fmt: skip
+
+    # 10. an unsupported claude call shows in the tick log ------------------
+    w.plan({"op": "raw", "argv": ["plugin", "list", "--json"]})
+    raw = w.run_tick()
+    assert raw[-1] == (
+        "raw exit 2: switchboard claude shim: unsupported: plugin list --json"
+    )
+    w.record("10 unsupported claude call", tick=clean(raw))
+
+    # 4. Pause: the next tick runs nothing -----------------------------------
+    w.plan({"op": "ensure", "loop": "planner1"})
+    ran = w.tick_count()
+    events = len(w.tick_events())
+    r = w.api("POST", "/api/crew-platform/host/pause")
+    assert r.status_code == 200 and r.json() == {"state": "paused"}
+    assert w.run_tick() == []
+    assert w.tick_count() == ran and len(w.tick_events()) == events
+    live = {n: s for n, s in statuses(w).items() if s in ("busy", "idle", "waiting")}
+    assert set(live) == {"mustafa-b1", "mustafa-reviewer1"}  # loops keep running
+    w.record("4 pause", state=r.json()["state"], tick_lines=[],
+             live_loops=sorted(live))  # fmt: skip
+
+    # 5. Stop now, then Resume ---------------------------------------------------
+    r = w.api("POST", "/api/crew-platform/host/stop")
+    assert r.status_code == 200 and r.json() == {"state": "stopped"}
+    recorded = w.records()
+    assert sorted(x["loop"] for x in recorded) == ["mustafa-b1", "mustafa-reviewer1"]
+    assert all(x["code"] == "off" and x["person"] == "Mustafa" for x in recorded)
+    assert all(s == "stopped" for n, s in statuses(w).items() if n != "mustafa-planner1"
+               and s != "exited")  # fmt: skip
+    for n in ("mustafa-b1", "mustafa-reviewer1"):
+        assert w.call(w.core.get_run, w.run_of_loop(n, "stopped")).status == "stopped"
+    # a launch the tick already had in flight lands nothing while stopped
+    prompt_file = w.tmp / "prompt.md"
+    prompt_file.write_text("go")
+    code, _, err = w.drive(
+        run_cli, "crew-loop", "launch", "mustafa-b1", "--prompt-file",
+        str(prompt_file), "--config", str(w.cfg),
+    )  # fmt: skip
+    assert code == 1 and "host stopped" in err, (code, err)
+    live_now = [x for x in w.loops() if x["status"] in ("busy", "idle", "waiting")]
+    assert live_now == []
+    assert w.run_tick() == []  # a stopped host's tick runs nothing
+    w.record(
+        "5 stop now",
+        state=r.json()["state"],
+        crew_records=[[x["loop"], x["code"]] for x in recorded],
+        launch_while_stopped=[code, err.strip().splitlines()[-1]],
+        live_loops=[],
+        tick_lines=[],
+    )
+    r = w.api("POST", "/api/crew-platform/host/resume")
+    assert r.json() == {"state": "running"}
+    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer1"})
+    resumed_tick = w.run_tick()
+    assert "hold b1: off" in resumed_tick and "hold reviewer1: off" in resumed_tick
+    assert not [x for x in resumed_tick if x.startswith("launched")]
+    assert [x for x in w.loops() if x["status"] in ("busy", "idle", "waiting")] == []
+    w.record("5 resume", state=r.json()["state"], tick=clean(resumed_tick))
+
+    w.write_artifact("crew_host")
+
+
+def _task_of(w: CrewHostWorld, name: str) -> str:
+    loop_id = w.loop(name)["id"]
+    row = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT task_id FROM crew_loops WHERE id = ?", (loop_id,)
+        ).fetchone()
+    )
+    return str(row["task_id"])
+
+
+def git_rev(w: CrewHostWorld, cwd: Path, rev: str) -> str:
+    from tests.e2e.m4_harness import git
+
+    return git("rev-parse", rev, cwd=cwd)

@@ -138,6 +138,16 @@ DENIED: dict[str, str] = {
     "push": "the web login or binding",
     "telegram_chat_id": "the web login or binding",
     "github_issues.operator_login": "the web login or binding",
+    # 088 T15 fix 1: the platform's crew.py: the python it runs under and the
+    # repo it runs from (which program the daemon runs), where its keys and
+    # gh login are read from, and who its rulings and loops sign as
+    "crew_platform.python": "an executable or CLI path",
+    "crew_platform.repo": "an executable or CLI path",
+    "crew_platform.env_file": "a credential, token or config dir",
+    "crew_platform.gh_config_dir": "a credential, token or config dir",
+    "crew_platform.person": "the web login or binding",
+    "crew_platform.email": "the web login or binding",
+    # end 088 T15 fix 1
     # 012: which tools agents may call through Core's credentials, and the
     # dirs docs.search serves them: the operator's own edit only
     "tool_gateway": "the tool gateway's policy",
@@ -189,6 +199,10 @@ SENSITIVE = (*SENSITIVE, "auto_approve_plan")
 # 052: turning crew off (or its timeout) changes which fleet rules hold
 SENSITIVE = (*SENSITIVE, "crew")
 # end 041
+# 088 T15 fix 1: crew_platform runs full-access loops with the operator's
+# crew keys (`enabled`, `loops` counts and accounts): flagged
+SENSITIVE = (*SENSITIVE, "crew_platform")
+# end 088 T15 fix 1
 # 056 Task 3: the budget mode changes models and the spare-quota window
 SENSITIVE = (*SENSITIVE, "budget_mode")
 # end 056 Task 3

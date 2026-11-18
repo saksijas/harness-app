@@ -13,6 +13,7 @@
                       task-card, action-card-frame, action-card-templates, polish-palette,
                       polish-wave, polish-toast
      081 CI watcher  areas/ci-table
+     088 Crew desk   areas/crew-desk
    The areas/*.css order below is the old styles.css order; do not reorder. */
 /* 083 C1: the stylesheet, layered. Source order is kept: every area file sits in
    `features` in the order the old styles.css had, so no rule changes winner. */
@@ -74,3 +75,6 @@
 /* 087 T9: the doc pages route and its links */
 @import "./areas/doc-pages.css" layer(features);
 /* end 087 T9 */
+/* 088 T10: the Crew desk */
+@import "./areas/crew-desk.css" layer(features);
+/* end 088 T10 */

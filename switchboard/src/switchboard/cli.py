@@ -233,6 +233,11 @@ def main(argv: list[str] | None = None) -> int:
 
     grants_cli.add_parsers(sub)
     # end yolo mode
+    # 088 T14: crew-loop list|launch|stop|policy (crew_loop_cli.py).
+    from switchboard import crew_loop_cli
+
+    crew_loop_cli.add_parsers(sub)
+    # end 088 T14
     # 034 Task 4: gate [--json] (gate_cli.py).
     from switchboard import gate_cli
 
@@ -605,6 +610,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "grants":
         return grants_cli.run(args, config)
     # end yolo mode
+    # 088 T14
+    if args.command == "crew-loop":
+        return crew_loop_cli.run(args, config)
+    # end 088 T14
     # 034 Task 4
     if args.command == "gate":
         return gate_cli.run(args, config)

@@ -554,6 +554,11 @@ def test_session_tool_lists() -> None:
         # Orchestrator push_branch, a deliberate change: operator-started
         # tasks only (its own wake rule, OrchestratorTools.push_branch).
         "push_branch",
+        # 088 T17, a deliberate change: the crew view's stored reads (a crew
+        # loop's stop wakes read them)
+        "crew_loops",
+        "crew_fleet",
+        "crew_needs",
     )
     for kind in ("question", "task_start_failed", "events"):
         assert policy.session_tools(kind) == other

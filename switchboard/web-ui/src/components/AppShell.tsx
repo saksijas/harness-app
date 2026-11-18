@@ -8,6 +8,7 @@ const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.Comman
 const KeyboardMap = lazy(() => import("./KeyboardMap").then((m) => ({ default: m.KeyboardMap })));
 const MoreSheet = lazy(() => import("./MoreSheet").then((m) => ({ default: m.MoreSheet })));
 import { useFeedUnread, useOverview } from "../api/queries"; // Pair Task 25
+import { useCrewInbox } from "../api/crewDesk"; // 088 T10
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary"; // 083 fix wave I2
 import { StaleBanner } from "./ui"; // 083 T4
 import { useLiveStatus } from "../live/LiveEvents";
@@ -47,6 +48,7 @@ export const TABS: Tab[] = [
   { to: "/?view=activity", label: "Activity", icon: "feed", phone: true, rail: true, owns: (p, s) => p === "/" && isActivity(s) },
   { to: "/chat", label: "Chat", icon: "chat", phone: false, rail: true, more: true, owns: (p) => p.startsWith("/chat") },
   { to: "/jam", label: "Jam", icon: "lightbulb", phone: false, rail: true, more: true, owns: (p) => /^\/jam(\/|$)/.test(p) }, // 047 Task 8
+  { to: "/crew", label: "Crew desk", icon: "hand", phone: false, rail: true, more: true, owns: (p) => /^\/crew(\/|$)/.test(p) }, // 088 T10
   { to: "/settings", label: "Settings", icon: "settings", phone: false, rail: true, more: true, owns: (p) => p.startsWith("/settings") },
   { to: "", label: "More", icon: "more", phone: true, rail: false, kind: "more", owns: never },
 ];
@@ -77,6 +79,7 @@ function Tabs({ phone = false }: { phone?: boolean }) {
   // repolish Task 15: the badge is the Inbox's Needs you count (R5), not every pending question
   const pending = overview.data?.needs_you ?? 0;
   const unread = useFeedUnread().data?.unread ?? 0; // Pair Task 25
+  const crewBadge = useCrewInbox().data?.badge ?? 0; // 088 T10: your T2, past due and alarms
   const newTask = useNewTask();
   const [more, setMore] = useState(false); // Pair Task 25
   const working = (overview.data?.runs ?? []).some((r) => r.status === "starting" || r.status === "running");
@@ -119,6 +122,12 @@ function Tabs({ phone = false }: { phone?: boolean }) {
             {t.to === "/?view=activity" && unread > 0 && (
               <span className="count" aria-label={`${unread} unread`}>
                 {unread}
+              </span>
+            )}
+            {/* 088 T10 */}
+            {t.to === "/crew" && crewBadge > 0 && (
+              <span className="count" aria-label={`${crewBadge} crew asks need you`}>
+                {crewBadge}
               </span>
             )}
             {t.to === "/agents" && working && <span className="pulse-dot" aria-label="Tasks moving" />}
@@ -178,6 +187,7 @@ function GoToKeys() {
       { keys: "g t", label: "Go to Tasks", to: "/tasks" },
       { keys: "g w", label: "Go to Worktrees", to: "/worktrees" },
       { keys: "g i", label: "Go to Issues", to: "/issues" },
+      { keys: "g d", label: "Go to Crew desk", to: "/crew" }, // 088 T10: g w is Worktrees
   ].map(({ keys, label, to }) =>
       registerHotkey({ keys, label, scope: "global", handler: () => void navigate(to) }),
     );
