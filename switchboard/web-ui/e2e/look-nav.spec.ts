@@ -23,10 +23,11 @@ const PLACES = [
   { label: "Activity", path: "/app/?view=activity", h1: "Feed" },
   { label: "Chat", path: "/app/chat", h1: "Orchestrator" },
   { label: "Jam", path: "/app/jam", h1: "New jam" },
+  { label: "Crew desk", path: "/app/crew", h1: "Crew desk" }, // 088 T10
   { label: "Settings", path: "/app/settings", h1: /^(Settings|General)$/ },
 ] as const;
 const PHONE_BAR = ["Inbox", "Runs", "New", "Activity", "More"]; // 086 T4
-const BEHIND_MORE = ["Chat", "Jam", "Settings"];
+const BEHIND_MORE = ["Chat", "Jam", "Crew desk", "Settings"]; // 088 T10: Crew desk
 
 const main = (page: Page) => page.getByRole("navigation", { name: "Main" });
 

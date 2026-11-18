@@ -417,6 +417,155 @@ def crew_check(crew_settings: Any) -> Check:
 # end 052 Task 1
 
 
+# 088 T4
+def crew_platform_checks(config: Any) -> list[Check]:
+    """crew_platform: repo and crew.py found, python 3.10+, each key's source
+    (never its value), and a WARN when loops run as the operator."""
+    from switchboard.core import crew_platform_keys
+
+    cp = config.settings.crew_platform
+    if not cp.enabled:
+        return [Check("crew_platform", True, "off (crew_platform.enabled: false)")]
+    repo = next((r for r in config.repos if r.alias == cp.repo), None)
+    if repo is None:
+        return [Check(
+            "crew_platform", False,
+            f"repo {cp.repo!r} is not in repos.yaml",
+        )]  # fmt: skip
+    out: list[Check] = []
+    script = Path(repo.path) / "scripts" / "crew" / "crew.py"
+    if script.is_file():
+        out.append(Check("crew_platform", True, f"{script} found"))
+    else:
+        out.append(Check("crew_platform", False, f"{script} not found"))
+    # 088 R1: every crew name the protocol bridge calls is still there
+    if script.is_file():
+        out.append(_crew_protocol_check(config, cp, Path(repo.path)))
+    # end 088 R1
+    try:
+        proc = subprocess.run(
+            [str(cp.python), "-c", "import sys;print(sys.version_info[:2])"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )  # fmt: skip
+        nums = re.findall(r"\d+", proc.stdout)
+        ver = (int(nums[0]), int(nums[1])) if proc.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, IndexError):
+        ver = None
+    if ver is None:
+        out.append(Check("crew_platform python", False, f"{cp.python} did not run"))
+    elif ver < (3, 10):
+        out.append(Check(
+            "crew_platform python", False,
+            f"{cp.python} is {ver[0]}.{ver[1]}; crew.py needs 3.10+",
+        ))  # fmt: skip
+    else:
+        detail = f"{cp.python} {ver[0]}.{ver[1]}"
+        out.append(Check("crew_platform python", True, detail))
+    loops_on = any(spec.count > 0 for spec in cp.loops.values())
+    required = ("LINEAR_API_KEY", "SLACK_USER_TOKEN")
+    resolved = crew_platform_keys.resolve(cp)
+    for name in crew_platform_keys.KEYS:
+        src = resolved.sources[name]
+        if src != "missing":
+            out.append(Check(f"crew_platform {name}", True, src))
+        elif name in required or loops_on:
+            out.append(Check(f"crew_platform {name}", False, src))
+        else:
+            out.append(
+                Check(f"crew_platform {name}", True, "missing (loops off, not needed)")
+            )
+    if loops_on:
+        out.append(Check(
+            "crew lane", True, "WARN crew lane: loops run as you", warn=True
+        ))  # fmt: skip
+        # 088 R3: Switchboard runs crew's tick; crew's own timer must not
+        found = crew_tick_scheduled(Path.home(), _crontab)
+        if found:
+            out.append(Check(
+                "crew tick", True,
+                f"WARN crew's own scheduled tick is installed ({', '.join(found)}): "
+                "with Switchboard's tick both launch loops; remove it",
+                warn=True,
+            ))  # fmt: skip
+        else:
+            out.append(Check("crew tick", True, "Switchboard runs crew's tick"))
+        # end 088 R3
+        # 088 T15: crew finds this host's `fleet` line by the policy's email
+        if not cp.email:
+            out.append(Check(
+                "crew email", True,
+                "WARN crew_platform.email is not set: crew's `fleet` line for "
+                "you never applies to these loops",
+                warn=True,
+            ))  # fmt: skip
+        # end 088 T15
+    return out
+
+
+# end 088 T4
+
+
+# 088 R3
+_CREW_TICK = re.compile(r"\bcrew(?:\.py)?\b.*\bagent\b.*--tick\b", re.S)
+
+
+def _crontab() -> str | None:
+    try:
+        proc = subprocess.run(
+            ["crontab", "-l"], capture_output=True, text=True, timeout=5, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def crew_tick_scheduled(home: Path, crontab: Any) -> list[str]:
+    """Where crew's own `agent --tick` is scheduled for this user: a
+    LaunchAgent plist naming it, or an uncommented crontab line."""
+    found: list[str] = []
+    agents = home / "Library" / "LaunchAgents"
+    try:
+        plists = sorted(agents.glob("*.plist"))
+    except OSError:
+        plists = []
+    for plist in plists:
+        try:
+            text = plist.read_text(errors="replace")
+        except OSError:
+            continue
+        words = re.sub(r"<[^>]+>", " ", text)
+        if _CREW_TICK.search(words):
+            found.append(str(plist))
+    lines = (crontab() or "").splitlines()
+    if any(_CREW_TICK.search(x) for x in lines if not x.lstrip().startswith("#")):
+        found.append("crontab")
+    return found
+
+
+# end 088 R3
+# 088 R1
+def _crew_protocol_check(config: Any, cp: Any, repo: Path) -> Check:
+    """The bridge's `check`: a FAIL names each crew name that is gone."""
+    from switchboard.core.crew_platform import CrewPlatform, CrewPlatformError
+
+    db_path = getattr(config.settings, "db_path", None)
+    state = Path(db_path).parent if db_path else repo / ".switchboard-doctor"
+    try:
+        gone = CrewPlatform(cp, repo, state).check_sync()
+    except CrewPlatformError as exc:
+        return Check("crew_platform protocol", False, f"bridge check: {exc.reason}")
+    if gone:
+        return Check(
+            "crew_platform protocol", False,
+            f"protocol changed: {', '.join(gone)} (crew.py no longer has "
+            "them; the desk is not read and nothing is sent)",
+        )  # fmt: skip
+    return Check("crew_platform protocol", True, "every crew name the bridge calls")
+
+
+# end 088 R1
+
+
 # mockups Task 5
 def _mockup_renderer(config: Config) -> Check:
     """The headless Chrome or Chromium that turns SVG and HTML mockups into
@@ -3791,6 +3940,7 @@ def run_checks(
         _mockup_renderer(config),  # mockups Task 5
         *_doc_pages_mermaid(config),  # 087 T4
         crew_check(config.settings.crew),  # 052 Task 1
+        *crew_platform_checks(config),  # 088 T4
         code_graph_check(config),  # 042 Task 4
         *_repo_setups(config),
         _plugin_dir(config),

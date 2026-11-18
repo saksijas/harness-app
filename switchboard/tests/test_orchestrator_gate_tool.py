@@ -104,4 +104,6 @@ async def test_refusals_write_nothing(world):
 def test_a_user_wake_tool():
     assert "record_gate_result" in policy.USER_WAKE_TOOLS
     # 052 Task 5, a deliberate change: the three crew tools after it
-    assert policy.TOOL_NAMES[-4] == "record_gate_result"
+    # 088 T15, a deliberate change: the crew tools follow it
+    i = policy.TOOL_NAMES.index("record_gate_result")
+    assert policy.TOOL_NAMES[i + 1] == "crew_drain"

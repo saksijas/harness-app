@@ -1,0 +1,434 @@
+"""Crew loops Switchboard hosts (088 T13, spec §7).
+
+`switchboard crew-loop launch|stop` (Task 14) cannot reach the running daemon,
+so it writes `crew_loop_requests` rows; the app tick calls `pump` every second
+and the daemon consumes them. A crew loop is a manual task whose one run is a
+`crew_loop` run (RunManager: `_crew_loop`): a worktree off `origin/staging`,
+full access with skip-permissions, no AskUserQuestion, and the operator's
+crew keys plus CREW_STATE_DIR (`crew_env`). Those keys reach crew-loop runs
+and nothing else.
+
+A launch never queues: no room (the shared slot or the account) answers
+`capacity` and the tick holds the loop itself.
+"""
+
+import asyncio
+import logging
+import re
+import weakref
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, TypedDict
+
+from switchboard.core import account_state as st
+from switchboard.core import capacity, crew_platform_keys
+from switchboard.core.service import Core
+
+if TYPE_CHECKING:
+    from switchboard.core.runs import RunManager
+
+log = logging.getLogger(__name__)
+
+STAGING_BASE = "origin/staging"
+ABBREVIATIONS = {"b": "builder"}
+_locks: "weakref.WeakKeyDictionary[Any, asyncio.Lock]" = weakref.WeakKeyDictionary()
+
+
+class LoopRow(TypedDict):
+    id: str
+    name: str
+    status: str
+    transcript: str | None
+    context_tokens: int | None
+    started_at: str | None
+    session_id: str | None  # 088 R3: the shim's `sessionId`
+
+
+def role_of(name: str) -> str:
+    """`<prefix>-<role><n>` -> role: `mustafa-b1` is builder,
+    `mustafa-reviewer1` reviewer."""
+    tail = name.rsplit("-", 1)[-1]
+    word = re.sub(r"\d+$", "", tail).lower()
+    return ABBREVIATIONS.get(word, word) or "unknown"
+
+
+def request_launch(
+    core: Core, name: str, prompt: str, account: str | None, resume_note: str | None
+) -> str:
+    loop_id = _new_id()
+    at = core.now()
+    with core.tx():
+        core.conn.execute(
+            "INSERT INTO crew_loops (id, name, role, account, status, prompt,"
+            " resume_note) VALUES (?, ?, ?, ?, 'requested', ?, ?)",
+            (loop_id, name, role_of(name), account, prompt, resume_note),
+        )
+        core.conn.execute(
+            "INSERT INTO crew_loop_requests (verb, loop_id, at)"
+            " VALUES ('launch', ?, ?)",
+            (loop_id, at),
+        )
+    return loop_id
+
+
+# 088 R3
+def account_for(settings: Any, name: str) -> str | None:
+    """The account `crew_platform.loops` names for the loop's role (by its
+    name: `mustafa-b1` a builder), else None (any Claude account)."""
+    spec = settings.crew_platform.loops.get(role_of(name))
+    return spec.account if spec is not None else None
+
+
+def loop_of_session(core: Core, session_id: str) -> Any | None:
+    """The loop whose latest run has this session, or None."""
+    return core.conn.execute(
+        "SELECT l.* FROM crew_loops l JOIN runs r ON r.id = l.run_id"
+        " WHERE r.session_id = ? ORDER BY l.started_at DESC, l.rowid DESC LIMIT 1",
+        (session_id,),
+    ).fetchone()
+
+
+def request_resume(core: Core, loop_id: str, prompt: str) -> None:
+    """`claude --bg --resume SID ... continue`: the same loop (its task) runs
+    again and resumes its session; the pump sees its `task_id` set."""
+    with core.tx():
+        core.conn.execute(
+            "UPDATE crew_loops SET status = 'requested', prompt = ?,"
+            " resume_note = NULL, code = NULL, stopped_at = NULL WHERE id = ?",
+            (prompt, loop_id),
+        )
+        core.conn.execute(
+            "INSERT INTO crew_loop_requests (verb, loop_id, at)"
+            " VALUES ('launch', ?, ?)",
+            (loop_id, core.now()),
+        )
+
+
+# end 088 R3
+
+
+def request_stop(core: Core, loop_id: str, code: str) -> int:
+    """The request's id (088 T15 fix 1: Stop now waits for it)."""
+    with core.tx():
+        cur = core.conn.execute(
+            "INSERT INTO crew_loop_requests (verb, loop_id, code, at)"
+            " VALUES ('stop', ?, ?, ?)",
+            (loop_id, code, core.now()),
+        )
+    return int(cur.lastrowid or 0)
+
+
+# 088 T15 fix 1
+async def settle(
+    manager: "RunManager", req_ids: list[int], timeout: float
+) -> dict[int, str]:
+    """Pump until these requests are done (another pump may hold the lock)
+    or `timeout` passes; {request id: result} for the done ones."""
+    core = manager.core
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        await pump(manager)
+        marks = ",".join("?" * len(req_ids))
+        rows = core.conn.execute(
+            f"SELECT id, result FROM crew_loop_requests WHERE id IN ({marks})"
+            " AND done_at IS NOT NULL",
+            req_ids,
+        ).fetchall() if req_ids else []  # fmt: skip
+        done = {int(r["id"]): str(r["result"] or "") for r in rows}
+        if len(done) == len(req_ids) or loop.time() >= deadline:
+            return done
+        await asyncio.sleep(0.1)
+
+
+# end 088 T15 fix 1
+
+
+def _new_id() -> str:
+    from switchboard.core.service import new_id
+
+    return new_id("cl")
+
+
+# --- what RunManager and usage ask --------------------------------------------
+
+
+def loop_for_task(core: Core, task_id: str) -> Any | None:
+    """The crew loop whose task this is, or None (every other task)."""
+    return core.conn.execute(
+        "SELECT * FROM crew_loops WHERE task_id = ?", (task_id,)
+    ).fetchone()
+
+
+def is_loop_run(core: Core, run_id: str) -> bool:
+    """A run of a crew loop's task (its first run or a later one): the same
+    task decides the spec (`RunManager._crew_loop`) and the exemptions."""
+    return (
+        core.conn.execute(
+            "SELECT 1 FROM crew_loops l JOIN runs r ON r.task_id = l.task_id"
+            " WHERE r.id = ?",
+            (run_id,),
+        ).fetchone()
+        is not None
+    )
+
+
+def crew_env(settings: Any) -> dict[str, str]:
+    """The crew lane's env: every crew key `crew_platform_keys.resolve` finds
+    and CREW_STATE_DIR. Only a crew loop's spec carries it."""
+    keys = crew_platform_keys.resolve(settings.crew_platform)
+    env = dict(keys.values)
+    env["CREW_STATE_DIR"] = str(settings.db_path.parent / "crew")
+    return env
+
+
+def record_context(core: Core, run_id: str, used_tokens: int) -> None:
+    with core.tx():
+        core.conn.execute(
+            "UPDATE crew_loops SET context_tokens = ? WHERE task_id ="
+            " (SELECT task_id FROM runs WHERE id = ?)",
+            (used_tokens, run_id),
+        )
+
+
+# --- the list -----------------------------------------------------------------
+
+
+def _transcript(
+    config_dir: Path | None, cwd: str | None, sid: str | None
+) -> str | None:
+    """Where the Claude CLI keeps the session (`projects/<cwd slug>/<id>.jsonl`
+    under the account's config dir); no file is read."""
+    if config_dir is None or not cwd or not sid:
+        return None
+    slug = re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    return str(config_dir / "projects" / slug / f"{sid}.jsonl")
+
+
+def _status(row: Any) -> str:
+    """The loop's status from its row and its run's state (no I/O)."""
+    if row["status"] == "stopped":  # stopped by request
+        return "stopped"
+    if row["r_id"] is None:  # requested, starting, or refused (`exited`)
+        return str(row["status"])
+    state = row["r_status"]
+    if state == "waiting":
+        return "waiting"
+    if state == "idle":
+        return "idle"
+    if state in ("starting", "running"):
+        return "busy"
+    # done, failed, or stopped by anything but a request (a session that
+    # went away is stopped by check_stalls)
+    return "exited"
+
+
+def list_rows(core: Core, config: Any = None) -> list[LoopRow]:
+    """Every loop, newest first, from the database only (the CLI reads it
+    out of process). With `config`, each row names its transcript."""
+    accounts: dict[str, Path] = (
+        {a.alias: a.config_dir for a in config.accounts} if config is not None else {}
+    )
+    out: list[LoopRow] = []
+    for row in core.conn.execute(
+        "SELECT l.*, r.id AS r_id, r.status AS r_status,"
+        " r.session_id AS r_session, r.worktree AS r_worktree,"
+        " r.account AS r_account FROM crew_loops l"
+        " LEFT JOIN runs r ON r.id = l.run_id"
+        " ORDER BY l.started_at IS NULL, l.started_at DESC, l.rowid DESC"
+    ).fetchall():
+        out.append(
+            LoopRow(
+                id=row["id"],
+                name=row["name"],
+                status=_status(row),
+                transcript=_transcript(
+                    accounts.get(row["r_account"]), row["r_worktree"], row["r_session"]
+                ),
+                context_tokens=row["context_tokens"],
+                started_at=row["started_at"],
+                session_id=row["r_session"],  # 088 R3
+            )
+        )
+    return out
+
+
+# --- the pump -----------------------------------------------------------------
+
+
+async def pump(manager: "RunManager") -> None:
+    """Consume the open requests, oldest first. One pump at a time per
+    manager (a launch can take a while: the worktree's fetch)."""
+    lock = _locks.setdefault(manager, asyncio.Lock())
+    if lock.locked():
+        return
+    async with lock:
+        core = manager.core
+        rows = core.conn.execute(
+            "SELECT * FROM crew_loop_requests WHERE done_at IS NULL ORDER BY id"
+        ).fetchall()
+        for req in rows:
+            try:
+                if req["verb"] == "launch":
+                    result = await _launch(manager, req["loop_id"])
+                else:
+                    result = await _stop(manager, req["loop_id"], req["code"])
+            except Exception as exc:
+                log.exception("crew loop request %s failed", req["id"])
+                result = f"error: {exc}"[:500]
+                _set(core, req["loop_id"], status="exited")
+            with core.tx():
+                core.conn.execute(
+                    "UPDATE crew_loop_requests SET done_at = ?, result = ?"
+                    " WHERE id = ?",
+                    (core.now(), result, req["id"]),
+                )
+        await _ended(manager)  # 088 T17
+
+
+# 088 T17
+async def _ended(manager: "RunManager") -> None:
+    """A loop whose run ended by itself is `exited` once. A failed run is a
+    stop crew could not record: reported (`crew_view.loop_stopped`) as
+    `error: run failed`; any other end is crew's to report (its record)."""
+    from switchboard.core import crew_view
+
+    core = manager.core
+    rows = core.conn.execute(
+        "SELECT l.id, l.name, l.run_id, r.status AS r_status FROM crew_loops l"
+        " JOIN runs r ON r.id = l.run_id WHERE l.status = 'starting'"
+        " AND r.status IN ('done', 'failed', 'stopped')"
+    ).fetchall()
+    for row in rows:
+        _set(core, row["id"], status="exited", stopped_at=core.now())
+        if row["r_status"] == "failed":
+            await crew_view.loop_stopped(
+                core, manager, row["name"], "error: run failed",
+                source="run", run_id=row["run_id"],
+            )  # fmt: skip
+
+
+# end 088 T17
+
+
+def _set(core: Core, loop_id: str, **cols: Any) -> None:
+    sets = ", ".join(f"{k} = ?" for k in cols)
+    with core.tx():
+        core.conn.execute(
+            f"UPDATE crew_loops SET {sets} WHERE id = ?", (*cols.values(), loop_id)
+        )
+
+
+def _room(manager: "RunManager", account: str | None) -> bool:
+    """The shared slot is free and the account (any Claude one when none is
+    named) can take a run now."""
+    if not manager.global_slot_free():
+        return False
+    core = manager.core
+    exclude = (
+        [s.alias for s in st.list_states(core) if s.alias != account]
+        if account is not None
+        else []
+    )
+    selection = capacity.select_account(
+        core,
+        "claude",
+        exclude=exclude,
+        skip_percent=manager.config.settings.usage_skip_percent,
+    )
+    return selection.alias is not None
+
+
+async def _launch(manager: "RunManager", loop_id: str) -> str:
+    core = manager.core
+    loop = core.conn.execute(
+        "SELECT * FROM crew_loops WHERE id = ?", (loop_id,)
+    ).fetchone()
+    if loop is None:
+        return "error: no such loop"
+    if loop["status"] != "requested":
+        return f"error: loop is {loop['status']}"
+    # 088 T15 fix 1: a tick already running launches nothing once the host is
+    # stopped or paused (its shim reports the failure to crew)
+    from switchboard.core import crew_host
+
+    if (host := crew_host.state(core)) != "running":
+        _set(core, loop_id, status="exited", stopped_at=core.now())
+        return f"host {host}"
+    # end 088 T15 fix 1
+    if loop["task_id"] is not None:  # 088 R3: a resume
+        return await _resume(manager, loop)
+    if not _room(manager, loop["account"]):
+        _set(core, loop_id, status="exited", stopped_at=core.now())
+        return "capacity"
+    settings = manager.config.settings.crew_platform
+    if not settings.repo:
+        _set(core, loop_id, status="exited", stopped_at=core.now())
+        return "error: crew_platform.repo is not set"
+    task = core.create_task(
+        loop["name"], settings.repo, workflow="manual", origin="crew"
+    )
+    _set(core, loop_id, task_id=task.id, status="starting", started_at=core.now())
+    prompt = loop["prompt"]
+    if loop["resume_note"]:
+        prompt = f"{prompt}\n\n{loop['resume_note']}"
+    try:
+        run = await manager.start_task(task.id, prompt=prompt, account=loop["account"])
+    except Exception:
+        _close_task(core, task.id)
+        raise
+    if run is None:  # no room after all: never left queued
+        _close_task(core, task.id)
+        _set(core, loop_id, status="exited", stopped_at=core.now())
+        return "capacity"
+    _set(core, loop_id, run_id=run.id, account=run.account)
+    if run.status in ("failed", "stopped", "done"):
+        _set(core, loop_id, status="exited", stopped_at=core.now())
+        return f"error: run {run.status}"
+    return "started"
+
+
+# 088 R3
+async def _resume(manager: "RunManager", loop: Any) -> str:
+    """A new run of the loop's task resuming its last run's session (on that
+    run's account; `RunManager` falls back to a fresh session elsewhere)."""
+    core = manager.core
+    old = core.get_run(loop["run_id"])
+    if not _room(manager, old.account):
+        _set(core, loop["id"], status="exited", stopped_at=core.now())
+        return "capacity"
+    _set(core, loop["id"], status="starting", started_at=core.now())
+    run = await manager.start_task(
+        loop["task_id"], runtime=old.runtime, prompt=loop["prompt"],
+        account=old.account, resume_from=old,
+    )  # fmt: skip
+    if run is None:
+        _set(core, loop["id"], status="exited", stopped_at=core.now())
+        return "capacity"
+    _set(core, loop["id"], run_id=run.id, account=run.account)
+    if run.status in ("failed", "stopped", "done"):
+        _set(core, loop["id"], status="exited", stopped_at=core.now())
+        return f"error: run {run.status}"
+    return "started"
+
+
+# end 088 R3
+
+
+def _close_task(core: Core, task_id: str) -> None:
+    try:
+        core.set_task_status(task_id, "cancelled")
+    except Exception:
+        log.exception("closing crew loop task %s failed", task_id)
+
+
+async def _stop(manager: "RunManager", loop_id: str, code: str | None) -> str:
+    core = manager.core
+    loop = core.conn.execute(
+        "SELECT * FROM crew_loops WHERE id = ?", (loop_id,)
+    ).fetchone()
+    if loop is None:
+        return "error: no such loop"
+    _set(core, loop_id, status="stopped", code=code, stopped_at=core.now())
+    if loop["run_id"] is not None:
+        await manager.stop(loop["run_id"], reason=f"crew stop {code}", by="operator")
+    return "stopped"

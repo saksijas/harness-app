@@ -909,6 +909,16 @@ def build(
         job_runner, config, gh_runner=gh_runner or run_cmd
     )
     # end 054 Task 3
+    # 088 T7: the platform crew snapshot job and its sitting refresh
+    from switchboard.jobs import crew_platform_jobs
+
+    crew_platform_jobs.register(
+        job_runner,
+        config,
+        gh_runner=manager.gh_runner,  # 088 T9
+        manager=manager,  # 088 T17
+    )
+    # end 088 T7
     # 086 T7: the notification monitor, every minute; its one notice (on a
     # change to fail while sends go out) is a Core notice to Telegram
     from switchboard.core import notify_watch
@@ -961,6 +971,17 @@ def build(
 
         job_runner.register(Job(doc_pages_job.JOB, doc_pages_job.EVERY, run_doc_pages))
     # end 087 T7
+    # 088 T13: `switchboard crew-loop` writes requests; this consumes them
+    if settings.crew_platform.enabled:
+        from switchboard.core import crew_loops
+
+        async def run_crew_loop_pump(job_core: Any, now: Any) -> None:
+            await crew_loops.pump(manager)
+
+        job_runner.register(
+            Job("crew_platform.pump", timedelta(seconds=1), run_crew_loop_pump)
+        )
+    # end 088 T13
 
     async def tick_forever() -> None:
         while True:

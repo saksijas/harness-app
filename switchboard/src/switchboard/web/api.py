@@ -26,6 +26,7 @@ from switchboard.core.persona_resolve import (
 )
 from switchboard.core.runs import (
     WORKFLOW_OWNED_MESSAGE,  # M4 Task 8
+    CrewLoopRun,  # 088 T17
     PublicationInProgress,  # M4 Task 8
     RunClosed,
     RunManager,
@@ -789,6 +790,10 @@ def api_router(
         # end workspace Task 7
         try:
             await manager.send(run_id, body.text, body.mode)
+        # 088 T17
+        except CrewLoopRun as exc:
+            raise HTTPException(409, "A crew loop takes no messages.") from exc
+        # end 088 T17
         except RunClosed as exc:
             raise HTTPException(409, "run is closed") from exc
         return SentOut(status="sent")
@@ -796,6 +801,12 @@ def api_router(
     @router.post("/runs/{run_id}/interrupt")
     async def interrupt(run_id: str) -> RunOut:
         found(core.get_run, run_id)
+        # 088 T18: a crew loop's run is never steered (as send, T17)
+        from switchboard.core import crew_loops
+
+        if crew_loops.is_loop_run(core, run_id):
+            raise HTTPException(409, "A crew loop takes no messages.")
+        # end 088 T18
         try:
             await manager.interrupt(run_id)
         except RunClosed as exc:
@@ -1052,6 +1063,16 @@ def api_router(
 
     router.include_router(crew_router(manager))
     # end 052 Task 4
+    # 088 T15: the hosted crew loops' pause, stop and resume
+    from switchboard.web.crew_host_api import crew_host_router
+
+    router.include_router(crew_host_router(manager))
+    # end 088 T15
+    # 088 T8: the Crew desk (the platform repo's crew asks)
+    from switchboard.web.crew_platform_api import crew_platform_router
+
+    router.include_router(crew_platform_router(manager))
+    # end 088 T8
     # 054 Task 5: the scorecard and the knobs
     from switchboard.web.protocol_api import protocol_router
 

@@ -224,7 +224,10 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # 052 Task 5, a deliberate change: + crew_drain, crew_undrain, crew_stop_all
     # direct mode, a deliberate change: + waive_plan
     # 032 Task 2, a deliberate change: + queue_study
-    assert len(options.allowed_tools) == 56
+    # 088 T15, a deliberate change: + crew_host_pause, crew_host_stop,
+    # crew_host_resume
+    # 088 T17, a deliberate change: + crew_loops, crew_fleet, crew_needs
+    assert len(options.allowed_tools) == 62
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5
@@ -261,6 +264,12 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
         "CIRCLE_TOKEN": "",
         "SWITCHBOARD_CIRCLECI_TOKEN": "",
         # end 081
+        # 088 T4: and the Slack tokens and E2E login (crew.py's alone).
+        "SLACK_USER_TOKEN": "",
+        "SLACK_BOT_TOKEN": "",
+        "E2E_EMAIL": "",
+        "E2E_PASSWORD": "",
+        # end 088 T4
         # M4S Task 8: and the agent sockets and askpass programs.
         "SSH_AUTH_SOCK": "",
         "SSH_AGENT_PID": "",
@@ -608,8 +617,10 @@ async def test_other_non_user_sessions_see_only_tools_that_can_act(brain) -> Non
     # Orchestrator push_branch, a deliberate change: + push_branch (its own
     # wake rule: operator-started tasks, their own branch)
     # 031 Task 14, a deliberate change: - create_delivery (went with Deliver)
+    # 088 T17, a deliberate change: + the crew view's three reads
     assert names == ["status", "create_task", "reorder_queue", "close_task",
-                     "reply_to_user", "progress", "push_branch"]  # fmt: skip
+                     "reply_to_user", "progress", "push_branch", "crew_loops",
+                     "crew_fleet", "crew_needs"]  # fmt: skip
     assert "mcp__switchboard__send_to_run" in options.disallowed_tools
     assert options.system_prompt == brain.options(None).system_prompt
     # the user's own session is unchanged: every tool, nothing hidden
