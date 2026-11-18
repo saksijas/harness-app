@@ -42,7 +42,7 @@
         "needs_you": [
           [
             "question",
-            "An agent has a question",
+            "The orchestrator has a question",
             "Answer"
           ]
         ],
@@ -111,7 +111,7 @@
           "needs_you": [
             [
               "question",
-              "An agent has a question",
+              "The orchestrator has a question",
               "Answer"
             ]
           ],
