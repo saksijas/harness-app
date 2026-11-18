@@ -652,9 +652,20 @@ class World:
         # crash hooks, before the lifespan's `recover` kicks anything.
         m5_harness.started(self)
         # end M5 Task 10
+        polls = len(self.telegram.offsets)
         client = TestClient(app)
         client.__enter__()
         self.client = client
+        # The Telegram reader's first poll stamps its heartbeat (kv
+        # `notify.telegram.poll_ok_at`, 086 T7) on its own task; a loaded
+        # machine could land it in the middle of a scenario's "this read
+        # wrote no rows" check. A second get_updates call means the first
+        # poll, and its stamp, are done: the world starts quiet.
+        if getattr(app.state, "telegram", None) is not None:
+            self.wait(
+                lambda: len(self.telegram.offsets) >= polls + 2,
+                "the Telegram reader's first poll",
+            )
         return client
 
     def stop(self) -> None:

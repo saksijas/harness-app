@@ -66,6 +66,7 @@ def _crashes(w: World, task_id: str) -> list[str]:
 
 def test_never_started_restarts_once_then_one_interrupt(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
+    w.orchestrator_first = False  # orchestrator first: the operator's card
     w.start()
     try:
         r = w.api(

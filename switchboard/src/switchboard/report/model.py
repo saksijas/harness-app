@@ -183,12 +183,17 @@ def _causes(
 
 def _question_text(q: Question) -> str:
     """One safe line for a pending question: a fixed sentence for a workflow
-    gate or failure, the cleaned asking text for a run's question."""
+    gate or failure, the cleaned asking text for a run's question or a
+    composed task's ask."""
+    body = q.body if isinstance(q.body, dict) else {}
+    # A composed task's ask names what it asks (its Inbox title is the fixed
+    # "The orchestrator has a question", inbox._COMPOSE_TITLES).
+    if body.get("compose") == "ask" and (text := clean(body.get("question"))):
+        return text
     if fixed := _workflow_title(q):
         return fixed
     if q.kind == "permission":
         return "Wants permission to use a tool"
-    body = q.body if isinstance(q.body, dict) else {}
     text = clean(body.get("question") or body.get("text") or body.get("prompt"))
     if text:
         return text

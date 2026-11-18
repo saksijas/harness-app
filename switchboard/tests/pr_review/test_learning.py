@@ -106,8 +106,11 @@ def seed(core: Core) -> datetime:
         )
 
     now = datetime.now(UTC)
+    # The three runs fall on one UTC day (usage_rows groups by day) and in the
+    # last 24 hours: before 03:00 UTC, the last three hours of yesterday.
+    anchor = now if now.hour >= 3 else now.replace(hour=0, minute=0, second=0)
     stamp = [
-        (now - timedelta(hours=h)).isoformat(timespec="seconds") for h in (3, 2, 1)
+        (anchor - timedelta(hours=h)).isoformat(timespec="seconds") for h in (3, 2, 1)
     ]
     run(
         "r1",

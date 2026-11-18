@@ -353,13 +353,17 @@ test("the newest page keeps the latest 500 live events; Load older reaches the r
   });
   expect(await screen.findByText("line 602")).toBeInTheDocument();
   const feed = screen.getByRole("list", { name: "Activity" });
-  expect(within(feed).getAllByRole("listitem")).toHaveLength(500);
+  // `hidden: true` skips the per-element visibility check (getComputedStyle
+  // up every ancestor), which costs ~0.5 ms a line in jsdom: 500 lines took
+  // ~300 ms alone and passed the 5 s timeout under a loaded suite.
+  const items = () => within(feed).getAllByRole("listitem", { hidden: true });
+  expect(items()).toHaveLength(500);
   expect(screen.queryByText("line 102")).toBeNull();
 
   await userEvent.click(screen.getByRole("button", { name: "Load older" }));
   expect(await screen.findByText("line 102")).toBeInTheDocument();
   expect(screen.getByText("line 3")).toBeInTheDocument();
-  expect(within(feed).getAllByRole("listitem")).toHaveLength(600);
+  expect(items()).toHaveLength(600);
 });
 
 test("typing a message does not re-render the feed", async () => {

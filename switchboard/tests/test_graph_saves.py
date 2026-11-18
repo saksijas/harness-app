@@ -241,7 +241,13 @@ async def test_a_new_store_is_0600_in_the_state_dir_and_separate_from_core(
         wal = state / "graph-saves.sqlite-wal"
         assert wal.exists() and os.stat(wal).st_mode & 0o777 == 0o600
         assert connects == [str(path)]  # the store opened its file, nothing else
-        attached = [Path(r[2]).resolve() for r in core.execute("PRAGMA database_list")]
+        # `temp` is SQLite's own temp schema (no file; opened by Core's
+        # ALTER TABLE ... RENAME migrations), never an attached database.
+        attached = [
+            Path(r[2]).resolve()
+            for r in core.execute("PRAGMA database_list")
+            if r[1] != "temp"
+        ]
         assert attached == [settings.db_path.resolve()]
         core_tables = {
             r[0]
