@@ -165,6 +165,7 @@ async def test_sitting_summary_once_per_sitting(world):
     ]
     assert len(texts) == 1
     assert texts[0].startswith("Mustafa: 1 T2 · 1 T1 · 1 decided · open Crew desk")
+    assert texts[0].endswith("\nhttps://box.ts.net/crew/asks")  # 089: the asks moved
     await run(world, platform, at(17, 5))
     assert sum("T2 ·" in world.core.get_message(m).text for m, _ in world.posted) == 2
 

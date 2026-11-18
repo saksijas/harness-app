@@ -270,6 +270,29 @@ async def test_ticks_latest_50(v):
     assert (await v.client.get("/api/crew-platform/ticks?limit=0")).status_code == 422
 
 
+# 089: one loop's ticks, for the desk's agent page
+async def test_ticks_name_their_loop_and_filter_by_it(v):
+    core = v.h.core
+    tick(core, "launch b1 (resume note)", "t1")
+    for n in range(30):
+        tick(core, f"keep reviewer1 {n}", "t2")
+    tick(core, "error: cannot prepare the tick: disk full", "t3")
+    tick(core, "keep mustafa-b1: rotate at 280k", "t3")
+    every = (await v.client.get("/api/crew-platform/ticks?limit=3")).json()
+    assert [t["loop"] for t in every] == ["mustafa-b1", None, "mustafa-reviewer1"]
+    got = await timed_get(v.client, "/api/crew-platform/ticks?loop=mustafa-b1&limit=5")
+    # past the 30 lines of another loop, newest first, nothing else's
+    assert [t["line"] for t in got] == [
+        "keep mustafa-b1: rotate at 280k",
+        "launch b1 (resume note)",
+    ]
+    url = "/api/crew-platform/ticks?loop=mustafa-b1&limit=1"
+    one = (await v.client.get(url)).json()
+    assert [t["tick"] for t in one] == ["t3"]
+    none = (await v.client.get("/api/crew-platform/ticks?loop=mustafa-qa9")).json()
+    assert none == []
+
+
 # --- stops: attention and the orchestrator --------------------------------------
 
 

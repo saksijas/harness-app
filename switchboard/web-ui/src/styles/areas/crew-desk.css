@@ -50,3 +50,17 @@
 .crew-fleet-rows { border-top: 1px solid var(--border); }
 .crew-tick-at { flex: none; min-width: 5rem; }
 /* end 088 T18 */
+
+/* 089: the Supervisor tab and the agent page. Layout only: rows, tiles,
+   badges, the board and the empty states are the shared ones. Each page is
+   one column, so an empty state sits under the host controls, never beside. */
+.crew-supervisor { display: flex; flex-direction: column; align-items: stretch; gap: var(--s5); min-width: 0; }
+.crew-supervisor > *, .crew-loop-detail > * { min-width: 0; }
+.crew-sup-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
+.crew-sup-head h2 { margin: 0; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.crew-attention { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.crew-agent { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+.crew-agent-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+.crew-agent-line { display: block; min-width: 0; overflow-wrap: anywhere; }
+.crew-line > a { margin-left: auto; }
+/* end 089 */

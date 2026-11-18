@@ -54,7 +54,7 @@ def _data(verb: str, ask_id: str) -> str | None:
 
 
 def desk_link(base_url: str) -> str:
-    return f"{base_url.rstrip('/')}/crew"
+    return f"{base_url.rstrip('/')}/crew/asks"  # 089: Asks left /crew
 
 
 def card(item: NeedItem, base_url: str) -> tuple[str, list[tuple[str, str]]]:

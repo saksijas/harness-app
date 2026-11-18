@@ -21,6 +21,7 @@ import {
   type RuleIn,
 } from "../../api/crewDesk";
 import { fullStamp } from "../../lib/chatTime";
+import { useHashScroll } from "../../lib/useHashScroll"; // 089
 import { ErrorNotice, Notice } from "../Notice";
 import { ListSkeleton } from "../Skeleton";
 import { SnapshotStatus } from "../SnapshotStatus";
@@ -37,6 +38,7 @@ export function CrewAsks() {
   const [search, setSearch] = useSearchParams();
   const asked = search.get("person") ?? undefined;
   const inbox = useCrewInbox(asked);
+  useHashScroll(!!inbox.data); // 089: a "Needs attention" row opens its group
   const rule = useRule();
   const bulk = useBulkDefaults();
   const skip = useSkip();

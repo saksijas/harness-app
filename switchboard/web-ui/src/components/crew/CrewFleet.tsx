@@ -40,7 +40,7 @@ export function CrewFleet() {
           size="page"
           title="No fleet read yet"
           body="The fleet shows here after the next read."
-          action={<Link to="/crew/loops">Your loops</Link>}
+          action={<Link to="/crew">Supervisor</Link>}
         />
       ) : (
         data.people.map((p) => (

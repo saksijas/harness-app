@@ -189,39 +189,74 @@ async def loop_stopped(
 # --- what the orchestrator and the desk read --------------------------------------
 
 
-def ticks(core: Core, limit: int) -> list[dict[str, Any]]:
-    """The newest `crew.tick` events, newest first."""
+def ticks(
+    core: Core, limit: int, keys: dict[str, str] | None = None, loop: str | None = None
+) -> list[dict[str, Any]]:
+    """The newest `crew.tick` events, newest first. With `keys` ({fleet name:
+    crew key}, `loop_keys`) each line carries the loop it names (089); with
+    `loop` too, only that loop's lines, from the newest `LOOP_SCAN` lines."""
     from switchboard.jobs.crew_platform_jobs import TICK_SUBJECT
 
+    wanted = _wanted(keys or {})  # 089
     rows = core.conn.execute(
         "SELECT at, data_json FROM events WHERE subject_type = ? AND subject_id = ?"
         " AND kind = 'crew.tick' ORDER BY id DESC LIMIT ?",
-        (*TICK_SUBJECT, limit),
+        (*TICK_SUBJECT, limit if loop is None else max(limit, LOOP_SCAN)),
     ).fetchall()
     out = []
     for r in rows:
         data = json.loads(r["data_json"])
+        line = data.get("line") or ""
+        named = named_loop(line, wanted)  # 089
+        if loop is not None and named != loop:
+            continue
         out.append(
             {"at": r["at"], "tick": data.get("tick"), "step": data.get("step"),
-             "line": data.get("line") or ""}
+             "line": line, "loop": named}
         )  # fmt: skip
+        if len(out) == limit:
+            break
     return out
 
 
 NEXT_SCAN = 500  # tick lines read for the loops' next steps
+LOOP_SCAN = 2000  # 089: tick lines read for one loop's ticks
+
+
+# 089: the loops a tick line can name, and the one it names
+def loop_keys(core: Core, config: Any) -> dict[str, str]:
+    """{fleet name: crew key} of this host's loops: the policy's, then every
+    other loop Switchboard ran, by name (database and config only)."""
+    person = config.settings.crew_platform.person or ""
+    policy = policy_loops(config) if person else {}
+    keys = {fleet_name(person, k): k for k in policy}
+    ran = core.conn.execute("SELECT DISTINCT name FROM crew_loops").fetchall()
+    for n in sorted(r["name"] for r in ran if r["name"] not in keys):
+        keys[n] = local_key(person, n)
+    return keys
+
+
+def _wanted(keys: dict[str, str]) -> dict[str, str]:
+    return {**{k.casefold(): n for n, k in keys.items()},
+            **{n.casefold(): n for n in keys}}  # fmt: skip
+
+
+def named_loop(line: str, wanted: dict[str, str]) -> str | None:
+    """The fleet name of the loop a tick line names (`<step> <loop>`: the
+    line's second word, by its crew key or fleet name), else None."""
+    words = line.split()
+    return wanted.get(words[1].rstrip(":,").casefold()) if len(words) > 1 else None
+
+
+# end 089
 
 
 def next_steps(core: Core, keys: dict[str, str]) -> dict[str, str]:
-    """{fleet name: the newest tick line naming the loop} (`<step> <loop>`:
-    the loop is the line's second word, by its policy key or fleet name)."""
-    wanted = {**{k.casefold(): n for n, k in keys.items()},
-              **{n.casefold(): n for n in keys}}  # fmt: skip
+    """{fleet name: the newest tick line naming the loop}."""
+    wanted = _wanted(keys)
     out: dict[str, str] = {}
     for t in ticks(core, NEXT_SCAN):
-        words = t["line"].split()
-        if len(words) < 2:
-            continue
-        name = wanted.get(words[1].rstrip(":,").casefold())
+        name = named_loop(t["line"], wanted)
         if name is not None and name not in out:
             out[name] = t["line"]
         if len(out) == len(keys):
