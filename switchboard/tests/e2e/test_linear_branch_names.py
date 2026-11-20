@@ -161,6 +161,32 @@ def test_only_a_linear_issue_without_a_target_is_named(w):
     ]  # fmt: skip
 
 
+# Title keys. This daemon's tasks carry no linear_id (they are opened from chat,
+# the issue key leading the title: "1ALL-4708 Phase B: ..."). Ways it can fail,
+# written first:
+# a. such a task keeps sb/<task> (the feature never fires for the operator);
+# b. a title that only mentions a key, or leads with something key-shaped that
+#    is not one (a date, a lowercase word, a version), is named after it;
+# c. a linked issue loses to the title's key (the link is the truth);
+# d. an adopted target is renamed by a title key.
+def test_a_title_led_by_an_issue_key_names_the_branch(w):
+    t = admitted(w, "1ALL-4708 Phase B: facts normalised in the run", None)
+    assert branches(w, t) == "1all-4708-phase-b-facts-normalised-in-the-run"
+    t = admitted(w, "ENG-7: fix the login", None)
+    assert branches(w, t) == "eng-7-fix-the-login"
+    for title in (
+        "Fix ENG-7 login", "2026-11 plan", "utf-8 decoding", "v2-3 rollout",
+        "ENG-7x cleanup", "ENG-7", "-7 things",
+    ):  # fmt: skip
+        t = admitted(w, title, None)
+        expected = "eng-7" if title == "ENG-7" else f"sb/{t}"
+        assert branches(w, t) == expected, title
+    t = admitted(w, "OPS-9 rename the thing", ISSUE)  # c: the linked issue wins
+    assert branches(w, t).startswith(ISSUE.lower() + "-")
+    target = Target("feature/x", "main", w.seed_sha, w.seed_sha, None)
+    assert branches(w, admitted(w, "ENG-8 adopt", None, target)) == "feature/x"  # d
+
+
 def test_a_linear_task_is_published_on_its_named_branch(w):
     a = w.agents
     t, agent = approved_task(w, a)

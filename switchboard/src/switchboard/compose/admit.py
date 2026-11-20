@@ -166,6 +166,20 @@ def issue_branch(linear_id: str, title: str) -> str | None:
     return name
 
 
+# A title led by an issue key: an upper-case team key with a letter in it, a
+# dash and a number, then the end or a separator ("1ALL-4708 Phase B",
+# "ENG-7: fix"). A key only mentioned later, a date or a lower-case word is
+# not one.
+_TITLE_KEY = re.compile(
+    r"^(?=[A-Z0-9]*[A-Z])([A-Z0-9]{1,10}-[0-9]{1,9})(?![A-Za-z0-9-])"
+)
+
+
+def title_issue_key(title: str) -> str | None:
+    m = _TITLE_KEY.match(title.strip())
+    return m[1] if m else None
+
+
 def issue_branch_tx(core: Core, task_id: str, linear_id: str, title: str) -> str | None:
     """Inside core.tx(): `issue_branch`, with -2, -3, ... when another task's
     branch (any `composed_tasks` or `workflows` row, open or not, any case)
@@ -331,8 +345,11 @@ def admit_composed(
         # end 031 Task 14
         branch = target.branch if target else f"sb/{task_id}"
         # linear branch names: Core's own name for a Linear issue's task
-        if target is None and linear_id is not None:
-            branch = issue_branch_tx(core, task_id, linear_id, title) or branch
+        # (a task opened from chat has no linked issue: the key leading its
+        # title, "1ALL-4708 Phase B", names it the same way)
+        issue = linear_id or title_issue_key(title)
+        if target is None and issue is not None:
+            branch = issue_branch_tx(core, task_id, issue, title) or branch
         # end linear branch names
         wf_id = transitions.create_workflow_tx(
             core,
