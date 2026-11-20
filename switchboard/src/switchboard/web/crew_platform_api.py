@@ -33,6 +33,7 @@
 Mounted inside `api_router`: the login and same-origin guards apply.
 """
 
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -83,6 +84,11 @@ class CrewVerdictOut(BaseModel):
     additions: int | None = None
     deletions: int | None = None
     changed_files: int | None = None
+    # ask cards: the description (cut), link, author login and files (cut)
+    body: str | None = None
+    url: str | None = None
+    author: str | None = None
+    files: list[crew_verdicts.VerdictFile] = Field(default_factory=list)
 
 
 def _verdict(item: NeedItem, prs: dict[int, Any]) -> CrewVerdictOut | None:
@@ -115,6 +121,29 @@ class CrewAskOut(BaseModel):
     url: str | None = None
     actions: list[Action] = Field(default_factory=list)
     verdict: CrewVerdictOut | None = None  # 088 T10
+    options: list[str] = Field(default_factory=list)  # ask cards
+
+
+# ask cards: an ask may end its question with crew's separator and a list,
+# `Which cache? · options: Redis | Memcached | none` (crew's parser keeps the
+# tail in the question). The card gets the question without it and the list;
+# the stored item is untouched, so ask ids and rulings still match.
+_OPTIONS = re.compile(r"\s·\s*options:\s*(?P<list>[^·]+)$", re.IGNORECASE)
+OPTIONS_MAX = 8
+
+
+def split_options(question: str) -> tuple[str, list[str]]:
+    """(the question, its options); fewer than two options is no list."""
+    m = _OPTIONS.search(question)
+    if not m:
+        return question, []
+    options = list(dict.fromkeys(o.strip() for o in m["list"].split("|") if o.strip()))
+    if len(options) < 2:
+        return question, []
+    return question[: m.start()].rstrip(), options[:OPTIONS_MAX]
+
+
+# end ask cards
 
 
 class CrewInboxGroupsOut(BaseModel):
@@ -380,11 +409,13 @@ def crew_platform_router(manager: Any) -> APIRouter:
                 badge += 1
             if item.person != who:
                 continue
+            question, options = split_options(item.question)  # ask cards
             groups[group].append(
                 CrewAskOut(
-                    **item.model_dump(),
+                    **{**item.model_dump(), "question": question},
                     actions=_actions(item, access) if who == me else [],
                     verdict=_verdict(item, prs),  # 088 T10
+                    options=options,
                 )
             )
         people = sorted({i.person for i in (doc.items if doc else [])} | {me} - {""})

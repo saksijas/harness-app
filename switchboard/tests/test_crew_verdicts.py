@@ -46,6 +46,23 @@ CLASSES = {
 }  # fmt: skip
 
 
+# ask cards: the PR as the card shows it (description, link, author, files)
+PR_EXTRA = {
+    "body": "Caps the LTV at 80%.\n\nWhy: NEW-9.",
+    "url": "https://github.com/jo-solutions/platform/pull/7",
+    "author": {"login": "ana-dev"},
+    "files": [
+        {"path": "packages/sizer/cap.ts", "additions": 10, "deletions": 3},
+        {"path": "packages/sizer/cap.test.ts", "additions": 2, "deletions": 0},
+    ],
+}
+PR_SHOWN = {
+    "body": PR_EXTRA["body"], "url": PR_EXTRA["url"], "author": "ana-dev",
+    "files": PR_EXTRA["files"],
+}  # fmt: skip
+PR_UNREAD = {"body": None, "url": None, "author": None, "files": []}
+
+
 class FakeGh:
     """The gh/git runner: answers by argv and records every call."""
 
@@ -56,6 +73,8 @@ class FakeGh:
         self.calls: list[tuple[list[str], dict[str, str]]] = []
         self.gate: asyncio.Event | None = None
         self.view_code = 0  # 088 T10
+        # ask cards: what `gh pr view` adds for the card (a test may replace it)
+        self.pr_extra: dict = dict(PR_EXTRA)
 
     def argv(self, needle):
         return [a for a, _ in self.calls if needle in a]
@@ -71,7 +90,8 @@ class FakeGh:
             if self.view_code:  # 088 T10
                 return CmdResult(self.view_code, "", "HTTP 502")
             body = {"headRefOid": self.head, "title": "Sizer: cap the LTV",
-                    "additions": 12, "deletions": 3, "changedFiles": 2}  # fmt: skip
+                    "additions": 12, "deletions": 3, "changedFiles": 2,
+                    **self.pr_extra}  # fmt: skip
             return CmdResult(0, json.dumps(body), "")
         if argv[1:3] == ["pr", "review"]:
             if self.gate is not None:
@@ -274,7 +294,8 @@ async def test_refresh_stores_verdict_pr_details(world):
     assert [v[3] for v in views] == ["7"]  # your slice only
     assert views[0][4:] == [
         "--repo", "jo-solutions/platform",
-        "--json", "title,headRefOid,additions,deletions,changedFiles",
+        "--json",
+        "title,headRefOid,additions,deletions,changedFiles,body,url,author,files",
     ]  # fmt: skip
     calls = len(gh.calls)
     got = (await client.get("/api/crew-platform/inbox")).json()
@@ -282,7 +303,7 @@ async def test_refresh_stores_verdict_pr_details(world):
     expected = {
         "pr": 7, "cls": "money-path", "sha": "abc1234",
         "title": "Sizer: cap the LTV", "head_sha": HEAD,
-        "additions": 12, "deletions": 3, "changed_files": 2,
+        "additions": 12, "deletions": 3, "changed_files": 2, **PR_SHOWN,
     }  # fmt: skip
     (mine,) = got["groups"]["t2"]
     assert mine["verdict"] == expected
@@ -291,6 +312,7 @@ async def test_refresh_stores_verdict_pr_details(world):
     assert theirs["groups"]["t2"][0]["verdict"] == {
         "pr": 8, "cls": "security", "sha": "abc1234", "title": None,
         "head_sha": None, "additions": None, "deletions": None, "changed_files": None,
+        **PR_UNREAD,
     }  # fmt: skip
     # a failed `gh pr view` keeps the last good details
     gh.view_code = 1
@@ -305,6 +327,89 @@ async def test_refresh_stores_verdict_pr_details(world):
 
 
 # end 088 T10
+
+
+# ask cards. Ways the PR's card details could go wrong, written first:
+# 1. a huge description or file list bloats the stored snapshot and the read
+#    (both are cut: BODY_MAX characters, FILES_MAX files; `changed_files`
+#    keeps the true count);
+# 2. gh answers a null body, a deleted author (null) or no `files` key, and
+#    the refresh drops the whole PR (each is read as "none", the rest kept);
+# 3. a file entry that is not an object, or has no path, breaks the list (it
+#    is left out);
+# 4. details stored before this change (no body/url/author/files) fail to
+#    load (they read as not-read values).
+async def test_refresh_cuts_and_tolerates_pr_card_details(world):
+    client, core, gh, config, _ = world
+    platform = FakePlatform()
+    platform.next_doc = doc(verdict_item())
+    many = [{"path": f"f{i}.ts", "additions": 1, "deletions": 0} for i in range(45)]
+    gh.pr_extra = {
+        "body": "x" * (crew_verdicts.BODY_MAX + 500),
+        "url": "https://github.com/jo-solutions/platform/pull/7",
+        "author": None,
+        "files": ["junk", {"additions": 1}, *many],
+    }
+    await crew_platform_jobs.refresh(core, core.clock(), config, platform, gh_runner=gh)
+    v = (await client.get("/api/crew-platform/inbox")).json()["groups"]["t2"][0][
+        "verdict"
+    ]
+    assert len(v["body"]) == crew_verdicts.BODY_MAX
+    assert v["author"] is None
+    assert (
+        len(v["files"]) == crew_verdicts.FILES_MAX and v["files"][0]["path"] == "f0.ts"
+    )
+    assert v["title"] == "Sizer: cap the LTV"  # the rest of the PR is kept
+    gh.pr_extra = {"body": None}  # no url, author or files keys at all
+    await crew_platform_jobs.refresh(core, core.clock(), config, platform, gh_runner=gh)
+    v = (await client.get("/api/crew-platform/inbox")).json()["groups"]["t2"][0][
+        "verdict"
+    ]
+    assert {k: v[k] for k in PR_UNREAD} == PR_UNREAD and v["head_sha"] == HEAD
+    # 4. details stored by the older shape still load
+    with core.tx():
+        core.set_kv_tx(crew_verdicts.PRS_KV, json.dumps({"7": {"title": "Old"}}))
+    v = (await client.get("/api/crew-platform/inbox")).json()["groups"]["t2"][0][
+        "verdict"
+    ]
+    assert v["title"] == "Old" and v["files"] == []
+
+
+# Ways an ask's options could go wrong, written first:
+# 1. a question that only mentions "options:" in its sentence loses text (the
+#    tail must follow crew's ` · ` separator and end the question);
+# 2. one option, or empty pieces, become a list (fewer than two real options
+#    is no list: the question is left whole);
+# 3. the same option twice shows two buttons (kept once, first wins);
+# 4. the ask's identity changes (the stored item is untouched: only the
+#    card's `question` and `options` are split, so `ask_id` and rulings match).
+@pytest.mark.parametrize(
+    ("question", "shown", "options"),
+    [
+        ("Which cache? · options: Redis | Memcached | none", "Which cache?",
+         ["Redis", "Memcached", "none"]),
+        ("Flag it? · Options:  yes |no (ship plain) | yes", "Flag it?",
+         ["yes", "no (ship plain)"]),
+        ("What are our options: A | B?", "What are our options: A | B?", []),
+        ("Pick · options: only-one", "Pick · options: only-one", []),
+        ("Pick · options: a | | ", "Pick · options: a | | ", []),
+        ("Name it?", "Name it?", []),
+    ],
+)  # fmt: skip
+async def test_inbox_splits_an_asks_options(world, question, shown, options):
+    client, core, _, config, _ = world
+    platform = FakePlatform()
+    platform.next_doc = doc(item("T1", "o1", question=question))
+    await crew_platform_jobs.refresh(
+        core, core.clock(), config, platform, gh_runner=world[2]
+    )
+    groups = (await client.get("/api/crew-platform/inbox")).json()["groups"]
+    (got,) = [a for g in groups.values() for a in g]
+    assert (got["question"], got["options"]) == (shown, options)
+    assert got["ask_id"] == "o1"
+
+
+# end ask cards
 
 
 # 088 R2: the review body's name is whoami's, stored by the refresh

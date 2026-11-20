@@ -116,7 +116,9 @@ The Crew desk (`/app/crew`, `pages/CrewDesk.tsx`): the platform crew's asks. cre
 
 **Groups.** "Needs you", "Past due", "Open", "Alarms", "Decided without you", each with its count.
 
-**Cards.** The name first, then the id ("the ledger's database (NEW-100)"); "Default: {answer}", "PR #7 · money-path", "asked 5 h ago · due {date}", "Open NEW-100 in Linear"; another person's: "Theirs to rule." Choices: "Apply default", "Answer" ("Your answer", "Send answer", "Cancel"), "Skip"; a verdict: "Approve verdict". "Pick for Apply defaults".
+**Cards.** The name first, then the id ("the ledger's database (NEW-100)"); a verdict ask with no name takes the PR's title. "asked 5 h ago · due {date}", "Open NEW-100 in Linear"; another person's: "Theirs to rule." with "Default: {answer}" and "Options: A · B" as text. Your own ask: "Options" (one radio per option; crew's default is marked "Default" and starts picked), then "Or write your own answer" ("Your answer" when there are no options), then "Submit answer" and "Skip". Picking an option clears the box and typing clears the pick, so one answer goes out. "Pick for Apply defaults".
+
+**Verdict card.** "Approve PR #7 for the money-path class.", crew's own line under it, "by {login} · +12 −3 · 2 files · asked at {sha} · head {sha}", "Description" ("Show more" / "Show less"; "The PR has no description."), "Files" (ten, then "and {n} more"), "Open PR #7 on GitHub", "Approve verdict". "The PR's details are not read yet. Refresh to read them." and "The PR changed since this ask, so the approval will be refused." show on the card too.
 
 **Results.** Toasts "Ruled on Linear and posted to #slop.", "Ruled on Linear. Slack not posted." with "Retry Slack", "Applied {n} defaults.", "Skipped until it changes.", "Verdict approved on GitHub." A refusal stays on the card: "Crew refused" and crew's reason; a failed call "Could not rule". The bar: "Apply defaults (n)", "Clear".
 

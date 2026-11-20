@@ -1690,6 +1690,29 @@ class DeskPlatform:
     # end 088 T18
 
 
+# ask cards: the verdict PR as the card shows it (a description long enough
+# to start cut, with "Show more")
+PR7_URL = "https://github.com/jo-solutions/platform/pull/7"
+PR7_FILES = [
+    {"path": "packages/sizer/src/cap.ts", "additions": 10, "deletions": 3},
+    {"path": "packages/sizer/src/cap.test.ts", "additions": 2, "deletions": 0},
+]
+PR7_BODY = (
+    "Caps the loan-to-value ratio at 80% in the sizer.\n\n"
+    "Why: NEW-9. A deal above 80% LTV was sized as if the cap did not exist,"
+    " so the offer could exceed what the lender funds.\n\n"
+    "What changed:\n"
+    "- `capLtv` clamps the ratio before the amount is computed.\n"
+    "- The sizer's result carries `capped: true` when the clamp applied.\n"
+    "- A deal at exactly 80% is not marked capped.\n\n"
+    "How it was checked:\n"
+    "- Unit cases at 79.9%, 80% and 95%.\n"
+    "- The parity oracle's 40 recorded deals give the same amounts, except"
+    " the three above the cap, which now match the lender's sheet.\n\n"
+    "Not in this PR: the portal's copy for a capped offer (NEW-12)."
+)
+
+
 def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
     from switchboard.config import CrewPlatformSettings
     from switchboard.core import crew_platform_store, crew_verdicts
@@ -1715,7 +1738,9 @@ def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
             "T2",
             "t2-ledger",
             "the ledger's database",
-            "Postgres 16 or keep SQLite for the ledger?",
+            # ask cards: crew's options tail (the card shows them as radios)
+            "Postgres 16 or keep SQLite for the ledger?"
+            " · options: Postgres 16 | keep SQLite",
         )
     )
     items.append(
@@ -1759,7 +1784,7 @@ def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
             "T1-unreadable",
             "unread-1",
             "the export format",
-            "CSV or Parquet for the nightly export?",
+            "CSV or Parquet for the nightly export? · options: CSV | Parquet",
             default="CSV",
         )
     )
@@ -1802,7 +1827,9 @@ def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
         if argv[1:3] == ["pr", "view"] and argv[2:4] == ["view", "7"]:
             return CmdResult(0, json.dumps({
                 "title": "Sizer: cap the LTV at 80%", "headRefOid": HEAD7,
-                "additions": 12, "deletions": 3, "changedFiles": 2}), "")  # fmt: skip
+                "additions": 12, "deletions": 3, "changedFiles": 2,
+                "body": PR7_BODY, "url": PR7_URL, "author": {"login": "ana-dev"},
+                "files": PR7_FILES}), "")  # fmt: skip
         return await real(argv, env, timeout)
 
     manager.gh_runner = desk_gh
@@ -1820,6 +1847,11 @@ def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
                         "additions": 12,
                         "deletions": 3,
                         "changed_files": 2,
+                        # ask cards: what the card shows of the PR
+                        "body": PR7_BODY,
+                        "url": PR7_URL,
+                        "author": "ana-dev",
+                        "files": PR7_FILES,
                     }
                 }
             ),

@@ -307,15 +307,50 @@ def test_verdict_guard_and_runs_keep_the_keys_out(tmp_path, monkeypatch):
     verdict = ask(
         "c-7", f"NEW-9 #7 at {seen} money-path", "verdict?", ["Mustafa"], pr=7
     )
+    # ask cards: an ask whose question ends with crew's options tail
+    choice = ask(
+        "c-8", "NEW-9 Q2", "Which cache? · options: Redis | Memcached | none",
+        ["Mustafa"], tier="T1", default="Redis",
+    )  # fmt: skip
     w = CrewInboxWorld(
-        tmp_path, monkeypatch, {"issues": issues(verdict, ident="NEW-9")}
+        tmp_path, monkeypatch, {"issues": issues(verdict, choice, ident="NEW-9")}
     )
     w.start()
     try:
         # 10. the verdict sha guard: the PR moved since the operator looked
         w.refresh()
-        item = w.inbox()["groups"]["t2"][0]
+        asks = [a for g in w.inbox()["groups"].values() for a in g]
+        item = next(a for a in asks if a["ask_id"] == "c-7")
         assert item["actions"] == ["verdict"] and item["verdict"]["sha"] == seen
+        # 12. the card says what is being approved: the PR as the refresh
+        # read it (description, author, link, files), with no gh on the read
+        pr = item["verdict"]
+        assert pr["title"] and pr["body"] and pr["author"] and pr["url"]
+        assert [f["path"] for f in pr["files"]] == [
+            "packages/sizer/cap.ts", "packages/sizer/cap.test.ts",
+        ]  # fmt: skip
+        # 13. an ask with options: the card gets the question and the list;
+        # the picked option is ruled in writing, as a typed answer is
+        picked = next(a for a in asks if a["ask_id"] == "c-8")
+        assert picked["question"] == "Which cache?"
+        assert picked["options"] == ["Redis", "Memcached", "none"]
+        ruled = w.rule("c-8", answer=picked["options"][1])
+        assert ruled.status == "done" and ruled.result["reason"] is None, ruled
+        assert (
+            w.linear()[-1].splitlines()[0]
+            == "ruled NEW-9 Q2: Memcached (Mustafa, in writing)"
+        )
+        w.record(
+            "12 the verdict card reads the PR",
+            verdict={k: pr[k] for k in ("title", "body", "author", "url", "files")},
+        )
+        w.record(
+            "13 an ask with options",
+            question=picked["question"],
+            options=picked["options"],
+            default=picked["default"],
+            ruled=w.linear()[-1].splitlines()[0],
+        )
         body = {"pr": 7, "cls": "money-path", "seen_sha": seen}
         w.gh.head = "ffff000" + "0" * 33
         r = w.api("POST", "/api/crew-platform/verdict", json=body)

@@ -4565,6 +4565,8 @@ export interface components {
             issue?: string | null;
             /** Kind */
             kind: string;
+            /** Options */
+            options?: string[];
             /** Person */
             person: string;
             /** Pr */
@@ -4796,12 +4798,18 @@ export interface components {
         CrewVerdictOut: {
             /** Additions */
             additions?: number | null;
+            /** Author */
+            author?: string | null;
+            /** Body */
+            body?: string | null;
             /** Changed Files */
             changed_files?: number | null;
             /** Cls */
             cls: string;
             /** Deletions */
             deletions?: number | null;
+            /** Files */
+            files?: components["schemas"]["VerdictFile"][];
             /** Head Sha */
             head_sha?: string | null;
             /** Pr */
@@ -4810,6 +4818,8 @@ export interface components {
             sha: string;
             /** Title */
             title?: string | null;
+            /** Url */
+            url?: string | null;
         };
         /** DecisionRowOut */
         DecisionRowOut: {
@@ -9361,6 +9371,15 @@ export interface components {
             started_at?: string | null;
             /** Status */
             status: string;
+        };
+        /** VerdictFile */
+        VerdictFile: {
+            /** Additions */
+            additions?: number | null;
+            /** Deletions */
+            deletions?: number | null;
+            /** Path */
+            path: string;
         };
         /** VerdictOut */
         VerdictOut: {
