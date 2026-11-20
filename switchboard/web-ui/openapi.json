@@ -2742,6 +2742,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
           "person": {
             "title": "Person",
             "type": "string"
@@ -3573,6 +3580,28 @@
             ],
             "title": "Additions"
           },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
           "changed_files": {
             "anyOf": [
               {
@@ -3598,6 +3627,13 @@
               }
             ],
             "title": "Deletions"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/VerdictFile"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "head_sha": {
             "anyOf": [
@@ -3628,6 +3664,17 @@
               }
             ],
             "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           }
         },
         "required": [
@@ -18229,6 +18276,41 @@
           "receipts"
         ],
         "title": "ValidationOut",
+        "type": "object"
+      },
+      "VerdictFile": {
+        "properties": {
+          "additions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additions"
+          },
+          "deletions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deletions"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "VerdictFile",
         "type": "object"
       },
       "VerdictOut": {

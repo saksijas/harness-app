@@ -13,6 +13,8 @@ import { approvalKeys } from "../api/approvals";
 import { notifyKeys, type NotifyHealth } from "../api/notify";
 import { keys } from "../api/queries";
 import type { ApprovalCardData, Question } from "../api/types";
+import type { CrewAsk } from "../api/crewDesk"; // ask cards
+import { CrewAskCard } from "../components/crew/CrewAskCard"; // ask cards
 import { DiffView } from "../components/DiffView";
 import { NotifyBanner } from "../components/NotifyBanner";
 import { PermissionPrompt } from "../components/PermissionPrompt";
@@ -33,6 +35,26 @@ const STEPS: Step[] = [
 ];
 const BLOCKED: Step[] = STEPS.map((s) => (s.key === "build" ? { ...s, state: "blocked" as const } : s));
 const noop = () => {};
+
+// ask cards (2026-11-20)
+const ASK = { mine: true, busy: false, error: null, onDefault: noop, onAnswer: async () => false, onSkip: noop, onVerdict: noop };
+const CREW_ASK: CrewAsk = {
+  person: "Mustafa", issue: "NEW-1", kind: "T1", ask_id: "g1", title: "the rates cache",
+  question: "Which cache holds the rates?", default: "Redis", options: ["Redis", "Memcached", "none"],
+  by_date: "11-21 10:00 ET", age_hours: 5, url: "https://linear.app/jo/issue/NEW-1", actions: ["default", "answer", "skip"],
+};
+const CREW_VERDICT: CrewAsk = {
+  person: "Mustafa", issue: "NEW-9", kind: "T2", ask_id: "g6", pr: 7, subject: "NEW-9 #7 at abc1234 money-path",
+  question: "the money-path verdict, an approval at the head from one of `saksijas`, `unclerom`",
+  by_date: "11-21 10:00 ET", age_hours: 33, actions: ["verdict"], options: [],
+  verdict: {
+    pr: 7, cls: "money-path", sha: "abc1234", title: "Sizer: cap the LTV at 80%", head_sha: "abc1234def5678", additions: 120, deletions: 14, changed_files: 12,
+    author: "ana-dev", url: "https://github.com/jo-solutions/platform/pull/7",
+    body: "Caps the loan-to-value ratio at 80% in the sizer.\n\nWhy: NEW-9. A deal above 80% LTV was sized as if the cap did not exist.\n\n".repeat(6),
+    files: Array.from({ length: 12 }, (_, i) => ({ path: `packages/sizer/src/file-${i + 1}.ts`, additions: 10, deletions: 1 })),
+  },
+};
+// end ask cards
 
 export function DevGallery() {
   const [params] = useSearchParams(); // 086 T9
@@ -303,6 +325,23 @@ function Gallery086() {
         <h2 id="g-notify">NotifyBanner (fail)</h2>
         <p className="g-note">The shell shows it at the top of this page; here it is in place.</p>
         <NotifyBanner />
+      </section>
+
+      {/* ask cards (2026-11-20): the crew ask in its states */}
+      <section aria-labelledby="g-crew-ask">
+        <h2 id="g-crew-ask">Crew ask</h2>
+        <p className="g-note">Options with a default (picked), then no options and no default</p>
+        <CrewAskCard {...ASK} ask={CREW_ASK} group="open" />
+        <CrewAskCard {...ASK} ask={{ ...CREW_ASK, ask_id: "g2", options: [], default: null, kind: "T2", actions: ["answer", "skip"] }} group="t2" />
+        <p className="g-note">Sending, and refused</p>
+        <CrewAskCard {...ASK} ask={{ ...CREW_ASK, ask_id: "g3" }} group="open" busy />
+        <CrewAskCard {...ASK} ask={{ ...CREW_ASK, ask_id: "g4" }} group="open" error="already ruled: Redis (Mustafa, in writing)" />
+        <p className="g-note">A verdict: read, changed since the ask, not read yet</p>
+        <CrewAskCard {...ASK} ask={CREW_VERDICT} group="t2" />
+        <CrewAskCard {...ASK} ask={{ ...CREW_VERDICT, verdict: { ...CREW_VERDICT.verdict!, head_sha: "ffff0000aaaa", body: null, files: [] } }} group="t2" />
+        <CrewAskCard {...ASK} ask={{ ...CREW_VERDICT, verdict: { pr: 7, cls: "money-path", sha: "abc1234" } }} group="t2" />
+        <p className="g-note">Another person's</p>
+        <CrewAskCard {...ASK} ask={{ ...CREW_ASK, ask_id: "g5", person: "Ana", actions: [] }} group="open" mine={false} />
       </section>
     </div>
   );

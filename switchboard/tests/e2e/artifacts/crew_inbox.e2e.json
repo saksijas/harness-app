@@ -227,6 +227,38 @@
     ],
     "verdict_and_env": [
       {
+        "step": "12 the verdict card reads the PR",
+        "verdict": {
+          "author": "ana-dev",
+          "body": "Caps the LTV at 80%.\n\nWhy: NEW-9.",
+          "files": [
+            {
+              "additions": 10,
+              "deletions": 3,
+              "path": "packages/sizer/cap.ts"
+            },
+            {
+              "additions": 2,
+              "deletions": 0,
+              "path": "packages/sizer/cap.test.ts"
+            }
+          ],
+          "title": "Sizer: cap the LTV",
+          "url": "https://github.com/jo-solutions/platform/pull/7"
+        }
+      },
+      {
+        "default": "Redis",
+        "options": [
+          "Redis",
+          "Memcached",
+          "none"
+        ],
+        "question": "Which cache?",
+        "ruled": "ruled NEW-9 Q2: Memcached (Mustafa, in writing)",
+        "step": "13 an ask with options"
+      },
+      {
         "approved": [
           "pr",
           "review",

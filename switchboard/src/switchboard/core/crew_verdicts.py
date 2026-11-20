@@ -15,7 +15,8 @@
 gh runs with `gh_env`: `GH_CONFIG_DIR=crew_platform.gh_config_dir`, or none
 (the daemon user's own login), never the agents' `settings.gh_config_dir`.
 088 T10: `refresh_prs` stores, per verdict ask in your slice, the PR's title,
-head sha and diff stat (`gh pr view --json`), for the desk's confirm dialog;
+head sha and diff stat (`gh pr view --json`), for the desk's confirm dialog,
+and (ask cards) its description, link, author and files, for the card;
 `pr_details(core)` reads them back. A failed view keeps the last good one.
 
 A verdict is approved only from the web, one PR at a time: there is no bulk
@@ -223,7 +224,16 @@ async def approve(
 
 # 088 T10: the PR details the confirm dialog shows, stored by the refresh job
 PRS_KV = "crew_platform.verdict_prs"
-PR_FIELDS = "title,headRefOid,additions,deletions,changedFiles"
+# ask cards: body, url, author and files are what the card shows of the PR
+PR_FIELDS = "title,headRefOid,additions,deletions,changedFiles,body,url,author,files"
+BODY_MAX = 6000  # the description's characters kept
+FILES_MAX = 30  # the files kept (`changed_files` is the true count)
+
+
+class VerdictFile(BaseModel):
+    path: str
+    additions: int | None = None
+    deletions: int | None = None
 
 
 class VerdictPr(BaseModel):
@@ -232,6 +242,35 @@ class VerdictPr(BaseModel):
     additions: int | None = None
     deletions: int | None = None
     changed_files: int | None = None
+    # ask cards
+    body: str | None = None
+    url: str | None = None
+    author: str | None = None
+    files: list[VerdictFile] = []
+
+
+def _files(raw: Any) -> list[VerdictFile]:
+    """gh's `files`, the first FILES_MAX with a path; any other entry is left out."""
+    out: list[VerdictFile] = []
+    for f in raw if isinstance(raw, list) else []:
+        if isinstance(f, dict) and isinstance(f.get("path"), str) and f["path"]:
+            out.append(
+                VerdictFile(
+                    path=f["path"],
+                    additions=f.get("additions")
+                    if isinstance(f.get("additions"), int)
+                    else None,
+                    deletions=f.get("deletions")
+                    if isinstance(f.get("deletions"), int)
+                    else None,
+                )
+            )
+        if len(out) == FILES_MAX:
+            break
+    return out
+
+
+# end ask cards
 
 
 def pr_details(core: Any) -> dict[int, VerdictPr]:
@@ -267,10 +306,17 @@ async def refresh_prs(
             if res.code != 0:
                 raise ValueError(res.err.strip()[:200])
             data = json.loads(res.out)
+            # ask cards: a null body, a deleted author or no files read as none
+            body, author = data.get("body"), data.get("author")
+            url, has_body = data.get("url"), isinstance(body, str) and body.strip()
             out[pr] = VerdictPr(
                 title=data.get("title"), head_sha=data.get("headRefOid"),
                 additions=data.get("additions"), deletions=data.get("deletions"),
                 changed_files=data.get("changedFiles"),
+                body=body[:BODY_MAX] if has_body else None,
+                url=url if isinstance(url, str) else None,
+                author=author.get("login") if isinstance(author, dict) else None,
+                files=_files(data.get("files")),
             )  # fmt: skip
         except (ValueError, TypeError, AttributeError) as exc:
             log.warning("verdict PR #%s not read: %s", pr, exc)

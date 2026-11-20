@@ -5,15 +5,17 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 // desktop width, dark and light, against tests/e2e/look_server.py
 // /_test/crew_desk_world: a stored `crew needs` snapshot with every group, a
 // verdict ask you may approve, Ana's slice and a partial read. Each project
-// rules on its own two T1 asks (dark: Apply default, Slack posted; light:
-// Apply default, Slack not posted). The verdict is only looked at, never
+// rules on its own two T1 asks (dark: the default, Slack posted; light:
+// the default, Slack not posted). The verdict is only looked at, never
 // approved (that would run gh).
 //
 // Ways it can fail, written first:
 // 1. the groups come out of order, or a group shows another person's asks;
-// 2. a T2 card offers Apply default or a bulk checkbox (a T2 is ruled alone);
+// 2. a T2 card offers a default or a bulk checkbox (a T2 is ruled alone),
+//    or hides its options or its answer box behind a click;
 // 3. a card still offers Take recommendation, Forward or Reverse (dropped);
-// 4. Apply default gives no confirmation, the wrong one, or the card stays;
+// 4. submitting the default gives no confirmation, the wrong one, or the
+//    card stays;
 // 5. "Slack not posted" comes without its Retry Slack;
 // 6. another person's slice shows a button (it is read-only);
 // 7. the verdict dialog misses the class, the sha or the diff stat, or
@@ -21,7 +23,9 @@ import { checkPage, needChromium, seed, shoot } from "./look";
 // 8. the bulk bar does not count the picked asks;
 // 9. the partial read hides that something was not read;
 // 10. a refused answer loses the typed text, or hides crew's reason;
-// 11. sideways scroll or an axe failure, light or dark, phone or desktop.
+// 11. sideways scroll or an axe failure, light or dark, phone or desktop;
+// 12. the verdict card does not say which PR is approved (title, author,
+//     stat, description, files, link), or an option and typed words both go.
 
 needChromium();
 
@@ -48,11 +52,29 @@ test("Crew desk, Asks tab", async ({ page, request }, info) => {
     // 9. the partial read
     await expect(page.getByText("Not read: the alarms: Linear timed out")).toBeVisible();
 
-    // 2. a T2 card: Answer, no Apply default, no checkbox
+    // 2. a T2 card: its options and the answer box are there at once; no
+    // default is picked, so Submit answer waits; no checkbox
     const t2 = card(page, "the ledger's database (NEW-100)");
-    await expect(t2.getByRole("button", { name: "Answer" })).toBeVisible();
+    await expect(t2).toContainText("Postgres 16 or keep SQLite for the ledger?");
+    await expect(t2).not.toContainText("options:");
+    await expect(t2.getByRole("radio")).toHaveCount(2);
+    await expect(t2.getByRole("radio", { name: "Postgres 16" })).not.toBeChecked();
+    const box = t2.getByLabel("Or write your own answer");
+    await expect(box).toBeVisible();
+    await expect(t2.getByRole("button", { name: "Submit answer" })).toBeDisabled();
     await expect(t2.getByRole("button", { name: "Apply default" })).toHaveCount(0);
     await expect(t2.getByRole("checkbox")).toHaveCount(0);
+    // 12. the verdict card says what is approved: the PR's title is in the
+    // dialog, its author, stat, description and files on the card
+    const verdict = card(page, "the LTV cap verdict (NEW-101)");
+    await expect(verdict).toContainText("Approve PR #7 for the money-path class.");
+    await expect(verdict).toContainText("by ana-dev · +12 −3 · 2 files · asked at abc1234");
+    await expect(verdict).toContainText("Caps the loan-to-value ratio at 80% in the sizer.");
+    await expect(verdict.getByRole("listitem")).toHaveText([/packages\/sizer\/src\/cap\.ts\s*\+10 −3/, /cap\.test\.ts\s*\+2 −0/]);
+    await expect(verdict.getByRole("link", { name: /Open PR #7 on GitHub/ })).toHaveAttribute("href", "https://github.com/jo-solutions/platform/pull/7");
+    await verdict.getByRole("button", { name: "Show more" }).click();
+    await expect(verdict.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+    await verdict.getByRole("button", { name: "Show less" }).click();
     // 3. nothing dropped is offered anywhere
     for (const gone of ["Take recommendation", "Forward", "Reverse"])
       await expect(page.getByRole("button", { name: gone })).toHaveCount(0);
@@ -60,19 +82,18 @@ test("Crew desk, Asks tab", async ({ page, request }, info) => {
     await checkPage(page, `crew desk ${scheme} ${who}`);
     await shoot(page, "crew-desk", scheme, who);
 
-    // 10. Answer: focus goes to the box; a refusal keeps the text and says why
-    await t2.getByRole("button", { name: "Answer" }).click();
-    const box = t2.getByLabel("Your answer");
-    await expect(box).toBeFocused();
+    // 10. picking an option enables Submit; typing takes the pick back (one
+    // answer goes out); a refusal keeps the text and says why
+    await t2.getByRole("radio", { name: "keep SQLite" }).check();
+    await expect(t2.getByRole("button", { name: "Submit answer" })).toBeEnabled();
     await box.fill("refuse: keep SQLite");
-    await t2.getByRole("button", { name: "Send answer" }).click();
+    await expect(t2.getByRole("radio", { name: "keep SQLite" })).not.toBeChecked();
+    await t2.getByRole("button", { name: "Submit answer" }).click();
     await expect(t2).toContainText("Crew refused");
     await expect(t2).toContainText("already ruled: keep SQLite (Mustafa, in writing)");
     await expect(box).toHaveValue("refuse: keep SQLite");
     await checkPage(page, `crew refused ${scheme} ${who}`);
     await shoot(page, "crew-desk-refused", scheme, who, { fullPage: false });
-    await t2.getByRole("button", { name: "Cancel" }).click();
-    await expect(t2.getByRole("button", { name: "Answer" })).toBeFocused();
 
     // 7. the verdict dialog: class, PR, head sha, diff stat; Keep it closes it
     await card(page, "the LTV cap verdict (NEW-101)").getByRole("button", { name: "Approve verdict" }).click();
@@ -97,7 +118,9 @@ test("Crew desk, Asks tab", async ({ page, request }, info) => {
 
     // 4, 5. Apply default: the toast, and the card leaves
     const title = scheme === "dark" ? ids.past : ids.open;
-    await card(page, title).getByRole("button", { name: "Apply default" }).click();
+    // (the default is the picked option, marked Default: Submit applies it)
+    await expect(card(page, title).getByRole("radio", { name: /Default$/ })).toBeChecked();
+    await card(page, title).getByRole("button", { name: "Submit answer" }).click();
     if (scheme === "dark") {
       await expect(page.getByText("Ruled on Linear and posted to #slop.")).toBeVisible();
     } else {
