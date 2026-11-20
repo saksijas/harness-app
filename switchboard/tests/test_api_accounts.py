@@ -60,9 +60,11 @@ def test_accounts_show_health_status_fix_and_no_paths(core, config):
     c = client(core, config)
     st.set_fingerprint(core, "claude-a", "abcdef0123456789")
     st.record_health(core, "claude-a", "ok", "logged in")
+    st.set_email(core, "claude-a", "a@example.com")  # account emails
     st.set_disabled(core, "claude-b", True, "operator")
     body = c.get("/api/accounts", headers=H).json()
     a, b = by_alias(body)["claude-a"], by_alias(body)["claude-b"]
+    assert (a["email"], b["email"]) == ("a@example.com", None)  # account emails
     assert (a["status"], a["fix"], a["fingerprint"], a["usable"]) == (
         "ready",
         None,

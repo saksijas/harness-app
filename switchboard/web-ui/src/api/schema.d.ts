@@ -3770,6 +3770,8 @@ export interface components {
              * @default false
              */
             disabled: boolean;
+            /** Email */
+            email?: string | null;
             /** Fingerprint */
             fingerprint?: string | null;
             /** Fix */

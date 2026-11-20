@@ -420,6 +420,8 @@ class AccountOut(BaseModel):
     cooldown_kind: str | None = None
     cooldown_reason: str | None = None
     fingerprint: str | None = None
+    # account emails: the login's email as the last ok probe gave it
+    email: str | None = None
     usage: list[UsageOut] = []
     usage_at: str | None = None
     # True while a "Check now" probe of this account is still running.

@@ -49,6 +49,7 @@ class ProbeResult:
     detail: str
     fingerprint: str | None = None
     plan: str | None = None
+    email: str | None = None  # account emails: the login's email, when known
     windows: tuple[UsageWindow, ...] = ()
     limit_reached: bool = False
     # M3c Task 3 fix: the fingerprint an older derivation gave for the same
@@ -596,3 +597,16 @@ def operator_enable(
 
 
 # end M3c Task 6 fixes
+
+
+# Account emails: the email of each account's login, as its last ok probe
+# gave it (kv `account.email.<alias>`; the dashboard shows it). A probe with
+# no email and a logged-out account keep the last one.
+def email_of(core: Core, alias: str) -> str | None:
+    return core.get_kv(f"account.email.{alias}") or None
+
+
+def set_email(core: Core, alias: str, email: str) -> None:
+    email = email.strip()[:254]
+    if email and email_of(core, alias) != email:
+        core.set_kv(f"account.email.{alias}", email)
