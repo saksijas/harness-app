@@ -113,7 +113,7 @@ async def test_claude_logged_in(tmp_path):
     cli = script(
         tmp_path / "claude",
         'import json;print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", '
-        '"subscriptionType": "max"}))',
+        '"subscriptionType": "max", "email": "me@example.com"}))',
     )
     cfg = make_config(tmp_path, cli)
     (tmp_path / "ca").mkdir()
@@ -122,6 +122,7 @@ async def test_claude_logged_in(tmp_path):
     )
     r = await AccountProber(cfg).probe(acct(cfg, "claude-a"))
     assert (r.status, r.plan, r.fingerprint) == ("ok", "max", fingerprint_of("uuid-1"))
+    assert r.email == "me@example.com"  # account emails: the login's email
 
 
 async def test_claude_probe_runs_auth_status_json_with_the_account_dir(tmp_path):

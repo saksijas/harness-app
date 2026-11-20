@@ -137,6 +137,17 @@
             "title": "Disabled",
             "type": "boolean"
           },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
           "fingerprint": {
             "anyOf": [
               {

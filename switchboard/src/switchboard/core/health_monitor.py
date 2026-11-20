@@ -331,6 +331,10 @@ class HealthMonitor:
         concurrently never interleave inside one account's update."""
         core, alias = self.core, account.alias
         cur = st.get_state(core, alias)
+        # account emails: the login's email, whatever the verdict below (a
+        # duplicate's email is how the operator sees which login it copies)
+        if r.status == "ok" and r.email:
+            st.set_email(core, alias, r.email)
         if r.status == "auth":
             reason = None if cur.usable else st.last_unusable_reason(core, alias)
             st.record_health(core, alias, "auth", r.detail)

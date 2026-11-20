@@ -65,6 +65,7 @@ except ImportError:  # pragma: no cover - until Task 1 is merged
         detail: str
         fingerprint: str | None = None
         plan: str | None = None
+        email: str | None = None  # account emails
         windows: tuple[UsageWindow, ...] = ()
         limit_reached: bool = False
         legacy_fingerprint: str | None = None
@@ -324,6 +325,7 @@ class AccountProber:
             "logged in",
             fingerprint=await self._claude_fingerprint(account, env, deadline),
             plan=_text(data.get("subscriptionType")),
+            email=_text(data.get("email")),  # account emails
         )
 
     async def _claude_fingerprint(
@@ -440,6 +442,7 @@ class AccountProber:
             "logged in",
             fingerprint=fp,
             plan=_text(info.get("planType")) or _text(info.get("type")),
+            email=email,  # account emails
             windows=windows,
             limit_reached=reached,
             legacy_fingerprint=legacy if legacy != fp else None,

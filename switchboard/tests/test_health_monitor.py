@@ -80,6 +80,35 @@ async def test_first_probe_sets_baseline_and_ok(core, config):
     assert (a.health, a.fingerprint, a.drift_fingerprint) == ("ok", "a" * 16, None)
 
 
+# Account emails. Ways the shown email could be wrong, written first:
+# 1. a probe that carries no email (an older CLI, a flaky reply) wipes the one
+#    known (kept);
+# 2. a logged-out account loses its email, so the operator cannot tell which
+#    login to renew (kept);
+# 3. a re-login to another account keeps showing the old email (replaced, even
+#    when the new login is then flagged a duplicate: that is how the operator
+#    sees which login it copies).
+async def test_the_logins_email_is_kept_and_follows_a_relogin(core, config):
+    def ok_as(fp, email):
+        return ProbeResult("ok", "logged in", fingerprint=fp, email=email)
+
+    results = {"claude-a": ok_as("a" * 16, "a@example.com"), "claude-b": ok("b" * 16)}
+    m, prober = monitor(core, config, results)
+    await m.check()
+    assert st.email_of(core, "claude-a") == "a@example.com"
+    assert st.email_of(core, "claude-b") is None
+    prober.results["claude-a"] = ok("a" * 16)  # 1. no email on this reply
+    await m.check()
+    assert st.email_of(core, "claude-a") == "a@example.com"
+    prober.results["claude-a"] = ProbeResult("auth", "not logged in")  # 2.
+    await m.check()
+    assert st.email_of(core, "claude-a") == "a@example.com"
+    prober.results["claude-a"] = ok_as("b" * 16, "b@example.com")  # 3. b's login
+    await m.check()
+    assert st.get_state(core, "claude-a").health == "duplicate"
+    assert st.email_of(core, "claude-a") == "b@example.com"
+
+
 async def test_same_login_under_two_aliases_is_a_duplicate_once(core, config):
     notes = []
     m, _ = monitor(

@@ -906,6 +906,7 @@ def api_router(
                     cooldown_kind=s.cooldown_kind,
                     cooldown_reason=s.cooldown_reason,
                     fingerprint=(s.fingerprint or "")[:8] or None,
+                    email=account_state.email_of(core, s.alias),  # account emails
                     usage=[
                         UsageOut(
                             kind=w.kind,

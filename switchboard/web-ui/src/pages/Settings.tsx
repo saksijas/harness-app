@@ -224,7 +224,9 @@ export function AccountsCard({ checkPoll }: Props = {}) {
                     <HealthDot health={health} action={checkButton} />
                   </div>
                   <p className="muted small">
-                    {a.provider} · {a.status ? a.status : accountState(a, now)}
+                    {/* account emails: which login this account is */}
+                    {a.provider} · {a.email ? `${a.email} · ` : ""}
+                    {a.status ? a.status : accountState(a, now)}
                   </p>
                   <p>
                     {a.active_runs} of {a.max_runs} running
