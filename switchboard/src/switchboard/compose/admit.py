@@ -134,6 +134,102 @@ def refused(why: str) -> intake.AdmissionRefused:
 # end 082
 
 
+# linear branch names: a composed task's GitHub branch, named from its Linear
+# issue. The title is untrusted text (core/models.py): only [a-z0-9-] of it
+# reaches the name. The key is as LINEAR_IDENTIFIER_RE, and may also start
+# with a digit (a team key such as `1ALL`).
+BRANCH_MAX = 48
+ISSUE_KEY_RE = re.compile(r"^[A-Za-z0-9]{1,10}-[0-9]{1,9}$")
+ISSUE_BRANCH_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)+$")
+BRANCH_NAMED = "task.branch_named"
+_NOT_SLUG = re.compile(r"[^a-z0-9]+")
+
+
+def issue_branch(linear_id: str, title: str) -> str | None:
+    """`<issue key lowercased>-<title slug>`, at most BRANCH_MAX characters,
+    cut at a dash (a single longer word is cut inside); the key alone when
+    the title leaves no slug. None when `linear_id` is not an issue key."""
+    if not ISSUE_KEY_RE.fullmatch(linear_id):
+        return None
+    key = linear_id.lower()
+    slug = _NOT_SLUG.sub("-", title.lower()).strip("-")
+    if slug == key or slug.startswith(key + "-"):  # "ENG-1: fix" says it twice
+        slug = slug[len(key) :].strip("-")
+    if not slug:
+        return key
+    name = f"{key}-{slug}"
+    if len(name) > BRANCH_MAX:
+        cut = name[:BRANCH_MAX]
+        if name[BRANCH_MAX] != "-" and (at := cut.rfind("-")) > len(key):
+            cut = cut[:at]
+        name = cut.rstrip("-")
+    return name
+
+
+def issue_branch_tx(core: Core, task_id: str, linear_id: str, title: str) -> str | None:
+    """Inside core.tx(): `issue_branch`, with -2, -3, ... when another task's
+    branch (any `composed_tasks` or `workflows` row, open or not, any case)
+    has the name. None (the caller keeps `sb/<task id>`): no issue key, or a
+    name git would not take."""
+    from switchboard.workflow import gitops
+
+    base = issue_branch(linear_id, title)
+    if base is None:
+        return None
+    for n in range(1, 100):
+        name = base if n == 1 else f"{base}-{n}"
+        try:
+            gitops._branch(name)
+        except ValueError:
+            return None
+        if not ISSUE_BRANCH_RE.fullmatch(name):
+            return None
+        taken = core.conn.execute(
+            "SELECT 1 FROM composed_tasks WHERE lower(branch) = ?1 AND task_id != ?2"
+            " UNION ALL SELECT 1 FROM workflows WHERE lower(branch) = ?1"
+            " AND task_id IS NOT ?2 LIMIT 1",
+            (name, task_id),
+        ).fetchone()
+        if taken is None:
+            return name
+    return None
+
+
+def rename_for_issue_tx(core: Core, task_id: str, linear_id: str, title: str) -> None:
+    """Inside core.tx(): a task linked to its Linear issue after admission
+    (the ticket judge) takes the issue's name, while nothing was published
+    under `sb/<task id>`: no adopted target, no PR, no push started. Else
+    nothing changes."""
+    from switchboard.orchestrator import push_branch
+
+    row = core.conn.execute(
+        "SELECT workflow_id FROM composed_tasks WHERE task_id = ? AND branch = ?"
+        " AND target_json IS NULL AND pr_number IS NULL"
+        " AND finished_outcome IS NULL",
+        (task_id, f"sb/{task_id}"),
+    ).fetchone()
+    if row is None:
+        return
+    pushing = (push_branch.OP_EVENT, push_branch.PUSHED_EVENT)
+    if any(e["kind"] in pushing for e in core.events_for("task", task_id)):
+        return
+    name = issue_branch_tx(core, task_id, linear_id, title)
+    if name is None:
+        return
+    core.conn.execute(
+        "UPDATE composed_tasks SET branch = ?, updated_at = ? WHERE task_id = ?",
+        (name, core.now(), task_id),
+    )
+    core.conn.execute(
+        "UPDATE workflows SET branch = ?, updated_at = ? WHERE id = ?",
+        (name, core.now(), row["workflow_id"]),
+    )
+    core._event("task", task_id, BRANCH_NAMED, branch=name, was=f"sb/{task_id}")
+
+
+# end linear branch names
+
+
 def admit_composed(
     core: Core,
     config: Config,
@@ -160,7 +256,8 @@ def admit_composed(
     wake: Any = None,
 ) -> Admitted:
     """The composed task, active, with `started_by` as its callers judged it
-    (B-R3); its branch is `sb/<task id>` or the adopted target's (B-R28).
+    (B-R3); its branch is the adopted target's (B-R28), else named from its
+    Linear issue (`issue_branch_tx`), else `sb/<task id>`.
     031 Task 13: with `brief`, its `task_sources` row and `intake.brief`
     event in the same transaction (a second admission of one issue raises
     sqlite3.IntegrityError and writes nothing).
@@ -233,6 +330,10 @@ def admit_composed(
             )
         # end 031 Task 14
         branch = target.branch if target else f"sb/{task_id}"
+        # linear branch names: Core's own name for a Linear issue's task
+        if target is None and linear_id is not None:
+            branch = issue_branch_tx(core, task_id, linear_id, title) or branch
+        # end linear branch names
         wf_id = transitions.create_workflow_tx(
             core,
             task_id=task_id,

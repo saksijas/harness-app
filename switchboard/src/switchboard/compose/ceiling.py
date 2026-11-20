@@ -99,7 +99,13 @@ def _start_inputs(
     target = json.loads(c.target_json) if c.target_json else {}
     head = target.get("head_sha") if isinstance(target, dict) else None
     head = head if isinstance(head, str) and _HEX40.fullmatch(head) else None
-    return repo, c.branch, head
+    # linear branch names: a name Core made from a Linear issue is GitHub's
+    # only; a local branch of that name in the operator's clone is not ours
+    branch = c.branch
+    if branch and not branch.startswith("sb/") and not c.target_json:
+        branch = None
+    # end linear branch names
+    return repo, branch, head
 
 
 def _start_from(
