@@ -5,7 +5,7 @@ import logging
 import os  # M4 final security review (M6)
 import shutil  # 031 Task 6
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, tzinfo
 from functools import partial  # 088 T13
 from pathlib import Path
@@ -2306,6 +2306,16 @@ class RunManager:
         else:
             snap = persona_resolve.snapshot_for(self.core, task, runtime)
             lock_path = self.manual_lock_path(task)
+            # crew loop tuning: config's model and effort for this loop win
+            # over the persona's, frozen in the snapshot like the rest
+            if crew_loop is not None:
+                tune = crew_loops.tuning_for(self.config.settings, crew_loop["name"])
+                snap = replace(
+                    snap,
+                    model=tune.model or snap.model,
+                    effort=tune.effort or snap.effort,
+                )
+            # end crew loop tuning
         # end M4 Task 8
         runtime = snap.runtime
         role = role or snap.role

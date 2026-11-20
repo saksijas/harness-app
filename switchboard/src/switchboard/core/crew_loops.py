@@ -23,6 +23,7 @@ import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
+from switchboard.config import CrewLoopTuning
 from switchboard.core import account_state as st
 from switchboard.core import capacity, crew_platform_keys
 from switchboard.core.service import Core
@@ -76,11 +77,27 @@ def request_launch(
 
 # 088 R3
 def account_for(settings: Any, name: str) -> str | None:
-    """The account `crew_platform.loops` names for the loop's role (by its
-    name: `mustafa-b1` a builder), else None (any Claude account). 089: any
-    provider's account."""
+    """The account `crew_platform.loops` names for the loop (its own under
+    `each`, else its role's; by its name: `mustafa-b1` a builder), else None
+    (any Claude account). 089: any provider's account."""
+    return tuning_for(settings, name).account
+
+
+# crew loop tuning
+def number_of(name: str) -> int | None:
+    """`mustafa-reviewer2` -> 2; None when the name ends in no number."""
+    m = re.search(r"(\d+)$", name)
+    return int(m[1]) if m else None
+
+
+def tuning_for(settings: Any, name: str) -> CrewLoopTuning:
+    """The account, model and effort config names for the loop (all None
+    when its role is not in `crew_platform.loops`)."""
     spec = settings.crew_platform.loops.get(role_of(name))
-    return spec.account if spec is not None else None
+    return spec.tuning(number_of(name)) if spec is not None else CrewLoopTuning()
+
+
+# end crew loop tuning
 
 
 def loop_of_session(core: Core, session_id: str) -> Any | None:

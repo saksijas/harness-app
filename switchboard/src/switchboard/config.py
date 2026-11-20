@@ -1804,11 +1804,44 @@ class CrewSettings(BaseModel):
 CREW_LOOP_ROLES = ("builder", "reviewer", "briefer", "planner", "qa", "scheduler")
 
 
-class CrewLoopSpec(BaseModel):
+# crew loop tuning: a model and an effort per role, and per numbered loop
+_CREW_MODEL = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$"
+
+
+class CrewLoopTuning(BaseModel):
+    """What one loop runs on. Unset means: the role's value, else the
+    persona's (model, effort) or any account."""
+
     model_config = ConfigDict(extra="forbid")
 
-    count: int = Field(0, ge=0, le=8)
     account: str | None = None
+    model: str | None = Field(None, pattern=_CREW_MODEL)
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+
+
+class CrewLoopSpec(CrewLoopTuning):
+    count: int = Field(0, ge=0, le=8)
+    # by the loop's number: `each: {2: {account: claude-b}}` is `reviewer2`
+    each: dict[int, CrewLoopTuning] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _numbers(self) -> Self:
+        for n in self.each:
+            if not 1 <= n <= self.count:
+                raise ValueError(f"each.{n}: no such loop (count is {self.count})")
+        return self
+
+    def tuning(self, n: int | None) -> CrewLoopTuning:
+        """Loop `n`'s account, model and effort: its own, else the role's."""
+        own = self.each.get(n) if n is not None else None
+        return CrewLoopTuning(
+            account=(own and own.account) or self.account,
+            model=(own and own.model) or self.model,
+            effort=(own and own.effort) or self.effort,
+        )
+
+
+# end crew loop tuning
 
 
 class CrewPlatformSettings(BaseModel):

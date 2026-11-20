@@ -1922,7 +1922,12 @@ crew_platform:
   loops:                      # how many of each role to host (0..8), optional account per role
     builder: {count: 1, account: main}
     reviewer: {count: 1, account: codex-a}   # 089: a Codex account runs the loop on Codex
+    # a role may also name `model` and `effort` (low, medium, high, xhigh, max);
+    # `each` sets any of the three for one loop, by its number:
+    # reviewer: {count: 3, account: claude-b, each: {3: {account: claude-a, model: claude-fable-5-2, effort: low}}}
 ```
+
+**One loop's account, model and effort.** A role's `account`, `model` and `effort` apply to all its loops; `each.<n>` overrides any of them for loop `<n>` (`reviewer3`), and what it leaves out stays the role's. The model and effort are frozen into the run when it starts, over the persona's; a loop with neither set keeps the persona's. A loop that is resumed stays on the account its last run used.
 
 <!-- 089 -->**A loop on a Codex account** runs on Codex: the `danger-full-access` sandbox with approvals `never` (the crew lane's full access and skip-permissions), the same crew keys and `CREW_STATE_DIR`, and a question it asks (`requestUserInput`) declined unanswered, never put to you. crew's tick sees it like a Claude loop (`claude agents --json` lists its Codex thread id as `sessionId`; `--bg --resume` resumes that thread, or starts a fresh one with crew's launch prompt when Codex no longer has it). crew cannot read a Codex loop's context (it reads Claude transcripts), so its tick warns `context unread` and never rotates it at the ceiling. With no account named, a loop runs on any Claude account.<!-- end 089 -->
 
