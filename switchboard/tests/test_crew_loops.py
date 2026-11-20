@@ -30,7 +30,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from pydantic import ValidationError
 
 from switchboard.config import CrewLoopSpec, CrewPlatformSettings
