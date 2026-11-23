@@ -2405,6 +2405,22 @@ still hold.
 <!-- end PR form -->
 <!-- end direct mode -->
 
+### My PRs
+
+<!-- 090 -->**My PRs.** The My PRs tab under Runs lists your open PRs in the configured repo, grouped by bucket: changes requested, review needed, and the rest. Each card shows the PR's kind, review state, CI and base. Reads come from a snapshot refreshed every 5 minutes, so the page never waits on `gh`.
+
+- **Run** (on Changes requested). It opens a composed task on the PR through the New task form's PR path, with the plan waived. Once the agent has pushed and the task is finished, Core re-requests review from the reviewers who requested changes. This happens on the snapshot's 5-minute refresh. If the agent finishes without pushing, nothing is requested. If the re-request fails, the card shows the error and a **Retry**.
+- **Ping** (on Review needed). It sends a Slack DM to the people you pick, as you, with the PR link and an optional note. Reviewers are preselected from a saved GitHub-to-Slack pick or an email match; you can add anyone else. A repeat to the same person within 4 h asks you to confirm first.
+
+Config, in `switchboard.yaml`:
+
+```yaml
+my_prs:
+  repo: <alias>   # a repo alias from repos.yaml; unset means My PRs is off
+```
+
+Ping needs `SLACK_USER_TOKEN`. It is resolved like the crew desk's: the daemon env first, then `crew_platform.env_file`. The token needs the user scopes `im:write`, `users:read` and `users:read.email`. Without them Ping is disabled and the page says which scope is missing.<!-- end 090 -->
+
 ### Yolo mode
 
 Yolo is **on by default** (Pair Task 20). The `yolo` key in `switchboard.yaml`
