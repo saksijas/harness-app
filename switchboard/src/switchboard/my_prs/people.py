@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from switchboard.channels.slack import SlackApi, SlackError, SlackTransport
+from switchboard.channels.slack import SlackApi, SlackTransport
 from switchboard.core.github import GH_BASE_ENVS, GitHubAuth, Runner
 from switchboard.core.service import Core
 from switchboard.core.store import iso
@@ -77,16 +77,14 @@ async def directory(api: SlackApi) -> list[Person]:
 
 async def scopes(token: str | None, transport: SlackTransport) -> Scopes:
     """The scopes the token has, from `auth.test`'s `x-oauth-scopes`. No token,
-    a failed call or a transport that cannot return headers: none are known,
-    so all are missing."""
+    an `ok: false` reply (invalid_auth) or a transport that cannot return
+    headers: none are known, so all are missing. A failed call (a blip)
+    raises SlackError: the caller keeps its last good value."""
     everything = Scopes(ok=False, missing=list(REQUIRED_SCOPES))
     call = getattr(transport, "call_with_headers", None)
     if not token or call is None:
         return everything
-    try:
-        data, headers = await call("auth.test", token, {})
-    except SlackError:
-        return everything
+    data, headers = await call("auth.test", token, {})  # SlackError: a blip, raised
     if not data.get("ok"):
         return everything
     have = {s.strip() for s in (headers.get("x-oauth-scopes") or "").split(",")}

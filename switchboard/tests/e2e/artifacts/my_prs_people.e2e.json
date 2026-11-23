@@ -36,12 +36,12 @@
       "repicked_bo": "U3",
       "saved": [
         [
-          "github_login",
-          "slack_user_id"
+          "bo",
+          "U3"
         ],
         [
-          "github_login",
-          "slack_user_id"
+          "dee",
+          "U4"
         ]
       ],
       "slack_calls_after_59_min": 0,
@@ -84,6 +84,18 @@
         ],
         "ok": false
       }
+    }
+  ],
+  "slack_blip": [
+    {
+      "error_shown": true,
+      "kept_people": 4,
+      "kept_scopes": {
+        "missing": [],
+        "ok": true
+      },
+      "recovered": true,
+      "step": "blip"
     }
   ],
   "unknown_and_failed": [

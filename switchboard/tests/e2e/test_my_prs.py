@@ -465,6 +465,7 @@ def test_match_saved_then_email(sw):
     before = len(sw.slack.calls)
     again = h.people_again(sw)
     assert (len(sw.slack.calls), h.email_calls(sw)) == (before, first_calls)
+    calls_59 = len(sw.slack.calls) - before
     assert again["mapped"] == out["mapped"]
     # an hour on, the directory is read again, the emails are not
     sw.clock.advance(timedelta(minutes=2))
@@ -479,9 +480,9 @@ def test_match_saved_then_email(sw):
         "match",
         mapped=out["mapped"],
         email_lookups=sorted(first_calls),
-        slack_calls_after_59_min=0,
+        slack_calls_after_59_min=calls_59,
         users_list_calls_after_an_hour=sw.slack.count("users.list") - 2,
-        saved=[tuple(r) for r in saved],
+        saved=[(r["github_login"], r["slack_user_id"]) for r in saved],
         repicked_bo=h.people_get(sw)["mapped"]["bo"],
     )
     h.section(sw, "match", "my_prs_people")
@@ -520,7 +521,11 @@ def test_read_never_calls_slack_or_gh(sw):
     assert len(sw.slack.calls) == slack
     assert len(h.email_calls(sw)) + len(sw.search_calls()) == gh
     assert all(r["as_of"] is not None for r in reads)
-    sw.record("reads", slack_calls_for_20_reads=0, gh_calls_for_20_reads=0)
+    sw.record(
+        "reads",
+        slack_calls_for_20_reads=len(sw.slack.calls) - slack,
+        gh_calls_for_20_reads=len(h.email_calls(sw)) + len(sw.search_calls()) - gh,
+    )
     h.section(sw, "reads", "my_prs_people")
 
 
@@ -535,6 +540,27 @@ def test_scopes_missing_disables(sw):
     sw.record("scopes", without_im_write={"ok": False, "missing": ["im:write"]},
               fixed=out["scopes"])  # fmt: skip
     h.section(sw, "scopes", "my_prs_people")
+
+
+def test_slack_blip_keeps_the_people(sw):
+    good = h.people_refresh(sw)
+    assert good["scopes"]["ok"] and len(good["people"]) == 4
+    sw.slack.fail_auth = True
+    sw.clock.advance(timedelta(minutes=61))  # the hourly read is due
+    out = h.people_again(sw)
+    assert out["people"] == good["people"] and out["scopes"] == good["scopes"]
+    assert out["refresh_error"] is not None
+    sw.slack.fail_auth = False
+    out = h.people_again(sw)
+    assert out["refresh_error"] is None and out["scopes"]["ok"]
+    sw.record(
+        "blip",
+        kept_people=len(good["people"]),
+        kept_scopes=good["scopes"],
+        error_shown=True,
+        recovered=True,
+    )
+    h.section(sw, "slack_blip", "my_prs_people")
 
 
 def test_no_token(tmp_path, monkeypatch):

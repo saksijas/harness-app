@@ -214,15 +214,13 @@ def my_prs_router(
                 config().settings.crew_platform
             ).values.get("SLACK_USER_TOKEN")
             transport = slack_transport() or HttpxSlackTransport()
-            have = await slack_people.scopes(token, transport)
-            directory: list[slack_people.Person] = []
-            if token and "users:read" not in have.missing:
-                try:
+            try:
+                have = await slack_people.scopes(token, transport)
+                directory: list[slack_people.Person] = []
+                if token and "users:read" not in have.missing:
                     directory = await slack_people.directory(SlackApi(token, transport))
-                except SlackError as exc:
-                    raise SnapshotError(
-                        f"Slack could not list people ({exc})"
-                    ) from None
+            except SlackError as exc:  # a blip keeps the last good value
+                raise SnapshotError(f"Slack could not be read ({exc})") from None
             read["at"] = core.clock()
             value = PeopleValue(people=directory, scopes=have)
         auth = github()

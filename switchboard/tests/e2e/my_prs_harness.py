@@ -187,6 +187,7 @@ class FakeSlack:
         self.pages, self.scopes = pages, scopes
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.tokens: set[str] = set()
+        self.fail_auth = False  # auth.test fails like a dropped connection
 
     async def call(self, method: str, token: str, payload: Any) -> dict[str, Any]:
         return (await self.call_with_headers(method, token, payload))[0]
@@ -197,6 +198,10 @@ class FakeSlack:
         self.calls.append((method, dict(payload)))
         self.tokens.add(token)
         if method == "auth.test":
+            if self.fail_auth:
+                from switchboard.channels.slack import SlackError
+
+                raise SlackError("auth.test: ConnectError", retryable=True)
             return {"ok": True, "user_id": "UME"}, {"x-oauth-scopes": self.scopes}
         assert method == "users.list", method
         cursor = payload.get("cursor")
