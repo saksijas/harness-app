@@ -1,0 +1,26 @@
+/* 090 Task 7: My PRs (/my-prs). Layout only: the card is a Tile, the chips are
+   Badges, the buttons, notices and the sheet are the shared ones. */
+.my-prs-page { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.my-prs-page > p { margin: 0; }
+.my-prs-num { font-variant-numeric: tabular-nums; }
+.my-prs-bucket { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.my-prs-bucket h2 { margin: 0; font-size: var(--fs-lg); }
+.my-prs-list { display: grid; grid-template-columns: 1fr; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+@media (min-width: 1024px) { .my-prs-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.my-pr-body { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.my-pr-title { margin: 0; font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.my-pr-num { display: inline-flex; align-items: center; min-height: var(--tap); font-variant-numeric: tabular-nums; }
+.my-pr-chips { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); }
+.my-pr-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.my-pr-line { margin: 0; overflow-wrap: anywhere; }
+.my-pr-line a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.my-ping { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.my-ping p { margin: 0; }
+.my-ping-people { display: flex; flex-direction: column; gap: var(--s1); margin: 0; padding: 0; border: 0; min-width: 0; }
+.my-ping-people legend { padding: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.my-ping-person { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); }
+.my-ping-pick { display: flex; flex-direction: column; gap: var(--s1); font-size: var(--fs-sm); }
+.my-ping-pick textarea, .my-ping-pick select { width: 100%; }
+.my-ping-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.my-ping-results { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+/* end 090 Task 7 */

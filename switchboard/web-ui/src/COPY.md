@@ -150,3 +150,19 @@ The Crew desk (`/app/crew`, `pages/CrewDesk.tsx`): the platform crew's asks. cre
 
 **Agent page** (`/crew/agent/{name}`, 088's loop detail). "Supervisor" back link, "{short name} · {role}", the state with crew's condition or code, "Working on {work}", the account, "Start" when held. "Needs attention {n}" (this agent's items; empty "Nothing needs you", "A stop, a park or a failed tick of this agent shows here."). "Ticks": this agent's tick lines, newest first; empty "No ticks yet" ("Lines show here after your crew's tick names this agent."). Then 088's context bar, "Next step", "Last line" and transcript. Unknown: "Not one of your loops" with "Supervisor".
 <!-- end 089 -->
+
+<!-- 090 Task 7 -->
+## 090 words (My PRs)
+
+My PRs (`/my-prs`, a tab of Runs after "PR reviews"; `pages/MyPrs.tsx`, `components/my-prs/*`): your open PRs on the configured repo, read from a snapshot.
+
+**Page.** "My PRs", the repo, "As of {age} · Refresh" (a failed read: "Couldn't refresh: {reason}. Retry"), a tally "{n} open · {n} changes requested · {n} review needed · {n} approved · {n} draft". Loading: "Reading your PRs" (never "No open PRs" before the read is done). Empty: "No open PRs" ("You have no open PRs on {repo}.", "Refresh"). Off (404): "My PRs is off" ("Set my_prs.repo in the config to list your open PRs here.").
+
+**Buckets**, in this order, each with its count, empty ones left out: "Changes requested", "Review needed", "Approved", "No review yet", "Draft".
+
+**Card.** "#5143" (a link to the PR) and the title; chips for kind ("Code", "Spec or plan", "Docs only"), review ("Changes requested", "Review needed", "Approved", "No review"), CI ("CI green", "CI failing", "CI running", "CI not run") and base ("Mergeable", "Conflicts", "Behind main", "Stacked on #5142"). One status line: "Agent on it: {task} ({status})", "Review re-requested from ana 2 min ago", "Agent finished without pushing", "Review was not re-requested", "Could not re-request review: {reason}", "Pinged Ana 2 h ago", "Ping failed for Ana 2 h ago".
+
+**Actions.** Changes requested: "Run" (a refusal shows its reason and links the task already on it). A failed re-request: "Re-request review", toast "Review requested again.". Review needed: "Ping".
+
+**Ping.** Sheet "Ping about #5143"; "Who to ping" (a checkbox per person, the mapped reviewers picked), "Slack person for {login}" (a reviewer with no match, "Pick a person"; the pick is remembered), "Add a person", "Note (optional)", "Send ping", "Close". A repeat within 4 h: the server's "Pinged Ana 1 h ago" with "Ping again" and "Cancel". Toast "Pinged Ana.". A Slack error stays on its person ("Ana Li: user_not_found"). Off: "Ping is off. Slack token lacks im:write: add it to the user token and reinstall." (the button is disabled and the line shows above Review needed); "Reading Slack people…" while they load.
+<!-- end 090 Task 7 -->

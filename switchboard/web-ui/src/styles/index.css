@@ -78,3 +78,6 @@
 /* 088 T10: the Crew desk */
 @import "./areas/crew-desk.css" layer(features);
 /* end 088 T10 */
+/* 090 Task 7: My PRs */
+@import "./areas/my-prs.css" layer(features);
+/* end 090 Task 7 */

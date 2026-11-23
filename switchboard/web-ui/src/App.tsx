@@ -40,6 +40,7 @@ const DevGallery = page(() => import("./pages/DevGallery"), "DevGallery"); // 08
 const Changes = page(() => import("./pages/Changes"), "Changes"); /* 086 T3 */
 const DocPages = page(() => import("./pages/DocPages"), "DocPages"); /* 087 T9 */
 const CrewDesk = page(() => import("./pages/CrewDesk"), "CrewDesk"); /* 088 T10 */
+const MyPrs = page(() => import("./pages/MyPrs"), "MyPrs"); /* 090 Task 7 */
 // end 083
 
 // repolish Task 4
@@ -68,6 +69,7 @@ export function App() {
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/issues" element={<Issues />} />
           <Route path="/pr-reviews" element={<PrReviews />} /> {/* 077 Task 11 */}
+          <Route path="/my-prs" element={<MyPrs />} /> {/* 090 Task 7 */}
           <Route path="/worktrees" element={<Worktrees />} />
           <Route path="/workspace" element={<Workspace />} />
           <Route path="/workspace/s/:runId" element={<Workspace />} />
