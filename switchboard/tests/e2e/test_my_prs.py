@@ -758,7 +758,7 @@ def test_ping_sends_dm_as_operator(sw):
     (sent,) = sw.slack.posted
     assert sent["channel"] == "DU1"
     assert sent["text"] == (
-        "Hi Ana, could you review <https://github.com/octo/app/pull/7|#7 PR 7>?\n"
+        "Can you review this please? <https://github.com/octo/app/pull/7|#7 PR 7>\n"
         + note
     )
     assert sw.slack.tokens == {TOKEN}  # the operator's user token, nothing else
@@ -767,7 +767,7 @@ def test_ping_sends_dm_as_operator(sw):
     assert rows[0]["ts"] == out[0]["ts"]
     (ev,) = sw.events(kind="my_prs.pinged")
     blob = str(ev) + r.text + str(sw.rows("SELECT * FROM pr_pings"))
-    assert TOKEN not in blob and note not in blob and "could you review" not in blob
+    assert TOKEN not in blob and note not in blob and "review this please" not in blob
     card = sw.get()["rows"][0]
     assert [(p["slack_user_id"], p["name"], p["ok"]) for p in card["pings"]] == [
         ("U1", "Ana", True)

@@ -37,9 +37,9 @@ def _escape(text: str) -> str:
 
 
 def message(person: Person | None, row: PrRow, note: str | None) -> str:
-    first = (person.first_name or person.display) if person else "there"
+    # 2026-11-23 operator: the plain ask, no greeting
     link = f"<{row.url}|#{row.number} {_escape(row.title)}>"
-    text = f"Hi {first}, could you review {link}?"
+    text = f"Can you review this please? {link}"
     return f"{text}\n{note}" if note and note.strip() else text
 
 
