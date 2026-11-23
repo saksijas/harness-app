@@ -20,11 +20,17 @@ Multi-tenant CRE lending platform. **Production lenders that matter:** TableFund
   - A fork or copy routine re-links only rows in the destination's scope, never other lenders' rows or global rows (#1302 → #1651: 1,682 documents blocked).
 - **Silent defaults on missing pricing input are a finding.** This covers `?? 0`, a fallback tier ("Tier 2"), a best-bucket FICO for a blank score, today's date for a purchase date, and "all products" when the selected one is ineligible. Each one prices a real loan wrong without an error. Ask what the user sees when the input is missing (#1817 → #2310, #1228 → #2771, #2505 → #4179).
 - When a rule becomes a toggle or config, search the flow for older hardcoded guards that still enforce it ahead of the new check (#1864 → #2372).
+- **Receipt readers.** A read of `V2LoanOffer.sizerReceipt`, `sizerReceipt.context`, or a copy of `sizerReceiptId`: ask which mints carry no receipt. Configure offer and the older resize path create versions with `sizerReceiptId = null` and leave the head pointer on the pre-edit receipt. The read goes through the saved-offer readers in `sizer-receipt.ts`, with a test that edits the offer after pricing and asserts the surface no longer shows the pre-edit value (#3584 → #4641, #3715 → #4642).
+- **An offer-describing surface reads one offer.** For a selector, export column, tape row, term sheet or vendor template that shows a fee, price, amount or LTV, every column comes from the selected offer's published version, its frozen fee snapshot or its receipt. A `DSCRSizerConfig` scalar (a deliberate 0 on fee-schedule products), an application request column (`requestedLoanAmount`) or a live loan value beside offer columns is a finding. This is the exception to "move every reader to the new source": a tape or a sent-offer document must not follow a live loan value (#3175 → #4746: $0 processing fee on 212 selected offers; #4185 → #4788: a TableFunder tape row of $636K / 75% / $170K; #1835 → #4861).
+- **Package validity key.** A change to `PACKAGE_PRICING_FIELD_KEYS`, the inputs of `createHashForPackage`, a writer of a field in that hash, or how the candidate rate and price set is generated for a live box (grid steps, range, rounding): list what the sizer consumes and check both directions. Every input that selects a matrix or box is in the key. A write that leaves the effective sizing input unchanged does not move the hash. An offer priced under the old setting can still be re-found by revalidation. Ask for a prod count of open offers that would flip before any publish (#3406 → #4509: a signed purchase package stayed current after a change to refinance; #4185 → #4676; #4614 → #4726: 108 packages on live lenders set INVALID with no rate change).
+- **Rate units per product.** DSCR stores percent (0.2 = 20 bps); Bridge stores a fraction. A reader that formats or converts a stored rate or rate LLPA names the writer for each product, and each product's test fixture holds a value copied from what its writer stores (#2444 → #4870: LLPAs shown 100x too large; #3577 → #4976: 0.105%).
+- **Client-computed money.** A server action that persists `cashToClose`, `totalFees` or `finalPrice` from a client calculator payload: list every component the stored offer version carries and confirm the calculator receives each. Ask for a test that a no-op save leaves Cash to Close unchanged (#3407 → #4640: 66,685 stored against 77,849.82).
+- **Per-document values on multi-property loans.** A value extracted from one document (appraisal, insurance, rent) written to a loan-level field that feeds sizing: say what happens on a cross-collateral loan. Skip, or aggregate by a stated rule (#4185 → #4789: $170K written over an $848K estimate on an 8-property TableFunder loan).
 
 ## Pass: config-not-code
 Lenders change pricing and sizing in Settings → Sizers, not through a deploy. That covers published sizer config: formula rows, tables, `productsConfig` blocks, field configurations and `skipWhen`. `docs/features/loan-sizing.md` says it directly: "the shared engine is not customized per credit box; authored configuration … own[s] the behavior." A rule written in TypeScript is one engineering has to change and deploy every time a lender asks.
 
-Run this pass whenever the diff touches pricing, sizing, fees or eligibility code outside the authored config sources. That includes `packages/loan`, `packages/polysizer*`, `packages/lender`, the sizer components in `packages/shared-components`, `packages/external-api`, and `apps/*` quick-size, manual-pricing, loan-exceptions, soft-lock, loan-offer and jo-tools.
+Run this pass whenever the diff touches pricing, sizing, fees or eligibility code outside the authored config sources, and on any spec or plan that describes pricing or sizing behaviour. A plan that pins a code fallback with tests, finds a lender by name, or keeps a TypeScript overwrite after the sizer is the same finding (#4970, #4971, #4987, #4958). That includes `packages/loan`, `packages/polysizer*`, `packages/lender`, the sizer components in `packages/shared-components`, `packages/external-api`, and `apps/*` quick-size, manual-pricing, loan-exceptions, soft-lock, loan-offer and jo-tools.
 
 Flag added lines that do any of these:
 - **Branch on lender, brokerage or credit-box identity** to change pricing, sizing, eligibility, fees, required inputs, or which pricing controls show. That includes a name, slug or env id, `isFuturesLender` / `isGenstoneLender`, or a list of box names.
@@ -38,6 +44,14 @@ Flag added lines that do any of these:
   A named TS constant does not fix it. Earlier reviews that asked for "a constant instead of a magic number" are why these rules are still in code.
 - **Compose price, cash to close or fees after the sizer has run.** This happens in manual pricing, Configure offer, custom adjustments, lock extension, exceptions, receipts, previews and Jo Tools. Every new copy of "price − bps / 100, cash to close + bps × loan amount" is a formula a lender can't change, and it drifts from the other copies.
 - **Branch on product, purpose or loan type** to pick pricing behaviour that a table keyed on that dimension, or a `skipWhen`, could express.
+
+**Authored config is code too.** Moving a rule into config removes the type checker. For an authored or cloned sizer matrix, formula JSON or mapping preset, check:
+- each enum-keyed row label is a string the request mapper sends (`PropertySubTypeLabels`, `CitizenshipStatusLabels`). A row named "Condominium" while the sizer sends "Condo" never applies (#1969 → #4709: a +0.150 adjustment lost on TableFunder and HouseMax for up to 7 months);
+- each persisted formula output satisfies the save validator and the column's precision, with a clamp where it is built from an already-rounded amount (#4587 → #4991);
+- each cloned formula that switches on product has an arm for every product of the new box; a default arm that labels every offer is a finding (#3756 → #4518);
+- each preset target is a key the export emits for an ordinary loan (#3235 → #4845: `[TBD]` on closing documents for about 7 weeks).
+
+A triage that calls these files low-risk is wrong: report them as `pricing` or `contract-drift`, not `debt-added`.
 
 How to report it:
 - **Category and title:** `debt-added`, with a title that starts "Hardcoded pricing rule:".
@@ -81,20 +95,37 @@ Known copies on main (2026-10-29). A diff touching these extends a hardcoded rul
   - `packages/shared-components/src/components/bridge-loan-sizer/get-max-initial-ltv.ts`
   - `packages/loan/src/bridge-sizer/utils/step-generator.ts`
 
+## Pass: specs-plans
+Run this on `docs/specs`, `docs/plans` and hand-off records. In October and November 2026, 80 of 169 issues that a human reviewer raised and Harness did not were on these documents.
+- **Production figures.** When the document cites production counts or config versions, name the dump it used and re-run the count on the newest one. A figure that moved is a finding (#4958: "The census source tables are two versions behind").
+- **Named files, PRs and tickets.** Check each at its current head or state. A task that targets reverted code, waits on a closed ticket, or conflicts with a sibling plan on the same files is a finding (#5011, #4988, #5003).
+- **Inventories and "today" claims.** Check each against the code. After a scope change, the summary tables, acceptance criteria and general statements must still agree with each other (#4987, #4966).
+- **The end state as code.** Say what happens to old versions, locked loans and missing inputs once the plan ships (#5011, #4970).
+- **A claim of "no production case"** needs evidence that can show absence; cite a live case when one exists (#4964, #4971).
+- **Every deferral names a ticket.** "Follow-up", "PR 2" or "later" with no ticket is a finding (#4987, #5002).
+- A dated spec under `docs/specs` is a record and is not edited after the fact. Do not report it as stale after a rename or a later decision; check `docs/features/` instead.
+
 ## Pass: rollout
 - Deploy order: does code that needs new data ship before the data exists?
 - `NOT NULL` or strict readers need a backfill that runs first. Check the **oldest real data**, such as legacy rows and old config vintages, not only fresh fixtures.
 - Flags: what is the default, and what is the rollback path?
 - Is this PR the **first runtime writer** of a field? Who reads it, and what did they assume before?
+- A feature behind a per-lender flag: state what a lender with the flag off sees after the PR. An error fallback must not route every lender into the new path, and an analytics event must not count lenders with the feature off (#4309, #4736).
+- **A removal is proved by a replay, not a count of routes.** When a PR removes an engine, a fallback or a routing arm so that older config vintages reach another path, a census of where rows route is not evidence. Ask for a replay of open offers per lender, box and vintage through revalidation, with refusals reported by reason (#4612 → #4744: 6,759 offers "routed to the catalog" and could not be priced there).
+- **What closes a rollout or oldest-data finding** is a code change, or a replay or prod query that exercises the path. A count, a sign-off step in the ops section, "intentional" or "accepted as tech debt" does not close it: carry it as open.
+- A data migration that skips some parents skips their child rows too. Say what happens to in-flight records (#4122, #4969).
 
 ## Pass: auth-tenant
 - Every server action authenticates in middleware (`authActionClient`); a new bare `actionClient` is a finding.
 - Tenant, lender and staff ids come from the session (`ctx.subject`), never from `parsedInput`.
 - Every load by id is scoped to the caller's lender or organization.
 - Judge each exported action on its own: a guarded sibling in the same file proves nothing about the others.
+- **In the first review, list every server action and tRPC procedure the PR adds or changes, and state each one's lender check and loan-visibility check.** A pricing or settings permission without loan visibility, a session organization used to write its parent lender, or a task or child id not bound to the lender is a finding. These were found in round 2 or later on code that had been in the diff since round 1 (#4665, #4202, #4285, #4722).
 - Redirects, callback URLs and absolute links are built from a configured origin, never from `Host` or `X-Forwarded-Host`.
 - Lists and pickers fed by a new query filter by lender, product and archived or inactive state.
 - Trace the caller before claiming a leak.
+- A child id from the client is bound to **this loan**, not to the loan's entity or lender: entities are reused across loans (#3461 → #4536).
+- **A permission that opens a blocked state** (data lock, closed status): grep the client gates that encode the old rule (`checkIfLoanApplicationIsSendable`, `getPreviewResizeBlockReason`, `getResizeBlockReason`). For each server action the PR opens, name the button that reaches it: enabled for a holder, a shown reason for a non-holder (#3741 → #4738).
 - Webhook handlers reject a request when the signature header or the secret is missing. "Verify only if both are present" accepts forged events. Check the vendor's documented signing scheme (#1835 → #2569).
 - Borrower PII (SSN, extraction payloads, document fields) is never written to logs. A bot "potential PII leakage" comment on a logger call is a finding until it is fixed (#1176 → #2307).
 - A new optional parameter guarded by an early return (`userId?` … `if (!userId) return`) silently disables every caller that doesn't pass it. List the callers (#1368 → #1606).
@@ -105,7 +136,12 @@ Lender revenue (spread, YSP, broker comp, margins) and lender-specific UI must n
 ## Pass: side-effects
 - Notifications, emails and events fire only on a real state change, never on every save. Recipients are deduplicated.
 - A change to who receives a notification says whether the new audience is added to the old one or replaces it. Existing subscribers (alert lists, shared inboxes) who would stop receiving it are a finding unless the spec says so.
+- For each new catch, fallback or background step, state what the user, the activity feed and the audit log show on failure. A catch that resolves as success defeats retries. A per-lender loop isolates each lender's error: one lender that keeps failing must not stop the run for every lender after it (#4181, #4202).
 - An audit or activity row that references an entity is written before that entity is deleted, or keeps the id in metadata instead of a foreign key. "The logger swallows the error" hides the lost row; it is not a safety net.
+
+- **Vendor calls in retried or polled Inngest steps.** For each vendor call in a function with retries or a self-re-enqueueing poller (DocLab, Velocify, Reggora), name the terminal answers and the retryable ones, and what ends the loop for each. A create or trigger call needs a claim persisted before the call and a `NonRetriableError` once the vendor has answered. A closed status table needs the vendor's documented list and a tested policy for an unknown value. "Retry-safe" is not evidence (#2686 → #4717; #3235 → #4773, #4780: 130+ generate calls for one package; #3513 → #4906: duplicate leads). A retry loop added on a reviewer's request needs the same review.
+- **One action, paired records.** A frozen record (lock confirmation, audit row) or one of a pair of stored values (a fee row and `cashToClose`): trace the whole user action. Does anything reprice the offer after the record's transaction? Do the paired writers select the same packages? How many times does one action call the primitive that writes the row (`mintOfferChildVersion`), and with which actor? Ask for an action-level test: one edit on a loan with N offers gives N entries, the staff actor, and totals that agree (#3598 → #4666, #3312 → #4751, #4888 → #5248).
+- **Proxy facts.** A notification, metric or status gated on `sentAt`, loan `status`, `sortingStatus` or `extractionFileId`: ask what fact the reader really wants. `sentAt` is never cleared, so several packages on one loan have it; the current one is the selected offer's package or the last-sent pointer. A new writer of `LoanApplication.status` breaks every reader that used DRAFT to mean "nothing sent" (#4734 → #5150, #1115 → #4854, #3837 → #4735, #3630 → #4718).
 
 ## Pass: boundaries
 - Values that cross JSON, URL or search params come back as strings; numeric and date handling must survive that.
@@ -123,6 +159,10 @@ Lender revenue (spread, YSP, broker comp, margins) and lender-specific UI must n
   - a `useEffect` that writes state it depends on, or a slider that rewrites the form mid-drag;
   - a prop rebuilt on every render that resets a child.
 - **Parsers and validators must accept real stored and extracted data.** That covers phone formats beyond E.164, date formats beyond one pattern, and bps in 12.5 steps against `.int()` or an `Int` column. Ask for a test built from real samples (#1744 → #2879).
+- **Shared selects.** A relation, a `_count` or a bare `include: true` added to `LOAN_APPLICATION_INCLUDE`, a pipeline or kanban select, or a report select: open `schema.prisma` and confirm an index on each key and filter column; select named display columns where the model carries JSON config; leave per-row JSON blobs out of list reads. These payloads reach client components that brokerage users open (#4995 → #5164: board p90 about 5 s → 14 s; #1115 → #5090: stage rule JSON in brokerage browsers; #4085 → #4787).
+- A timer that calls `router.refresh()` skips a tick while the previous refresh is pending; a `connect` with an automatic caller joins the in-flight attempt (#4085 → #4787, #3092 → #5191).
+- **Identifiers are not numbers.** An export or transform that turns a display string into a typed cell with `Number()`: ask which fields reaching it are identifiers (MERS MIN, loan numbers, EIN). More than 15 significant digits stays text. A vendor Number field gets a plain number, not display text (#4432 → #4650, #1835 → #4861).
+- A required string behind a select or combobox whose form default is `""` carries `.trim().min(1)`; a required-message on `z.string()` fires only for `undefined` (#525 → #5228).
 - A list for a whole lender that loads every row and then sorts or paginates in memory is a finding. The TableFunder dashboard grew to about 40 s (#856 → #1981).
 
 ## Pass: deploy-surface
@@ -141,6 +181,8 @@ Lender revenue (spread, YSP, broker comp, margins) and lender-specific UI must n
   - WorkOS rejected `emailVerified: false` for users who were already verified, so lender-admin email edits failed for 12 days (#3503 → #4362).
   - Velocify answered 200 to fields sent by title instead of id, and dropped the GenStone referral leads (#3513 → #4546).
   - Inngest's `priority.run` with a negative value is a fixed delay, not a lower priority (#2260 → #4435).
+- **A library major upgrade changes schemas the diff does not touch.** On a zod (or other validation or serialization library) major upgrade, grep `packages/inngest/src/types.ts` for non-optional `z.any()` / `z.unknown()` keys and ask for each event to be tested through a JSON round trip: producers validate before transport, consumers after (#4615 → #4716: the rules-engine pass on field-change events did not run for 4 days).
+- **Decision table.** When behaviour depends on an enum or on two or more switches, ask for the full table in the PR and a test per row. Flag `x !== ONE_MEMBER` over an enum, an override that skips the whole evaluator (`if (!override) { evaluate… }`), and a fallback to another owner or branch the table does not name. Examples: `citizenshipStatus` → Foreign National (#2067 → #4632: Permanent Residents priced as Foreign Nationals for about 7 months); lock-before-consent skipping required lock documents (#2461 → #4764); Include brokers × brokered loan in automatic sends (#4684 → #4911); session × claimed draft in self-serve (#3406 → #5206).
 - **Renames:** a function renamed while its old name is reused for something else compiles cleanly at every old caller. List those callers (#1103 → #1532: supporting documents lost their extraction results for 3 months).
 - **A stored shape that is wrapped or reshaped** (a raw value becomes `{value, confidence}`) is checked in every engine that reads it: rules, verification, exports. Checking the backfill isn't enough (#1176 → #1383).
 
@@ -171,7 +213,9 @@ The rules live in jo-loans, and you read them among your guidance files: `packag
   - layout utilities (`flex`, `grid`, `gap-*`, `w-*`) on a container;
   - classes that copy the siblings' styling as "Adding to an existing screen" asks, e.g. a `FieldLabel` given the same classes as the labels next to it. Matching siblings wins over the `className`-restyle row;
   - a primitive's own implementation inside `packages/gui`;
-  - anything under `apps/cre-*` or Mission Control.
+  - anything under `apps/cre-*` or Mission Control;
+  - hex colours in a react-pdf `StyleSheet`, where theme tokens are unavailable (#4503);
+  - a lender-picked palette map once an owner has accepted it: escalate once, do not report it again (#4385).
 
 ### Escalate design drift (`escalations`, verdict `needs-human`)
 Add one `escalations` line per trigger the PR meets. Name the screens affected and the component you expected, so the owner can decide in one read:
@@ -182,10 +226,15 @@ Add one `escalations` line per trigger the PR meets. Name the screens affected a
 - **A change to an existing screen's layout** (a new region, column or side panel; sections moved) when the description neither links nor embeds a design or a before/after screenshot.
   - A design that is only mentioned ("per the Figma") doesn't count.
   - Data-driven content, such as which board lanes or table rows render, is not layout.
-
+- **An app-local presentational component**, even one the PR never calls a pattern: an option card, row, tile or oversized search field built from raw elements, or from `@jo/gui` components restyled through `className` (height, radius, shadow, background).
+  - Example: `OptionCard` and the `h-12 rounded-xl shadow-xs` search `Input` on the new-loan Sponsor/Guarantor card (jo-loans #3694), where `Item` and `SearchInput` already existed.
+- **UI in a PR that says it has none.** The title or description says docs only, indexes, backend or no application code, and the diff touches the design-drift scope.
+  - Run this pass on the diff, never on the description. A squashed stack is reviewed on its full diff against `main`, including UI that merged into a stack branch without a review.
 - **A change to the UI rules themselves** that loosens them: `packages/gui/CLAUDE.md`, `docs/review/ui-patterns.md`, the tripwire scanner, or a raised count in its baseline. Tightening them, or lowering a baseline count after a migration, doesn't count.
 
 Harness adds the count trigger (five or more verified design-drift findings) itself, so don't write a line for it. Escalating doesn't replace the findings: report every drift finding as usual.
+
+A design escalation is a merge hold (jo-loans `docs/review/ui-patterns.md` § "Visual sign-off"). Say so in the escalation line: the PR waits for glebovsky's approval on GitHub with before/after screenshots in the description. An engineer's approval doesn't clear it.
 
 ## Always
 - **Field meaning or source changed:** list every writer and reader (Prisma models, services, actions, mappers, snapshots, exports such as boarding tapes). Any left on the old shape is a finding.
@@ -197,8 +246,16 @@ Harness adds the count trigger (five or more verified design-drift findings) its
   - A bot approval that calls something "correct" or "sound" is not evidence that it is.
 - **Package boundaries:** apps do not call Prisma directly from `apps/*/actions/`; domain logic lives in `@jo/loan`, `@jo/lender` or `@jo/borrower`. `@jo/database` scripts must not create a cycle with `@jo/loan`.
 - **Delivery rules:**
-  - a new capability or a user-facing flow change needs a merged spec and plan;
   - a behaviour change updates `docs/features/` in the same PR;
-  - the PR names its spec.
+  - **when the PR names a spec, compare the code with it:** the permission gate, the user-facing copy and the spec's out-of-scope list. A divergence is a finding unless the spec is updated in the PR (#4626, #4687, #4738);
+  - a missing spec, or a spec and plan in the same PR, is never a thread and never blocking. Say it once in the first review's body under Needs a human, then drop it. Authors declined it on 24 threads across 10 PRs ("spec gating is not part of our process"), 13 of them one finding repeated on #5139.
+- **Construct the second case.** Before endorsing a predicate or a write, name the second instance and say what the code does for it: the second sent package on the loan, the second call to the primitive in one action, the second property, the path that skips this gate. Reviews that read the right code and passed it praised structure ("the layering is right", "the audit writes sit where the writes happen") without doing this (#4734 → #5150, #4888 → #5248, #3837 → #4735, #4185 → #4789).
+- **A Not verified item on a money or rollout path holds the verdict.** If it needs production data to settle, the status is `needs-human`, never `merge-ready`. Carry it through every incremental round until someone answers it; do not let it drop (#4614 was `merge-ready` with the affected population listed under Not verified; #4995's unverified performance item vanished in a 40-minute re-review).
+- **When a finding is accepted, list every other member of its class in the PR.** A fix at one sibling is where reviews stop (#3461 → #4536, #3211 → #4706, #3630 → #4718).
+- **Ask whether the action should happen, not only whether its records agree.** When the send, the write or the charge is itself questionable for some setting, say so; do not prescribe making the copy match the send (#4684 → #4911: three findings on the same cell, each fixed as copy or attribution).
+- **Answered findings stay answered.** A finding the author or an owner answered with a reason (declined, a product decision, a ticketed deferral) is not raised again on code that has not changed. Carry it as one line in the review body. 30 of 132 declined Harness threads repeated an earlier thread on the same PR (#5139 ×13, #5223 ×6, #4385 ×3).
+- **A guard needs a test that can fail.** For each new guard, filter or lock, name the test that fails when it is removed or negated. A success case that skips the new branch, or a lock test on one connection, does not count (#4469: "negating `borrowerIsOnLoan` would still pass this suite").
+- **The title and description describe the diff.** After rework, check counts, gates claimed and release steps. The title becomes the squash commit subject (#5006, #5008).
+- **Dormant code is removed, not shipped off.** A disabled feature that still ships a cron, a column and unreachable code is a finding (#4196).
 - **Audit log:** lock-extension lifecycle actions (extend, unlock-reset, re-lock) write an audit-log entry, not only an activity event.
 - **Identifiers:** tables, boxes, sizers and configs are identified by machine ids or keys, never nicknames.

@@ -12,7 +12,14 @@ The design-drift lines below come from jo-loans' written UI rules (`packages/gui
 - Date arithmetic claims (e.g. "in the future") without checking the current date.
 - Praise-only comments.
 - The Inngest `priority.run` string form (a CEL expression) is valid.
-- Design drift on lines the diff doesn't add or change, or "this file already has palette colours" as a finding of its own.
+- Design drift on lines the diff doesn't add or change, or "this file already has palette colours" as a finding of its own. The same holds in every category: behaviour that predates the PR and that the PR only joins or exposes goes under Tech debt, not Findings (#4731, #4416, #4616).
+- A finding the author or an owner already answered with a reason, raised again on unchanged code. One line in the body; never a new thread.
+- A missing or same-PR spec as a thread or a blocker.
+- A defect no production row can reach, on a one-off script, backfill or internal tool. Count the rows on the production copy first; with zero, report it as Not verified at most. Authors refuted 12 such threads with counts ("0 of 18 published Bridge sizer versions", "0 lenders with a non-null …") (#4891, #4879, #4421).
+- A suggested fix that adds a legacy compatibility path, a rollout gate or flag, a fallback, or a cap or alias list in code. The repo forbids each ("we keep one engine with no gate, flag or fallback"). Report the risk and let the author choose the fix (#4616, #4891, #4614, #4710).
+- A choice the ticket, the PR description or a named owner already made, questioned as a defect. Read the description first (#5223, #4891, #4610).
+- A dated spec or design record under `docs/specs` reported as stale after a rename or later decision (#4802, raised at least three times).
+- A PR that its description places in a stack merged together, reviewed as if it merged alone; and a "missing" route or guard claimed without reading it at the reviewed head (#4115, #4683, #4508, #5082).
 - Layout utilities (`flex`, `gap-*`, `w-*`) on a container, read as restyling a `@jo/gui` component.
 - A pattern that only CRE or Mission Control code uses, cited as precedent either way.
 
@@ -34,7 +41,11 @@ The design-drift lines below come from jo-loans' written UI rules (`packages/gui
 - An audit row with a foreign key to the entity being deleted, written after the delete, its error swallowed.
 - An env gate praised as safe while production has no value behind it.
 - Cross-lender writes by id flagged by another bot and left unaddressed. Re-raise them; another reviewer's flag is not a fix.
-- A review approved on one head, then a design-changing push merged without another look.
+- A review approved on one head, then a design-changing push merged without another look. In October and November 2026, 177 of 362 PRs whose last Harness review was an approval had non-merge commits after the approved head, and all 17 PRs with a problem found after approval had later commits.
+- **Round 1 misses code that is already in the diff.** 147 of 248 later-round blocking findings were on lines present at an earlier reviewed head, and 141 of them were acted on. Most are correctness (61), contract-drift (24) and pricing (22), on files the earlier rounds never commented on. Cover every changed file in round 1; an incremental round still re-reads unchanged files that a fix reaches. 157 PRs took 3 or more rounds (median 5, maximum 22).
+- Specs, plans and hand-off records: stale production figures, contradictions with main or a sibling PR, self-contradiction after a scope change, deferrals with no ticket. 80 of 169 human-caught issues Harness missed were here.
+- A catch or fallback that reports success, and a flag-off lender whose behaviour changes.
+- A test that passes with the new guard negated.
 - Approving a large aggregate PR with "no additional verified defect" after covering a fraction of its seams.
 - A change to a shared `@jo/gui` component's look (badge or button colours, a token) reviewed as an ordinary code change and approved, when it moves every screen that uses it. Escalate it.
 - New fields or toggles added to an existing card with a heading, divider, font or spacing their siblings don't have.
@@ -54,3 +65,11 @@ The design-drift lines below come from jo-loans' written UI rules (`packages/gui
   - Serverless work that was never awaited, a server file importing from a `"use client"` module, and an `include` copied into a `create()`.
   - A vendor contract taken from a mocked test: WorkOS `emailVerified`, Velocify field ids, a negative Inngest priority.
   - A bot or Harness review that called the wiring "sound" or "correct" without tracing it (#3201, #2401).
+- **44 more fixes traced to their origin (batch `2026-11-23`, 240 pairs in all).** Harness had reviewed the origin of 14 of them (12 PRs) and named the defect on none: 7 did not look there, 4 looked and passed it, 3 flagged the area with the wrong framing. What this pass has to look harder for:
+  - Code outside the diff that changed meaning: a hash function, an event schema under a library upgrade, a client gate (#4676, #4716, #4738).
+  - A concern closed by a count, a copy change or a footnote: a census of routes (#4612), a Not verified population under `merge-ready` (#4614), an unverified item dropped between rounds (#4995).
+  - A surface that describes an offer following a live loan value (#4788), and a selector reading a config scalar instead of the offer's fee snapshot (#4746).
+  - Authored config, cloned formulas and mapping presets triaged as low-risk (#4709, #4991, #4518, #4845).
+  - Vendor calls inside retried or polled steps called "retry-safe" (#4717, #4773, #4780, #4906).
+  - The second case never constructed: two sent packages, two mints per action, a multi-property loan (#5150, #5248, #4789).
+  - Stale heads: 10 of the 12 origins had commits after the last Harness review, and for #4432 the defective file did not exist at the reviewed head. A split verdict (`needs-split`) was returned on three origins and none was split.
