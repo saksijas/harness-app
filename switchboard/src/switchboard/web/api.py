@@ -1222,6 +1222,7 @@ def api_router(
             github=lambda: github,
             gh_runner=gh_runner,
             snapshots=snaps,
+            engine=engine,  # 090 Task 3
         )
     )
     # end 090 Task 1

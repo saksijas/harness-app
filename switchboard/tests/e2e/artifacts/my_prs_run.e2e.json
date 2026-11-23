@@ -1,0 +1,103 @@
+{
+  "failure_and_retry": [
+    {
+      "b_in_same_settle": "done",
+      "error_shown": "GitHub refused it (HTTP 422)",
+      "posts_before_fix": 2,
+      "retry_a": "done",
+      "reviewers": [
+        [
+          "ana",
+          "bo"
+        ],
+        [
+          "cy"
+        ],
+        [
+          "ana",
+          "bo"
+        ]
+      ],
+      "states_after_422": {
+        "a": "failed",
+        "b": "done"
+      },
+      "step": "failure_and_retry",
+      "third_click": 409
+    }
+  ],
+  "guards": [
+    {
+      "read_ok": true,
+      "running": 409,
+      "step": "guards",
+      "unknown": 404
+    }
+  ],
+  "run_opens_one_task": [
+    {
+      "card_state": "running",
+      "card_task_status": "active",
+      "goal_has_request": true,
+      "head_at_start_is_pr_head": true,
+      "rerequest_json": "[\"ana\", \"bo\"]",
+      "second_click": {
+        "detail": "PR #1 already has task t1",
+        "task_id": "t1"
+      },
+      "step": "run",
+      "tasks_after_two_clicks": 1,
+      "title": "PR #1: Login by a person"
+    }
+  ],
+  "run_refused": [
+    {
+      "bodies": [
+        {
+          "detail": "PR #7 is not waiting on changes",
+          "task_id": null
+        },
+        {
+          "detail": "PR #8 is not waiting on changes",
+          "task_id": null
+        }
+      ],
+      "step": "refused",
+      "tasks": 0,
+      "unknown_pr": 404
+    }
+  ],
+  "settle_no_push": [
+    {
+      "posts": 0,
+      "state": "no_push",
+      "step": "no_push",
+      "stored": "no_push"
+    }
+  ],
+  "settle_pr_closed": [
+    {
+      "posts": 0,
+      "state": "skipped",
+      "step": "skipped"
+    }
+  ],
+  "settle_rerequests": [
+    {
+      "at_set": true,
+      "events": 1,
+      "posts": [
+        {
+          "path": "repos/octo/app/pulls/1/requested_reviewers",
+          "reviewers": [
+            "ana",
+            "bo"
+          ]
+        }
+      ],
+      "posts_after_a_second_refresh": 1,
+      "state": "done",
+      "step": "rerequested"
+    }
+  ]
+}

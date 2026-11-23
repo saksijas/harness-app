@@ -1509,6 +1509,19 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 088 T13
+    # 090 Task 3: the task a Run on a changes-requested PR opened, and the
+    # re-request of review Core does after the agent pushed (my_prs/run.py)
+    (
+        55,
+        (
+            "CREATE TABLE my_pr_runs(task_id TEXT PRIMARY KEY,"
+            " repo TEXT NOT NULL, number INTEGER NOT NULL,"
+            " head_sha_at_start TEXT NOT NULL, rerequest_json TEXT NOT NULL,"
+            " rerequested_at TEXT, error TEXT, created_at TEXT NOT NULL)",
+            "CREATE INDEX my_pr_runs_pr ON my_pr_runs(repo, number)",
+        ),
+    ),
+    # end 090 Task 3
 ]
 
 

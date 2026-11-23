@@ -1309,6 +1309,50 @@ def my_prs_search(state: dict, argv: list[str]) -> int | None:
 # end 090 Task 1
 
 
+# 090 Task 3
+def my_prs_pulls(state: dict, argv: list[str]) -> int | None:
+    """Inert unless `state["my_prs_pulls"]` is set ({"<slug>#<n>": {"state":
+    "open", "head": sha}}). `api repos/<slug>/pulls/<n>` answers the row's
+    `{state, head}` (what the `--jq` asks for); `-X POST .../requested_reviewers`
+    is kept in `my_prs_posts` as {"path", "reviewers"} and answers 422 when
+    `my_prs_post_fail` is set (for
+    PR `my_prs_post_fail_pr` only, when that is set)."""
+    pulls = state.get("my_prs_pulls")
+    if pulls is None or argv[:1] != ["api"]:
+        return None
+    path = next((a for a in argv[1:] if a.startswith("repos/")), "")
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/(\d+)(/requested_reviewers)?", path)
+    if m is None:
+        return None
+    row = pulls.get(f"{m[1]}#{m[2]}")
+    if m[3] is None and api_method(argv) == "GET":
+        if row is None:
+            print("gh: Not Found (HTTP 404)", file=sys.stderr)
+            return 1
+        print(json.dumps({"state": row["state"], "head": row["head"]}))
+        return 0
+    if m[3] and api_method(argv) == "POST":
+        reviewers = [
+            a.partition("=")[2]
+            for i, a in enumerate(argv)
+            if i and argv[i - 1] == "-f" and a.startswith("reviewers[]=")
+        ]
+        state.setdefault("my_prs_posts", []).append(
+            {"path": path, "reviewers": reviewers}
+        )
+        save(state)
+        only = state.get("my_prs_post_fail_pr")  # fail just this PR's call
+        if state.get("my_prs_post_fail") and only in (None, int(m[2])):
+            print(state["my_prs_post_fail"], file=sys.stderr)
+            return 1
+        print(json.dumps({"number": int(m[2])}))
+        return 0
+    return None
+
+
+# end 090 Task 3
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1337,6 +1381,10 @@ def main(argv: list[str]) -> int:
         if (code := my_prs_search(state, argv)) is not None:
             return code
         # end 090 Task 1
+        # 090 Task 3
+        if (code := my_prs_pulls(state, argv)) is not None:
+            return code
+        # end 090 Task 3
         # M4b Task 4
         if forbidden(state, argv):
             state.setdefault("forbidden", []).append(argv)

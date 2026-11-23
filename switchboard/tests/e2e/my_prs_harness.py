@@ -34,6 +34,7 @@ def search_node(
     merge: str = "CLEAN",
     mergeable: str = "MERGEABLE",
     paths: list[str] | None = None,
+    sha: str | None = None,  # 090 Task 3: the head a real PR has
 ) -> dict[str, Any]:
     """One PR as GraphQL's `search` returns it. `reviews` is login -> state."""
     return {
@@ -43,7 +44,7 @@ def search_node(
         "isDraft": draft,
         "headRefName": head or f"feature/{number}",
         "baseRefName": base,
-        "headRefOid": f"{number:040x}",
+        "headRefOid": sha or f"{number:040x}",
         "reviewDecision": decision,
         "mergeable": mergeable,
         "mergeStateStatus": merge,
@@ -110,3 +111,67 @@ class MyPrsWorld(ComposeWorld):
         out = self.get()
         assert (out["refreshing"], out["as_of"] is not None) == (False, True)
         return out
+
+
+# 090 Task 3: Run, the re-request, the fake gh's PR reads and requested_reviewers
+from switchboard.compose import records as compose_records  # noqa: E402
+from tests.e2e.m4_harness import ARTIFACTS, SLUG, git  # noqa: E402
+
+
+def open_pr(w: Any, head: str = "feature/login") -> Any:
+    """A PR on the remote the New task form can read (as test_pr_form_continue)."""
+    pr = w.gh_open_pr(head=head)
+    git("update-ref", f"refs/pull/{pr.number}/head", pr.sha, cwd=w.bare)
+    return pr
+
+
+def changes_requested(pr: Any, **kw: Any) -> dict[str, Any]:
+    kw.setdefault("reviews", {"ana": "CHANGES_REQUESTED", "bo": "CHANGES_REQUESTED"})
+    return search_node(
+        pr.number, head=pr.head, sha=pr.sha, decision="CHANGES_REQUESTED",
+        title="Login by a person", **kw,
+    )  # fmt: skip
+
+
+def set_pull(w: Any, number: int, *, state: str = "open", head: str) -> None:
+    pulls = dict(w.gh_state().get("my_prs_pulls") or {})
+    pulls[f"{SLUG}#{number}"] = {"state": state, "head": head}
+    w.set_gh(my_prs_pulls=pulls)
+
+
+def posts(w: Any) -> list[dict]:
+    return list(w.gh_state().get("my_prs_posts", []))
+
+
+def finish(w: Any, task_id: str) -> None:
+    """The task ended with a PR (what the compose finish path writes)."""
+
+    def go() -> None:
+        with w.core.tx():
+            compose_records.update_tx(w.core, task_id, finished_outcome="pr")
+
+    w.call(go)
+
+
+def refresh_again(w: Any) -> dict:
+    """One more snapshot fetch, waited for (it settles the finished Runs)."""
+    assert w.call(w.snap.refresh) is True, w.snap.last_error
+    return w.get()
+
+
+def section(w: Any, name: str) -> None:
+    """One section of the shared my_prs_run artifact."""
+    import json
+    import os
+
+    path = ARTIFACTS / "my_prs_run.e2e.json"
+    mine = json.loads(json.dumps(w.transcript.steps, sort_keys=True))
+    data = json.loads(path.read_text()) if path.exists() else {}
+    if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
+        data[name] = mine
+        path.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n")
+    assert name in data, f"no {name}: run with SWITCHBOARD_UPDATE_ARTIFACTS=1"
+    assert data[name] == mine, f"{name} differs from the committed artifact"
+
+
+# end 090 Task 3
