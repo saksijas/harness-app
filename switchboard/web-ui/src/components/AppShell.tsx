@@ -37,7 +37,7 @@ export type Tab = {
   kind?: "new" | "more"; // a button, not a link
 };
 const isActivity = (search: string) => new URLSearchParams(search).get("view") === "activity";
-export const AGENTS_PATHS = /^\/(agents|tasks|runs|stack-reviews|workspace|worktrees|issues)(\/|$)/;
+export const AGENTS_PATHS = /^\/(agents|tasks|runs|stack-reviews|workspace|worktrees|issues|my-prs)(\/|$)/; // 090 Task 7: my-prs
 const never = () => false;
 export const TABS: Tab[] = [
   { to: "/", label: "Inbox", icon: "inbox", phone: true, rail: true,

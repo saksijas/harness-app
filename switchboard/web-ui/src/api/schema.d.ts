@@ -2080,6 +2080,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/my-prs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Prs */
+        get: operations["my_prs_api_my_prs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/my-prs/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Prs People */
+        get: operations["my_prs_people_api_my_prs_people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/my-prs/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh */
+        post: operations["refresh_api_my_prs_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/my-prs/{number}/ping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ping */
+        post: operations["ping_api_my_prs__number__ping_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/my-prs/{number}/rerequest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rerequest */
+        post: operations["rerequest_api_my_prs__number__rerequest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/my-prs/{number}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Pr */
+        post: operations["run_pr_api_my_prs__number__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notify/health": {
         parameters: {
             query?: never;
@@ -6715,6 +6817,26 @@ export interface components {
             /** Worktree */
             worktree: string | null;
         };
+        /** MyPrsOut */
+        MyPrsOut: {
+            /** As Of */
+            as_of?: string | null;
+            /** Refresh Error */
+            refresh_error?: string | null;
+            /**
+             * Refreshing
+             * @default false
+             */
+            refreshing: boolean;
+            /** Repo */
+            repo: string;
+            /** Rows */
+            rows: components["schemas"]["PrCard"][];
+            /** Tally */
+            tally: {
+                [key: string]: number;
+            };
+        };
         /** NewPrWatchIn */
         NewPrWatchIn: {
             /** Url */
@@ -6930,6 +7052,38 @@ export interface components {
             /** Added */
             added: number;
         };
+        /** PeopleOut */
+        PeopleOut: {
+            /** As Of */
+            as_of?: string | null;
+            /** Mapped */
+            mapped: {
+                [key: string]: string;
+            };
+            /** People */
+            people: components["schemas"]["Person"][];
+            /** Refresh Error */
+            refresh_error?: string | null;
+            /**
+             * Refreshing
+             * @default false
+             */
+            refreshing: boolean;
+            scopes: components["schemas"]["Scopes"];
+        };
+        /** Person */
+        Person: {
+            /** Display */
+            display: string;
+            /** Email */
+            email?: string | null;
+            /** First Name */
+            first_name: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * PersonaOut
          * @description A persona as the dashboard edits it: no seed_key (only `preset`).
@@ -7096,6 +7250,44 @@ export interface components {
             /** Pinned */
             pinned: boolean;
         };
+        /** PingIn */
+        PingIn: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
+            /** Note */
+            note?: string | null;
+            /** Remember */
+            remember?: {
+                [key: string]: string;
+            };
+            /** Slack User Ids */
+            slack_user_ids: string[];
+        };
+        /** PingOut */
+        PingOut: {
+            /** At */
+            at: string;
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+            /** Slack User Id */
+            slack_user_id: string;
+        };
+        /** PingResult */
+        PingResult: {
+            /** Error */
+            error?: string | null;
+            /** Ok */
+            ok: boolean;
+            /** Slack User Id */
+            slack_user_id: string;
+            /** Ts */
+            ts?: string | null;
+        };
         /** PlanGraphOut */
         PlanGraphOut: {
             stats: components["schemas"]["PlanStatsOut"] | null;
@@ -7238,6 +7430,52 @@ export interface components {
             problems: string[];
             /** Usable */
             usable: boolean;
+        };
+        /** PrCard */
+        PrCard: {
+            /** Base */
+            base: string;
+            /**
+             * Bucket
+             * @enum {string}
+             */
+            bucket: "changes_requested" | "review_needed" | "approved" | "no_review" | "draft";
+            /** Changes At */
+            changes_at?: string | null;
+            /** Changes By */
+            changes_by: string[];
+            /** Ci */
+            ci: string;
+            /** Draft */
+            draft: boolean;
+            /** Head */
+            head: string;
+            /** Head Sha */
+            head_sha: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "code" | "spec" | "docs";
+            /** Merge */
+            merge: string;
+            /** Number */
+            number: number;
+            /** Pings */
+            pings?: components["schemas"]["PingOut"][];
+            /** Requested */
+            requested: string[];
+            rerequest?: components["schemas"]["RerequestOut"] | null;
+            /** Review */
+            review: string;
+            /** Task Id */
+            task_id?: string | null;
+            /** Task Status */
+            task_status?: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
         };
         /** PrCheckOut */
         PrCheckOut: {
@@ -7855,6 +8093,22 @@ export interface components {
             roles: components["schemas"]["RoleMapOut"][];
             setup: components["schemas"]["RepoSetupOut"];
         };
+        /** RerequestOut */
+        RerequestOut: {
+            /** At */
+            at: string | null;
+            /** Error */
+            error: string | null;
+            /** Logins */
+            logins: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "done" | "no_push" | "failed" | "skipped";
+            /** Task Id */
+            task_id: string;
+        };
         /** RestartOut */
         RestartOut: {
             /**
@@ -8080,6 +8334,13 @@ export interface components {
             name: string;
             /** Text */
             text: string;
+        };
+        /** Scopes */
+        Scopes: {
+            /** Missing */
+            missing?: string[];
+            /** Ok */
+            ok: boolean;
         };
         /** ScorecardOut */
         ScorecardOut: {
@@ -14305,6 +14566,265 @@ export interface operations {
             };
             /** @description the stored copy is missing or changed */
             410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_prs_api_my_prs_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPrsOut"];
+                };
+            };
+            /** @description My PRs is off: set my_prs.repo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_prs_people_api_my_prs_people_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleOut"];
+                };
+            };
+            /** @description My PRs is off: set my_prs.repo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_api_my_prs_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPrsOut"];
+                };
+            };
+            /** @description My PRs is off: set my_prs.repo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ping_api_my_prs__number__ping_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PingResult"][];
+                };
+            };
+            /** @description My PRs is off: set my_prs.repo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rerequest_api_my_prs__number__rerequest_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description My PRs is off: set my_prs.repo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_pr_api_my_prs__number__run_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "tailscale-user-login"?: string | null;
+            };
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description My PRs is off: set my_prs.repo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description refused */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

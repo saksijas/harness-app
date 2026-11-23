@@ -1,0 +1,106 @@
+[
+  {
+    "ci": {
+      "1": "not_run",
+      "2": "green",
+      "3": "running",
+      "4": "failing",
+      "5": "not_run",
+      "6": "not_run",
+      "7": "not_run",
+      "8": "not_run",
+      "9": "not_run",
+      "10": "not_run",
+      "11": "not_run",
+      "12": "not_run"
+    },
+    "kinds": {
+      "1": "code",
+      "2": "code",
+      "3": "code",
+      "4": "code",
+      "5": "code",
+      "6": "code",
+      "7": "docs",
+      "8": "spec",
+      "9": "code",
+      "10": "code",
+      "11": "spec",
+      "12": "code"
+    },
+    "merge": {
+      "1": "mergeable",
+      "2": "mergeable",
+      "3": "mergeable",
+      "4": "conflicts",
+      "5": "behind",
+      "6": "mergeable",
+      "7": "mergeable",
+      "8": "mergeable",
+      "9": "conflicts",
+      "10": "stacked:#11",
+      "11": "mergeable",
+      "12": "mergeable"
+    },
+    "order": [
+      [
+        4,
+        "changes_requested"
+      ],
+      [
+        5,
+        "review_needed"
+      ],
+      [
+        3,
+        "review_needed"
+      ],
+      [
+        2,
+        "approved"
+      ],
+      [
+        12,
+        "no_review"
+      ],
+      [
+        11,
+        "no_review"
+      ],
+      [
+        10,
+        "no_review"
+      ],
+      [
+        9,
+        "no_review"
+      ],
+      [
+        8,
+        "no_review"
+      ],
+      [
+        7,
+        "no_review"
+      ],
+      [
+        6,
+        "no_review"
+      ],
+      [
+        1,
+        "draft"
+      ]
+    ],
+    "query": "is:pr is:open author:@me repo:octo/app",
+    "repo": "app",
+    "step": "refresh",
+    "tally": {
+      "approved": 1,
+      "changes_requested": 1,
+      "draft": 1,
+      "no_review": 7,
+      "review_needed": 2
+    }
+  }
+]

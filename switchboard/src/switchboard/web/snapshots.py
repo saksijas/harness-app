@@ -20,6 +20,9 @@ lifespan runs `forever()`, which refreshes every snapshot that has been read
 since start every REFRESH_EVERY_S, and `stop()` cancels the fetches in
 flight at shutdown. A snapshot nobody reads never calls out.
 
+090 final fix: `add_job` registers a periodic job (My PRs' settle) that the
+lifespan runs with `jobs_forever()` every REFRESH_EVERY_S, read or not.
+
 `key`, when given, names what the value was made from (the Issues page's
 sources, 053): a read whose key differs drops the value and refreshes.
 """
@@ -34,6 +37,7 @@ log = logging.getLogger(__name__)
 
 REFRESH_EVERY_S = 300  # every 5 min
 REFRESH_TIMEOUT_S = 90.0  # above a refresh's longest chain of bounded calls
+
 
 class SnapshotError(Exception):
     """A refresh failed for a reason the operator may read as it is."""
@@ -171,6 +175,9 @@ class Snapshots:
 
     def __init__(self) -> None:
         self.by_name: dict[str, Snapshot] = {}
+        # 090 final fix: periodic jobs that run whether or not a page is read
+        self.jobs: dict[str, tuple[Callable[[], Awaitable[None]], float]] = {}
+        # end 090 final fix
 
     def add(self, snap: Snapshot) -> Snapshot:
         self.by_name[snap.name] = snap
@@ -181,9 +188,7 @@ class Snapshots:
 
     async def refresh_read(self) -> None:
         """One round: every snapshot read since start, at once."""
-        await asyncio.gather(
-            *(s.refresh() for s in self.by_name.values() if s.read)
-        )
+        await asyncio.gather(*(s.refresh() for s in self.by_name.values() if s.read))
 
     async def forever(self, every: float = REFRESH_EVERY_S) -> None:
         while True:
@@ -192,6 +197,34 @@ class Snapshots:
                 await self.refresh_read()
             except Exception:  # refresh() never raises; belt and braces
                 log.exception("the snapshot refresher failed")
+
+    # 090 final fix: a job runs every REFRESH_EVERY_S from the lifespan
+    # (`jobs_forever`, beside `forever`), each under its own timeout; a job
+    # that fails or times out is logged and runs again next round
+    def add_job(
+        self, name: str, job: Callable[[], Awaitable[None]], *, timeout: float
+    ) -> None:
+        self.jobs[name] = (job, timeout)
+
+    async def _job(self, name: str) -> None:
+        job, timeout = self.jobs[name]
+        try:
+            await asyncio.wait_for(job(), timeout)
+        except TimeoutError:
+            log.warning("the %s job timed out after %ss", name, timeout)
+        except Exception:
+            log.exception("the %s job failed", name)
+
+    async def run_jobs(self) -> None:
+        """One round: every job, at once. Never raises."""
+        await asyncio.gather(*(self._job(n) for n in list(self.jobs)))
+
+    async def jobs_forever(self, every: float = REFRESH_EVERY_S) -> None:
+        while True:
+            await asyncio.sleep(every)
+            await self.run_jobs()
+
+    # end 090 final fix
 
     async def stop(self) -> None:
         for snap in self.by_name.values():

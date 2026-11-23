@@ -1284,6 +1284,98 @@ def merge_writes(state: dict, argv: list[str]) -> int | None:
 # end 071
 
 
+# 090 Task 1
+def my_prs_search(state: dict, argv: list[str]) -> int | None:
+    """`api graphql` with a PR search: answers `state["my_prs"]` (the search
+    nodes, as GitHub shapes them); every call is kept in `my_prs_calls` as
+    {"q": <search string>, "paged": <has `first: 100`>}. `my_prs_fail` makes it
+    exit 1 with a message."""
+    if argv[:2] != ["api", "graphql"] or "my_prs" not in state:
+        return None
+    query = _field(argv, "query") or ""
+    if "search(" not in query:
+        return None
+    state.setdefault("my_prs_calls", []).append(
+        {"q": _field(argv, "q"), "paged": "first: 100" in query}
+    )
+    save(state)
+    if state.get("my_prs_fail"):
+        print(state["my_prs_fail"], file=sys.stderr)
+        return 1
+    print(json.dumps({"data": {"search": {"nodes": state["my_prs"]}}}))
+    return 0
+
+
+# end 090 Task 1
+
+
+# 090 Task 4
+def my_prs_email(state: dict, argv: list[str]) -> int | None:
+    """`api users/<login> --jq .email`: answers `state["my_prs_emails"][login]`
+    (empty when none); each call is kept in `my_prs_email_calls`;
+    `my_prs_email_fail` (a list of logins) makes those exit 1."""
+    if argv[:1] != ["api"] or "my_prs_emails" not in state or ".email" not in argv:
+        return None
+    path = next((a for a in argv[1:] if a.startswith("users/")), None)
+    if path is None:
+        return None
+    login = path.split("/", 1)[1]
+    state.setdefault("my_prs_email_calls", []).append(login)
+    save(state)
+    if login in (state.get("my_prs_email_fail") or []):
+        print("HTTP 500", file=sys.stderr)
+        return 1
+    print(state["my_prs_emails"].get(login) or "")
+    return 0
+
+
+# end 090 Task 4
+
+
+# 090 Task 3
+def my_prs_pulls(state: dict, argv: list[str]) -> int | None:
+    """Inert unless `state["my_prs_pulls"]` is set ({"<slug>#<n>": {"state":
+    "open", "head": sha}}). `api repos/<slug>/pulls/<n>` answers the row's
+    `{state, head}` (what the `--jq` asks for); `-X POST .../requested_reviewers`
+    is kept in `my_prs_posts` as {"path", "reviewers"} and answers 422 when
+    `my_prs_post_fail` is set (for
+    PR `my_prs_post_fail_pr` only, when that is set)."""
+    pulls = state.get("my_prs_pulls")
+    if pulls is None or argv[:1] != ["api"]:
+        return None
+    path = next((a for a in argv[1:] if a.startswith("repos/")), "")
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/(\d+)(/requested_reviewers)?", path)
+    if m is None:
+        return None
+    row = pulls.get(f"{m[1]}#{m[2]}")
+    if m[3] is None and api_method(argv) == "GET":
+        if row is None:
+            print("gh: Not Found (HTTP 404)", file=sys.stderr)
+            return 1
+        print(json.dumps({"state": row["state"], "head": row["head"]}))
+        return 0
+    if m[3] and api_method(argv) == "POST":
+        reviewers = [
+            a.partition("=")[2]
+            for i, a in enumerate(argv)
+            if i and argv[i - 1] == "-f" and a.startswith("reviewers[]=")
+        ]
+        state.setdefault("my_prs_posts", []).append(
+            {"path": path, "reviewers": reviewers}
+        )
+        save(state)
+        only = state.get("my_prs_post_fail_pr")  # fail just this PR's call
+        if state.get("my_prs_post_fail") and only in (None, int(m[2])):
+            print(state["my_prs_post_fail"], file=sys.stderr)
+            return 1
+        print(json.dumps({"number": int(m[2])}))
+        return 0
+    return None
+
+
+# end 090 Task 3
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1308,6 +1400,18 @@ def main(argv: list[str]) -> int:
         if code is not None:
             return code
         # end agents gh
+        # 090 Task 1
+        if (code := my_prs_search(state, argv)) is not None:
+            return code
+        # end 090 Task 1
+        # 090 Task 4
+        if (code := my_prs_email(state, argv)) is not None:
+            return code
+        # end 090 Task 4
+        # 090 Task 3
+        if (code := my_prs_pulls(state, argv)) is not None:
+            return code
+        # end 090 Task 3
         # M4b Task 4
         if forbidden(state, argv):
             state.setdefault("forbidden", []).append(argv)
