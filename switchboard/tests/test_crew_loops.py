@@ -13,6 +13,14 @@ Ways it can fail, written before the code:
 7. a stop request leaves the run running, or is not recorded as the
    operator's;
 8. the list shows a gone session as alive, or a requested stop as exited.
+
+Crew loop tuning (per-loop account, model, effort), written before the code:
+9. one loop's `each` entry reaches another loop of the role, or another role;
+10. an `each` entry that names only a model drops the role's account;
+11. the model and effort never reach the run's spec, or reach a run that is
+    not a crew loop;
+12. a loop with nothing set loses its persona's model and effort;
+13. config takes an `each` number past `count`, or an unknown effort.
 """
 
 import subprocess
@@ -22,8 +30,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
-from switchboard.config import CrewPlatformSettings
+from switchboard.config import CrewLoopSpec, CrewPlatformSettings
 from switchboard.core import capacity, crew_loops, usage
 from switchboard.core.crew_platform_keys import KEYS
 from switchboard.core.runs import RunManager
@@ -271,3 +280,86 @@ async def test_status_mapping(h):
     assert crew_loops.role_of("mustafa-reviewer1") == "reviewer"
     assert crew_loops.role_of("mustafa-briefer2") == "briefer"
     assert crew_loops.role_of("mustafa-qa1") == "qa"
+
+
+# crew loop tuning
+TUNED = {
+    "builder": {"count": 1, "account": "claude-a"},
+    "reviewer": {
+        "count": 3,
+        "account": "claude-b",
+        "each": {
+            2: {"model": "claude-fable-5-2", "effort": "low"},
+            3: {"account": "claude-a", "model": "claude-fable-5-2", "effort": "low"},
+        },
+    },
+}
+
+
+def tuned(h):
+    h.config.settings.crew_platform = replace_loops(h.config.settings.crew_platform)
+    return h.config.settings
+
+
+def replace_loops(cp):
+    return CrewPlatformSettings(**{**cp.model_dump(), "loops": TUNED})
+
+
+def test_each_loop_gets_its_own_account_model_and_effort(h):
+    settings = tuned(h)
+    t = lambda name: crew_loops.tuning_for(settings, name).model_dump()  # noqa: E731
+    plain = {"account": "claude-b", "model": None, "effort": None}
+    assert t("mustafa-reviewer1") == plain  # 9: not reviewer2's
+    # 10: only a model and an effort named: the role's account stays
+    assert t("mustafa-reviewer2") == {
+        "account": "claude-b", "model": "claude-fable-5-2", "effort": "low",
+    }  # fmt: skip
+    assert t("mustafa-reviewer3") == {
+        "account": "claude-a", "model": "claude-fable-5-2", "effort": "low",
+    }  # fmt: skip
+    assert t("mustafa-b1") == {"account": "claude-a", "model": None, "effort": None}
+    assert t("mustafa-briefer1") == {"account": None, "model": None, "effort": None}
+    assert crew_loops.account_for(settings, "mustafa-reviewer3") == "claude-a"
+    assert crew_loops.account_for(settings, "mustafa-reviewer2") == "claude-b"
+
+
+async def test_tuned_loop_runs_on_its_model_and_effort_and_no_other_run_does(h):
+    settings = tuned(h)
+    name = "mustafa-reviewer3"
+    _, row = await launch(h, name=name, account=crew_loops.account_for(settings, name))
+    assert row["status"] == "starting" and row["account"] == "claude-a"
+    [(spec, _)] = h.fake.started
+    assert (spec.model, spec.effort) == ("claude-fable-5-2", "low")  # 11
+    snap = h.manager.snapshot_of(h.core.get_run(row["run_id"]))
+    assert (snap.model, snap.effort) == ("claude-fable-5-2", "low")  # frozen
+    # 11: a manual run that is not a crew loop keeps the default model
+    other = await h.manager.start_task(
+        h.core.create_task("other", "app").id, account="claude-b"
+    )
+    spec2 = next(s for s, _ in h.fake.started if s.run_id == other.id)
+    assert spec2.model != "claude-fable-5-2" and spec2.effort != "low"
+
+
+async def test_untuned_loop_keeps_its_personas_model_and_effort(h):
+    tuned(h)
+    plain = await h.manager.start_task(
+        h.core.create_task("plain", "app").id, account="claude-b"
+    )
+    want = next(s for s, _ in h.fake.started if s.run_id == plain.id)
+    _, row = await launch(h, name="mustafa-b1", account="claude-a")
+    got = next(s for s, _ in h.fake.started if s.run_id == row["run_id"])
+    assert (got.model, got.effort) == (want.model, want.effort)  # 12
+
+
+def test_each_number_past_count_and_unknown_effort_refused():
+    with pytest.raises(ValidationError, match=r"each\.4: no such loop"):
+        CrewLoopSpec(count=3, each={4: {"account": "claude-a"}})
+    with pytest.raises(ValidationError, match="effort"):
+        CrewLoopSpec(count=1, effort="extreme")
+    with pytest.raises(ValidationError, match="model"):
+        CrewLoopSpec(count=1, model="not a model")
+    with pytest.raises(ValidationError):
+        CrewLoopSpec(count=1, each={1: {"count": 2}})
+
+
+# end crew loop tuning
