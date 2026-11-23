@@ -8,6 +8,7 @@ export interface NewTaskDraft {
   mode: Mode | null; // null: the ?mode= link, else Deliver (P2e Task 5)
   personaId: string;
   draftId?: string; // repolish Task 24: an orchestrator draft this task replaces
+  pr?: string; // PR form: the existing PR a Deliver task continues; undefined: the first PR link in the text
 }
 
 export const EMPTY_DRAFT: NewTaskDraft = { title: "", repo: "", body: "", mode: null, personaId: "" };

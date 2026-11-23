@@ -137,6 +137,11 @@ class NewTask(BaseModel):
     # linear.ticket_judge is on)
     ticket: str | None = Field(default=None, min_length=1, max_length=20)
     # end 082
+    # PR form (2026-11-23): an existing PR of the repo a `deliver` task
+    # continues (#N, alias#N, owner/repo#N or its link): the task opens on the
+    # PR's branch with its plan waived, and reads the PR before it builds
+    pr: str | None = Field(default=None, min_length=1, max_length=300)
+    # end PR form
 
 
 # 082 (spec 2026-11-12-082 D7): the ticket preview before Start
@@ -434,6 +439,11 @@ def api_router(
             manager.config.repo(body.repo)
         except KeyError as exc:
             raise HTTPException(422, f"unknown repo {body.repo}") from exc
+        # PR form: only a composed task continues an existing PR
+        if body.pr is not None and body.mode != "deliver":
+            raise HTTPException(
+                422, "an existing PR is taken only by the Deliver mode"
+            )
         # 031 Task 14: a composed task, admitted through its brief
         if body.mode == "deliver":
             return await create_composed(body)
@@ -495,16 +505,40 @@ def api_router(
 
         judged = linear() if linear is not None else None
         text = body.body or body.title
+        # PR form: the PR checked against GitHub first; nothing is written
+        # on a refusal. Its task has the PR's ticket already: no judge.
+        target = None
+        if body.pr is not None:
+            from switchboard.workflow import targets
+
+            ref = body.pr.strip().removeprefix("#")
+            form = ("dashboard", "operator")
+            try:
+                parsed = targets.parse({"pr": ref}, engine.config, body.repo)
+                if (why := admit.precheck(core, engine.config, repo=body.repo,
+                                          goal=text, plan="skip",
+                                          form=form)) is not None:  # fmt: skip
+                    raise admit.refused(why)
+                target = await targets.resolve(engine, body.repo, parsed)
+                if (why := admit.precheck(core, engine.config, repo=body.repo,
+                                          goal=text, target=target, plan="skip",
+                                          form=form)) is not None:  # fmt: skip
+                    raise admit.refused(why)
+            except intake.AdmissionRefused as exc:
+                raise HTTPException(422, wapi.refusal(exc)) from exc
+        # end PR form
         # fix round 1: admission's cheap refusals first, so a refused task
         # spends no model call and no Linear read
         if (why := admit.precheck(core, engine.config, repo=body.repo,
                                   goal=text)) is not None:  # fmt: skip
             raise HTTPException(422, wapi.refusal(admit.refused(why)))
+        ticket_plan = None
         try:
-            ticket_plan = await ticket_judge.decide_for(
-                judged, repo=body.repo, title=body.title, body=text,
-                choice=body.ticket,
-            )  # fmt: skip
+            if target is None:  # PR form: a PR's task gets no new ticket
+                ticket_plan = await ticket_judge.decide_for(
+                    judged, repo=body.repo, title=body.title, body=text,
+                    choice=body.ticket,
+                )  # fmt: skip
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         # end 082
@@ -513,9 +547,21 @@ def api_router(
             now=core.clock(),
         )  # fmt: skip
         try:
+            # PR form: on the PR's branch, plan waived, a goal that reads it
+            pr_args: dict[str, Any] = {}
+            if target is not None:
+                slug = engine.config.repo(body.repo).github
+                url = f"https://github.com/{slug}/pull/{target.pr_number}"
+                pr_args = {
+                    "target": target, "plan": "skip", "form_waiver": True,
+                    "goal": admit.pr_goal(brief, target, url),
+                    "wake_line": f"Continue PR #{target.pr_number}: read the PR,"
+                                 " then compose it from the goal.",
+                }  # fmt: skip
+            # end PR form
             admitted = await admit.admit_brief(
                 engine, brief, started_by="operator", origin="dashboard",
-                via="api", start=body.start,
+                via="api", start=body.start, **pr_args,
             )  # fmt: skip
         except intake.AdmissionRefused as exc:
             raise HTTPException(422, wapi.refusal(exc)) from exc
