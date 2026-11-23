@@ -524,3 +524,65 @@ test("Check Linear shows it is working until the preview answers", async () => {
   expect(check).not.toHaveAttribute("aria-busy");
 });
 // end 082
+
+/*
+ * PR form (2026-11-23): "Existing PR" on a Deliver task. Failure modes,
+ * written before the code:
+ * 1. a PR link pasted in the text is not picked up, so the task plans again;
+ * 2. the operator clears the field and the link in the text is sent anyway
+ *    (they wanted a new plan that only mentions the PR);
+ * 3. an issue link, or a PR link in another mode, is sent as `pr`;
+ * 4. the form does not say that no plan is asked.
+ */
+const PR = "https://github.com/acme/app/pull/42";
+const deliverApi = () =>
+  mockApi({
+    "GET /api/repos": () => json([{ alias: "app", default_branch: "main" }]),
+    "GET /api/personas": () => json([]),
+    "GET /api/linear/status": () => json(linearStatus({ on: false })),
+    "POST /api/tasks": () => json(task({ id: "t_pr", status: "active" }), 201),
+  });
+const sent = (calls: ReturnType<typeof mockApi>) => calls.find((c) => c.method === "POST")?.body;
+
+test("a PR link in the text fills Existing PR and is sent, with no plan said", async () => {
+  const calls = deliverApi();
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  await screen.findByRole("option", { name: "app (main)" });
+  expect(screen.getByText("Paste a PR's link to continue it instead of planning a new task.")).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Title"), "Fix the review");
+  await userEvent.type(screen.getByLabelText("What should the agent do?"), `fix comments on ${PR} please`);
+  expect(screen.getByLabelText("Existing PR (optional)")).toHaveValue(PR);
+  expect(screen.getByLabelText("Existing PR (optional)")).toHaveAccessibleDescription(/No plan step and no new Linear ticket/);
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  await waitFor(() => expect(sent(calls)).toMatchObject({ mode: "deliver", pr: PR, start: true }));
+});
+
+test("a cleared Existing PR stays empty and the task plans as usual", async () => {
+  const calls = deliverApi();
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.type(screen.getByLabelText("Title"), "Plan a follow-up");
+  await userEvent.type(screen.getByLabelText("What should the agent do?"), `like ${PR}`);
+  await userEvent.clear(screen.getByLabelText("Existing PR (optional)"));
+  await userEvent.type(screen.getByLabelText("What should the agent do?"), " but new");
+  expect(screen.getByLabelText("Existing PR (optional)")).toHaveValue("");
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  await waitFor(() => expect(sent(calls)).toBeDefined());
+  expect(sent(calls)).not.toHaveProperty("pr");
+});
+
+test("an issue link is not a PR, and another mode has no Existing PR", async () => {
+  const calls = deliverApi();
+  renderPage(<NewTask />, { path: "/tasks/new", route: "/tasks/new" });
+  await screen.findByRole("option", { name: "app (main)" });
+  await userEvent.type(screen.getByLabelText("Title"), "X");
+  await userEvent.type(screen.getByLabelText("What should the agent do?"), "see https://github.com/acme/app/issues/42");
+  expect(screen.getByLabelText("Existing PR (optional)")).toHaveValue("");
+  await userEvent.type(screen.getByLabelText("What should the agent do?"), ` and ${PR}`);
+  await chooseMode("code");
+  expect(screen.queryByLabelText("Existing PR (optional)")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Start now" }));
+  await waitFor(() => expect(sent(calls)).toBeDefined());
+  expect(sent(calls)).not.toHaveProperty("pr");
+});
+// end PR form

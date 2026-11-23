@@ -445,6 +445,43 @@ WAIVE_LINE = (
 PLAN_CHOICES = ("ask", "skip")
 
 
+# PR form (2026-11-23): the New task form's "Existing PR" is the operator's
+# own recorded act too (the signed-in dashboard), so it waives like their
+# message does. No intake source reaches it (admit._refusal).
+FORM_WAIVE_LINE = (
+    "Plan waived on the dashboard's form (the operator sent an existing PR): "
+    "no plan approval; read the PR, note what is left, build and push to its "
+    "branch"
+)
+FORM_WAIVE_REFUSED = (
+    "a plan is waived without a message only on the dashboard's form, by the "
+    "operator: request_plan_approval instead"
+)
+
+
+def waive_plan_form_tx(core: Core, task_id: str) -> bool:
+    """Inside core.tx(): `waive_plan_tx`'s waiver for a task the operator
+    made on the dashboard's form with an existing PR (the event carries
+    `via: dashboard`, no message). False when it is waived already."""
+    from switchboard.compose import notebook
+
+    records._need_tx(core, "waive_plan_form_tx")
+    c = records.get(core, task_id)
+    if c.finished_outcome:
+        raise ValueError(f"task {task_id} is finished ({c.finished_outcome})")
+    if is_waived(c):
+        return False
+    records.update_tx(
+        core, task_id, plan_approved_at=core.now(), plan_approved_by=WAIVED_BY
+    )
+    core._event("task", task_id, WAIVE_EVENT, via="dashboard")
+    notebook.core_line_tx(core, task_id, FORM_WAIVE_LINE)
+    return True
+
+
+# end PR form
+
+
 def is_waived(c: records.ComposedTask) -> bool:
     """The task's plan was waived on the operator's message (and no plan was
     recorded since: `record_plan_tx` clears the approval)."""

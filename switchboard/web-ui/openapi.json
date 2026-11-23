@@ -9876,6 +9876,19 @@
               }
             ]
           },
+          "pr": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr"
+          },
           "queue": {
             "default": false,
             "title": "Queue",

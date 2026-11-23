@@ -27,6 +27,13 @@ export function ticketLine(p: TicketPreview): string {
 }
 // end 082
 
+// PR form (2026-11-23): a Deliver task may continue an existing PR
+/** The first GitHub PR link in `text`, or "". */
+export function prLinkIn(text: string): string {
+  return /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/.exec(text)?.[0] ?? "";
+}
+// end PR form
+
 /** Exactly one of these is sent: start and queue are never both true. */
 type Then = "start" | "queue" | "draft";
 
@@ -120,6 +127,10 @@ export function NewTask({
   // its agents (and their personas), so the form names none.
   const deliver = mode === "deliver";
   const stack = mode === "review_stack"; // M4b Task 16
+  // PR form: the field follows the first PR link in the text until it is edited
+  const prField = draft.pr ?? prLinkIn(`${title}\n${body}`);
+  const prRef = deliver ? prField.trim() : "";
+  // end PR form
   const [refused, setRefused] = useState<CreatedTask | null>(null);
   // end M4 Task 19
   // 082: Check Linear previews the ticket; Start sends that choice while
@@ -157,7 +168,8 @@ export function NewTask({
             ...(!deliver && chosen ? { persona_id: chosen.id } : {}),
             start: then === "start",
             queue: !deliver && then === "queue",
-            ...(deliver && ticketPreview ? { ticket: ticketPreview.choice } : {}), // 082
+            ...(deliver && ticketPreview && !prRef ? { ticket: ticketPreview.choice } : {}), // 082
+            ...(prRef ? { pr: prRef } : {}), // PR form
           },
         }),
       );
@@ -352,6 +364,29 @@ export function NewTask({
         )}
           </>
         )}
+        {/* PR form: an existing PR is continued, with no plan */}
+        {deliver && (
+          <>
+            <label>
+              Existing PR (optional)
+              <input
+                value={prField}
+                maxLength={300}
+                autoComplete="off"
+                inputMode="url"
+                spellCheck={false}
+                aria-describedby="new-pr-hint"
+                onChange={(event) => setDraft((d) => ({ ...d, pr: event.target.value }))}
+              />
+            </label>
+            <p id="new-pr-hint" className="muted small">
+              {prRef
+                ? "No plan step and no new Linear ticket. The orchestrator reads this PR, then fixes review comments, finishes the work or fixes failing checks, and pushes to its branch. Clear this field to plan a new task instead."
+                : "Paste a PR's link to continue it instead of planning a new task."}
+            </p>
+          </>
+        )}
+        {/* end PR form */}
         <label>
           What should the agent do?
           <textarea
@@ -360,8 +395,8 @@ export function NewTask({
             maxLength={32000}
             value={body} onChange={(event) => setBody(event.target.value)} />
         </label>
-        {/* 082: which Linear ticket a Deliver task gets, before Start */}
-        {deliver && linearOn(linearStatus.data) && linearStatus.data?.ticket_judge && (
+        {/* 082: which Linear ticket a Deliver task gets, before Start (a PR's task gets none) */}
+        {deliver && !prRef && linearOn(linearStatus.data) && linearStatus.data?.ticket_judge && (
           <p className="muted small">
             <Button
               disabled={!ready}

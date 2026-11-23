@@ -6758,6 +6758,8 @@ export interface components {
             /** Persona Id */
             persona_id?: string | null;
             personas?: components["schemas"]["DeliveryPersonasIn"] | null;
+            /** Pr */
+            pr?: string | null;
             /**
              * Queue
              * @default false

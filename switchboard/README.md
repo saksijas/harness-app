@@ -2400,6 +2400,9 @@ reads the PR (description, diff, review comments, CI, linked issue), notes what 
 means, spawns build agents and a reviewer, and pushes to the existing PR's branch. The
 secrets scan, no force-push, no main or default branch and the CI-config question all
 still hold.
+<!-- PR form -->
+**From the New task form.** In the Deliver mode, **Existing PR** takes a PR of the repo (`#12`, `alias#12`, `owner/repo#12` or its link; a PR link in the title or text fills it until you edit it). The task opens on that PR's branch with the plan waived, as direct mode does: the audit event is `compose.plan_waived` with `via: dashboard`. Its goal tells the orchestrator to read the PR first (description, diff, review comments, checks, any plan in it) and then do the first thing it needs: fix the review comments, fix the failing checks, build the plan's next steps, or finish with nothing to do. It pushes to the PR's branch and never opens another PR. Clear the field to plan a new task that only mentions the PR. A closed PR, another repo's PR, or a branch an open task already uses is refused before anything is written. No intake source (Linear, a GitHub issue, Improve) can waive this way.
+<!-- end PR form -->
 <!-- end direct mode -->
 
 ### Yolo mode
