@@ -1893,6 +1893,16 @@ class DocPagesSettings(BaseModel):
 # end 087 T1
 
 
+# 090 Task 1
+class MyPrsSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    repo: str | None = None  # a repos.yaml alias; None: the My PRs page is off
+
+
+# end 090 Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1921,6 +1931,7 @@ class Settings(BaseModel):
     )
     # end 088 T4
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
+    my_prs: MyPrsSettings = Field(default_factory=MyPrsSettings)  # 090 Task 1
     turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
     wiki: WikiSettings = Field(default_factory=WikiSettings)  # 079

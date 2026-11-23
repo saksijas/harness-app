@@ -1284,6 +1284,31 @@ def merge_writes(state: dict, argv: list[str]) -> int | None:
 # end 071
 
 
+# 090 Task 1
+def my_prs_search(state: dict, argv: list[str]) -> int | None:
+    """`api graphql` with a PR search: answers `state["my_prs"]` (the search
+    nodes, as GitHub shapes them); every call is kept in `my_prs_calls` as
+    {"q": <search string>, "paged": <has `first: 100`>}. `my_prs_fail` makes it
+    exit 1 with a message."""
+    if argv[:2] != ["api", "graphql"] or "my_prs" not in state:
+        return None
+    query = _field(argv, "query") or ""
+    if "search(" not in query:
+        return None
+    state.setdefault("my_prs_calls", []).append(
+        {"q": _field(argv, "q"), "paged": "first: 100" in query}
+    )
+    save(state)
+    if state.get("my_prs_fail"):
+        print(state["my_prs_fail"], file=sys.stderr)
+        return 1
+    print(json.dumps({"data": {"search": {"nodes": state["my_prs"]}}}))
+    return 0
+
+
+# end 090 Task 1
+
+
 def main(argv: list[str]) -> int:
     with open(LOCK, "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -1308,6 +1333,10 @@ def main(argv: list[str]) -> int:
         if code is not None:
             return code
         # end agents gh
+        # 090 Task 1
+        if (code := my_prs_search(state, argv)) is not None:
+            return code
+        # end 090 Task 1
         # M4b Task 4
         if forbidden(state, argv):
             state.setdefault("forbidden", []).append(argv)

@@ -1233,6 +1233,19 @@ def api_router(
         )
     )
     # end Pair Task 22
+    # 090 Task 1: the My PRs page's snapshot and read API
+    from switchboard.web.my_prs_api import my_prs_router
+
+    router.include_router(
+        my_prs_router(
+            core,
+            lambda: manager.config,
+            github=lambda: github,
+            gh_runner=gh_runner,
+            snapshots=snaps,
+        )
+    )
+    # end 090 Task 1
     # P2c Task 7: helper requests on the task page, proposals' Start/Dismiss.
     router.include_router(
         helpers_api.helpers_router(
