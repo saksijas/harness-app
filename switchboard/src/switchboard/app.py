@@ -1280,6 +1280,9 @@ def build(
         # 083 S2: the snapshots read since start, every 5 min
         background.append(asyncio.create_task(snapshots.forever()))
         # end 083 S2
+        # 090 final fix: the jobs beside the snapshots (My PRs' settle), read or not
+        background.append(asyncio.create_task(snapshots.jobs_forever()))
+        # end 090 final fix
         event_hooks.start()  # M4R Task 7
         try:
             yield

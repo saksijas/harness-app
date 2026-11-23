@@ -5,7 +5,15 @@
 // read runs the page says so (never "No open PRs" before the read is done); a
 // 404 means `my_prs.repo` is not set.
 import { ApiError } from "../api/client";
-import { BUCKETS, type PrCard as Card, pingOffReason, useMyPrs, useMyPrsPeople, useMyPrsRefresh } from "../api/myPrs";
+import {
+  BUCKETS,
+  type PrCard as Card,
+  pingOffReason,
+  READING_PEOPLE,
+  useMyPrs,
+  useMyPrsPeople,
+  useMyPrsRefresh,
+} from "../api/myPrs";
 import { PrCard } from "../components/my-prs/PrCard";
 import { EmptyState } from "../components/EmptyState";
 import { Button } from "../components/ui";
@@ -23,8 +31,8 @@ export function MyPrs() {
   const off = view.error instanceof ApiError && view.error.status === 404;
   const pingOff =
     pingOffReason(people.data) ??
-    (people.isError ? "Ping is off. Slack people could not be read." : people.isPending ? "Reading Slack people…" : null);
-  const reason = pingOffReason(people.data);
+    (people.isError ? "Ping is off. Slack people could not be read." : people.isPending ? READING_PEOPLE : null);
+  const warn = pingOff !== null && pingOff !== READING_PEOPLE; // 090 final fix: reading is info
 
   const rows = data?.rows ?? [];
   const reading = view.isPending || Boolean(data?.refreshing && rows.length === 0);
@@ -81,7 +89,7 @@ export function MyPrs() {
                 <h2 id={`my-prs-${key}`}>
                   {label} <span className="muted my-prs-num">{inBucket.length}</span>
                 </h2>
-                {key === "review_needed" && pingOff && <Notice tone={reason || people.isError ? "warning" : "info"}>{pingOff}</Notice>}
+                {key === "review_needed" && pingOff && <Notice tone={warn ? "warning" : "info"}>{pingOff}</Notice>}
                 <ul className="my-prs-list">
                   {inBucket.map((c) => (
                     <li key={c.number}>

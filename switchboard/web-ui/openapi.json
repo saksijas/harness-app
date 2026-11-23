@@ -11667,6 +11667,17 @@
             "title": "Bucket",
             "type": "string"
           },
+          "changes_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes At"
+          },
           "changes_by": {
             "items": {
               "type": "string"

@@ -2,7 +2,8 @@
 // kind, review, CI and base chips, its action (Run on changes requested, Ping
 // on review needed) and one status line (the agent on it, the re-request, the
 // pings). A Run's task is shown from the server's card; the click also keeps it
-// locally so the link shows before the next read.
+// locally so the link shows before the next read. No Run while an agent is on
+// it or while the reviewers were asked again and have not answered.
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -15,8 +16,22 @@ import { Badge, Button, Tile, type Tone } from "../ui";
 import { PingDialog } from "./PingDialog";
 
 const TERMINAL = new Set(["done", "cancelled", "failed"]);
+// 090 final fix: a task's status (draft, queued, active, done, cancelled,
+// failed) as the step word the pill knows
+const STEP: Record<string, string> = { done: "succeeded", active: "running", queued: "waiting", draft: "waiting" };
 /** A task's status as the one pill (icon plus word). */
-const taskPill = (status: string) => pillOfStep(status === "done" ? "succeeded" : status);
+const taskPill = (status: string) => pillOfStep(STEP[status] ?? status);
+
+/** The reviewers were asked again after the newest review asking for changes:
+ * GitHub still says Changes requested, but a Run now would redo addressed
+ * feedback (the server refuses it too). */
+function waitingOnReviewers(card: Card): boolean {
+  const rr = card.rerequest;
+  if (rr?.state !== "done" || !rr.at) return false;
+  if (!card.changes_at) return true;
+  return Date.parse(rr.at) > Date.parse(card.changes_at);
+}
+// end 090 final fix
 
 const KIND: Record<Card["kind"], [Tone, string]> = {
   code: ["neutral", "Code"],
@@ -76,12 +91,16 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
   const rr = card.rerequest;
   // an open task already continues this PR: no second Run, the link is the action
   const agentOnIt = taskId !== null && (started !== null || !TERMINAL.has(card.task_status ?? ""));
+  // 090 final fix: a stopped agent's Run is not re-requested by itself
+  const stopped = rr?.state === "skipped" && card.task_status === "cancelled";
+  const canRun = !agentOnIt && !waitingOnReviewers(card);
+  // end 090 final fix
 
   const lines: React.ReactNode[] = [];
   if (taskId) {
     lines.push(
       <span key="task">
-        Agent on it: <TaskLink id={taskId} />{" "}
+        {agentOnIt ? "Agent on it:" : "Last run:"} <TaskLink id={taskId} />{" "}
         <StatusPill status={taskPill(started ? "running" : (card.task_status ?? "running"))} />
       </span>,
     );
@@ -98,6 +117,7 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
         Agent finished without pushing
       </Badge>,
     );
+  else if (stopped) lines.push(<span key="rr">Agent stopped; review not re-requested</span>);
   else if (rr?.state === "skipped") lines.push(<span key="rr">Review was not re-requested</span>);
   else if (rr?.state === "failed")
     lines.push(
@@ -140,7 +160,7 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
         </div>
         {(card.bucket === "changes_requested" || card.bucket === "review_needed") && (
           <div className="my-pr-actions">
-            {card.bucket === "changes_requested" && !agentOnIt && (
+            {card.bucket === "changes_requested" && canRun && (
               <Button loading={busy} onClick={() => void run()}>
                 Run
               </Button>
@@ -150,7 +170,7 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
                 Ping
               </Button>
             )}
-            {rr?.state === "failed" && (
+            {(rr?.state === "failed" || stopped) && (
               <Button
                 loading={rerequest.isPending}
                 onClick={() =>

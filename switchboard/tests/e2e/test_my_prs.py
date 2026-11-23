@@ -134,6 +134,7 @@ def test_failed_refresh_keeps_the_list_and_says_why(w):
     assert "Bad Gateway" not in out["refresh_error"]  # gh's text is not echoed
     r = w.api("POST", "/api/my-prs/refresh")
     assert r.status_code == 202
+    w.call(w.snap.settled)  # 090 final fix: the refresh the POST kicked has ended
     w.set_gh(my_prs_fail="")
     assert w.call(w.snap.refresh) is True
     assert w.get()["refresh_error"] is None
@@ -381,6 +382,152 @@ def test_rerequest_refused_while_the_task_runs_and_settle_failure_keeps_the_read
     assert [x["number"] for x in out["rows"]] == [pr.number]
     w.record("guards", running=r.status_code, unknown=r404.status_code, read_ok=True)
     h.section(w, "guards")
+
+
+# 090 final fix
+#
+# Ways the fixes could fail, written down before the code:
+# 1. a stopped agent's Run (cancelled, or the cap's Stop) still asks the
+#    reviewers, or the card's Re-request review cannot override it;
+# 2. the settle waits for someone to open the page (after a restart nothing
+#    reads the snapshot, so a Run that ends overnight is never settled);
+# 3. Run is offered again while the reviewers were asked and have not
+#    answered (GitHub keeps the PR in Changes requested), so a second agent
+#    redoes addressed feedback; or it stays refused after a new review;
+# 4. a bot or App reviewer is asked, and its one login makes the whole call 422.
+
+
+def test_cancelled_run_is_not_rerequested(w):
+    pr = h.open_pr(w)
+    w.set_search(h.changes_requested(pr))
+    w.refresh()
+    t = run_post(w, pr.number)["task_id"]
+    w.settle()
+    h.set_pull(w, pr.number, head=NEW_HEAD)  # it pushed, then was stopped
+    h.finish(w, t, "cancelled")
+    gh_before = len(w.gh_state().get("calls", []))
+    h.settle_job(w)
+    pulls_read = [
+        c for c in w.gh_state().get("calls", [])[gh_before:] if "repos/" in " ".join(c)
+    ]
+    out = w.get()
+    rr = out["rows"][0]["rerequest"]
+    stored = w.rows("SELECT error, rerequested_at FROM my_pr_runs")[0]
+    assert h.posts(w) == [] and pulls_read == []  # nothing read, nothing posted
+    assert (rr["state"], stored["error"], stored["rerequested_at"]) == (
+        "skipped", "skipped", None,
+    )  # fmt: skip
+    h.settle_job(w)  # settled once: a second round asks nothing
+    assert h.posts(w) == []
+    w.call(w.manager.close_task, t, "cancelled")  # what the finish path does next
+    out = w.get()
+    assert out["rows"][0]["task_status"] == "cancelled"
+    # the card's Re-request review is the operator's override
+    r = w.api("POST", f"/api/my-prs/{pr.number}/rerequest")
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "done"
+    assert [p["reviewers"] for p in h.posts(w)] == [["ana", "bo"]]
+    w.record(
+        "cancelled",
+        finished_outcome="cancelled",
+        posts_after_settle=0,
+        gh_pull_reads_after_settle=len(pulls_read),
+        state=rr["state"],
+        stored_error=stored["error"],
+        card_task_status=out["rows"][0]["task_status"],
+        manual_rerequest=r.json()["state"],
+        posts_after_manual=[p["reviewers"] for p in h.posts(w)],
+    )
+    h.section(w, "cancelled_not_rerequested")
+
+
+def test_settle_job_runs_without_a_page_read(w):
+    pr = h.open_pr(w)
+    w.set_search(h.changes_requested(pr))
+    w.refresh()
+    t = run_post(w, pr.number)["task_id"]
+    w.settle()
+    w.restart()  # the daemon restarts: nothing has read the page since
+    h.set_pull(w, pr.number, head=NEW_HEAD)
+    h.finish(w, t)
+    searches = len(w.search_calls())
+    assert w.snap.read is False
+    assert "my_prs_settle" in w.app.state.snapshots.jobs
+    h.settle_job(w)  # the daemon's job round, no GET
+    assert w.snap.read is False and len(w.search_calls()) == searches
+    assert [p["reviewers"] for p in h.posts(w)] == [["ana", "bo"]]
+    row = w.rows("SELECT rerequested_at, error FROM my_pr_runs")[0]
+    assert row["rerequested_at"] is not None and row["error"] is None
+    w.record(
+        "job",
+        jobs=sorted(w.app.state.snapshots.jobs),
+        page_read_since_restart=w.snap.read,
+        searches_by_the_job=len(w.search_calls()) - searches,
+        posts=h.posts(w),
+        rerequested=row["rerequested_at"] is not None,
+    )
+    h.section(w, "settle_job_without_read")
+
+
+def test_run_refused_while_the_reviewers_were_asked(w):
+    before, after = "2026-10-05T08:00:00Z", "2026-10-05T10:00:00Z"  # T0 is 09:00
+    pr = h.open_pr(w)
+    w.set_search(h.changes_requested(pr, submitted=before))
+    w.refresh()
+    t = run_post(w, pr.number)["task_id"]
+    w.settle()
+    h.set_pull(w, pr.number, head=NEW_HEAD)
+    h.finish(w, t)
+    c = h.refresh_again(w)["rows"][0]
+    assert c["rerequest"]["state"] == "done" and c["changes_at"] == before
+    # GitHub still says Changes requested: Run is refused, no task opens
+    refused = run_post(w, pr.number, 409)
+    assert refused["detail"] == (
+        "Review was re-requested at 2026-10-05 09:00 UTC; waiting for the reviewers"
+    )
+    assert len(w.rows("SELECT 1 FROM my_pr_runs")) == 1
+    # a reviewer asks for changes again: Run is back
+    w.set_search(h.changes_requested(pr, submitted=after))
+    c2 = h.refresh_again(w)["rows"][0]
+    w.call(w.manager.close_task, t, "done")  # what the finish path does next
+    t2 = run_post(w, pr.number)["task_id"]
+    assert t2 != t and len(w.rows("SELECT 1 FROM my_pr_runs")) == 2
+    w.record(
+        "waiting_for_reviewers",
+        changes_at=c["changes_at"],
+        rerequested_at=c["rerequest"]["at"],
+        refused=refused,
+        runs_after_refusal=1,
+        changes_at_after_new_review=c2["changes_at"],
+        second_run_opened=True,
+    )
+    h.section(w, "run_refused_after_rerequest")
+
+
+def test_bot_reviewers_are_not_requested(w):
+    pr = h.open_pr(w)
+    reviews = {"ana": "CHANGES_REQUESTED", "lint-app[bot]": "CHANGES_REQUESTED"}
+    w.set_search(h.changes_requested(pr, reviews=reviews))
+    c = w.refresh()["rows"][0]
+    assert c["changes_by"] == ["ana"]
+    t = run_post(w, pr.number)["task_id"]
+    w.settle()
+    h.set_pull(w, pr.number, head=NEW_HEAD)
+    h.finish(w, t)
+    h.refresh_again(w)
+    assert [p["reviewers"] for p in h.posts(w)] == [["ana"]]
+    stored = w.rows("SELECT rerequest_json FROM my_pr_runs")[0]["rerequest_json"]
+    w.record(
+        "bots",
+        reviews=reviews,
+        changes_by=c["changes_by"],
+        rerequest_json=stored,
+        posted=[p["reviewers"] for p in h.posts(w)],
+    )
+    h.section(w, "bot_reviewers")
+
+
+# end 090 final fix
 
 
 # 090 Task 4: the Slack people and the GitHub-to-Slack map

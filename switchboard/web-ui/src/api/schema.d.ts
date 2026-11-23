@@ -7440,6 +7440,8 @@ export interface components {
              * @enum {string}
              */
             bucket: "changes_requested" | "review_needed" | "approved" | "no_review" | "draft";
+            /** Changes At */
+            changes_at?: string | null;
             /** Changes By */
             changes_by: string[];
             /** Ci */

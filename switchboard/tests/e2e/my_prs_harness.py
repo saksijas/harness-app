@@ -35,8 +35,10 @@ def search_node(
     mergeable: str = "MERGEABLE",
     paths: list[str] | None = None,
     sha: str | None = None,  # 090 Task 3: the head a real PR has
+    submitted: str = "2026-11-23T09:00:00Z",  # 090 final fix: the reviews' time
 ) -> dict[str, Any]:
-    """One PR as GraphQL's `search` returns it. `reviews` is login -> state."""
+    """One PR as GraphQL's `search` returns it. `reviews` is login -> state; a
+    login ending in `[bot]` is a Bot author, any other a User."""
     return {
         "number": number,
         "title": title or f"PR {number}",
@@ -51,9 +53,13 @@ def search_node(
         "latestReviews": {
             "nodes": [
                 {
-                    "author": {"login": who},
+                    # 090 final fix: the author's type, as the query asks
+                    "author": {
+                        "__typename": "Bot" if who.endswith("[bot]") else "User",
+                        "login": who,
+                    },
                     "state": state,
-                    "submittedAt": "2026-11-23T09:00:00Z",
+                    "submittedAt": submitted,
                 }
                 for who, state in (reviews or {}).items()
             ]
@@ -143,20 +149,32 @@ def posts(w: Any) -> list[dict]:
     return list(w.gh_state().get("my_prs_posts", []))
 
 
-def finish(w: Any, task_id: str) -> None:
-    """The task ended with a PR (what the compose finish path writes)."""
+def finish(w: Any, task_id: str, outcome: str = "pr") -> None:
+    """The task ended with `outcome` (what the compose finish path writes: `pr`,
+    or `cancelled` for a Stop, the cap's Stop included)."""
 
     def go() -> None:
         with w.core.tx():
-            compose_records.update_tx(w.core, task_id, finished_outcome="pr")
+            compose_records.update_tx(w.core, task_id, finished_outcome=outcome)
 
     w.call(go)
 
 
+# 090 final fix: the settle is the daemon's own job, not part of the fetch
+def settle_job(w: Any) -> None:
+    """One round of the daemon's jobs (what `jobs_forever` runs every 5 min),
+    waited for. It reads no page."""
+    w.call(w.app.state.snapshots.run_jobs)
+
+
 def refresh_again(w: Any) -> dict:
-    """One more snapshot fetch, waited for (it settles the finished Runs)."""
+    """One settle round, then one more snapshot fetch, waited for."""
+    settle_job(w)
     assert w.call(w.snap.refresh) is True, w.snap.last_error
     return w.get()
+
+
+# end 090 final fix
 
 
 def section(w: Any, name: str, file: str = "my_prs_run") -> None:

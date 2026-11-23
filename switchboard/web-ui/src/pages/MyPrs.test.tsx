@@ -35,6 +35,7 @@ const pr = (n: number, over: Record<string, unknown> = {}) => ({
   merge: "mergeable",
   requested: [],
   changes_by: [],
+  changes_at: null,
   task_id: null,
   task_status: null,
   rerequest: null,
@@ -167,7 +168,7 @@ describe("MyPrs", () => {
         bucket: "changes_requested",
         review: "changes_requested",
         task_id: "t_run1",
-        task_status: "running",
+        task_status: "active", // 090 final fix: a working composed task's status
       }),
       pr(15, {
         bucket: "changes_requested",
@@ -208,6 +209,85 @@ describe("MyPrs", () => {
     await user.click(within(failed).getByRole("button", { name: "Re-request review" }));
     await waitFor(() => expect(calls).toEqual(["again"]));
   });
+
+  // 090 final fix
+  it("an ended task is the last run, not an agent on it", async () => {
+    const rows = [
+      pr(11, { bucket: "changes_requested", review: "changes_requested", task_id: "t_q", task_status: "queued" }),
+      pr(15, { bucket: "changes_requested", review: "changes_requested", task_id: "t_end", task_status: "done" }),
+    ];
+    renderApp(<MyPrs />, { route: "/my-prs", routes: base(rows) });
+    const queued = await screen.findByRole("article", { name: "PR #11" });
+    expect(within(queued).getByText(/Agent on it/)).toBeInTheDocument();
+    expect(within(queued).queryByText("Working")).toBeNull(); // queued waits
+    const ended = screen.getByRole("article", { name: "PR #15" });
+    expect(within(ended).getByText(/Last run/)).toBeInTheDocument();
+    expect(within(ended).queryByText(/Agent on it/)).toBeNull();
+  });
+
+  it("a stopped agent says so and offers Re-request review", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    const stopped = pr(11, {
+      bucket: "changes_requested",
+      review: "changes_requested",
+      task_id: "t_stop",
+      task_status: "cancelled",
+      rerequest: { task_id: "t_stop", at: null, logins: ["ana"], error: null, state: "skipped" },
+    });
+    renderApp(<MyPrs />, {
+      route: "/my-prs",
+      routes: {
+        ...base([stopped]),
+        "POST /api/my-prs/11/rerequest": () => {
+          calls.push("again");
+          return json({ task_id: "t_stop", at: ago(0), logins: ["ana"], error: null, state: "done" });
+        },
+      },
+    });
+    const card = await screen.findByRole("article", { name: "PR #11" });
+    expect(within(card).getByText("Agent stopped; review not re-requested")).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Re-request review" }));
+    await waitFor(() => expect(calls).toEqual(["again"]));
+  });
+
+  it("no Run while the reviewers were asked again and have not answered", async () => {
+    const asked = (changes_at: string) =>
+      pr(11, {
+        bucket: "changes_requested",
+        review: "changes_requested",
+        task_id: "t_done",
+        task_status: "done",
+        changes_at,
+        rerequest: { task_id: "t_done", at: ago(10), logins: ["ana"], error: null, state: "done" },
+      });
+    const { unmount } = renderApp(<MyPrs />, { route: "/my-prs", routes: base([asked(ago(60))]) });
+    const card = await screen.findByRole("article", { name: "PR #11" });
+    expect(within(card).getByText(/Review re-requested from ana/)).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Run" })).toBeNull();
+    unmount();
+    // a newer review asked for changes again: Run is back
+    renderApp(<MyPrs />, { route: "/my-prs", routes: base([asked(ago(1))]) });
+    expect(await screen.findByRole("button", { name: "Run" })).toBeInTheDocument();
+  });
+
+  it("Ping waits for the first Slack read, then says if it failed", async () => {
+    const placeholder = { scopes: { ok: false, missing: ["im:write", "users:read", "chat:write"] }, as_of: null };
+    const { unmount } = renderApp(<MyPrs />, {
+      route: "/my-prs",
+      routes: base([needed], people({ ...placeholder, refreshing: true })),
+    });
+    expect(await screen.findByText("Reading Slack people…")).toBeInTheDocument();
+    expect(screen.queryByText(/Slack token lacks/)).toBeNull();
+    unmount();
+    renderApp(<MyPrs />, {
+      route: "/my-prs",
+      routes: base([needed], people({ ...placeholder, refresh_error: "Slack could not be read (auth.test)" })),
+    });
+    expect(await screen.findByText("Ping is off. Slack could not be read.")).toBeInTheDocument();
+    expect(screen.queryByText(/Slack token lacks/)).toBeNull();
+  });
+  // end 090 final fix
 
   it("Run is back once the task is over", async () => {
     const done = pr(11, { bucket: "changes_requested", review: "changes_requested", task_id: "t_old", task_status: "done" });

@@ -84,9 +84,16 @@ export const BUCKETS: { key: Bucket; label: string }[] = [
   { key: "draft", label: "Draft" },
 ];
 
-/** Why Ping is off, or null when it can be used. */
+// 090 final fix: before the first Slack read the scopes are a placeholder
+export const READING_PEOPLE = "Reading Slack people…";
+export const SLACK_UNREAD = "Ping is off. Slack could not be read.";
+
+/** Why Ping is off, or null when it can be used. Until Slack was read once the
+ * scopes say nothing: it is still being read, or the read failed. */
 export function pingOffReason(people: People | undefined): string | null {
   if (!people) return null;
+  if (people.as_of == null) return people.refresh_error ? SLACK_UNREAD : READING_PEOPLE;
+  // end 090 final fix
   if (people.scopes.ok) return null;
   const missing = people.scopes.missing ?? [];
   return missing.length

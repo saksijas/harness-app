@@ -3,6 +3,7 @@ search call (spec §3). It runs on the daemon's gh login, through `Runner`."""
 
 import json
 import os
+from datetime import datetime  # 090 final fix
 from typing import Any
 
 from switchboard.config import Config
@@ -24,7 +25,9 @@ query($q: String!) {
       ... on PullRequest {
         number title url isDraft headRefName baseRefName headRefOid
         reviewDecision mergeable mergeStateStatus
-        latestReviews(first: 50) { nodes { author { login } state submittedAt } }
+        latestReviews(first: 50) {
+          nodes { author { __typename login } state submittedAt }
+        }
         reviewRequests(first: 30) {
           nodes { requestedReviewer { ... on User { login } } }
         }
@@ -101,6 +104,17 @@ def _merge_of(node: dict[str, Any]) -> str:
     return "conflicts" if node.get("mergeable") == "CONFLICTING" else "mergeable"
 
 
+# 090 final fix
+def _when(at: object) -> datetime | None:
+    try:
+        return datetime.fromisoformat(at) if isinstance(at, str) else None
+    except ValueError:
+        return None
+
+
+# end 090 final fix
+
+
 def _nodes(obj: Any, key: str) -> list[dict[str, Any]]:
     block = obj.get(key) if isinstance(obj, dict) else None
     nodes = block.get("nodes") if isinstance(block, dict) else None
@@ -114,15 +128,24 @@ def _row(node: dict[str, Any]) -> PrRow:
         if isinstance(r.get("requestedReviewer"), dict)
         and r["requestedReviewer"].get("login")
     ]
-    changes_by = sorted(
-        {
-            r["author"]["login"]
-            for r in _nodes(node, "latestReviews")
-            if r.get("state") == "CHANGES_REQUESTED"
-            and isinstance(r.get("author"), dict)
-            and r["author"].get("login")
-        }
-    )
+    # 090 final fix: only people (a bot or an App cannot be asked to review:
+    # one such login makes the whole requested_reviewers call 422)
+    changes = [
+        r
+        for r in _nodes(node, "latestReviews")
+        if r.get("state") == "CHANGES_REQUESTED"
+        and isinstance(r.get("author"), dict)
+        and r["author"].get("login")
+    ]
+    people = [r for r in changes if r["author"].get("__typename") == "User"]
+    changes_by = sorted({r["author"]["login"] for r in people})
+    dated = [
+        (when, r["submittedAt"])
+        for r in changes
+        if (when := _when(r.get("submittedAt"))) is not None
+    ]
+    changes_at = max(dated)[1] if dated else None
+    # end 090 final fix
     commits = _nodes(node, "commits")
     rollup = (
         (commits[0].get("commit") or {}).get("statusCheckRollup") if commits else None
@@ -144,6 +167,7 @@ def _row(node: dict[str, Any]) -> PrRow:
         merge=_merge_of(node),
         requested=requested,
         changes_by=changes_by,
+        changes_at=changes_at,  # 090 final fix
     )
 
 

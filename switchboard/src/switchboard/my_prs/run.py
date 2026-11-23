@@ -3,17 +3,19 @@
 Run opens a composed task through the PR path (`pr_form.open_pr_task`) and
 writes a `my_pr_runs` row: the logins whose latest review asked for changes
 and the head the PR had. The agent may not request a review (the host hook
-refuses it), so Core does it: when the snapshot refresh finds the task
-finished, `settle` reads the PR on GitHub, and asks the same reviewers again
-only if the head moved and the PR is still open. `rerequested_at` is set by a
-success; `error` holds `no_push`, `skipped` or the reason a call failed (the
-card's Re-request button retries it).
+refuses it), so Core does it: when the daemon's settle job (every 5 min,
+whether the page is read or not) finds the task finished, `settle` reads the
+PR on GitHub, and asks the same reviewers again only if the head moved, the PR
+is still open and the agent was not stopped (a stopped one is `skipped`).
+`rerequested_at` is set by a success; `error` holds `no_push`, `skipped` or
+the reason a call failed (the card's Re-request button retries it).
 """
 
 import json
 import logging
 import os
 import re
+from datetime import datetime  # 090 final fix
 from typing import Any
 
 from switchboard.compose import publish
@@ -53,6 +55,46 @@ def _finished(core: Core, task_id: str) -> bool:
         return False
 
 
+# 090 final fix
+def _cancelled(core: Core, task_id: str) -> bool:
+    """The task was stopped (cancelled, or a cap Stop): its work is not a
+    reply to the review, so the reviewers are not asked by themselves."""
+    if core.get_task(task_id).status == "cancelled":
+        return True
+    try:
+        return compose_records.get(core, task_id).finished_outcome == "cancelled"
+    except Exception:  # not a composed task: only its status counts
+        return False
+
+
+def _at(text: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(text) if text else None
+    except ValueError:
+        return None
+
+
+def rerequested_since_changes(core: Core, repo: str, row: PrRow) -> str | None:
+    """When the newest Run's re-request is newer than the newest review that
+    asked for changes (GitHub keeps the PR in Changes requested until a
+    reviewer answers): that re-request's time, else None."""
+    last = core.conn.execute(
+        "SELECT rerequested_at FROM my_pr_runs WHERE repo = ? AND number = ?"
+        " ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        (repo, row.number),
+    ).fetchone()
+    at = _at(last["rerequested_at"]) if last is not None else None
+    if at is None:
+        return None
+    changes = _at(row.changes_at)
+    if changes is not None and changes >= at:
+        return None
+    return str(last["rerequested_at"])
+
+
+# end 090 final fix
+
+
 def open_run(core: Core, repo: str, number: int) -> str | None:
     """The task id of a Run on this PR whose task is still open."""
     rows = core.conn.execute(
@@ -82,6 +124,12 @@ async def start(engine: Any, core: Core, config: Config, row: PrRow) -> str:
         raise Refused(f"a Run on PR #{row.number} is starting")
     if (open_task := open_run(core, alias, row.number)) is not None:
         raise Refused(f"PR #{row.number} already has task {open_task}", open_task)
+    # 090 final fix: the reviewers were asked again and have not answered
+    if (asked := rerequested_since_changes(core, alias, row)) is not None:
+        when = _at(asked)
+        shown = when.strftime("%Y-%m-%d %H:%M UTC") if when else asked
+        raise Refused(f"Review was re-requested at {shown}; waiting for the reviewers")
+    # end 090 final fix
     _starting.add(key)
     try:
         try:
@@ -159,12 +207,24 @@ def _store(core: Core, task_id: str, *, at: str | None, error: str | None) -> No
 
 
 async def _decide(
-    core: Core, config: Config, auth: GitHubAuth, gh: Runner, task_id: str
+    core: Core,
+    config: Config,
+    auth: GitHubAuth,
+    gh: Runner,
+    task_id: str,
+    *,
+    manual: bool = False,  # 090 final fix: the card's button
 ) -> None:
     """Check the PR and request the reviewers again, when it should be. The
     outcome is stored on the row."""
     row = _row(core, task_id)
     logins: list[str] = json.loads(row["rerequest_json"])
+    # 090 final fix: a stopped agent's Run is not re-requested by itself
+    # (nothing is read or posted); Re-request review on the card still can
+    if not manual and _cancelled(core, task_id):
+        _store(core, task_id, at=None, error=SKIPPED)
+        return
+    # end 090 final fix
     try:
         slug = _slug(config, row["repo"])
         path = f"repos/{slug}/pulls/{row['number']}"
@@ -240,7 +300,7 @@ async def rerequest(
         raise Refused("the review was requested already")
     if not _finished(core, task_id):
         raise Refused(f"task {task_id} is still running", task_id)
-    await _decide(core, config, auth, gh, task_id)
+    await _decide(core, config, auth, gh, task_id, manual=True)  # 090 final fix
 
 
 def state_of(core: Core, task_id: str) -> RerequestOut | None:

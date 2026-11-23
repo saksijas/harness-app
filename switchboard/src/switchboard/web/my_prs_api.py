@@ -103,13 +103,6 @@ def my_prs_router(
         auth = github()
         if auth is None:
             raise SnapshotError("GitHub is not signed in: run switchboard github login")
-        # 090 Task 3: a finished Run's re-request is settled by the refresh; a
-        # failure is logged and never fails the read
-        try:
-            await my_run.settle(core, config(), auth, gh_runner)
-        except Exception:
-            log.exception("my_prs: settle failed")
-        # end 090 Task 3
         return await fetch.open_prs(config(), auth, gh_runner)
 
     snap: Snapshot[list[PrRow]] = Snapshot(
@@ -117,6 +110,22 @@ def my_prs_router(
     )
     if snapshots is not None:
         snapshots.add(snap)
+
+    # 090 final fix: a finished Run's re-request is settled by its own job
+    # (the daemon's, every REFRESH_EVERY_S, whether the page is read or not);
+    # one settle at a time, and never beside the card's Re-request review
+    settling = asyncio.Lock()
+
+    async def settle_job() -> None:
+        auth = github()
+        if auth is None or config().settings.my_prs.repo is None:
+            return
+        async with settling:
+            await my_run.settle(core, config(), auth, gh_runner)
+
+    if snapshots is not None:
+        snapshots.add_job("my_prs_settle", settle_job, timeout=REFRESH_TIMEOUT_S)
+    # end 090 final fix
 
     # 090 Task 5
     def pings_of(number: int) -> list[PingOut]:
@@ -214,7 +223,8 @@ def my_prs_router(
         if run is None:
             raise HTTPException(404, f"PR #{number} has no Run")
         try:
-            await my_run.rerequest(core, config(), auth, gh_runner, run[0])
+            async with settling:  # 090 final fix
+                await my_run.rerequest(core, config(), auth, gh_runner, run[0])
         except my_run.Refused as exc:
             return refused(exc)
         out: RerequestOut | None = my_run.state_of(core, run[0])

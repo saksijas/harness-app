@@ -1,4 +1,40 @@
 {
+  "bot_reviewers": [
+    {
+      "changes_by": [
+        "ana"
+      ],
+      "posted": [
+        [
+          "ana"
+        ]
+      ],
+      "rerequest_json": "[\"ana\"]",
+      "reviews": {
+        "ana": "CHANGES_REQUESTED",
+        "lint-app[bot]": "CHANGES_REQUESTED"
+      },
+      "step": "bots"
+    }
+  ],
+  "cancelled_not_rerequested": [
+    {
+      "card_task_status": "cancelled",
+      "finished_outcome": "cancelled",
+      "gh_pull_reads_after_settle": 0,
+      "manual_rerequest": "done",
+      "posts_after_manual": [
+        [
+          "ana",
+          "bo"
+        ]
+      ],
+      "posts_after_settle": 0,
+      "state": "skipped",
+      "step": "cancelled",
+      "stored_error": "skipped"
+    }
+  ],
   "failure_and_retry": [
     {
       "b_in_same_settle": "done",
@@ -65,6 +101,40 @@
       "step": "refused",
       "tasks": 0,
       "unknown_pr": 404
+    }
+  ],
+  "run_refused_after_rerequest": [
+    {
+      "changes_at": "2026-10-05T08:00:00Z",
+      "changes_at_after_new_review": "2026-10-05T10:00:00Z",
+      "refused": {
+        "detail": "Review was re-requested at 2026-10-05 09:00 UTC; waiting for the reviewers",
+        "task_id": null
+      },
+      "rerequested_at": "2026-10-05T09:00:00+00:00",
+      "runs_after_refusal": 1,
+      "second_run_opened": true,
+      "step": "waiting_for_reviewers"
+    }
+  ],
+  "settle_job_without_read": [
+    {
+      "jobs": [
+        "my_prs_settle"
+      ],
+      "page_read_since_restart": false,
+      "posts": [
+        {
+          "path": "repos/octo/app/pulls/1/requested_reviewers",
+          "reviewers": [
+            "ana",
+            "bo"
+          ]
+        }
+      ],
+      "rerequested": true,
+      "searches_by_the_job": 0,
+      "step": "job"
     }
   ],
   "settle_no_push": [

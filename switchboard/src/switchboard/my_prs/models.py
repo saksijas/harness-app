@@ -26,6 +26,10 @@ class PrRow(BaseModel):
     merge: str  # mergeable | conflicts | behind | stacked:#n
     requested: list[str]  # logins asked to review
     changes_by: list[str]  # logins whose latest review asks for changes
+    # 090 final fix: the newest CHANGES_REQUESTED review's submittedAt (Run is
+    # refused while a re-request is newer than it)
+    changes_at: str | None = None
+    # end 090 final fix
 
 
 class RerequestOut(BaseModel):

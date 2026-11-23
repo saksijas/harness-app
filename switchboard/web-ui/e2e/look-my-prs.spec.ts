@@ -32,6 +32,7 @@ const pr = (n: number, over: Record<string, unknown>) => ({
   merge: "mergeable",
   requested: [],
   changes_by: [],
+  changes_at: null,
   task_id: null,
   task_status: null,
   rerequest: null,
@@ -52,7 +53,7 @@ const ROWS = [
     bucket: "changes_requested",
     review: "changes_requested",
     task_id: "t_abc123",
-    task_status: "running",
+    task_status: "active", // 090 final fix: a working composed task's status
   }),
   pr(5150, {
     title: "Spec: the quote service",
