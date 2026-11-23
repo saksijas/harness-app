@@ -55,6 +55,40 @@ const ROWS = [
     task_id: "t_abc123",
     task_status: "active", // 090 final fix: a working composed task's status
   }),
+  // 090 final fix: the agent line's other states
+  pr(5141, {
+    title: "Queued: the agent waits for a free account",
+    bucket: "changes_requested",
+    review: "changes_requested",
+    task_id: "t_queued1",
+    task_status: "queued",
+  }),
+  pr(5142, {
+    title: "Ended: the last run is done and Run is back",
+    bucket: "changes_requested",
+    review: "changes_requested",
+    task_id: "t_ended1",
+    task_status: "done",
+    rerequest: { task_id: "t_ended1", at: null, logins: ["ana"], error: null, state: "no_push" },
+  }),
+  pr(5144, {
+    title: "Stopped: the agent was stopped at its cap",
+    bucket: "changes_requested",
+    review: "changes_requested",
+    task_id: "t_stop1",
+    task_status: "cancelled",
+    rerequest: { task_id: "t_stop1", at: null, logins: ["ana"], error: null, state: "skipped" },
+  }),
+  pr(5145, {
+    title: "Re-asked: the reviewers have not answered yet",
+    bucket: "changes_requested",
+    review: "changes_requested",
+    task_id: "t_asked1",
+    task_status: "done",
+    changes_at: ago(60),
+    rerequest: { task_id: "t_asked1", at: ago(10), logins: ["ana", "bo"], error: null, state: "done" },
+  }),
+  // end 090 final fix
   pr(5150, {
     title: "Spec: the quote service",
     kind: "spec",
@@ -67,7 +101,7 @@ const ROWS = [
   pr(5160, { title: "Rename the loan table", bucket: "no_review", review: "none", ci: "not_run" }),
   pr(5170, { title: "WIP: the new ledger", bucket: "draft", draft: true, review: "none", ci: "not_run" }),
 ];
-const TALLY = { changes_requested: 2, review_needed: 2, approved: 1, no_review: 1, draft: 1 };
+const TALLY = { changes_requested: 6, review_needed: 2, approved: 1, no_review: 1, draft: 1 };
 const PEOPLE: Record<string, unknown> = {
   people: [
     { id: "U1", name: "ana", display: "Ana Li", first_name: "Ana", email: "ana@example.com" },
@@ -96,15 +130,27 @@ test("My PRs: buckets, chips, actions", async ({ page }, info) => {
     await expect(page.getByRole("heading", { level: 1, name: "My PRs" })).toBeVisible();
     // 1. the buckets, in order, none empty
     await expect(page.locator("main h2")).toHaveText([
-      /^Changes requested 2$/,
+      /^Changes requested 6$/,
       /^Review needed 2$/,
       /^Approved 1$/,
       /^No review yet 1$/,
       /^Draft 1$/,
     ]);
     // 2. Run only on Changes requested, Ping only on Review needed
-    // (#5140 has an agent running, so only #5143 offers Run)
-    await expect(page.getByRole("button", { name: "Run" })).toHaveCount(1);
+    // (#5140 and #5141 have an agent on them, #5145's reviewers were asked
+    // again: #5143, #5142 and the stopped #5144 offer Run)
+    await expect(page.getByRole("button", { name: "Run" })).toHaveCount(3);
+    // 090 final fix: the agent line's states
+    const card = (n: number) => page.getByRole("article", { name: `PR #${n}` });
+    await expect(card(5141).getByText("Agent on it:")).toBeVisible();
+    await expect(card(5141).getByText("Waiting", { exact: true })).toBeVisible();
+    await expect(card(5141).getByText("Needs you")).toHaveCount(0);
+    await expect(card(5142).getByText("Last run:")).toBeVisible();
+    await expect(card(5144).getByText("Agent stopped; review not re-requested")).toBeVisible();
+    await expect(card(5144).getByRole("button", { name: "Re-request review" })).toBeVisible();
+    await expect(card(5145).getByRole("button", { name: "Run" })).toHaveCount(0);
+    await expect(card(5145).getByText(/Review re-requested from ana, bo/)).toBeVisible();
+    // end 090 final fix
     await expect(page.getByRole("button", { name: "Ping" })).toHaveCount(2);
     await expect(page.getByRole("article", { name: "PR #5120" }).getByRole("button")).toHaveCount(0);
     await expect(page.getByText("Pinged Ana 2 h ago")).toBeVisible();
@@ -135,6 +181,20 @@ test("My PRs: Ping off and the off state", async ({ page }, info) => {
     await expect(page.getByText("Ping is off. Slack token lacks im:write: add it to the user token and reinstall.")).toBeVisible();
     await checkPage(page, `my-prs-ping-off-${scheme}`);
     await shoot(page, "my-prs-ping-off", scheme, who);
+
+    // 090 final fix: before the first Slack read, Ping waits (info, not a warning)
+    await page.unroute("**/api/my-prs/people");
+    await page.route("**/api/my-prs/people", (r) =>
+      r.fulfill({
+        json: { ...PEOPLE, scopes: { ok: false, missing: ["im:write", "users:read"] }, as_of: null, refreshing: true },
+      }),
+    );
+    await page.goto("/app/my-prs");
+    await expect(page.getByText("Reading Slack people…")).toBeVisible();
+    await expect(page.getByText(/Slack token lacks/)).toHaveCount(0);
+    await checkPage(page, `my-prs-ping-reading-${scheme}`);
+    await shoot(page, "my-prs-ping-reading", scheme, who);
+    // end 090 final fix
 
     await page.unroute("**/api/my-prs");
     await page.route("**/api/my-prs", (r) => r.fulfill({ status: 404, json: { detail: "My PRs is off: set my_prs.repo" } }));

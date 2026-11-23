@@ -219,7 +219,9 @@ describe("MyPrs", () => {
     renderApp(<MyPrs />, { route: "/my-prs", routes: base(rows) });
     const queued = await screen.findByRole("article", { name: "PR #11" });
     expect(within(queued).getByText(/Agent on it/)).toBeInTheDocument();
-    expect(within(queued).queryByText("Working")).toBeNull(); // queued waits
+    expect(within(queued).getByText("Waiting")).toBeInTheDocument(); // the plain pill
+    expect(within(queued).queryByText("Working")).toBeNull();
+    expect(within(queued).queryByText("Needs you")).toBeNull();
     const ended = screen.getByRole("article", { name: "PR #15" });
     expect(within(ended).getByText(/Last run/)).toBeInTheDocument();
     expect(within(ended).queryByText(/Agent on it/)).toBeNull();

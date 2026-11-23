@@ -17,8 +17,9 @@ import { PingDialog } from "./PingDialog";
 
 const TERMINAL = new Set(["done", "cancelled", "failed"]);
 // 090 final fix: a task's status (draft, queued, active, done, cancelled,
-// failed) as the step word the pill knows
-const STEP: Record<string, string> = { done: "succeeded", active: "running", queued: "waiting", draft: "waiting" };
+// failed) as the step word the pill knows ("pending" is the plain Waiting pill;
+// "waiting" would read Needs you)
+const STEP: Record<string, string> = { done: "succeeded", active: "running", queued: "pending", draft: "pending" };
 /** A task's status as the one pill (icon plus word). */
 const taskPill = (status: string) => pillOfStep(STEP[status] ?? status);
 
@@ -29,6 +30,7 @@ function waitingOnReviewers(card: Card): boolean {
   const rr = card.rerequest;
   if (rr?.state !== "done" || !rr.at) return false;
   if (!card.changes_at) return true;
+  // an unparsable time compares false and shows Run; the server still refuses it
   return Date.parse(rr.at) > Date.parse(card.changes_at);
 }
 // end 090 final fix
@@ -117,7 +119,12 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
         Agent finished without pushing
       </Badge>,
     );
-  else if (stopped) lines.push(<span key="rr">Agent stopped; review not re-requested</span>);
+  else if (stopped)
+    lines.push(
+      <Badge key="rr" tone="attention">
+        Agent stopped; review not re-requested
+      </Badge>,
+    );
   else if (rr?.state === "skipped") lines.push(<span key="rr">Review was not re-requested</span>);
   else if (rr?.state === "failed")
     lines.push(
