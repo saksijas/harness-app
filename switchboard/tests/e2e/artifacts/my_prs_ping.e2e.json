@@ -42,6 +42,18 @@
       "token_in_output": false
     }
   ],
+  "double_click": [
+    {
+      "codes": [
+        200,
+        409
+      ],
+      "dms_sent": 1,
+      "refused": "Pinged Ana 0 min ago",
+      "rows": 1,
+      "step": "double_click"
+    }
+  ],
   "off": [
     {
       "detail": "Ping is off: Slack token lacks im:write: add it to the user token and reinstall",

@@ -8,6 +8,7 @@ text). A ping to the same person on the same PR under 4 h old is refused with
 Slack call. A Slack error is the person's result, nothing is retried.
 """
 
+import asyncio
 from datetime import datetime, timedelta
 
 from switchboard.channels.slack import SlackApi, SlackError
@@ -19,6 +20,7 @@ from switchboard.my_prs.people import Person
 
 EVENT = "my_prs.pinged"
 REPEAT = timedelta(hours=4)
+_locks: dict[tuple[str, int], asyncio.Lock] = {}  # one ping at a time per PR
 
 
 class Recent(Exception):
@@ -76,7 +78,7 @@ def _record(core: Core, repo: str, row: PrRow, uid: str, res: PingResult) -> Non
         )  # fmt: skip
 
 
-async def send(
+async def _send(
     core: Core,
     api: SlackApi,
     row: PrRow,
@@ -109,3 +111,19 @@ async def send(
         _record(core, repo, row, uid, res)
         out.append(res)
     return out
+
+
+async def send(
+    core: Core,
+    api: SlackApi,
+    row: PrRow,
+    people: list[Person],
+    body: PingIn,
+    *,
+    repo: str,
+) -> list[PingResult]:
+    """One ping at a time per PR: a second request waits, then its repeat check
+    sees the first one's rows (a double click is one DM and one 409)."""
+    lock = _locks.setdefault((repo, row.number), asyncio.Lock())
+    async with lock:
+        return await _send(core, api, row, people, body, repo=repo)

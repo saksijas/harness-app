@@ -751,4 +751,27 @@ def test_ping_refusals(sw):
     h.section(sw, "refusals", "my_prs_ping")
 
 
+def test_ping_double_click_is_one_dm(sw):
+    from concurrent.futures import ThreadPoolExecutor
+
+    h.ping_world(sw, 7)
+    sw.slack.delay = 0.3  # the first send is still awaiting Slack when the second lands
+    with ThreadPoolExecutor(2) as pool:
+        futs = [pool.submit(h.ping_post, sw, 7, ["U1"]) for _ in range(2)]
+        rs = [f.result() for f in futs]
+    codes = sorted(r.status_code for r in rs)
+    assert codes == [200, 409]
+    refused = next(r for r in rs if r.status_code == 409).json()["detail"]
+    assert refused.startswith("Pinged Ana ")
+    assert len(sw.slack.posted) == 1 and len(h.pings(sw)) == 1
+    sw.record(
+        "double_click",
+        codes=codes,
+        refused=refused,
+        dms_sent=len(sw.slack.posted),
+        rows=len(h.pings(sw)),
+    )
+    h.section(sw, "double_click", "my_prs_ping")
+
+
 # end 090 Task 5

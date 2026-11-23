@@ -191,6 +191,7 @@ class FakeSlack:
         self.missing_users: set[str] = set()  # 090 Task 5: conversations.open fails
         self.posted: list[dict[str, Any]] = []  # 090 Task 5: chat.postMessage payloads
         self.ts = 0  # 090 Task 5
+        self.delay = 0.0  # 090 Task 5 fix 1: chat.postMessage yields this long
 
     async def call(self, method: str, token: str, payload: Any) -> dict[str, Any]:
         return (await self.call_with_headers(method, token, payload))[0]
@@ -212,6 +213,10 @@ class FakeSlack:
                 return {"ok": False, "error": "user_not_found"}, {}
             return {"ok": True, "channel": {"id": f"D{uid}"}}, {}
         if method == "chat.postMessage":  # 090 Task 5
+            if self.delay:
+                import asyncio
+
+                await asyncio.sleep(self.delay)
             self.posted.append({**payload, "token_seen": token in self.tokens})
             self.ts += 1
             return {"ok": True, "ts": f"1700000000.{self.ts:06d}"}, {}
