@@ -66,6 +66,7 @@ from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
     AGENT_PUSH,  # agents push
     AGENTS_NEVER_PUBLISH,  # 031 Task 5
     CORE_PUBLISHES,  # agents gh
+    CREW_LANE_WRITE,  # 088 crew lane fix
     DENY_PAIR_OUTSIDE,
     DENY_PAIR_UNSANDBOXED,
     GH_WRITE,  # agents gh
@@ -76,7 +77,10 @@ from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
     decide,
     excluded_programs,
 )
-from switchboard.runtimes.repo_context import CLAUDE_SETTING_SOURCES  # M4S Task 19
+from switchboard.runtimes.repo_context import (  # M4S Task 19
+    CLAUDE_SETTING_SOURCES,
+    CREW_LANE_SETTING_SOURCES,  # 088 crew lane fix
+)
 from switchboard.runtimes.sandbox import (  # fullaccess: full_access_options
     full_access_options,
     isolation_options,
@@ -284,6 +288,8 @@ def _capability_hooks(
     graph_fresh: Callable[[], Awaitable[Any]] | None = None,
     # 012 hardening: Core's answer to an sb-tool line, given by the hook
     sb_tool: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
+    # 088 crew lane fix: a crew loop's own push or gh write, recorded
+    crew_wrote: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -331,6 +337,7 @@ def _capability_hooks(
             agents_push=spec.agents_push,  # agents push
             study=spec.study,  # 032 Task 3
             sb_tool=spec.sb_tool,  # 012
+            crew_lane=spec.crew_lane,  # 088 crew lane fix
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -342,6 +349,11 @@ def _capability_hooks(
         ):
             d = Decision("ask", "skip permissions: routed to the operator")
         # end skip permissions
+        # 088 crew lane fix: the allowed write is recorded once, here
+        if crew_wrote is not None and d.kind == "allow" and d.reason == CREW_LANE_WRITE:
+            tool_input = data.get("tool_input")
+            await crew_wrote(tool_input if isinstance(tool_input, dict) else {})
+        # end 088 crew lane fix
         # 031 Task 5: the deny ends the call here (can_use_tool never runs)
         # agents gh: Core's publish deny too
         if publish_refused is not None and d.reason in (
@@ -857,7 +869,11 @@ class ClaudeRuntime:
             # permissions, hooks) never load; the repo's instructions arrive
             # as fenced data from a trusted commit instead. Operator plugins
             # below still load. Persona skills are never passed as `skills=`.
-            setting_sources=list(CLAUDE_SETTING_SOURCES),
+            # 088 crew lane fix: a crew loop loads the checkout's own setup
+            # (CLAUDE.md, rules, skills), as the operator's `claude --bg` did
+            setting_sources=list(CREW_LANE_SETTING_SOURCES)
+            if spec.crew_lane
+            else list(CLAUDE_SETTING_SOURCES),
             # end M4S Task 19
             # M4R final fix R: the empty list is also the CLI's switch for
             # dynamic skill discovery (a `.claude/skills` below the cwd, found
@@ -896,6 +912,10 @@ class ClaudeRuntime:
         if spec.compose_child or spec.gh is not None:
             hook_kw["publish_refused"] = partial(self._publish_refused, spec)
         # end 031 Task 5
+        # 088 crew lane fix: a crew loop's hook records its own writes
+        if spec.crew_lane:
+            hook_kw["crew_wrote"] = partial(self._crew_wrote, spec)
+        # end 088 crew lane fix
         # 042 Task 3: and a graph run's hook refreshes the graph first
         if graph:
             hook_kw["graph_fresh"] = partial(self._graph_fresh, spec)
@@ -1204,6 +1224,24 @@ class ClaudeRuntime:
 
     # end 031 Task 5
 
+    # 088 crew lane fix
+    async def _crew_wrote(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
+        """`run.runtime.gh_write` (lane crew) for a crew loop's own push or gh
+        write (088 §7: recorded, not denied). Never raises."""
+        from switchboard.core import agent_gh
+
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")[:200]
+            await self.callbacks.record_runtime_event(
+                spec.run_id, agent_gh.WRITE_EVENT,
+                {"lane": "crew", "what": "crew lane write", "command": command},
+            )  # fmt: skip
+        except Exception:
+            log.exception("could not record the crew write of %s", spec.run_id)
+
+    # end 088 crew lane fix
+
     # agents gh
     async def _gh_write_check(
         self, spec: RunSpec, tool_input: dict[str, Any]
@@ -1343,6 +1381,7 @@ class ClaudeRuntime:
             agents_push=spec.agents_push,  # agents push
             study=spec.study,  # 032 Task 3
             sb_tool=spec.sb_tool,  # 012
+            crew_lane=spec.crew_lane,  # 088 crew lane fix
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (

@@ -93,6 +93,42 @@
     "step": "7 AskUserQuestion"
   },
   {
+    "crew_on_path": [
+      "lane-bin",
+      "crew.py status --line"
+    ],
+    "loop": {
+      "lines": {
+        "gh_gates": "allow",
+        "push": "allow"
+      },
+      "setting_sources": [
+        "project"
+      ]
+    },
+    "loop_instructions_are_crew_lane": true,
+    "loop_recorded": [
+      [
+        "run.runtime.gh_write",
+        "crew",
+        "for n in 3174 3189; do gh pr view $n --json mergeable --jq '\"\\(.number) merge=\\(.mergeable)\"'; done"
+      ],
+      [
+        "run.runtime.gh_write",
+        "crew",
+        "git push origin HEAD"
+      ]
+    ],
+    "manual": {
+      "lines": {
+        "gh_gates": "deny",
+        "push": "deny"
+      },
+      "setting_sources": []
+    },
+    "step": "7b the crew lane publishes, loads its setup, has crew"
+  },
+  {
     "at_reset": [
       "sessions b1 reviewer1",
       "login True",

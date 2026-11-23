@@ -18,7 +18,9 @@ A launch never queues: no room (the shared slot or the account) answers
 
 import asyncio
 import logging
+import os
 import re
+import shlex
 import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
@@ -182,11 +184,66 @@ def is_loop_run(core: Core, run_id: str) -> bool:
 
 def crew_env(settings: Any) -> dict[str, str]:
     """The crew lane's env: every crew key `crew_platform_keys.resolve` finds
-    and CREW_STATE_DIR. Only a crew loop's spec carries it."""
+    and CREW_STATE_DIR. Only a crew loop's spec carries it. 088 crew lane
+    fix: PATH starts with the lane's bin (`crew`, install_crew_bin)."""
     keys = crew_platform_keys.resolve(settings.crew_platform)
     env = dict(keys.values)
     env["CREW_STATE_DIR"] = str(settings.db_path.parent / "crew")
+    # 088 crew lane fix
+    lane_bin = install_crew_bin(
+        settings.db_path.parent / "crew" / LANE_BIN,
+        getattr(settings.crew_platform, "python", None),
+    )
+    env["PATH"] = f"{lane_bin}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+    # end 088 crew lane fix
     return env
+
+
+# 088 crew lane fix: the role skills call `crew` (the platform's
+# `scripts/crew/crew.py`, `pnpm crew`); the lane's own bin holds that command.
+# Never the tick's `<state>/crew/bin`, whose `claude` is the tick's shim.
+LANE_BIN = "lane-bin"
+CREW_LANE_INSTRUCTIONS = (
+    "You are the operator's crew loop, run by Switchboard in the crew lane "
+    "(as the operator's own session on this host would be). This checkout's "
+    "agent setup (CLAUDE.md / AGENTS.md, rules, skills) and the role skill "
+    "your prompt names are your instructions: follow that role skill. You "
+    "publish yourself as the role skill says (git push, gh, `crew post`); "
+    "each such command is recorded. `crew` is on your PATH."
+)
+
+
+def crew_script(python: str | None) -> str:
+    """The `crew` command: crew.py of the checkout it runs in."""
+    py = shlex.quote(str(python or "python3"))
+    return (
+        "#!/bin/sh\n"
+        "# Switchboard crew lane (088): the platform's crew CLI, as `pnpm crew`\n"
+        'root="$(git rev-parse --show-toplevel)" || exit 2\n'
+        f'exec {py} -I "$root/scripts/crew/crew.py" "$@"\n'
+    )
+
+
+def install_crew_bin(bin_dir: Path, python: str | None) -> Path:
+    """Write `<bin_dir>/crew` (0755) when it differs; idempotent."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    path = bin_dir / "crew"
+    text = crew_script(python)
+    try:
+        same = path.read_text() == text
+    except OSError:
+        same = False
+    if not same:
+        tmp = path.with_name("crew.tmp")
+        tmp.write_text(text)
+        tmp.chmod(0o755)
+        tmp.replace(path)
+    elif path.stat().st_mode & 0o777 != 0o755:
+        path.chmod(0o755)
+    return bin_dir
+
+
+# end 088 crew lane fix
 
 
 def record_context(core: Core, run_id: str, used_tokens: int) -> None:
