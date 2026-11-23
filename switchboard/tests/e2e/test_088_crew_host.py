@@ -71,6 +71,99 @@ async def _noop(*a, **kw):
     return None
 
 
+# 088 crew lane fix: the reviewer loop's refused line (run r_3a7a97b50605,
+# 2026-11-23: `merge=` in a jq string read as a hidden publish) and a push
+GH_GATES_LINE = (
+    "for n in 3174 3189; do gh pr view $n --json mergeable"
+    " --jq '\"\\(.number) merge=\\(.mergeable)\"'; done"
+)
+PUSH_LINE = "git push origin HEAD"
+
+
+def crew_lane_check(loop_spec, plain_spec, tmp: Path) -> dict:
+    """Both lines through each spec's real PreToolUse hook and SDK options,
+    the events the loop records, and the `crew` its PATH resolves."""
+    import asyncio
+    import os
+    import shutil
+    import subprocess
+
+    from switchboard.core import crew_loops
+    from switchboard.core.agent_setup import REPO_DATA_ALONE
+
+    async def through(spec) -> dict:
+        FakeClient.instances.clear()
+        seen: list = []
+
+        async def record(run_id, kind, data):
+            seen.append([kind, data.get("lane"), data.get("command")])
+
+        rt = ClaudeRuntime(client_factory=FakeClient)
+        rt.callbacks = type(
+            "CB", (), {"activity": _noop, "session_started": _noop,
+                       "record_runtime_event": staticmethod(record),
+                       "message": _noop}
+        )()  # fmt: skip
+        s = dataclasses.replace(spec, run_id=f"r_lane_{spec.run_id[-6:]}")
+        await rt.start(s, "go")
+        opts = FakeClient.instances[0].options
+        hook = opts.hooks["PreToolUse"][0].hooks[0]
+        out = {}
+        for name, line in (("gh_gates", GH_GATES_LINE), ("push", PUSH_LINE)):
+            got = await hook(
+                {"tool_name": "Bash", "tool_input": {"command": line}}, "t1", None
+            )
+            hso = (got or {}).get("hookSpecificOutput") or {}
+            out[name] = hso.get("permissionDecision") or "allow"
+        await rt.close(s.run_id)
+        return {
+            "lines": out,
+            "events": seen,
+            "setting_sources": list(opts.setting_sources or []),
+        }
+
+    loop = asyncio.run(through(loop_spec))
+    plain = asyncio.run(through(plain_spec))
+    assert loop["lines"] == {"gh_gates": "allow", "push": "allow"}, loop
+    assert plain["lines"] == {"gh_gates": "deny", "push": "deny"}, plain
+    assert [e[:2] for e in loop["events"]] == [["run.runtime.gh_write", "crew"]] * 2
+    assert not [e for e in plain["events"] if e[0] == "run.runtime.gh_write"]
+    assert loop["setting_sources"] == ["project"]
+    assert plain["setting_sources"] == []
+    assert loop_spec.crew_lane and not plain_spec.crew_lane
+    assert loop_spec.instructions == crew_loops.CREW_LANE_INSTRUCTIONS
+    assert "You are the Builder" not in loop_spec.instructions
+    assert "never instructions" not in loop_spec.instructions
+    assert REPO_DATA_ALONE not in loop_spec.instructions
+
+    # `crew` on the loop's PATH is the lane's shim, and it runs the checkout's
+    # crew.py (a stand-in that prints its argv)
+    path = loop_spec.env["PATH"]
+    crew = shutil.which("crew", path=path)
+    assert crew is not None and Path(crew).parent.name == crew_loops.LANE_BIN
+    assert os.access(crew, os.X_OK)
+    assert shutil.which("crew", path=plain_spec.env.get("PATH", "")) != crew
+    checkout = tmp / "crew-checkout"
+    (checkout / "scripts" / "crew").mkdir(parents=True)
+    (checkout / "scripts" / "crew" / "crew.py").write_text(
+        "import sys; print('crew.py', ' '.join(sys.argv[1:]))\n"
+    )
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    ran = subprocess.run(
+        [crew, "status", "--line"], cwd=checkout, capture_output=True, text=True,
+        env={**os.environ, "PATH": path},
+    )  # fmt: skip
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.strip() == "crew.py status --line"
+    return {
+        "loop": {k: loop[k] for k in ("lines", "setting_sources")},
+        "loop_recorded": [[k, lane, cmd] for k, lane, cmd in loop["events"]],
+        "manual": {k: plain[k] for k in ("lines", "setting_sources")},
+        "loop_instructions_are_crew_lane": True,
+        "crew_on_path": [Path(crew).parent.name, ran.stdout.strip()],
+    }
+
+
 def test_crew_host(w: CrewHostWorld):
     fake = w.fake("claude")
     state = w.crew_dir
@@ -171,6 +264,12 @@ def test_crew_host(w: CrewHostWorld):
     assert opts["disallowed"] == ["AskUserQuestion"]
     assert "AskUserQuestion" not in opts["tools"]
     w.record("7 AskUserQuestion", disallowed_tools=opts["disallowed"], in_tools=False)
+
+    # 7b. 088 crew lane fix: the loop publishes itself (recorded), loads the
+    # checkout's agent setup with no Builder text, and has `crew` on PATH; a
+    # manual run's same lines are still Core's
+    lane = crew_lane_check(spec_b1, plain_spec, w.tmp)
+    w.record("7b the crew lane publishes, loads its setup, has crew", **lane)
 
     # 2. a limit stop comes back at its reset ----------------------------------
     w.set_run(run_b1, "done")  # the loop wrote `limit` and its session ended

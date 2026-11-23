@@ -43,6 +43,9 @@ from switchboard.runtimes.base import RunRefused
 # --- Claude ---------------------------------------------------------------------
 
 CLAUDE_SETTING_SOURCES: tuple[str, ...] = ()
+# 088 crew lane fix: a crew loop's only (088 §7: it runs as the operator's own
+# session would, its checkout's agent setup loaded); no other run
+CREW_LANE_SETTING_SOURCES: tuple[str, ...] = ("project",)
 AUTO_MEMORY_ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
 AUTO_MEMORY_SETTING = "autoMemoryEnabled"
 

@@ -213,6 +213,12 @@ class RunSpec:
     # requestUserInput is declined unanswered (runtimes/codex.py).
     no_ask: bool = False
     # end 088 T13
+    # 088 crew lane fix: the run is a crew loop in the crew lane (088 §7).
+    # Core's publish denies do not apply (its pushes and gh writes are
+    # recorded, `crew.loop.wrote`), and a Claude session loads the
+    # checkout's own agent setup (setting source "project").
+    crew_lane: bool = False
+    # end 088 crew lane fix
 
     def __post_init__(self) -> None:
         # 012

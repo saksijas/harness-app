@@ -1773,6 +1773,23 @@ class CodexRuntime:
             # agents gh: and no other non-Pair run does (Core publishes),
             # before any rule that could accept (full network included)
             pair_run = spec.pair is not None or spec.pair_role is not None
+            # 088 crew lane fix: a crew loop publishes itself, recorded
+            if (
+                spec.crew_lane
+                and not spec.compose_child
+                and not pair_run
+                and _publishes(command, spec)
+            ):
+                from switchboard.core import agent_gh
+
+                assert self.callbacks
+                await self.callbacks.record_runtime_event(
+                    spec.run_id, agent_gh.WRITE_EVENT,
+                    {"lane": "crew", "what": "crew lane write",
+                     "command": command[:200]},
+                )  # fmt: skip
+                return {"decision": "accept"}
+            # end 088 crew lane fix
             if not pair_run and _publishes(command, spec):
                 assert self.callbacks
                 await self.callbacks.record_runtime_event(

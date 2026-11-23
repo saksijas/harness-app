@@ -357,6 +357,8 @@ DENY_GRAPH_TOOL = (
 DENY_GRAPH_PATH = 'code_graph: pass project_path "{path}" (this checkout) on every call'
 # end 042 Task 3
 # end skip permissions
+# 088 crew lane fix: a crew loop's own push or gh write (allowed, recorded)
+CREW_LANE_WRITE = "crew lane: the loop publishes itself (recorded)"
 # agents gh: every non-Pair run's publish is Core's (core/agent_gh.py); the
 # gh guard's answers (runtimes/gh_guard) and the token-read deny
 CORE_PUBLISHES = (
@@ -861,6 +863,7 @@ def decide(
     agents_push: bool = False,  # agents push: RunSpec.agents_push
     study: bool = False,  # 032 Task 3: RunSpec.study
     sb_tool: bool = False,  # 012: RunSpec.sb_tool
+    crew_lane: bool = False,  # 088 crew lane fix: RunSpec.crew_lane
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -936,6 +939,21 @@ def decide(
     ):
         return Decision("allow", AGENT_PUSH)
     # end agents push
+    # 088 crew lane fix: a crew loop publishes itself (088 §7: Core's push
+    # and gh pr denials do not apply in the crew lane). Allowed with its own
+    # reason, so the runtime records it (`crew.loop.wrote`). Never a composed
+    # agent or a Pair run.
+    if (
+        crew_lane
+        and not compose_child
+        and pair is None
+        and pair_role is None
+        and tool_name == "Bash"
+        and isinstance(tool_input, dict)
+        and publishes(tool_input.get("command"), cwd, scratch=scratch)
+    ):
+        return Decision("allow", CREW_LANE_WRITE)
+    # end 088 crew lane fix
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
     if (

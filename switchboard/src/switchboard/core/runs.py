@@ -1538,6 +1538,10 @@ class RunManager:
                 spec, full_access=True, skip_permissions=True, no_ask=True,
                 gh=None, gh_fallback=False,
                 env={**spec.env, **crew_loops.crew_env(self.config.settings)},
+                # 088 crew lane fix: its own publishes (recorded), the
+                # checkout's agent setup, and no Builder text or REPO_DATA
+                crew_lane=True,
+                instructions=crew_loops.CREW_LANE_INSTRUCTIONS,
             )  # fmt: skip
         # end 088 T13
         return spec
