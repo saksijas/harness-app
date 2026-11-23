@@ -199,13 +199,80 @@ describe("MyPrs", () => {
     });
     const a = await screen.findByRole("article", { name: "PR #11" });
     expect(within(a).getByText(/Agent on it/)).toBeInTheDocument();
-    expect(within(a).getByText(/running/)).toBeInTheDocument();
+    expect(within(a).getByText("Working")).toBeInTheDocument(); // icon plus word
+    expect(within(a).queryByRole("button", { name: "Run" })).toBeNull(); // A: an open task is on it
     expect(within(screen.getByRole("article", { name: "PR #15" })).getByText(/Review re-requested from ana/)).toBeInTheDocument();
     const failed = screen.getByRole("article", { name: "PR #16" });
     expect(within(failed).getByText(/GitHub said 422/)).toBeInTheDocument();
     expect(within(screen.getByRole("article", { name: "PR #12" })).getByText("Pinged Ana 2 h ago")).toBeInTheDocument();
     await user.click(within(failed).getByRole("button", { name: "Re-request review" }));
     await waitFor(() => expect(calls).toEqual(["again"]));
+  });
+
+  it("Run is back once the task is over", async () => {
+    const done = pr(11, { bucket: "changes_requested", review: "changes_requested", task_id: "t_old", task_status: "done" });
+    renderApp(<MyPrs />, { route: "/my-prs", routes: base([done]) });
+    expect(await screen.findByRole("button", { name: "Run" })).toBeInTheDocument();
+  });
+
+  it("hides the tally while the first read loads", async () => {
+    renderApp(<MyPrs />, {
+      route: "/my-prs",
+      routes: {
+        "GET /api/my-prs": () => json(mine([], { refreshing: true, as_of: null })),
+        "GET /api/my-prs/people": () => json(people()),
+      },
+    });
+    await screen.findByRole("status", { name: "Reading your PRs" });
+    expect(screen.queryByText(/0 open/)).toBeNull();
+  });
+
+  it("after a partial failure Send ping does not message the pinged person again", async () => {
+    const user = userEvent.setup();
+    const sent: { slack_user_ids: string[] }[] = [];
+    renderApp(<MyPrs />, {
+      route: "/my-prs",
+      routes: {
+        ...base([pr(12, { requested: ["ana", "bo"] })], people({ mapped: { ana: "U1", bo: "U2" } })),
+        "POST /api/my-prs/12/ping": (body) => {
+          sent.push(body as { slack_user_ids: string[] });
+          return sent.length === 1
+            ? json([
+                { slack_user_id: "U1", ok: true, ts: "1.1" },
+                { slack_user_id: "U2", ok: false, error: "user_not_found" },
+              ])
+            : json([{ slack_user_id: "U2", ok: true, ts: "1.2" }]);
+        },
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Ping" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Send ping" }));
+    expect(await within(dialog).findByText(/Bo Kim: user_not_found/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: /Ana Li/ })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Send ping" }));
+    await waitFor(() => expect(sent.map((x) => x.slack_user_ids)).toEqual([["U1", "U2"], ["U2"]]));
+  });
+
+  it("an empty ping result does not close the sheet or toast", async () => {
+    const user = userEvent.setup();
+    renderApp(<MyPrs />, {
+      route: "/my-prs",
+      routes: { ...base([pr(12, { requested: ["ana"] })]), "POST /api/my-prs/12/ping": () => json([]) },
+    });
+    await user.click(await screen.findByRole("button", { name: "Ping" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Send ping" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send ping" })).toBeEnabled());
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("Ping disabled while Slack people are not read still says why", async () => {
+    renderApp(<MyPrs />, {
+      route: "/my-prs",
+      routes: { "GET /api/my-prs": () => json(mine([needed])), "GET /api/my-prs/people": () => json({ detail: "x" }, 500) },
+    });
+    expect(await screen.findByText("Ping is off. Slack people could not be read.")).toBeInTheDocument();
   });
 
   it("Ping dialog preselects mapped reviewers and sends", async () => {

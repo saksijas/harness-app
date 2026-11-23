@@ -2,7 +2,7 @@
 // refreshing, refresh_error); GET /api/my-prs/people is a second one. A 404 on
 // the first means `my_prs.repo` is not set: the page's off state.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, unwrap } from "./client";
+import { api, unwrap } from "./client";
 import type { components } from "./schema";
 
 type S = components["schemas"];
@@ -17,14 +17,11 @@ export type Rerequest = S["RerequestOut"];
 
 export const myPrsKeys = { all: ["my-prs"] as const, people: ["my-prs", "people"] as const };
 
-const patient = (count: number, error: unknown) => count < 2 && !(error instanceof ApiError && error.status === 404);
-
 export const useMyPrs = () =>
   useQuery({
     queryKey: myPrsKeys.all,
     queryFn: () => unwrap(api.GET("/api/my-prs")),
     refetchInterval: 15_000,
-    retry: patient,
   });
 
 export const useMyPrsPeople = (enabled: boolean) =>
@@ -33,7 +30,6 @@ export const useMyPrsPeople = (enabled: boolean) =>
     queryFn: () => unwrap(api.GET("/api/my-prs/people")),
     refetchInterval: 60_000,
     enabled,
-    retry: patient,
   });
 
 export function useMyPrsRefresh() {

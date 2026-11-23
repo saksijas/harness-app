@@ -8,9 +8,15 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 import { type PrCard as Card, runPr, useRerequest } from "../../api/myPrs";
 import { relativeTime } from "../../lib/chatTime";
-import { ErrorNotice, plainError } from "../Notice";
+import { pillOfStep } from "../../lib/status";
+import { ErrorNotice, Notice, plainError } from "../Notice";
+import { StatusPill } from "../StatusPill";
 import { Badge, Button, Tile, type Tone } from "../ui";
 import { PingDialog } from "./PingDialog";
+
+const TERMINAL = new Set(["done", "cancelled", "failed"]);
+/** A task's status as the one pill (icon plus word). */
+const taskPill = (status: string) => pillOfStep(status === "done" ? "succeeded" : status);
 
 const KIND: Record<Card["kind"], [Tone, string]> = {
   code: ["neutral", "Code"],
@@ -68,13 +74,15 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
   const [kindTone, kindWord] = KIND[card.kind];
   const taskId = started?.task_id ?? card.task_id ?? null;
   const rr = card.rerequest;
+  // an open task already continues this PR: no second Run, the link is the action
+  const agentOnIt = taskId !== null && (started !== null || !TERMINAL.has(card.task_status ?? ""));
 
   const lines: React.ReactNode[] = [];
   if (taskId) {
     lines.push(
       <span key="task">
-        Agent on it: <TaskLink id={taskId} />
-        {!started && card.task_status ? ` (${card.task_status})` : ""}
+        Agent on it: <TaskLink id={taskId} />{" "}
+        <StatusPill status={taskPill(started ? "running" : (card.task_status ?? "running"))} />
       </span>,
     );
   }
@@ -85,10 +93,18 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
         {rr.at ? ` ${relativeTime(rr.at)}` : ""}
       </span>,
     );
-  } else if (rr?.state === "no_push") lines.push(<span key="rr">Agent finished without pushing</span>);
+  } else if (rr?.state === "no_push") lines.push(
+      <Badge key="rr" tone="attention">
+        Agent finished without pushing
+      </Badge>,
+    );
   else if (rr?.state === "skipped") lines.push(<span key="rr">Review was not re-requested</span>);
   else if (rr?.state === "failed")
-    lines.push(<span key="rr">Could not re-request review{rr.error ? `: ${rr.error}` : ""}</span>);
+    lines.push(
+      <Badge key="rr" tone="danger">
+        Could not re-request review{rr.error ? `: ${rr.error}` : ""}
+      </Badge>,
+    );
   const pings = card.pings ?? [];
   if (pings.length) {
     lines.push(
@@ -96,7 +112,11 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
         {pings.map((p, i) => (
           <span key={p.slack_user_id}>
             {i > 0 && "; "}
-            {p.ok ? "Pinged" : "Ping failed for"} {p.name} {relativeTime(p.at)}
+            {p.ok ? (
+              `Pinged ${p.name} ${relativeTime(p.at)}`
+            ) : (
+              <Badge tone="danger">{`Ping failed for ${p.name} ${relativeTime(p.at)}`}</Badge>
+            )}
           </span>
         ))}
       </span>,
@@ -120,7 +140,7 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
         </div>
         {(card.bucket === "changes_requested" || card.bucket === "review_needed") && (
           <div className="my-pr-actions">
-            {card.bucket === "changes_requested" && (
+            {card.bucket === "changes_requested" && !agentOnIt && (
               <Button loading={busy} onClick={() => void run()}>
                 Run
               </Button>
@@ -143,7 +163,7 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
           </div>
         )}
         {refused && (
-          <p role="alert" className="my-pr-line">
+          <Notice tone="warning">
             {refused.reason}
             {refused.task_id && (
               <>
@@ -151,7 +171,7 @@ export function PrCard({ card, pingOff }: { card: Card; pingOff: string | null }
                 <TaskLink id={refused.task_id} />
               </>
             )}
-          </p>
+          </Notice>
         )}
         {rerequest.isError && <ErrorNotice error={rerequest.error} />}
         {lines.length > 0 && (

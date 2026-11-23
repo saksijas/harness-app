@@ -9,11 +9,12 @@
 @media (min-width: 1024px) { .my-prs-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .my-pr-body { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .my-pr-title { margin: 0; font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
-.my-pr-num { display: inline-flex; align-items: center; min-height: var(--tap); font-variant-numeric: tabular-nums; }
+/* the links stay inline (a tall box would double-space a wrapped title); the tap target grows by padding */
+.my-pr-num { padding-block: var(--s3); margin-block: var(--sp-neg-12); font-variant-numeric: tabular-nums; }
 .my-pr-chips { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); }
 .my-pr-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .my-pr-line { margin: 0; overflow-wrap: anywhere; }
-.my-pr-line a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.my-pr-line a { padding-block: var(--s3); margin-block: var(--sp-neg-12); }
 .my-ping { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .my-ping p { margin: 0; }
 .my-ping-people { display: flex; flex-direction: column; gap: var(--s1); margin: 0; padding: 0; border: 0; min-width: 0; }

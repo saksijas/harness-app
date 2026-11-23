@@ -10,7 +10,7 @@ import { ApiError } from "../../api/client";
 import { type PrCard, type Person, useMyPrsPeople, usePing, type PingResult } from "../../api/myPrs";
 import { ErrorNotice, Notice } from "../Notice";
 import { Sheet } from "../Sheet";
-import { Button } from "../ui";
+import { Badge, Button } from "../ui";
 
 export function PingDialog({ card, onClose }: { card: PrCard; onClose: () => void }) {
   const people = useMyPrsPeople(true).data;
@@ -47,9 +47,13 @@ export function PingDialog({ card, onClose }: { card: PrCard; onClose: () => voi
       {
         onSuccess: (r) => {
           setResults(r);
-          if (r.every((x) => x.ok)) {
+          if (r.length > 0 && r.every((x) => x.ok)) {
             toast.success(`Pinged ${r.map((x) => nameOf(x.slack_user_id)).join(", ")}.`);
             onClose();
+          } else {
+            // pinged people leave the selection, so Send ping does not message them twice
+            const sent = new Set(r.filter((x) => x.ok).map((x) => x.slack_user_id));
+            setIds((cur) => cur.filter((id) => !sent.has(id)));
           }
         },
         onError: (e) => {
@@ -122,7 +126,13 @@ export function PingDialog({ card, onClose }: { card: PrCard; onClose: () => voi
         {results?.some((r) => !r.ok) && (
           <ul className="my-ping-results" aria-label="Ping results">
             {results.map((r) => (
-              <li key={r.slack_user_id}>{r.ok ? `${nameOf(r.slack_user_id)}: sent` : `${nameOf(r.slack_user_id)}: ${r.error ?? "failed"}`}</li>
+              <li key={r.slack_user_id}>
+                {r.ok ? (
+                  <Badge tone="success">{`${nameOf(r.slack_user_id)}: sent`}</Badge>
+                ) : (
+                  <Badge tone="danger">{`${nameOf(r.slack_user_id)}: ${r.error ?? "failed"}`}</Badge>
+                )}
+              </li>
             ))}
           </ul>
         )}

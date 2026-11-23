@@ -8,6 +8,7 @@ import { ApiError } from "../api/client";
 import { BUCKETS, type PrCard as Card, pingOffReason, useMyPrs, useMyPrsPeople, useMyPrsRefresh } from "../api/myPrs";
 import { PrCard } from "../components/my-prs/PrCard";
 import { EmptyState } from "../components/EmptyState";
+import { Button } from "../components/ui";
 import { ErrorNotice, Notice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
 import { ListSkeleton } from "../components/Skeleton";
@@ -28,7 +29,7 @@ export function MyPrs() {
   const rows = data?.rows ?? [];
   const reading = view.isPending || Boolean(data?.refreshing && rows.length === 0);
   const tally = BUCKETS.filter((b) => b.key !== "no_review" || (data?.tally.no_review ?? 0) > 0)
-    .map((b) => `${data?.tally[b.key] ?? 0} ${b.label.toLowerCase()}`)
+    .map((b) => `${b.label.toLowerCase()} ${data?.tally[b.key] ?? 0}`)
     .join(" · ");
 
   return (
@@ -53,10 +54,12 @@ export function MyPrs() {
                 busy={refresh.isPending}
                 onRefresh={() => refresh.mutate()}
               />
-              <p className="my-prs-tally small" aria-label="Tally">
-                <span className="my-prs-num">{rows.length} open</span>
-                {rows.length > 0 && ` · ${tally}`}
-              </p>
+              {!reading && (
+                <p className="my-prs-tally small">
+                  <span className="my-prs-num">{rows.length} open</span>
+                  {rows.length > 0 && ` · ${tally}`}
+                </p>
+              )}
             </>
           )}
           {refresh.isError && <ErrorNotice error={refresh.error} prefix="Could not refresh. " />}
@@ -66,9 +69,7 @@ export function MyPrs() {
               title="No open PRs"
               body={`You have no open PRs on ${data.repo}.`}
               action={
-                <button type="button" className="snapshot-refresh" onClick={() => refresh.mutate()}>
-                  Refresh
-                </button>
+                <Button onClick={() => refresh.mutate()}>Refresh</Button>
               }
             />
           )}
@@ -80,7 +81,7 @@ export function MyPrs() {
                 <h2 id={`my-prs-${key}`}>
                   {label} <span className="muted my-prs-num">{inBucket.length}</span>
                 </h2>
-                {key === "review_needed" && reason && <Notice tone="warning">{reason}</Notice>}
+                {key === "review_needed" && pingOff && <Notice tone={reason || people.isError ? "warning" : "info"}>{pingOff}</Notice>}
                 <ul className="my-prs-list">
                   {inBucket.map((c) => (
                     <li key={c.number}>

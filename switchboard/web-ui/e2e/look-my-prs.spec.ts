@@ -102,7 +102,8 @@ test("My PRs: buckets, chips, actions", async ({ page }, info) => {
       /^Draft 1$/,
     ]);
     // 2. Run only on Changes requested, Ping only on Review needed
-    await expect(page.getByRole("button", { name: "Run" })).toHaveCount(2);
+    // (#5140 has an agent running, so only #5143 offers Run)
+    await expect(page.getByRole("button", { name: "Run" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Ping" })).toHaveCount(2);
     await expect(page.getByRole("article", { name: "PR #5120" }).getByRole("button")).toHaveCount(0);
     await expect(page.getByText("Pinged Ana 2 h ago")).toBeVisible();

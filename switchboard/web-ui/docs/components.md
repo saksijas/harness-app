@@ -50,3 +50,7 @@ The 086 states are in the gallery at `/_dev/gallery?set=086` (086 T9).
 <!-- 089 -->
 089 adds no component. The Supervisor tab and the agent page (`components/crew/CrewSupervisor.tsx`, `CrewAgent.tsx`, which replace 088's `CrewLoops`, `CrewLoopDetail` and `CrewTickLog`) compose `Row` + `Badge` (Needs attention, `CrewAttention.tsx`), `Tile` on a `Board` (a card per agent: several facts, the whole card a link), `EmptyState`, the 088 host controls (`CrewHostControls.tsx`) and tick lines (`CrewTickLines.tsx`). Shot by `e2e/look-crew-desk.spec.ts`.
 <!-- end 089 -->
+
+<!-- 090 -->
+090 adds no component. My PRs (`pages/MyPrs.tsx`, `components/my-prs/PrCard.tsx`, `PingDialog.tsx`) composes `PageHeader`, `SnapshotStatus`, `Tile` (a card per PR), `Badge` (kind, review, CI, base chips; failures), `StatusPill` (the agent's task), `Button`, `Notice`, `Sheet` (the Ping dialog), `EmptyState`. Shot by `e2e/look-my-prs.spec.ts`.
+<!-- end 090 -->
