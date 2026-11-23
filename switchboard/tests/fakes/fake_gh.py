@@ -1309,6 +1309,29 @@ def my_prs_search(state: dict, argv: list[str]) -> int | None:
 # end 090 Task 1
 
 
+# 090 Task 4
+def my_prs_email(state: dict, argv: list[str]) -> int | None:
+    """`api users/<login> --jq .email`: answers `state["my_prs_emails"][login]`
+    (empty when none); each call is kept in `my_prs_email_calls`;
+    `my_prs_email_fail` (a list of logins) makes those exit 1."""
+    if argv[:1] != ["api"] or "my_prs_emails" not in state or ".email" not in argv:
+        return None
+    path = next((a for a in argv[1:] if a.startswith("users/")), None)
+    if path is None:
+        return None
+    login = path.split("/", 1)[1]
+    state.setdefault("my_prs_email_calls", []).append(login)
+    save(state)
+    if login in (state.get("my_prs_email_fail") or []):
+        print("HTTP 500", file=sys.stderr)
+        return 1
+    print(state["my_prs_emails"].get(login) or "")
+    return 0
+
+
+# end 090 Task 4
+
+
 # 090 Task 3
 def my_prs_pulls(state: dict, argv: list[str]) -> int | None:
     """Inert unless `state["my_prs_pulls"]` is set ({"<slug>#<n>": {"state":
@@ -1381,6 +1404,10 @@ def main(argv: list[str]) -> int:
         if (code := my_prs_search(state, argv)) is not None:
             return code
         # end 090 Task 1
+        # 090 Task 4
+        if (code := my_prs_email(state, argv)) is not None:
+            return code
+        # end 090 Task 4
         # 090 Task 3
         if (code := my_prs_pulls(state, argv)) is not None:
             return code

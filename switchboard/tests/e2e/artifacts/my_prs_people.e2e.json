@@ -1,0 +1,106 @@
+{
+  "directory_pages": [
+    {
+      "as_of_set": true,
+      "first_name": "Ana",
+      "ids": [
+        "U1",
+        "U2",
+        "U3",
+        "U4"
+      ],
+      "scopes": {
+        "missing": [],
+        "ok": true
+      },
+      "step": "directory",
+      "users_list_cursors": [
+        null,
+        "c1"
+      ]
+    }
+  ],
+  "match": [
+    {
+      "email_lookups": [
+        "ana",
+        "bo",
+        "cy",
+        "dee"
+      ],
+      "mapped": {
+        "ana": "U1",
+        "bo": "U2",
+        "dee": "U4"
+      },
+      "repicked_bo": "U3",
+      "saved": [
+        [
+          "github_login",
+          "slack_user_id"
+        ],
+        [
+          "github_login",
+          "slack_user_id"
+        ]
+      ],
+      "slack_calls_after_59_min": 0,
+      "step": "match",
+      "users_list_calls_after_an_hour": 2
+    }
+  ],
+  "no_token": [
+    {
+      "people": 0,
+      "scopes": {
+        "missing": [
+          "im:write",
+          "users:read",
+          "users:read.email"
+        ],
+        "ok": false
+      },
+      "slack_calls": 0,
+      "step": "no_token"
+    }
+  ],
+  "reads": [
+    {
+      "gh_calls_for_20_reads": 0,
+      "slack_calls_for_20_reads": 0,
+      "step": "reads"
+    }
+  ],
+  "scopes": [
+    {
+      "fixed": {
+        "missing": [],
+        "ok": true
+      },
+      "step": "scopes",
+      "without_im_write": {
+        "missing": [
+          "im:write"
+        ],
+        "ok": false
+      }
+    }
+  ],
+  "unknown_and_failed": [
+    {
+      "after_zed_is_found": {
+        "ana": "U1",
+        "zed": "U4"
+      },
+      "first": [
+        "ana"
+      ],
+      "lookups": [
+        "ana",
+        "zed",
+        "zed"
+      ],
+      "step": "unknown"
+    }
+  ]
+}

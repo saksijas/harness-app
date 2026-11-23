@@ -381,3 +381,190 @@ def test_rerequest_refused_while_the_task_runs_and_settle_failure_keeps_the_read
     assert [x["number"] for x in out["rows"]] == [pr.number]
     w.record("guards", running=r.status_code, unknown=r404.status_code, read_ok=True)
     h.section(w, "guards")
+
+
+# 090 Task 4: the Slack people and the GitHub-to-Slack map
+#
+# Ways it could fail, written down before the code:
+# 1. a second page of users.list dropped (the cursor not followed);
+# 2. bots, Slackbot or deleted users offered as people to ping;
+# 3. a saved pick lost to an email match, or an email matched loosely (case,
+#    a wrong person) so a ping goes to a stranger;
+# 4. the people read calling Slack or gh (the page polls: the snapshot only);
+# 5. the scopes unchecked, so Ping looks usable and then fails per send;
+# 6. no token read as "all scopes", or the token leaked in a response;
+# 7. a gh email lookup repeated on every refresh, or a failed one remembered.
+
+from datetime import timedelta  # noqa: E402
+
+from switchboard.my_prs import people as my_people  # noqa: E402
+from tests.e2e.my_prs_harness import FakeSlack, member  # noqa: E402
+
+TOKEN = "xoxp-secret-token-value"
+PAGE1 = [
+    member("U1", "ana", "Ana@Example.com", real="Ana Horvat"),
+    member("UB", "buildbot", "bot@example.com", bot=True),
+    member("U2", "bo", "bo@example.com"),
+    member("UD", "gone", "gone@example.com", deleted=True),
+    member("USLACKBOT", "slackbot"),
+]
+PAGE2 = [member("U3", "dee", "dee@example.com"), member("U4", "dan", "dan@example.com")]
+
+
+@pytest.fixture
+def sw(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLACK_USER_TOKEN", TOKEN)
+    world = MyPrsWorld(tmp_path, monkeypatch)
+    world.slack = FakeSlack([PAGE1, PAGE2], "im:write,users:read,users:read.email")
+    world.start()
+    world.manager.slack_transport = world.slack
+    yield world
+    world.stop()
+
+
+def test_directory_reads_all_pages(sw):
+    out = h.people_refresh(sw)
+    ids = [p["id"] for p in out["people"]]
+    assert ids == ["U1", "U2", "U3", "U4"]  # no bot, no Slackbot, no deleted
+    ana = out["people"][0]
+    assert (ana["first_name"], ana["display"], ana["email"]) == (
+        "Ana", "ana", "Ana@Example.com",
+    )  # fmt: skip
+    cursors = [p.get("cursor") for m, p in sw.slack.calls if m == "users.list"]
+    assert cursors == [None, "c1"]
+    assert TOKEN not in sw.api("GET", "/api/my-prs/people").text
+    assert sw.slack.tokens == {TOKEN}
+    w = sw
+    w.record(
+        "directory",
+        ids=ids,
+        users_list_cursors=cursors,
+        first_name=ana["first_name"],
+        scopes=out["scopes"],
+        as_of_set=out["as_of"] is not None,
+    )
+    h.section(w, "directory_pages", "my_prs_people")
+
+
+def test_match_saved_then_email(sw):
+    sw.set_search(search_node(1, requested=["ana", "bo", "cy", "dee"]))
+    sw.set_gh(
+        my_prs_emails={"ana": "ana@example.com", "dee": "dee@example.com", "cy": ""},
+    )
+    sw.refresh()
+    sw.call(lambda: my_people.remember(sw.core, "bo", "U2"))
+    sw.call(lambda: my_people.remember(sw.core, "dee", "U4"))  # not dee's own email
+    out = h.people_refresh(sw)
+    # ana by email (the case differs), bo by the saved pick, dee by the saved
+    # pick over her email, cy unknown
+    assert out["mapped"] == {"ana": "U1", "bo": "U2", "dee": "U4"}
+    first_calls = h.email_calls(sw)
+    assert sorted(first_calls) == ["ana", "bo", "cy", "dee"]
+    # under an hour, nothing new: no Slack call, no gh call
+    sw.clock.advance(timedelta(minutes=59))
+    before = len(sw.slack.calls)
+    again = h.people_again(sw)
+    assert (len(sw.slack.calls), h.email_calls(sw)) == (before, first_calls)
+    assert again["mapped"] == out["mapped"]
+    # an hour on, the directory is read again, the emails are not
+    sw.clock.advance(timedelta(minutes=2))
+    h.people_again(sw)
+    assert sw.slack.count("users.list") == 4  # two pages, twice
+    assert h.email_calls(sw) == first_calls
+    # a re-pick replaces the saved one
+    sw.call(lambda: my_people.remember(sw.core, "bo", "U3"))
+    assert h.people_get(sw)["mapped"]["bo"] == "U3"
+    saved = sw.rows("SELECT github_login, slack_user_id FROM slack_people ORDER BY 1")
+    sw.record(
+        "match",
+        mapped=out["mapped"],
+        email_lookups=sorted(first_calls),
+        slack_calls_after_59_min=0,
+        users_list_calls_after_an_hour=sw.slack.count("users.list") - 2,
+        saved=[tuple(r) for r in saved],
+        repicked_bo=h.people_get(sw)["mapped"]["bo"],
+    )
+    h.section(sw, "match", "my_prs_people")
+
+
+def test_unknown_login_and_failed_email_lookup(sw):
+    sw.set_search(search_node(1, requested=["zed", "ana"]))
+    sw.set_gh(my_prs_emails={"ana": "ana@example.com"}, my_prs_email_fail=["zed"])
+    sw.refresh()
+    out = h.people_refresh(sw)
+    assert out["mapped"] == {"ana": "U1"}  # zed: no mapping, no failure
+    sw.set_gh(my_prs_emails={"ana": "ana@example.com", "zed": "dan@example.com"},
+              my_prs_email_fail=[])  # fmt: skip
+    slack_before = len(sw.slack.calls)
+    out = h.people_again(sw)  # a failed lookup was not remembered: asked again
+    assert len(sw.slack.calls) == slack_before  # only gh was asked
+    assert out["mapped"] == {"ana": "U1", "zed": "U4"}
+    assert h.email_calls(sw).count("ana") == 1
+    assert h.email_calls(sw).count("zed") == 2
+    sw.record(
+        "unknown",
+        first=["ana"],
+        after_zed_is_found=out["mapped"],
+        lookups=h.email_calls(sw),
+    )
+    h.section(sw, "unknown_and_failed", "my_prs_people")
+
+
+def test_read_never_calls_slack_or_gh(sw):
+    sw.set_search(search_node(1, requested=["ana"]))
+    sw.set_gh(my_prs_emails={"ana": "ana@example.com"})
+    sw.refresh()
+    h.people_refresh(sw)
+    slack, gh = len(sw.slack.calls), len(h.email_calls(sw)) + len(sw.search_calls())
+    reads = [h.people_get(sw) for _ in range(20)]
+    assert len(sw.slack.calls) == slack
+    assert len(h.email_calls(sw)) + len(sw.search_calls()) == gh
+    assert all(r["as_of"] is not None for r in reads)
+    sw.record("reads", slack_calls_for_20_reads=0, gh_calls_for_20_reads=0)
+    h.section(sw, "reads", "my_prs_people")
+
+
+def test_scopes_missing_disables(sw):
+    sw.slack.scopes = "users:read,users:read.email,chat:write"
+    out = h.people_refresh(sw)
+    assert out["scopes"] == {"ok": False, "missing": ["im:write"]}
+    assert len(out["people"]) == 4  # the directory still reads
+    sw.slack.scopes = "im:write,users:read,users:read.email"
+    out = h.people_again(sw)
+    assert out["scopes"] == {"ok": True, "missing": []}
+    sw.record("scopes", without_im_write={"ok": False, "missing": ["im:write"]},
+              fixed=out["scopes"])  # fmt: skip
+    h.section(sw, "scopes", "my_prs_people")
+
+
+def test_no_token(tmp_path, monkeypatch):
+    monkeypatch.delenv("SLACK_USER_TOKEN", raising=False)
+    w = MyPrsWorld(tmp_path, monkeypatch)
+    w.slack = FakeSlack([PAGE1, PAGE2], "im:write,users:read,users:read.email")
+    w.start()
+    w.manager.slack_transport = w.slack
+    try:
+        out = h.people_refresh(w)
+        assert out["scopes"] == {
+            "ok": False,
+            "missing": ["im:write", "users:read", "users:read.email"],
+        }
+        assert out["people"] == [] and out["mapped"] == {}
+        assert w.slack.calls == []  # nothing was sent without a token
+        w.record("no_token", scopes=out["scopes"], people=0, slack_calls=0)
+        h.section(w, "no_token", "my_prs_people")
+    finally:
+        w.stop()
+
+
+def test_people_off_without_repo(tmp_path, monkeypatch):
+    world = MyPrsWorld(tmp_path, monkeypatch, repo=None)
+    world.start()
+    try:
+        r = world.api("GET", "/api/my-prs/people")
+        assert r.status_code == 404
+    finally:
+        world.stop()
+
+
+# end 090 Task 4

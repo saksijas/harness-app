@@ -1522,6 +1522,15 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 090 Task 3
+    # 090 Task 4: the saved GitHub login -> Slack person map (my_prs/people.py)
+    (
+        56,
+        (
+            "CREATE TABLE slack_people(github_login TEXT PRIMARY KEY,"
+            " slack_user_id TEXT NOT NULL, set_at TEXT NOT NULL)",
+        ),
+    ),
+    # end 090 Task 4
 ]
 
 

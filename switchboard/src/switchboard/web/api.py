@@ -1223,6 +1223,7 @@ def api_router(
             gh_runner=gh_runner,
             snapshots=snaps,
             engine=engine,  # 090 Task 3
+            slack_transport=lambda: getattr(manager, "slack_transport", None),  # 090 T4
         )
     )
     # end 090 Task 1

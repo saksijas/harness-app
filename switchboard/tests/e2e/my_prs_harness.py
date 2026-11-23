@@ -159,12 +159,12 @@ def refresh_again(w: Any) -> dict:
     return w.get()
 
 
-def section(w: Any, name: str) -> None:
-    """One section of the shared my_prs_run artifact."""
+def section(w: Any, name: str, file: str = "my_prs_run") -> None:
+    """One section of a shared artifact (my_prs_run unless told)."""
     import json
     import os
 
-    path = ARTIFACTS / "my_prs_run.e2e.json"
+    path = ARTIFACTS / f"{file}.e2e.json"
     mine = json.loads(json.dumps(w.transcript.steps, sort_keys=True))
     data = json.loads(path.read_text()) if path.exists() else {}
     if os.environ.get("SWITCHBOARD_UPDATE_ARTIFACTS") == "1":
@@ -175,3 +175,89 @@ def section(w: Any, name: str) -> None:
 
 
 # end 090 Task 3
+
+
+# 090 Task 4: the fake Slack transport and the people snapshot
+class FakeSlack:
+    """`users.list` (cursor pages of raw members) and `auth.test` (the scopes
+    in an `x-oauth-scopes` header). The token it was called with is kept as
+    a fact (`tokens`), never in an artifact."""
+
+    def __init__(self, pages: list[list[dict[str, Any]]], scopes: str) -> None:
+        self.pages, self.scopes = pages, scopes
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.tokens: set[str] = set()
+
+    async def call(self, method: str, token: str, payload: Any) -> dict[str, Any]:
+        return (await self.call_with_headers(method, token, payload))[0]
+
+    async def call_with_headers(
+        self, method: str, token: str, payload: Any
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        self.calls.append((method, dict(payload)))
+        self.tokens.add(token)
+        if method == "auth.test":
+            return {"ok": True, "user_id": "UME"}, {"x-oauth-scopes": self.scopes}
+        assert method == "users.list", method
+        cursor = payload.get("cursor")
+        index = 0 if not cursor else int(cursor.removeprefix("c"))
+        more = index + 1 < len(self.pages)
+        return {
+            "ok": True,
+            "members": self.pages[index],
+            "response_metadata": {"next_cursor": f"c{index + 1}" if more else ""},
+        }, {}
+
+    def count(self, method: str) -> int:
+        return sum(1 for m, _ in self.calls if m == method)
+
+
+def member(
+    uid: str,
+    name: str,
+    email: str | None = None,
+    *,
+    bot: bool = False,
+    deleted: bool = False,
+    real: str | None = None,
+) -> dict[str, Any]:
+    """One raw `users.list` member."""
+    profile: dict[str, Any] = {"real_name": real or name.title(), "display_name": name}
+    if email:
+        profile["email"] = email
+    return {
+        "id": uid, "name": name, "real_name": real or name.title(),
+        "is_bot": bot, "deleted": deleted, "profile": profile,
+    }  # fmt: skip
+
+
+ALL_SCOPES = "im:write,users:read,users:read.email,chat:write"
+
+
+def people_get(w: Any, status: int = 200) -> Any:
+    r = w.api("GET", "/api/my-prs/people")
+    assert r.status_code == status, f"{r.status_code}: {r.text}"
+    return r.json()
+
+
+def people_refresh(w: Any) -> dict:
+    """One people fetch, waited for (the first read starts it)."""
+    snap = w.app.state.snapshots["my_prs_people"]
+    people_get(w)
+    w.call(snap.settled)
+    assert snap.last_error is None, snap.last_error
+    return people_get(w)
+
+
+def people_again(w: Any) -> dict:
+    """One more people fetch (the refresher's), waited for."""
+    snap = w.app.state.snapshots["my_prs_people"]
+    w.call(snap.refresh)
+    return people_get(w)
+
+
+def email_calls(w: Any) -> list[str]:
+    return list(w.gh_state().get("my_prs_email_calls", []))
+
+
+# end 090 Task 4

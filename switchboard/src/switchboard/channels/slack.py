@@ -70,6 +70,12 @@ class HttpxSlackTransport:
     async def call(
         self, method: str, token: str, payload: Mapping[str, Any]
     ) -> dict[str, Any]:
+        return (await self.call_with_headers(method, token, payload))[0]
+
+    # 090 Task 4: the reply's headers too (auth.test's x-oauth-scopes)
+    async def call_with_headers(
+        self, method: str, token: str, payload: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], Mapping[str, str]]:
         async with httpx.AsyncClient(timeout=self.timeout_s) as client:
             for _attempt in range(3):
                 try:
@@ -102,8 +108,10 @@ class HttpxSlackTransport:
                     ) from None
                 if not isinstance(data, dict):
                     raise SlackError(f"{method}: unexpected response", retryable=False)
-                return data
+                return data, response.headers
         raise SlackError(f"{method}: rate limited", retryable=True)
+
+    # end 090 Task 4
 
 
 _RETRYABLE = ("ratelimited", "internal_error", "fatal_error", "service_unavailable")
