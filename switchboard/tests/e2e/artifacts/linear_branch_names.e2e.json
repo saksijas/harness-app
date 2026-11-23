@@ -1,0 +1,23 @@
+[
+  {
+    "branch": "eng-7-add-login",
+    "finished": "finished: PR verified",
+    "pr": {
+      "base": "main",
+      "head": "eng-7-add-login"
+    },
+    "pushed": {
+      "source_branch": "sb/t1",
+      "target_branch": "eng-7-add-login"
+    },
+    "refused": {
+      "eng-7-add-login-2": "not pushed: task <task> pushes only to its branch eng-7-add-login or sb/<task>-<name>, not 'eng-7-add-login-2'",
+      "eng-8-other": "not pushed: task <task> pushes only to its branch eng-7-add-login or sb/<task>-<name>, not 'eng-8-other'",
+      "feature/x": "not pushed: task <task> pushes only to its branch eng-7-add-login or sb/<task>-<name>, not 'feature/x'",
+      "main": "not pushed: task <task> pushes only to its branch eng-7-add-login or sb/<task>-<name>, not 'main'",
+      "sb/t_other": "not pushed: task <task> pushes only to its branch eng-7-add-login or sb/<task>-<name>, not 'sb/t_other'"
+    },
+    "stacked": "sb/<task>-two",
+    "step": "1 a Linear task is pushed to its named branch, and nowhere else"
+  }
+]

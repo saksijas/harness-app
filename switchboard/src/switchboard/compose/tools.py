@@ -411,6 +411,8 @@ class ComposeTools:
             got_ticket = await ticket_judge.apply_or_note(
                 self.linear, task_id, ticket_plan, repo=repo, title=title, body=goal
             )
+            # linear branch names: the ticket may have named the branch
+            out["branch"] = records.get(self.core, task_id).branch
             out["ticket"] = {
                 "choice": got_ticket["choice"],
                 "key": (got_ticket["ticket"] or {}).get("key"),

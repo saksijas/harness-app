@@ -606,6 +606,12 @@ def _link(
             core.conn.execute(
                 "UPDATE tasks SET linear_id = ? WHERE id = ?", (s.identifier, task_id)
             )
+            # linear branch names: nothing is pushed yet, so the task's
+            # branch takes the issue's name
+            from switchboard.compose import admit
+
+            admit.rename_for_issue_tx(core, task_id, s.identifier, s.title)
+            # end linear branch names
     except LinearConflict:
         return {"note": f"{s.identifier} was linked to another task meanwhile"}
     verb = "created" if p.choice == "new" else "reused"

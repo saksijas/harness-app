@@ -12,7 +12,8 @@ through #90's `push_task_branch`. Its checks, in order:
    operator's message the task's adopted target is the one name allowed
    outside `sb/*`, B-R27; direct mode: on any wake once the operator's
    message waived the plan; PR fix-ups: a fix-up's push to its watched
-   PR's branch), not another open delivery's branch, a
+   PR's branch; on every wake the name Core gave the task from its Linear
+   issue, `allowed_target`), not another open delivery's branch, a
    fast-forward, not protected on GitHub, the pre-PR scan (a secret or
    unread content refuses on every wake; any other finding refuses from a
    worker wake and is a warning on the operator's message);
@@ -87,8 +88,11 @@ def publishing(core: Core, task_id: str) -> bool:
     if not branch:
         return False
     mine = branch.casefold()
+    # linear branch names: a stacked branch is sb/<task>-<name>, whatever the
+    # task's branch is called (another task's `<name>-2` is not this one's)
+    stacked = f"{push_branch.PREFIX}{task_id}-".casefold()
     return any(
-        lock.locked() and (target == mine or target.startswith(mine + "-"))
+        lock.locked() and (target == mine or target.startswith(stacked))
         for (_, target), lock in push_branch._LOCKS.get(core, {}).items()
     )
 
@@ -164,6 +168,26 @@ async def check_push(
     return None
 
 
+# linear branch names
+def allowed_target(c: records.ComposedTask, *, adopted: bool) -> str | None:
+    """The one branch outside `sb/*` this task may be pushed to (push_branch's
+    `allowed_target`), or None: its own branch, when that is the target the
+    operator adopted and this push is theirs (`adopted`: B-R27, direct mode,
+    a PR fix-up), or, on every wake, when it is the name Core itself gave the
+    task from its Linear issue (no target was given, and the name has the
+    shape `admit.issue_branch` makes). Never any other name."""
+    from switchboard.compose import admit
+
+    branch = str(c.branch)
+    if branch.startswith(push_branch.PREFIX):
+        return None
+    named = c.target_json is None and bool(admit.ISSUE_BRANCH_RE.fullmatch(branch))
+    return branch if adopted or named else None
+
+
+# end linear branch names
+
+
 async def push_composed(
     core: Core,
     config: Config,
@@ -210,7 +234,7 @@ async def push_composed(
         is not None
     )
     # end PR fix-ups
-    allowed = branch if adopted and not branch.startswith(push_branch.PREFIX) else None
+    allowed = allowed_target(c, adopted=adopted)  # linear branch names
 
     async def before_push(sha: str, chk: push_branch.Checked) -> str | None:
         return await check_push(core, wake, task_id, repo, sha, chk, target=target)
@@ -253,8 +277,7 @@ async def push_allowed(
     is the operator's own act). push_branch's result, or `{"refused"}`."""
     try:
         c = records.get(core, a.task_id)
-        branch = str(c.branch)
-        allowed = branch if not branch.startswith(push_branch.PREFIX) else None
+        allowed = allowed_target(c, adopted=True)  # linear branch names
         # 031 Task 12: an eval instance captures the push (F21)
         if (cap := capture_for(core)) is not None:
             return await _push_captured(
