@@ -594,3 +594,161 @@ def test_people_off_without_repo(tmp_path, monkeypatch):
 
 
 # end 090 Task 4
+
+
+# 090 Task 5: Ping
+def test_ping_sends_dm_as_operator(sw):
+    h.ping_world(sw, 7)
+    note = "It blocks the release."
+    r = h.ping_post(sw, 7, ["U1"], note=note)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert [(x["slack_user_id"], x["ok"], x["error"]) for x in out] == [
+        ("U1", True, None)
+    ]
+    opened = [p for m, p in sw.slack.calls if m == "conversations.open"]
+    assert opened == [{"users": "U1"}]
+    (sent,) = sw.slack.posted
+    assert sent["channel"] == "DU1"
+    assert sent["text"] == (
+        "Hi Ana, could you review <https://github.com/octo/app/pull/7|#7 PR 7>?\n"
+        + note
+    )
+    assert sw.slack.tokens == {TOKEN}  # the operator's user token, nothing else
+    rows = h.pings(sw)
+    assert [(x["number"], x["slack_user_id"], x["ok"]) for x in rows] == [(7, "U1", 1)]
+    assert rows[0]["ts"] == out[0]["ts"]
+    (ev,) = sw.events(kind="my_prs.pinged")
+    blob = str(ev) + r.text + str(sw.rows("SELECT * FROM pr_pings"))
+    assert TOKEN not in blob and note not in blob and "could you review" not in blob
+    card = sw.get()["rows"][0]
+    assert [(p["slack_user_id"], p["name"], p["ok"]) for p in card["pings"]] == [
+        ("U1", "Ana", True)
+    ]
+    sw.record(
+        "dm",
+        calls=[
+            m
+            for m, _ in sw.slack.calls
+            if m in ("conversations.open", "chat.postMessage")
+        ],
+        channel=sent["channel"],
+        text=sent["text"],
+        result=out,
+        rows=rows,
+        event_data={k: v for k, v in ev.items() if k not in ("at", "subject_id")},
+        card_pings=[(p["name"], p["ok"]) for p in card["pings"]],
+        token_in_output=TOKEN in blob,
+    )
+    h.section(sw, "dm", "my_prs_ping")
+
+
+def test_ping_repeat_guard(sw):
+    h.ping_world(sw, 7)
+    assert h.ping_post(sw, 7, ["U1"]).status_code == 200
+    sent = len(sw.slack.calls)
+    r = h.ping_post(sw, 7, ["U2", "U1"])  # U2 is new, U1 is recent: nobody is sent
+    assert r.status_code == 409 and r.json()["detail"] == "Pinged Ana 0 min ago"
+    assert len(sw.slack.calls) == sent and len(sw.slack.posted) == 1
+    sw.clock.advance(timedelta(hours=2, minutes=5))
+    r = h.ping_post(sw, 7, ["U1"])
+    assert r.json()["detail"] == "Pinged Ana 2 h ago"
+    refused = [r.json()["detail"]]
+    ok = h.ping_post(sw, 7, ["U2", "U1"], confirm=True)
+    assert ok.status_code == 200 and [x["ok"] for x in ok.json()] == [True, True]
+    sw.clock.advance(timedelta(hours=4))  # the guard has run out
+    assert h.ping_post(sw, 7, ["U1"]).status_code == 200
+    sw.record(
+        "repeat",
+        refused=["Pinged Ana 0 min ago", *refused],
+        slack_calls_while_refused=0,
+        confirmed=[x["ok"] for x in ok.json()],
+        rows=len(h.pings(sw)),
+        posted=len(sw.slack.posted),
+    )
+    h.section(sw, "repeat", "my_prs_ping")
+
+
+def test_ping_partial_failure(sw):
+    h.ping_world(sw, 7)
+    sw.slack.missing_users = {"U2"}
+    r = h.ping_post(sw, 7, ["U1", "U2"])
+    assert r.status_code == 200
+    out = r.json()
+    assert [(x["slack_user_id"], x["ok"]) for x in out] == [("U1", True), ("U2", False)]
+    assert "user_not_found" in out[1]["error"] and out[1]["ts"] is None
+    rows = h.pings(sw)
+    assert [(x["slack_user_id"], x["ok"]) for x in rows] == [("U1", 1), ("U2", 0)]
+    assert len(sw.slack.posted) == 1 and TOKEN not in r.text
+    # a failed ping does not start the guard: U2 can be tried again
+    sw.slack.missing_users = set()
+    assert h.ping_post(sw, 7, ["U2"]).status_code == 200
+    card = sw.get()["rows"][0]
+    assert {p["slack_user_id"]: p["ok"] for p in card["pings"]} == {
+        "U1": True,
+        "U2": True,
+    }
+    sw.record(
+        "partial",
+        results=[(x["slack_user_id"], x["ok"], x["error"]) for x in out],
+        rows=[(x["slack_user_id"], x["ok"], x["error"]) for x in rows],
+        posted=len(sw.slack.posted),
+        retry_after_failure_allowed=True,
+    )
+    h.section(sw, "partial", "my_prs_ping")
+
+
+def test_ping_remembers_pick(sw):
+    h.ping_world(sw, 7, requested=["mz3"])
+    assert h.people_get(sw)["mapped"] == {}
+    r = h.ping_post(sw, 7, ["U123"], remember={"mz3": "U123"})
+    assert r.status_code == 200
+    saved = sw.rows("SELECT github_login, slack_user_id FROM slack_people")
+    assert [(x["github_login"], x["slack_user_id"]) for x in saved] == [("mz3", "U123")]
+    sw.record(
+        "remember", saved=[(x["github_login"], x["slack_user_id"]) for x in saved]
+    )
+    h.section(sw, "remember", "my_prs_ping")
+
+
+def test_ping_off_without_scopes(sw):
+    sw.slack.scopes = "users:read,users:read.email"
+    h.ping_world(sw, 7)
+    r = h.ping_post(sw, 7, ["U1"])
+    assert r.status_code == 409 and "im:write" in r.json()["detail"]
+    assert r.json()["detail"].startswith("Ping is off: ")
+    assert sw.slack.posted == [] and h.pings(sw) == []
+    sw.record("off", status=r.status_code, detail=r.json()["detail"])
+    h.section(sw, "off", "my_prs_ping")
+
+
+def test_ping_refusals(sw):
+    # the people were never read: Ping is off, and the send does not call Slack
+    sw.set_search(
+        search_node(7, requested=["ana"]), search_node(8, decision="APPROVED")
+    )
+    sw.refresh()
+    r = h.ping_post(sw, 7, ["U1"])
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "Ping is off: Slack not read yet",
+    )
+    assert sw.slack.calls == []
+    h.people_refresh(sw)
+    wrong = h.ping_post(sw, 8, ["U1"])  # approved: not review needed
+    assert wrong.status_code == 409 and sw.slack.posted == []
+    assert h.ping_post(sw, 99, ["U1"]).status_code == 404
+    assert (
+        sw.api("POST", "/api/my-prs/7/ping", json={"slack_user_ids": []}).status_code
+        == 422
+    )
+    sw.record(
+        "refusals",
+        before_people=r.json()["detail"],
+        wrong_bucket=wrong.json()["detail"],
+        posts_when_refused=len(sw.slack.posted),
+    )
+    h.section(sw, "refusals", "my_prs_ping")
+
+
+# end 090 Task 5

@@ -25,8 +25,17 @@ from switchboard.core.service import Core
 from switchboard.core.store import iso
 from switchboard.my_prs import fetch
 from switchboard.my_prs import people as slack_people  # 090 Task 4
+from switchboard.my_prs import ping as my_ping  # 090 Task 5
 from switchboard.my_prs import run as my_run  # 090 Task 3
-from switchboard.my_prs.models import Bucket, PrCard, PrRow, RerequestOut
+from switchboard.my_prs.models import (
+    Bucket,
+    PingIn,  # 090 Task 5
+    PingOut,  # 090 Task 5
+    PingResult,  # 090 Task 5
+    PrCard,
+    PrRow,
+    RerequestOut,
+)
 from switchboard.web.snapshots import (
     REFRESH_TIMEOUT_S,
     Snapshot,
@@ -109,6 +118,23 @@ def my_prs_router(
     if snapshots is not None:
         snapshots.add(snap)
 
+    # 090 Task 5
+    def pings_of(number: int) -> list[PingOut]:
+        """The latest ping to each person on this PR, oldest first."""
+        names = {p.id: p.first_name or p.display for p in people_snap.value.people}
+        found = core.conn.execute(
+            "SELECT slack_user_id, at, ok FROM pr_pings WHERE repo = ? AND number = ?"
+            " ORDER BY at, rowid",
+            (alias(), number),
+        ).fetchall()
+        latest = {r[0]: r for r in found}  # a later row replaces an earlier one
+        return [
+            PingOut(slack_user_id=u, name=names.get(u, u), at=at, ok=bool(ok))
+            for u, at, ok in sorted(latest.values(), key=lambda r: r[1])
+        ]
+
+    # end 090 Task 5
+
     def cards(rows: list[PrRow]) -> list[PrCard]:
         """The rows joined with local state (Tasks 4 and 5 add the pings)."""
         runs = my_run.latest_by_number(core, alias())  # 090 Task 3
@@ -117,6 +143,7 @@ def my_prs_router(
             card = PrCard(**r.model_dump())
             if (run := runs.get(r.number)) is not None:  # 090 Task 3
                 card.task_id, card.task_status, card.rerequest = run
+            card.pings = pings_of(r.number)  # 090 Task 5
             out.append(card)
         return out
 
@@ -264,4 +291,38 @@ def my_prs_router(
         )
 
     # end 090 Task 4
+
+    # 090 Task 5: Ping
+    @router.post(
+        "/my-prs/{number}/ping",
+        responses={404: {"description": OFF}, 409: {"description": "refused"}},
+    )
+    async def ping(number: int, body: PingIn) -> list[PingResult]:
+        name = alias()
+        row = row_of(number)
+        if row.bucket != "review_needed":
+            raise HTTPException(409, f"PR #{number} is not waiting for a review")
+        if people_snap.as_of is None:
+            raise HTTPException(409, "Ping is off: Slack not read yet")
+        have = people_snap.value.scopes
+        if not have.ok:
+            raise HTTPException(
+                409,
+                f"Ping is off: Slack token lacks {', '.join(have.missing)}:"
+                " add it to the user token and reinstall",
+            )
+        token = crew_platform_keys.resolve(config().settings.crew_platform).values.get(
+            "SLACK_USER_TOKEN"
+        )
+        if not token:
+            raise HTTPException(409, "Ping is off: no Slack user token")
+        api = SlackApi(token, slack_transport() or HttpxSlackTransport())
+        try:
+            return await my_ping.send(
+                core, api, row, people_snap.value.people, body, repo=name
+            )
+        except my_ping.Recent as exc:
+            raise HTTPException(409, str(exc)) from None
+
+    # end 090 Task 5
     return router

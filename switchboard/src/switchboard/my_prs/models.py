@@ -48,3 +48,22 @@ class PrCard(PrRow):
     task_status: str | None = None
     rerequest: RerequestOut | None = None
     pings: list[PingOut] = Field(default_factory=list)
+
+
+# 090 Task 5: Ping
+class PingIn(BaseModel):
+    slack_user_ids: list[str] = Field(min_length=1, max_length=10)
+    note: str | None = Field(default=None, max_length=500)
+    confirm: bool = False
+    # GitHub login -> Slack id, the pick the picker made for an unmapped login
+    remember: dict[str, str] = Field(default_factory=dict)
+
+
+class PingResult(BaseModel):
+    slack_user_id: str
+    ok: bool
+    error: str | None = None
+    ts: str | None = None
+
+
+# end 090 Task 5

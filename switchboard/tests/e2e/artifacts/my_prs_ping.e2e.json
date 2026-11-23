@@ -1,0 +1,118 @@
+{
+  "dm": [
+    {
+      "calls": [
+        "conversations.open",
+        "chat.postMessage"
+      ],
+      "card_pings": [
+        [
+          "Ana",
+          true
+        ]
+      ],
+      "channel": "DU1",
+      "event_data": {
+        "error": null,
+        "kind": "my_prs.pinged",
+        "number": 7,
+        "ok": true,
+        "slack_user_id": "U1",
+        "subject_type": "my_pr"
+      },
+      "result": [
+        {
+          "error": null,
+          "ok": true,
+          "slack_user_id": "U1",
+          "ts": "1700000000.000001"
+        }
+      ],
+      "rows": [
+        {
+          "error": null,
+          "number": 7,
+          "ok": 1,
+          "slack_user_id": "U1",
+          "ts": "1700000000.000001"
+        }
+      ],
+      "step": "dm",
+      "text": "Hi Ana, could you review <https://github.com/octo/app/pull/7|#7 PR 7>?\nIt blocks the release.",
+      "token_in_output": false
+    }
+  ],
+  "off": [
+    {
+      "detail": "Ping is off: Slack token lacks im:write: add it to the user token and reinstall",
+      "status": 409,
+      "step": "off"
+    }
+  ],
+  "partial": [
+    {
+      "posted": 2,
+      "results": [
+        [
+          "U1",
+          true,
+          null
+        ],
+        [
+          "U2",
+          false,
+          "conversations.open: user_not_found"
+        ]
+      ],
+      "retry_after_failure_allowed": true,
+      "rows": [
+        [
+          "U1",
+          1,
+          null
+        ],
+        [
+          "U2",
+          0,
+          "conversations.open: user_not_found"
+        ]
+      ],
+      "step": "partial"
+    }
+  ],
+  "refusals": [
+    {
+      "before_people": "Ping is off: Slack not read yet",
+      "posts_when_refused": 0,
+      "step": "refusals",
+      "wrong_bucket": "PR #8 is not waiting for a review"
+    }
+  ],
+  "remember": [
+    {
+      "saved": [
+        [
+          "mz3",
+          "U123"
+        ]
+      ],
+      "step": "remember"
+    }
+  ],
+  "repeat": [
+    {
+      "confirmed": [
+        true,
+        true
+      ],
+      "posted": 4,
+      "refused": [
+        "Pinged Ana 0 min ago",
+        "Pinged Ana 2 h ago"
+      ],
+      "rows": 4,
+      "slack_calls_while_refused": 0,
+      "step": "repeat"
+    }
+  ]
+}

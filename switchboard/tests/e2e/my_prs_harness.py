@@ -188,6 +188,9 @@ class FakeSlack:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.tokens: set[str] = set()
         self.fail_auth = False  # auth.test fails like a dropped connection
+        self.missing_users: set[str] = set()  # 090 Task 5: conversations.open fails
+        self.posted: list[dict[str, Any]] = []  # 090 Task 5: chat.postMessage payloads
+        self.ts = 0  # 090 Task 5
 
     async def call(self, method: str, token: str, payload: Any) -> dict[str, Any]:
         return (await self.call_with_headers(method, token, payload))[0]
@@ -203,6 +206,15 @@ class FakeSlack:
 
                 raise SlackError("auth.test: ConnectError", retryable=True)
             return {"ok": True, "user_id": "UME"}, {"x-oauth-scopes": self.scopes}
+        if method == "conversations.open":  # 090 Task 5
+            uid = payload["users"]
+            if uid in self.missing_users:
+                return {"ok": False, "error": "user_not_found"}, {}
+            return {"ok": True, "channel": {"id": f"D{uid}"}}, {}
+        if method == "chat.postMessage":  # 090 Task 5
+            self.posted.append({**payload, "token_seen": token in self.tokens})
+            self.ts += 1
+            return {"ok": True, "ts": f"1700000000.{self.ts:06d}"}, {}
         assert method == "users.list", method
         cursor = payload.get("cursor")
         index = 0 if not cursor else int(cursor.removeprefix("c"))
@@ -266,3 +278,29 @@ def email_calls(w: Any) -> list[str]:
 
 
 # end 090 Task 4
+
+
+# 090 Task 5: Ping
+def ping_world(w: Any, *numbers: int, requested: list[str] | None = None) -> None:
+    """Review-needed PRs on the page and the people read (the picker's state)."""
+    w.set_search(*(search_node(n, requested=requested or ["ana"]) for n in numbers))
+    w.refresh()
+    people_refresh(w)
+
+
+def ping_post(w: Any, number: int, ids: list[str], **body: Any) -> Any:
+    return w.api(
+        "POST", f"/api/my-prs/{number}/ping", json={"slack_user_ids": ids, **body}
+    )
+
+
+def pings(w: Any) -> list[dict[str, Any]]:
+    return [
+        dict(r)
+        for r in w.rows(
+            "SELECT number, slack_user_id, ts, ok, error FROM pr_pings ORDER BY rowid"
+        )
+    ]
+
+
+# end 090 Task 5

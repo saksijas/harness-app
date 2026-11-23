@@ -1531,6 +1531,17 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 090 Task 4
+    # 090 Task 5: every Ping DM sent (my_prs/ping.py), the 4 h repeat guard reads it
+    (
+        57,
+        (
+            "CREATE TABLE pr_pings(id TEXT PRIMARY KEY, repo TEXT NOT NULL,"
+            " number INTEGER NOT NULL, slack_user_id TEXT NOT NULL,"
+            " at TEXT NOT NULL, ts TEXT, ok INTEGER NOT NULL, error TEXT)",
+            "CREATE INDEX pr_pings_pr ON pr_pings(repo, number, slack_user_id, at)",
+        ),
+    ),
+    # end 090 Task 5
 ]
 
 
