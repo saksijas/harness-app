@@ -9731,6 +9731,71 @@
         "title": "MovingOut",
         "type": "object"
       },
+      "MyPrsOut": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "refresh_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Error"
+          },
+          "refreshing": {
+            "default": false,
+            "title": "Refreshing",
+            "type": "boolean"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PrCard"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "tally": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "changes_requested",
+                "review_needed",
+                "approved",
+                "no_review",
+                "draft"
+              ]
+            },
+            "title": "Tally",
+            "type": "object"
+          }
+        },
+        "required": [
+          "repo",
+          "rows",
+          "tally"
+        ],
+        "title": "MyPrsOut",
+        "type": "object"
+      },
       "NewPrWatchIn": {
         "additionalProperties": false,
         "properties": {
@@ -10383,6 +10448,100 @@
         "title": "PasteOut",
         "type": "object"
       },
+      "PeopleOut": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "mapped": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Mapped",
+            "type": "object"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "refresh_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Error"
+          },
+          "refreshing": {
+            "default": false,
+            "title": "Refreshing",
+            "type": "boolean"
+          },
+          "scopes": {
+            "$ref": "#/components/schemas/Scopes"
+          }
+        },
+        "required": [
+          "people",
+          "scopes",
+          "mapped"
+        ],
+        "title": "PeopleOut",
+        "type": "object"
+      },
+      "Person": {
+        "properties": {
+          "display": {
+            "title": "Display",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "display",
+          "first_name"
+        ],
+        "title": "Person",
+        "type": "object"
+      },
       "PersonaOut": {
         "description": "A persona as the dashboard edits it: no seed_key (only `preset`).",
         "properties": {
@@ -10918,6 +11077,116 @@
         "title": "PinIn",
         "type": "object"
       },
+      "PingIn": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "remember": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Remember",
+            "type": "object"
+          },
+          "slack_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Slack User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slack_user_ids"
+        ],
+        "title": "PingIn",
+        "type": "object"
+      },
+      "PingOut": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "slack_user_id": {
+            "title": "Slack User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slack_user_id",
+          "name",
+          "at",
+          "ok"
+        ],
+        "title": "PingOut",
+        "type": "object"
+      },
+      "PingResult": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "slack_user_id": {
+            "title": "Slack User Id",
+            "type": "string"
+          },
+          "ts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ts"
+          }
+        },
+        "required": [
+          "slack_user_id",
+          "ok"
+        ],
+        "title": "PingResult",
+        "type": "object"
+      },
       "PlanGraphOut": {
         "properties": {
           "stats": {
@@ -11379,6 +11648,141 @@
           "problems"
         ],
         "title": "PluginOut",
+        "type": "object"
+      },
+      "PrCard": {
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "string"
+          },
+          "bucket": {
+            "enum": [
+              "changes_requested",
+              "review_needed",
+              "approved",
+              "no_review",
+              "draft"
+            ],
+            "title": "Bucket",
+            "type": "string"
+          },
+          "changes_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes By",
+            "type": "array"
+          },
+          "ci": {
+            "title": "Ci",
+            "type": "string"
+          },
+          "draft": {
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "head": {
+            "title": "Head",
+            "type": "string"
+          },
+          "head_sha": {
+            "title": "Head Sha",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "code",
+              "spec",
+              "docs"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "merge": {
+            "title": "Merge",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "pings": {
+            "items": {
+              "$ref": "#/components/schemas/PingOut"
+            },
+            "title": "Pings",
+            "type": "array"
+          },
+          "requested": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Requested",
+            "type": "array"
+          },
+          "rerequest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RerequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review": {
+            "title": "Review",
+            "type": "string"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "task_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Status"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "url",
+          "draft",
+          "head",
+          "base",
+          "head_sha",
+          "bucket",
+          "kind",
+          "review",
+          "ci",
+          "merge",
+          "requested",
+          "changes_by"
+        ],
+        "title": "PrCard",
         "type": "object"
       },
       "PrCheckOut": {
@@ -13292,6 +13696,63 @@
         "title": "RepoSetupReport",
         "type": "object"
       },
+      "RerequestOut": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "logins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Logins",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "done",
+              "no_push",
+              "failed",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "at",
+          "logins",
+          "error",
+          "state"
+        ],
+        "title": "RerequestOut",
+        "type": "object"
+      },
       "RestartOut": {
         "properties": {
           "busy": {
@@ -14022,6 +14483,26 @@
           "text"
         ],
         "title": "SavedPlanTextOut",
+        "type": "object"
+      },
+      "Scopes": {
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Scopes",
         "type": "object"
       },
       "ScorecardOut": {
@@ -26322,6 +26803,350 @@
           }
         },
         "summary": "Get Mockup"
+      }
+    },
+    "/api/my-prs": {
+      "get": {
+        "operationId": "my_prs_api_my_prs_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPrsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "My PRs is off: set my_prs.repo"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Prs"
+      }
+    },
+    "/api/my-prs/people": {
+      "get": {
+        "operationId": "my_prs_people_api_my_prs_people_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "My PRs is off: set my_prs.repo"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Prs People"
+      }
+    },
+    "/api/my-prs/refresh": {
+      "post": {
+        "operationId": "refresh_api_my_prs_refresh_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPrsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "My PRs is off: set my_prs.repo"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh"
+      }
+    },
+    "/api/my-prs/{number}/ping": {
+      "post": {
+        "operationId": "ping_api_my_prs__number__ping_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PingResult"
+                  },
+                  "title": "Response Ping Api My Prs  Number  Ping Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "My PRs is off: set my_prs.repo"
+          },
+          "409": {
+            "description": "refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ping"
+      }
+    },
+    "/api/my-prs/{number}/rerequest": {
+      "post": {
+        "operationId": "rerequest_api_my_prs__number__rerequest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Rerequest Api My Prs  Number  Rerequest Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "My PRs is off: set my_prs.repo"
+          },
+          "409": {
+            "description": "refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rerequest"
+      }
+    },
+    "/api/my-prs/{number}/run": {
+      "post": {
+        "operationId": "run_pr_api_my_prs__number__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "tailscale-user-login",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tailscale-User-Login"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Run Pr Api My Prs  Number  Run Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "My PRs is off: set my_prs.repo"
+          },
+          "409": {
+            "description": "refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Pr"
       }
     },
     "/api/notify/health": {
