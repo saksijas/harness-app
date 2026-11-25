@@ -788,6 +788,14 @@ class ClaudeRuntime:
                 )
             }
         # end 031 Task 6
+        # 091 Task 4: a native session's server carries `park` only
+        if spec.native_lane:
+            extra["mcp_servers"] = {
+                worker_tools.SERVER: worker_tools.build_worker_server(
+                    None, park=partial(self._pair_tool, spec, worker_tools.PARK_TOOL)
+                )
+            }
+        # end 091 Task 4
         # end Pair Task 6
         # end P2c Task 2
         # end M4 Task 13a

@@ -28,6 +28,10 @@ PAIR_TOOL_IDS = frozenset(
     for t in ("send_to_peer", "verdict", "done", "linear_read", "linear_comment")
 )
 # end Pair Task 6
+# 091 Task 4: runtimes/worker_tools.PARK_TOOL_ID, spelled out the same way
+# (checked by tests/e2e/test_native_park.py).
+PARK_TOOL_ID = "mcp__switchboard_worker__park"
+# end 091 Task 4
 READ_TOOLS = {"Read", "Glob", "Grep", "LS", "TodoWrite"}
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -347,6 +351,7 @@ FULL_ACCESS = "full_access"
 # end fullaccess
 # skip permissions: the reason of every allow a skip-permissions run gets
 SKIP_PERMISSIONS = "skip_permissions"
+PARK_NOT_SERVED = "park is served to a native task's session only"  # 091 Task 4
 # 042 Task 3: the code graph's fence (addendum A6)
 GRAPH_PREFIX = "mcp__code_graph__"
 GRAPH_READ = "code_graph: the run's own worktree"
@@ -995,6 +1000,14 @@ def decide(
     if code_graph is not None and tool_name.startswith(GRAPH_PREFIX):
         return _graph_rule(tool_name, tool_input, code_graph)
     # end 042 Task 3
+    # 091 Task 4: `park` only asks Core to record a wait: allowed in the native
+    # lane, which alone is served it; denied anywhere else (a repo's own MCP
+    # server could use the name), before skip permissions can allow it
+    if tool_name == PARK_TOOL_ID:
+        if native_lane:
+            return Decision("allow")
+        return Decision("deny", PARK_NOT_SERVED)
+    # end 091 Task 4
     # skip permissions; agents gh (operator ruling, 2026-10-23): after 031's
     # publish deny, Core's publish deny, the token-read deny and the gh guard
     # above, which skip_permissions never widens

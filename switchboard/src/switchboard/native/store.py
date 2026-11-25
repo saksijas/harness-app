@@ -134,3 +134,90 @@ def for_task(core: Core, task_id: str) -> NativeTask | None:
         "SELECT * FROM native_tasks WHERE task_id = ?", (task_id,)
     ).fetchone()
     return NativeTask.from_row(row) if row is not None else None
+
+
+# 091 Task 4: park state, and the PR rows `service.park` needs. `add_pr_tx` and
+# `pr_for` are Task 3's shape (the controller keeps Task 3's at merge).
+
+
+def park_tx(
+    core: Core, task_id: str, reason: str, waiting_on: list[str] | tuple[str, ...]
+) -> None:
+    """Parked now: the reason and what it waits on; both nudge marks cleared."""
+    _in_tx(core, "park_tx")
+    core.conn.execute(
+        "UPDATE native_tasks SET parked_at = ?, park_reason = ?, waiting_on_json = ?,"
+        " nudged_at = NULL, stopped_short_at = NULL WHERE task_id = ?",
+        (core.now(), reason, json.dumps(list(waiting_on)), task_id),
+    )
+
+
+def unpark_tx(core: Core, task_id: str) -> None:
+    """No longer parked (a wake was delivered); both nudge marks cleared."""
+    _in_tx(core, "unpark_tx")
+    core.conn.execute(
+        "UPDATE native_tasks SET parked_at = NULL, park_reason = NULL,"
+        " waiting_on_json = NULL, nudged_at = NULL, stopped_short_at = NULL"
+        " WHERE task_id = ?",
+        (task_id,),
+    )
+
+
+def mark_nudged_tx(core: Core, task_id: str) -> None:
+    _in_tx(core, "mark_nudged_tx")
+    core.conn.execute(
+        "UPDATE native_tasks SET nudged_at = ? WHERE task_id = ?",
+        (core.now(), task_id),
+    )
+
+
+def mark_stopped_short_tx(core: Core, task_id: str) -> None:
+    _in_tx(core, "mark_stopped_short_tx")
+    core.conn.execute(
+        "UPDATE native_tasks SET stopped_short_at = ? WHERE task_id = ?",
+        (core.now(), task_id),
+    )
+
+
+def clear_stop_marks_tx(core: Core, task_id: str) -> None:
+    _in_tx(core, "clear_stop_marks_tx")
+    core.conn.execute(
+        "UPDATE native_tasks SET nudged_at = NULL, stopped_short_at = NULL"
+        " WHERE task_id = ?",
+        (task_id,),
+    )
+
+
+def add_pr_tx(
+    core: Core,
+    task_id: str,
+    *,
+    slug: str,
+    number: int,
+    url: str,
+    role: str,
+    draft: bool,
+) -> NativePr:
+    _in_tx(core, "add_pr_tx")
+    from switchboard.core.store import new_id
+
+    pr_id = new_id("npr")
+    core.conn.execute(
+        "INSERT INTO native_prs (id, task_id, slug, number, url, role, draft,"
+        " opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (pr_id, task_id, slug, number, url, role, int(draft), core.now()),
+    )
+    row = core.conn.execute(
+        "SELECT * FROM native_prs WHERE id = ?", (pr_id,)
+    ).fetchone()
+    return NativePr.from_row(row)
+
+
+def pr_for(core: Core, slug: str, number: int) -> NativePr | None:
+    row = core.conn.execute(
+        "SELECT * FROM native_prs WHERE slug = ? AND number = ?", (slug, number)
+    ).fetchone()
+    return NativePr.from_row(row) if row is not None else None
+
+
+# end 091 Task 4

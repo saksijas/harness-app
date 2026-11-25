@@ -1,0 +1,87 @@
+[
+  {
+    "parked": true,
+    "prs": [
+      {
+        "draft": 0,
+        "number": 7,
+        "role": "implementation",
+        "slug": "octo/app",
+        "url": "https://github.com/octo/app/pull/7"
+      }
+    ],
+    "reason": "plan PR out",
+    "sent": [],
+    "stalls": [],
+    "step": "native park state",
+    "task": "t1",
+    "waiting_on": [
+      "https://github.com/octo/app/pull/7"
+    ],
+    "watches": [
+      {
+        "number": 7,
+        "origin": "delivery",
+        "slug": "octo/app",
+        "task_id": "t1"
+      }
+    ]
+  },
+  {
+    "argv": {
+      "effort": "high",
+      "model": "claude-opus-5-5",
+      "permission_mode": "bypassPermissions",
+      "plugins": [],
+      "setting_sources": [
+        "user",
+        "project",
+        "local"
+      ],
+      "strict_mcp_config": false
+    },
+    "events": [
+      {
+        "branch": null,
+        "direct": false,
+        "kind": "native.admitted",
+        "linear_id": null,
+        "origin": "test",
+        "reviewers": []
+      },
+      {
+        "kind": "native.parked",
+        "reason": "plan PR out",
+        "waiting_on": [
+          "https://github.com/octo/app/pull/7"
+        ]
+      }
+    ],
+    "prompt": "x",
+    "row": {
+      "brief": "x",
+      "direct": false,
+      "reviewers": []
+    },
+    "spec": {
+      "crew_lane": false,
+      "effort": "high",
+      "full_access": true,
+      "gh": null,
+      "model": "claude-opus-5-5",
+      "native_lane": true,
+      "no_ask": false,
+      "plugins": [],
+      "skills": [],
+      "skip_permissions": true,
+      "tools": []
+    },
+    "step": "native task launched",
+    "system_prompt": {
+      "append": "You are the operator's own session for this task, run unattended by Switchboard. This checkout's agent setup and your user setup are your instructions; follow them as you would in the operator's terminal.\n\n1. **Understand.** Read the brief, the Linear issue and everything they link. Explore.\n2. **Design.** Use superpowers brainstorming, then writing-plans. The jam that produced the brief was the conversation with the operator: do not wait for the approvals those skills ask of a human partner. Where a choice has a repo convention or a safe default, make it and record it under Decisions in the spec.\n3. **Publish the plan.** Commit the spec and the plan on a docs-only branch, open a PR with the repo's PR template, and request the reviewers the brief names. Then park.\n4. **On a review:** address it, push, reply on the PR, and park again.\n5. **On \"plan approved\":** start a new branch from the base branch and build the plan (executing-plans or subagent-driven-development, TDD, the repo's gates). Open the implementation PR or PRs, then park.\n6. **Ask the operator** (AskUserQuestion, with your recommendation first) only for a decision that is his: a change to what the brief asks for, security or data-loss risk, an irreversible step, money, UI and wording taste.\n7. **Park** (`park` tool) whenever you have nothing to do until a review, CI or a merge. Say what you are waiting on. Never end a turn without parking or asking.\n8. Never merge a PR, never force push, never push to the default branch.",
+      "preset": "claude_code",
+      "type": "preset"
+    },
+    "task": "t1"
+  }
+]

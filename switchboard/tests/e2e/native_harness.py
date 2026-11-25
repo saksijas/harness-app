@@ -21,6 +21,18 @@ scenario can set a repo native first:
   Claude runtime reports it;
 - `composed_build_spec()`: the spec of a build run of a repo left composed
   (the lane every other run takes), for the unchanged-behaviour checks;
+- `tool(task_id, name, args)`: the session calls a worker tool as the real
+  runtime does (`worker_tools.park_body`, then `RunManager.pair_tool`); what
+  Core tells it (091 Task 4);
+- `served_tools(spec)`: the tool names the real `ClaudeRuntime` serves from
+  `switchboard_worker` for that spec (091 Task 4);
+- `native(task_id)`, `native_prs(task_id)`, `events(task_id, kind)`,
+  `rows(sql, *args)`: readers (091 Task 4);
+- `advance(minutes=...)`, `stall_tick()`, `stalls(task_id)`: the clock and the
+  heartbeat's stall check (the run ids it acted on), heartbeat 20 minutes;
+- `sent_texts(task_id)`, `telegram_texts()`: what Core sent into the task's
+  sessions, and the first line of each Telegram message;
+- `ask(task_id)`: the session raises an AskUserQuestion-style decision;
 - `artifact(name)`: records every admitted task's launch facts and writes
   `artifacts/<name>.e2e.json`.
 
@@ -33,12 +45,22 @@ Ways this harness could make a scenario lie, written down before the code:
    not), so "unchanged" compares the native lane with itself;
 4. `argv_of` builds options some other way than the runtime does, so the
    flags it reports are not what the CLI would get.
+5. (091 Task 4) `sent_texts` reads another task's or an older run's sends, or
+   `stalls` counts a stall of another task, so "nothing sent" passes while the
+   nudge went elsewhere;
+6. `tool` calls Core's handler with a body the real tool would have refused
+   (it validates through `worker_tools.park_body` first), or serves `park` to
+   a run that has no such tool (`served_tools` reads the real server);
+7. `advance` moves the clock but the stall check has no heartbeat (the world
+   would pass "no stall" for a task that was never judged): the control
+   scenario shows an unparked running native task stalls at the same time.
 Each method below checks its own: it filters by the task's run ids, takes
 the newest run and requires exactly one start for it, asserts the repo's
 task mode through `config.repo_task_mode`, and calls `ClaudeRuntime._open`.
 """
 
 import contextlib
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +92,13 @@ class NativeWorld(World):
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
         self.admitted: list[str] = []
+        # 091 Task 4: the heartbeat judges a running run after 20 quiet minutes
+        cfg = self.cfg / "switchboard.yaml"
+        data = yaml.safe_load(cfg.read_text())
+        data["heartbeat"] = {"silent_minutes": 20}
+        cfg.write_text(yaml.safe_dump(data))
+        self._stalled: list[str] = []
+        # end 091 Task 4
 
     # --- the daemon -------------------------------------------------------------
 
@@ -123,6 +152,90 @@ class NativeWorld(World):
         rt = self.fake(run.runtime)
         self.call(rt.say, run.id, text)
         self.call(self.manager.turn_finished, run.id, text)
+
+    # 091 Task 4
+    def tool(self, task_id: str, name: str, args: dict) -> str:
+        from switchboard.runtimes import worker_tools
+
+        run = self.run(task_id)
+        assert name in self.served_tools(self.spec(task_id)), f"{name} is not served"
+        try:
+            body = worker_tools.park_body(args)
+        except ValueError as exc:
+            return f"invalid {name} call: {exc}"
+        return str(self.call(self.manager.pair_tool, run.id, name, body))
+
+    def ask(self, task_id: str, question: str = "Which name?") -> Any:
+        from tests.e2e.m4_harness import ask_worker
+
+        body = {"question": question, "options": ["alpha", "beta"]}
+        return ask_worker(self, self.run(task_id).id, "decision", body)
+
+    def advance(self, *, minutes: float) -> None:
+        self.clock.advance(timedelta(minutes=minutes))
+
+    def stall_tick(self) -> None:
+        self._stalled += self.call(self.manager.check_stalls)
+
+    def stalls(self, task_id: str) -> list[str]:
+        mine = {r.id for r in self.runs(task_id)}
+        return [r for r in self._stalled if r in mine]
+
+    def sent_texts(self, task_id: str) -> list[str]:
+        mine = {r.id for r in self.runs(task_id)}
+        return [t for r, t, _ in self.fake("claude").sent if r in mine]
+
+    def served_tools(self, spec: RunSpec) -> list[str]:
+        """The tools the real runtime serves from `switchboard_worker`."""
+        built: list[Any] = []
+
+        def factory(options: Any) -> _StubClient:
+            built.append(options)
+            return _StubClient(options)
+
+        rt = ClaudeRuntime(client_factory=factory)
+
+        async def go() -> list[str]:
+            with contextlib.suppress(_Opened):
+                await rt._open(spec, None)
+            [o] = built
+            server = (o.mcp_servers or {}).get("switchboard_worker")
+            if server is None:
+                return []
+            entry = server["instance"].get_request_handler("tools/list")
+            got = await entry.handler(None, None)
+            return sorted(t.name for t in got.tools)
+
+        return self.call(go)
+
+    def native(self, task_id: str) -> Any:
+        from switchboard.native import store as native_store
+
+        got = self.call(native_store.for_task, self.core, task_id)
+        assert got is not None
+        return got
+
+    def rows(self, sql: str, *args: Any) -> list[dict]:
+        return [
+            dict(r)
+            for r in self.call(lambda: self.core.conn.execute(sql, args).fetchall())
+        ]
+
+    def native_prs(self, task_id: str) -> list[dict]:
+        return self.rows(
+            "SELECT slug, number, url, role, draft FROM native_prs WHERE task_id = ?"
+            " ORDER BY opened_at, number",
+            task_id,
+        )
+
+    def events(self, task_id: str, kind: str) -> list[dict]:
+        return [
+            {k: v for k, v in e.items() if k != "at"}
+            for e in self.call(self.core.events_for, "task", task_id)
+            if e["kind"] == kind
+        ]
+
+    # end 091 Task 4
 
     # --- reading ----------------------------------------------------------------
 

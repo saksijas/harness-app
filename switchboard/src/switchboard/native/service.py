@@ -6,13 +6,16 @@ ordinary RunManager runs; RunManager's native hooks (core/runs.py, 091 Task
 1) put them in the native lane (native/lane.py).
 """
 
+import logging
 from typing import Any
 
 from switchboard.config import Config
 from switchboard.core.models import Run, Task
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
-from switchboard.native import lane, store
+from switchboard.native import lane, prs, store
+
+log = logging.getLogger(__name__)
 
 RUNTIME = "claude"  # spec §5.1: a Codex native lane is out of this round
 CLAUDE_ONLY = "native tasks run on Claude only"
@@ -80,3 +83,113 @@ async def start(manager: Any, task_id: str) -> Run | None:
     if row is None:
         raise ValueError(f"task {task_id} is not a native task")
     return await manager.start_task(task_id, runtime=RUNTIME, prompt=row.brief)
+
+
+# 091 Task 4: park, the nudge, and "stopped without a reason" (spec §7.1, §8)
+PARKED = "native.parked"
+NUDGED = "native.nudged"
+STOPPED_SHORT_EVENT = "native.stopped_short"
+PARKED_TEXT = "Parked. End your turn now."
+NUDGE = "You stopped without parking. Continue, or park and say what you wait on."
+STOPPED_SHORT = "Stopped without a reason"
+LAST_MESSAGE_MAX = 2000
+
+
+async def park(manager: Any, run_id: str, reason: str, waiting_on: list[str]) -> str:
+    """The session's `park`: record why and what it waits on (`native.parked`),
+    clear the nudge marks. Every entry that is a PR URL not recorded yet goes
+    through `prs.record` first (a `gh pr create | tee` the recorder missed).
+    Never raises for a PR it cannot record: the park still stands."""
+    core = manager.core
+    task_id = core.get_run(run_id).task_id
+    if store.for_task(core, task_id) is None:
+        raise ValueError(f"task {task_id} is not a native task")
+    for entry in waiting_on:
+        found = prs.URL.search(entry)
+        if found is None:
+            continue
+        if store.pr_for(core, found.group(1), int(found.group(2))) is not None:
+            continue
+        try:
+            await prs.record(manager, run_id, found.group(0))
+        except Exception:
+            log.exception("recording %s for %s failed", found.group(0), task_id)
+    with core.tx():
+        store.park_tx(core, task_id, reason, waiting_on)
+        core._event("task", task_id, PARKED, reason=reason, waiting_on=list(waiting_on))
+    return PARKED_TEXT
+
+
+def _parked_this_turn(core: Core, run_id: str, row: store.NativeTask) -> bool:
+    """Parked, and after the message that opened this turn (the nudge, a
+    wake or the operator's own words: `run.turn_source`)."""
+    from switchboard.core.runs import TURN_SOURCE_EVENT
+
+    if row.parked_at is None:
+        return False
+
+    def newest(subject: str, subject_id: str, kind: str) -> int:
+        got = core.conn.execute(
+            "SELECT MAX(id) FROM events WHERE subject_type = ? AND subject_id = ?"
+            " AND kind = ?",
+            (subject, subject_id, kind),
+        ).fetchone()[0]
+        return int(got or 0)
+
+    return newest("task", row.task_id, PARKED) > newest(
+        "run", run_id, TURN_SOURCE_EVENT
+    )
+
+
+async def on_idle(manager: Any, run_id: str, summary: str) -> None:
+    """A native session's turn ended (RunManager.turn_finished, the run is
+    `idle`). In order: an open question, or a park in this turn: nothing (a
+    later task delivers waiting wakes here). Not nudged since its last park
+    or wake: send `NUDGE` into the same session. Already nudged: flag it once
+    (`stopped_short_at`, `native.stopped_short`) and send the operator one
+    notice."""
+    core = manager.core
+    row = store.for_task(core, core.get_run(run_id).task_id)
+    if row is None:
+        return
+    task_id = row.task_id
+    if core.pending_question_for(run_id) is not None:
+        return
+    if _parked_this_turn(core, run_id, row):
+        return
+    if row.nudged_at is None:
+        with core.tx():
+            store.mark_nudged_tx(core, task_id)
+            core._event("task", task_id, NUDGED, run_id=run_id)
+        try:
+            await manager.send(run_id, NUDGE, source="core")
+        except Exception:
+            log.exception("the nudge of native task %s failed", task_id)
+            with core.tx():
+                store.clear_stop_marks_tx(core, task_id)
+        return
+    if row.stopped_short_at is not None:
+        return  # flagged already: the operator has the one notice
+    from switchboard.core.models import agent_title
+
+    task = core.get_task(task_id)
+    text = f"{agent_title(task)[:120]}: {STOPPED_SHORT.lower()}"
+    message_id = None
+    with core.tx():
+        store.mark_stopped_short_tx(core, task_id)
+        core._event(
+            "task", task_id, STOPPED_SHORT_EVENT, run_id=run_id,
+            last=summary[:LAST_MESSAGE_MAX],
+        )  # fmt: skip
+        if manager.notify_operator is not None:
+            message_id = core._record_message_tx(
+                "core_to_user", "telegram", text, kind="notice"
+            )
+    if message_id is not None and manager.notify_operator is not None:
+        try:
+            manager.notify_operator(message_id)
+        except Exception:
+            log.exception("posting the stopped-short notice of %s failed", task_id)
+
+
+# end 091 Task 4

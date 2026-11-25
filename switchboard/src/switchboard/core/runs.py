@@ -1751,6 +1751,17 @@ class RunManager:
                     return "Compose is off; this tool has no effect."
                 return await self.compose.handle_tool(run_id, name, body)
             # end 031 Task 6
+            # 091 Task 4: a native session's `park` (its lane's own server)
+            if name == worker_tools.PARK_TOOL:
+                task_id = self.core.get_run(run_id).task_id
+                if self._native_of(task_id) is None:
+                    return NOT_A_PAIR_RUN
+                from switchboard.native import service as native_service
+
+                return await native_service.park(
+                    self, run_id, str(body["reason"]), list(body["waiting_on"])
+                )
+            # end 091 Task 4
             # 031 Task 14: Pair is retired (B-R21): no other run has these
             self.core.get_run(run_id)
             return NOT_A_PAIR_RUN
@@ -4228,6 +4239,19 @@ class RunManager:
             await self.pump_queue()
             return
         # end 031 Task 6
+        # 091 Task 4: a native session's idle is parked, nudged once or flagged
+        # to the operator (native/service.on_idle): no plan notice, no run_idle
+        if self._native_of(self.core.get_run(run_id).task_id) is not None:
+            from switchboard.native import service as native_service
+
+            try:
+                await native_service.on_idle(self, run_id, summary)
+            except Exception:
+                log.exception("the idle of native run %s failed", run_id)
+            self._turn_finished_item(run_id)
+            await self.pump_queue()
+            return
+        # end 091 Task 4
         # 047 Task 3: a jam's idle is the operator's to read in the jam: no
         # plan notice, no run_idle (the orchestrator never hears of a jam)
         if self._jam_of(self.core.get_run(run_id).task_id) is not None:
@@ -6025,6 +6049,13 @@ class RunManager:
                     self.heartbeat.forget(verdict.run_id)
                     continue  # never the stall handler's question
                 # end 088 T13
+                # 091 Task 4: a parked native task waits on a review, CI or a
+                # merge by design: its quiet is not a stall
+                native = self._native_of(self.core.get_run(verdict.run_id).task_id)
+                if native is not None and native.parked_at is not None:
+                    self.heartbeat.forget(verdict.run_id)
+                    continue
+                # end 091 Task 4
                 # Pair Task 18: a run that never got a session is a crash
                 # (Task 14's path: restarted once per (task, step), then one
                 # question), never a stall.

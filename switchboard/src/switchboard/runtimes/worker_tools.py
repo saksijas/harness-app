@@ -85,6 +85,7 @@ def build_worker_server(
     pair_tools: tuple[str, ...] = (),  # Pair Task 6
     *,
     compose_tools: tuple[str, ...] = (),  # 031 Task 6
+    park: "Park | None" = None,  # 091 Task 4
 ) -> McpSdkServerConfig:
     """The in-process server: `ask_orchestrator` when `ask` is given,
     (P2c Task 2) `request_agent` when `request` is and (Pair Task 6) the
@@ -118,6 +119,12 @@ def build_worker_server(
             desc, schema = _PAIR_SPECS[name]
             tools.append(tool(name, desc, schema)(_pair_handler(name, role, pair)))
     # end Pair Task 6
+    # 091 Task 4: a native session's `park`, served only on its own server
+    if park is not None:
+        tools.append(
+            tool(PARK_TOOL, PARK_DESCRIPTION, PARK_SCHEMA)(_park_handler(park))
+        )
+    # end 091 Task 4
     if not tools:
         raise ValueError("the worker server needs at least one tool")
     return create_sdk_mcp_server(SERVER, tools=tools)
@@ -757,3 +764,69 @@ def codex_compose_tools(capability: str) -> list[dict[str, Any]]:
 
 
 # end 031 Task 6
+
+
+# 091 Task 4: `park`, a native session says it waits for a review, CI or a merge
+# (native/service.park decides; the tool carries the call). Served only to a
+# run in the native lane (RunSpec.native_lane).
+PARK_TOOL = "park"
+PARK_TOOL_ID = f"mcp__{SERVER}__{PARK_TOOL}"
+PARK_REASON_MAX = 500
+PARK_WAITING_MAX = 20
+PARK_DESCRIPTION = (
+    "Park this task until a review, CI or a merge. Say what you wait on: PR URLs, "
+    "or `operator`."
+)
+PARK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "reason": {"type": "string", "minLength": 1, "maxLength": PARK_REASON_MAX},
+        "waiting_on": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1, "maxLength": 300},
+            "maxItems": PARK_WAITING_MAX,
+        },
+    },
+    "required": ["reason"],
+    "additionalProperties": False,
+}
+Park = Callable[[dict[str, Any]], Awaitable[str]]
+
+
+def park_body(args: Any) -> dict[str, Any]:
+    """The `park` body Core stores ({reason, waiting_on}); ValueError on
+    anything else."""
+    if not isinstance(args, dict) or set(args) - {"reason", "waiting_on"}:
+        raise ValueError("arguments must be an object with reason and waiting_on")
+    reason = args.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("reason must be 1..500 characters")
+    if len(reason) > PARK_REASON_MAX:
+        raise ValueError("reason must be 1..500 characters")
+    waiting = args.get("waiting_on", [])
+    if (
+        not isinstance(waiting, list)
+        or len(waiting) > PARK_WAITING_MAX
+        or not all(isinstance(w, str) and 0 < len(w.strip()) <= 300 for w in waiting)
+    ):
+        raise ValueError("waiting_on must be at most 20 strings")
+    return {"reason": reason.strip(), "waiting_on": [w.strip() for w in waiting]}
+
+
+def _park_handler(
+    park: Park,
+) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
+    async def handler(args: dict[str, Any]) -> dict[str, Any]:
+        try:
+            body = park_body(args)
+        except ValueError as exc:
+            return {
+                "content": [{"type": "text", "text": f"invalid park call: {exc}"}],
+                "is_error": True,
+            }
+        return {"content": [{"type": "text", "text": await park(body)}]}
+
+    return handler
+
+
+# end 091 Task 4

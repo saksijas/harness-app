@@ -1,0 +1,194 @@
+"""091 Task 4: park, the nudge, and "stopped without a reason" (spec
+2026-11-25-091 §7.1, §8). One artifact, `native_park`.
+
+Failure modes, written before the code (AGENTS.md):
+1. a parked task is judged stalled (or nudged) while it waits;
+2. a turn that ends without parking is not nudged, or is nudged on every
+   turn, or the nudge goes out as the operator's own words;
+3. the second silent stop is not flagged to the operator, or flagged twice;
+4. a turn that ends on an open question is nudged to park;
+5. `park` waits on a PR the recorder missed and nothing watches it;
+6. a park or a wake leaves the old nudge marks, so the next silent stop is
+   flagged at once instead of nudged;
+7. the `park` tool is served to a composed agent or any run outside the
+   native lane, or the native lane's own policy refuses it;
+8. a repo that is not native is nudged or its idle changed.
+"""
+
+import pytest
+
+from switchboard.native import service as native_service
+from switchboard.native.service import NUDGE, STOPPED_SHORT
+from switchboard.runtimes import policy, worker_tools
+from tests.e2e.native_harness import NativeWorld
+
+PR_URL = "https://github.com/octo/app/pull/7"
+PARKED = "Parked. End your turn now."
+
+
+@pytest.fixture
+def native_world(tmp_path, monkeypatch):
+    w = NativeWorld(tmp_path, monkeypatch)
+    yield w
+    w.stop()
+
+
+def test_park_records_and_is_not_a_stall(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    assert (
+        w.tool(task, "park", {"reason": "plan PR out", "waiting_on": [PR_URL]})
+        == PARKED
+    )
+    w.reply(task, "Parked.")
+    n = w.native(task)
+    assert n.park_reason == "plan PR out" and n.waiting_on == (PR_URL,)
+    assert n.parked_at is not None and n.nudged_at is None
+    w.advance(minutes=45)
+    w.stall_tick()
+    assert w.stalls(task) == [] and w.sent_texts(task) == []
+    assert w.events(task, "native.parked") == [
+        {"kind": "native.parked", "reason": "plan PR out", "waiting_on": [PR_URL]}
+    ]
+    w.record(
+        "native park state",
+        task=task,
+        parked=n.parked_at is not None,
+        reason=n.park_reason,
+        waiting_on=list(n.waiting_on),
+        prs=w.native_prs(task),
+        watches=w.rows("SELECT slug, number, origin, task_id FROM pr_watches"),
+        sent=w.sent_texts(task),
+        stalls=w.stalls(task),
+    )
+    w.artifact("native_park")
+
+
+def test_a_parked_running_session_is_not_a_stall_but_an_unparked_one_is(native_world):
+    w = native_world
+    w.native_repo()
+    parked, loose = w.admit("parked"), w.admit("loose")
+    w.tool(parked, "park", {"reason": "waiting", "waiting_on": ["operator"]})
+    w.advance(minutes=45)
+    w.stall_tick()
+    assert w.stalls(parked) == []  # still `running`: the park alone keeps it out
+    assert w.stalls(loose) == [w.run(loose).id]  # the control: judged and stalled
+
+
+def test_idle_without_park_is_nudged_once_then_needs_the_operator(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    w.reply(task, "I looked around.")
+    assert w.sent_texts(task) == [NUDGE]
+    assert w.native(task).nudged_at is not None
+    assert w.native(task).stopped_short_at is None
+    w.reply(task, "Still nothing.")
+    assert w.sent_texts(task) == [NUDGE]
+    assert w.native(task).stopped_short_at is not None
+    assert w.telegram_texts()[-1].endswith("stopped without a reason")
+    assert w.telegram_texts()[-1] == f"x: {STOPPED_SHORT.lower()}"
+    assert [e["kind"] for e in w.call(w.core.events_for, "task", task)
+            if e["kind"].startswith("native.") and e["kind"] != "native.admitted"] == [
+        "native.nudged", "native.stopped_short"]  # fmt: skip
+    [short] = w.events(task, "native.stopped_short")
+    assert short["last"] == "Still nothing."
+    w.reply(task, "Third.")  # flagged once: no second notice, no second nudge
+    assert w.sent_texts(task) == [NUDGE]
+    assert sum(t.endswith("stopped without a reason") for t in w.telegram_texts()) == 1
+
+
+def test_a_park_after_the_nudge_resets_the_marks(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    w.reply(task, "Hm.")
+    assert w.native(task).nudged_at is not None
+    w.tool(task, "park", {"reason": "ok", "waiting_on": []})
+    assert w.native(task).nudged_at is None
+    w.reply(task, "Parked.")
+    assert w.sent_texts(task) == [NUDGE] and w.native(task).stopped_short_at is None
+    assert w.events(task, "native.stopped_short") == []
+
+
+def test_an_open_question_is_not_stopping_short(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    pending = w.ask(task)
+    w.wait(lambda: w.call(w.core.pending_question_for, w.run(task).id), "the question")
+    w.reply(task, "I asked.")
+    assert w.sent_texts(task) == []
+    assert w.native(task).nudged_at is None and w.native(task).stopped_short_at is None
+    assert not pending.done()
+
+
+def test_park_records_a_pr_the_recorder_missed(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    assert w.native_prs(task) == []  # `gh pr create | tee out` printed no URL
+    w.tool(task, "park", {"reason": "PR out", "waiting_on": [PR_URL, "operator"]})
+    [pr] = w.native_prs(task)
+    assert (pr["slug"], pr["number"], pr["url"]) == ("octo/app", 7, PR_URL)
+    [watch] = w.rows("SELECT slug, number, task_id, origin FROM pr_watches")
+    assert (watch["slug"], watch["number"], watch["origin"]) == (
+        "octo/app",
+        7,
+        "delivery",
+    )
+    assert watch["task_id"] == task
+    w.tool(task, "park", {"reason": "again", "waiting_on": [PR_URL]})  # recorded: kept
+    assert len(w.native_prs(task)) == 1 and len(w.rows("SELECT * FROM pr_watches")) == 1
+
+
+def test_park_refuses_a_bad_call(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    assert w.tool(task, "park", {"reason": "", "waiting_on": []}).startswith(
+        "invalid park"
+    )
+    assert w.tool(task, "park", {"reason": "r" * 501, "waiting_on": []}).startswith(
+        "invalid"
+    )
+    assert w.tool(task, "park", {"reason": "r", "waiting_on": ["x"] * 21}).startswith(
+        "invalid"
+    )
+    assert w.native(task).parked_at is None
+
+
+def test_park_tool_is_absent_outside_the_lane(native_world):
+    w = native_world
+    composed = w.composed_build_spec()  # "app" still composed: the other lane
+    assert composed.native_lane is False
+    w.native_repo()
+    task = w.admit("x")
+    assert w.served_tools(w.spec(task)) == ["park"]
+    assert "park" not in w.served_tools(composed)
+    park_id = "mcp__switchboard_worker__park"
+    assert park_id == policy.PARK_TOOL_ID == worker_tools.PARK_TOOL_ID
+    path = w.repo_path
+    assert policy.decide(park_id, {}, path, (), native_lane=True).kind == "allow"
+    assert policy.decide(park_id, {}, path, ()).kind == "deny"
+    assert policy.decide(park_id, {}, path, (), skip_permissions=True).kind == "deny"
+
+
+def test_a_composed_repo_idle_is_unchanged(native_world):
+    w = native_world  # "app" left composed
+    spec = w.composed_build_spec()
+    run_id = spec.run_id
+    w.call(w.manager.turn_finished, run_id, "Done.")
+    assert w.call(w.core.get_run, run_id).status == "idle"
+    assert [t for r, t, _ in w.fake("claude").sent if r == run_id] == []
+    assert w.rows("SELECT * FROM native_tasks") == []
+
+
+def test_native_text_constants():
+    assert (
+        NUDGE
+        == "You stopped without parking. Continue, or park and say what you wait on."
+    )
+    assert STOPPED_SHORT == "Stopped without a reason"
+    assert native_service.park.__name__ == "park"
