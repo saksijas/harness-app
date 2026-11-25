@@ -114,6 +114,32 @@ is the one a session gets; `remote_refs`, `someone_pushes`, `repo_hook`.
    (they name the URL), and only native worlds set it;
 19. a hook test that passes because git never ran the hook (the pin missing
    from the env): the refusal texts are asserted in git's own output.
+091 Task 5: GitHub's side of a session's PR and the watcher's pass.
+- `review(pr, by, state, body=, association=)`, `comment(pr, by, body,
+  association=)`: an item on the fake's read row (`last_item_link` its
+  GitHub link); `ci(pr, failed=, passed=)`, `conflict(pr)` (mergeStateStatus
+  DIRTY), `merge(pr)`, `close(pr)`;
+- `poll()`: one forced pass of the daemon's own PR watcher over every live
+  watch, then one `native_wakes` tick (`wakes.deliver_due`); the task ids
+  woken;
+- `plan_pr_out_and_parked`, `impl_pr_out_and_parked`, `session_parks(task,
+  on=pr)`, `wakes(task)`, `resumed_texts(task)`.
+Ways these could lie, written first:
+20. an item is injected on a PR the watch does not hold (or that GitHub never
+   had), so "no wake" passes because nothing read it: `_gh_row` asserts a
+   live watch of the PR and its read row;
+21. `poll` delivers without a watcher pass (or after a failed one), so a wake
+   seems to come from GitHub when it came from an earlier row: every pass
+   is forced through `poller.poll_one` and must end `ok` or `stopped`;
+22. a reopened session's text is looked for in `sent` only (a session closed
+   by a restart is resumed, not sent to): `resumed_texts` reads the resumes.
+23. (fix 1) "the session's own reply does not wake it" passes only because
+   the watcher's login is the session's: `watcher_login` gives the daemon
+   another login before its first pass, and the test asserts the login the
+   poller read.
+24. (fix 2) `stop_all` stands in for crew's link, so a test could pass on a
+   stop-all RunManager never reads: it sets the attribute `send` checks
+   (`crew.stop_all_on`), and the test shows a core wake is refused.
 """
 
 import contextlib
@@ -145,6 +171,29 @@ class Bash:
 
 
 # end 091 Task 3
+
+
+# 091 Task 5 fix 2
+class _StopAllCrew:
+    """The crew link with stop-all on: the gate refuses every start, only the
+    operator's own words reach a run (RunManager.send)."""
+
+    stop_all_on = True
+
+    async def check(self, *a: Any, **k: Any) -> Any:
+        return None
+
+    async def refusal(self, *a: Any, **k: Any) -> str | None:
+        return "stop-all is on"
+
+    async def stopped(self, run_id: str) -> None:
+        return None
+
+    async def sweep(self, manager: Any) -> None:
+        return None
+
+
+# end 091 Task 5 fix 2
 
 
 class _Opened(Exception):
@@ -186,8 +235,19 @@ class NativeWorld(World):
             self.start()
 
     def native_repo(
-        self, alias: str = "app", agent_setup_from: Path | None = None
+        self,
+        alias: str = "app",
+        agent_setup_from: Path | None = None,
+        agent_reviewers: list[str] | None = None,  # 091 Task 5
     ) -> None:
+        # 091 Task 5: `native.agent_reviewers`, written before the (re)start
+        if agent_reviewers is not None:
+            client, self.client = self.client, None
+            try:
+                self.set_native(agent_reviewers=list(agent_reviewers))
+            finally:
+                self.client = client
+        # end 091 Task 5
         path = self.cfg / "repos.yaml"
         data = yaml.safe_load(path.read_text())
         [entry] = [r for r in data["repos"] if r["alias"] == alias]
@@ -729,6 +789,154 @@ class NativeWorld(World):
 
     # end 091 Task 3
 
+    # 091 Task 5: GitHub's side of a native PR, and the watcher's pass ----------
+
+    def _gh_row(self, pr: dict[str, Any]) -> dict[str, Any]:
+        """The fake's read row of `pr`, which a live watch of the task holds
+        (way 20)."""
+        watch = self.watch_for(pr)
+        assert watch["state"] != "stopped", f"PR #{pr['number']} is not watched"
+        self._github_follows()
+        rows = self.gh_state().get("pr_reads") or {}
+        row = rows.get(f"{SLUG}#{pr['number']}")
+        assert row is not None, f"GitHub has no PR #{pr['number']}"
+        return row
+
+    def _gh_update(self, pr: dict[str, Any], **fields: Any) -> None:
+        state = self.gh_state()
+        state["pr_reads"][f"{SLUG}#{pr['number']}"].update(fields)
+        self.set_gh(pr_reads=state["pr_reads"])
+
+    def _item(
+        self, pr: dict[str, Any], endpoint: str, anchor: str, item: dict[str, Any]
+    ) -> None:
+        row = self._gh_row(pr)
+        n = self.__dict__.get("_gh_item", 5000) + 1
+        self.__dict__["_gh_item"] = n
+        item = {"gh_id": n, "created_at": "2026-11-25T10:00:00Z", **item}
+        self._gh_update(pr, **{endpoint: [*(row.get(endpoint) or []), item]})
+        self.last_item_link = f"{pr['url']}#{anchor}{n}"
+
+    def review(
+        self,
+        pr: dict[str, Any],
+        by: str,
+        state: str,
+        body: str = "",
+        association: str = "MEMBER",
+    ) -> None:
+        self._item(pr, "reviews", "pullrequestreview-", {
+            "author": by, "association": association, "body": body,
+            "commit_id": None, "review_state": state,
+        })  # fmt: skip
+
+    def comment(
+        self, pr: dict[str, Any], by: str, body: str, association: str = "MEMBER"
+    ) -> None:
+        self._item(pr, "issue_comments", "issuecomment-", {
+            "author": by, "association": association, "body": body,
+        })  # fmt: skip
+
+    def ci(
+        self, pr: dict[str, Any], failed: list[str] | tuple[str, ...] = (),
+        passed: list[str] | tuple[str, ...] = ("lint",),
+    ) -> None:  # fmt: skip
+        """The PR's checks now: `failed` failed, `passed` passed."""
+        self._gh_row(pr)
+        rows = [{"name": n, "bucket": "fail", "workflow": "ci"} for n in failed]
+        rows += [{"name": n, "bucket": "pass", "workflow": "ci"} for n in passed]
+        self._gh_update(pr, checks={"required": [], "all": rows, "pending": False})
+
+    def conflict(self, pr: dict[str, Any]) -> None:
+        self._gh_row(pr)
+        self._gh_update(pr, mergeStateStatus="DIRTY")
+
+    def merge(self, pr: dict[str, Any]) -> None:
+        self._gh_row(pr)
+        self._gh_update(pr, state="MERGED", mergedAt="2026-11-25T11:00:00Z")
+
+    def close(self, pr: dict[str, Any]) -> None:
+        self._gh_row(pr)
+        self._gh_update(pr, state="CLOSED")
+
+    def poll(self) -> list[str]:
+        """One PR-watch pass over every live watch (forced, the daemon's own
+        watcher), then one `native_wakes` tick; the task ids it woke. Every
+        pass must succeed (way 21)."""
+        from switchboard.native import wakes
+        from switchboard.prwatch import poller
+
+        self._github_follows()
+        live = [
+            r["id"]
+            for r in self.rows("SELECT id FROM pr_watches WHERE state = 'watching'")
+        ]
+        for watch_id in live:
+            got = self.call(
+                poller.poll_one, self.core, watch_id, now=self.clock(), force=True
+            )
+            assert got in ("ok", "stopped"), f"the pass over {watch_id}: {got}"
+        return list(self.call(wakes.deliver_due, self.manager))
+
+    def open_pr(self, task_id: str, files: dict[str, str], branch: str) -> dict:
+        self.session_commits(task_id, files, branch=branch)
+        push = self.bash(task_id, f"git push -u origin {branch}")
+        assert push.allowed, push.reason
+        return self.session_opens_pr(task_id, head=branch)
+
+    def session_parks(self, task_id: str, on: dict[str, Any] | None = None) -> None:
+        """The session parks (on `on`'s URL, else on nothing) and ends its turn."""
+        waiting = [on["url"]] if on is not None else []
+        got = self.tool(task_id, "park", {"reason": "waiting", "waiting_on": waiting})
+        assert got == "Parked. End your turn now.", got
+        self.reply(task_id, "Parked.")
+
+    def plan_pr_out_and_parked(self, task_id: str) -> dict[str, Any]:
+        pr = self.open_pr(task_id, {"docs/superpowers/plans/p.md": "plan"}, "x-plan")
+        [row] = [r for r in self.native_prs(task_id) if r.number == pr["number"]]
+        assert row.role == "plan"
+        self.session_parks(task_id, on=pr)
+        return pr
+
+    def impl_pr_out_and_parked(self, task_id: str) -> dict[str, Any]:
+        pr = self.open_pr(task_id, {"src/fee.py": "x = 1\n"}, "x-build")
+        [row] = [r for r in self.native_prs(task_id) if r.number == pr["number"]]
+        assert row.role == "implementation"
+        self.session_parks(task_id, on=pr)
+        return pr
+
+    def watcher_login(self, login: str) -> None:
+        """From now on the daemon's gh answers `api user` as `login`, while the
+        session's PRs keep the login they were opened with (fix 1: the
+        session posts as the operator, the watcher may be another account).
+        Call before the first pass: the poller reads its login once."""
+        from switchboard.prwatch import store as prwatch_store
+
+        assert self.call(prwatch_store.own_login, self.core.conn) == "", (
+            "the watcher read its login already"
+        )
+        self.set_gh(login=login)
+
+    def stop_all(self, on: bool = True) -> None:
+        """crew's stop-all as RunManager reads it (`crew.stop_all_on`): a
+        stand-in for the crew link at its boundary (way 24); off restores
+        the world's own (none)."""
+        self.manager.crew = _StopAllCrew() if on else None
+
+    def wakes(self, task_id: str) -> list[dict]:
+        return self.rows(
+            "SELECT key, kind, text, delivered_at IS NOT NULL AS delivered"
+            " FROM native_wakes WHERE task_id = ? ORDER BY created_at, rowid",
+            task_id,
+        )
+
+    def resumed_texts(self, task_id: str) -> list[str]:
+        """What reopened sessions of the task were handed (FakeRuntime.resume)."""
+        mine = {r.id for r in self.runs(task_id)}
+        return [p for s, p in self.fake("claude").resumed if s.run_id in mine]
+
+    # end 091 Task 5
+
     # --- the artifact -----------------------------------------------------------
 
     def artifact(self, name: str) -> None:
@@ -838,6 +1046,12 @@ class NativeOrchestratorWorld(NativeWorld, ComposeLinearWorld):
         monkeypatch.setattr(m4_harness, "ScriptedBrain", NativeBrain)
         self._seeded: set[str] = set()
         self._last_task: str | None = None
+
+    # 091 Task 5: `poll` stays the Linear intake's here; the PR watcher's pass
+    # (NativeWorld.poll) is `pr_poll`
+    poll = ComposeLinearWorld.poll
+    pr_poll = NativeWorld.poll
+    # end 091 Task 5
 
     def native_repo(
         self, alias: str = "app", reviewers: list[str] | None = None

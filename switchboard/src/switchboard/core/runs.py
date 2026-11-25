@@ -6341,7 +6341,11 @@ class RunManager:
                 # 091 Task 4: a parked native task waits on a review, CI or a
                 # merge by design: its quiet is not a stall
                 native = self._native_of(self.core.get_run(verdict.run_id).task_id)
-                if native is not None and native.parked_at is not None:
+                if (
+                    native is not None
+                    and native.parked_at is not None
+                    and verdict.cause == "silent"  # 091 Task 5: a gone one is not
+                ):
                     self.heartbeat.forget(verdict.run_id)
                     continue
                 # end 091 Task 4

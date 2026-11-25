@@ -258,3 +258,71 @@ def set_draft_tx(core: Core, slug: str, number: int, draft: bool) -> None:
 
 
 # end 091 Task 8
+
+
+# --- native_wakes (091 Task 5) -------------------------------------------------------
+
+
+def add_wake_tx(core: Core, task_id: str, *, key: str, kind: str, text: str) -> bool:
+    """A wake for the task's session; False when the task has `key` already
+    (delivered or not)."""
+    from switchboard.core.store import new_id
+
+    _in_tx(core, "add_wake_tx")
+    cur = core.conn.execute(
+        "INSERT INTO native_wakes (id, task_id, key, kind, text, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(task_id, key) DO NOTHING",
+        (new_id("nw"), task_id, key, kind, text, core.now()),
+    )
+    return cur.rowcount > 0
+
+
+def wake(core: Core, task_id: str, key: str) -> NativeWake | None:
+    row = core.conn.execute(
+        "SELECT * FROM native_wakes WHERE task_id = ? AND key = ?", (task_id, key)
+    ).fetchone()
+    return NativeWake.from_row(row) if row is not None else None
+
+
+def undelivered(core: Core, task_id: str) -> list[NativeWake]:
+    """The task's wakes not delivered yet, oldest first."""
+    rows = core.conn.execute(
+        "SELECT * FROM native_wakes WHERE task_id = ? AND delivered_at IS NULL"
+        " ORDER BY created_at, rowid",
+        (task_id,),
+    ).fetchall()
+    return [NativeWake.from_row(r) for r in rows]
+
+
+def tasks_with_undelivered(core: Core) -> list[str]:
+    """Each task with a wake not delivered yet, oldest wake first."""
+    rows = core.conn.execute(
+        "SELECT task_id, MIN(rowid) AS first FROM native_wakes"
+        " WHERE delivered_at IS NULL GROUP BY task_id ORDER BY first"
+    ).fetchall()
+    return [r["task_id"] for r in rows]
+
+
+def deliver_tx(core: Core, ids: list[str] | tuple[str, ...], run_id: str) -> None:
+    """The wakes `ids` were handed to the session of `run_id`, now."""
+    _in_tx(core, "deliver_tx")
+    now = core.now()
+    for wake_id in ids:
+        core.conn.execute(
+            "UPDATE native_wakes SET delivered_at = ?, run_id = ?"
+            " WHERE id = ? AND delivered_at IS NULL",
+            (now, run_id, wake_id),
+        )
+
+
+def set_plan_approved_tx(core: Core, task_id: str, by: str) -> None:
+    """The plan is approved (the first approval stands)."""
+    _in_tx(core, "set_plan_approved_tx")
+    core.conn.execute(
+        "UPDATE native_tasks SET plan_approved_at = ?, plan_approved_by = ?"
+        " WHERE task_id = ? AND plan_approved_at IS NULL",
+        (core.now(), by, task_id),
+    )
+
+
+# end 091 Task 5

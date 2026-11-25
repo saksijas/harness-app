@@ -232,6 +232,16 @@ async def _poll(
 
         await review_flow.on_watch_pass(core, w, items)
         # end 055 Task 5
+        # 091 Task 5: a native task's PR wakes its session
+        from switchboard.native import wakes as native_wakes
+
+        try:
+            await native_wakes.on_watch_pass(
+                core, None, w, pr, items, checks, auth=auth, runner=runner
+            )
+        except Exception:
+            log.exception("the native wakes of watch %s failed", w.id)
+        # end 091 Task 5
         # 073 Human QA: a tester's `/qa pass` or `/qa fail`
         from switchboard.compose import qa
 
@@ -333,6 +343,7 @@ async def _ended(
 ) -> PollOutcome:
     merged = pr.state == "MERGED"
     reason: store.StopReason = "merged" if merged else "closed"
+    native = _native(core, w)  # 091 Task 5
     title = _title(core, w)
     line = (
         f"PR #{w.number} merged ({title}); stopped watching it."
@@ -363,7 +374,9 @@ async def _ended(
         stopped = store.get_watch(core.conn, w.id)
         assert stopped is not None
         try:
-            await merge_next.on_merged(core, stopped, now=now)
+            # 091 Task 5: a native plan PR is the session's, never draft tasks
+            if not native:
+                await merge_next.on_merged(core, stopped, now=now)
         except Exception:
             log.exception("the merge hook failed for watch %s", w.id)
         # review-outcome learning Task 2: the conversation's outcomes at merge
@@ -374,8 +387,18 @@ async def _ended(
         # 013 D5, D6: a merged plan task's PR starts (or restacks) dependents
         from switchboard.compose import plan_run
 
-        await plan_run.on_merged(core, w.url)
+        if not native:  # 091 Task 5
+            await plan_run.on_merged(core, w.url)
         # end 013
+    # 091 Task 5: the merge or close wakes the native session
+    if native:
+        from switchboard.native import wakes as native_wakes
+
+        try:
+            await native_wakes.on_ended(core, w, pr)
+        except Exception:
+            log.exception("the native end of watch %s failed", w.id)
+    # end 091 Task 5
     # stacked PRs Task 4: the next PR of a composed stack is retargeted
     if auth is not None:
         from switchboard.prwatch import restack
@@ -386,6 +409,18 @@ async def _ended(
             log.exception("the stack hook failed for watch %s", w.id)
     # end stacked PRs Task 4
     return "stopped"
+
+
+# 091 Task 5
+def _native(core: Core, w: WatchRow) -> bool:
+    """`w` watches a native task's PR: its comments, CI and merge wake the
+    session instead of notifying the operator (spec 2026-11-25-091 §8)."""
+    from switchboard.native import store as native_store
+
+    return native_store.pr_for(core, w.slug, w.number) is not None
+
+
+# end 091 Task 5
 
 
 def _timed_out(
@@ -479,6 +514,7 @@ def _record(
     pending: list[str | None] = []
     title = _title(core, w)
     head7 = r.pr.head_sha[:7]
+    quiet = _native(core, w)  # 091 Task 5: no comment or CI notice
     with core.tx():
         if not _live(core, w):
             return "stopped"
@@ -498,7 +534,7 @@ def _record(
                 for it in r.items
                 if (it.kind, it.gh_id) in fresh and it.author != r.login
             ]
-            if theirs:
+            if theirs and not quiet:  # 091 Task 5
                 digest = _items_digest(theirs)
                 line = (
                     f"{len(theirs)} new review comment(s) on PR #{w.number} ({title})"
@@ -522,7 +558,7 @@ def _record(
         if verdict == "none":
             grace_end = head_seen_at + timedelta(minutes=s.checks_grace_minutes)
             checks = "waiting" if now < grace_end else "none"
-            if checks == "none":
+            if checks == "none" and not quiet:  # 091 Task 5
                 line = (
                     f"No CI reported on PR #{w.number} ({title}) at {head7}"
                     f" after {s.checks_grace_minutes} minutes."
@@ -534,7 +570,7 @@ def _record(
                 )
         else:
             checks = verdict
-        if verdict == "failed":
+        if verdict == "failed" and not quiet:  # 091 Task 5
             failing = [
                 _check_name(c.name) for c in judged if c.bucket in ("fail", "cancel")
             ]
@@ -547,7 +583,7 @@ def _record(
                     core, w.id, f"checks_failed:{head7}", _text(w, line), now=now
                 )
             )
-        elif verdict == "passed":
+        elif verdict == "passed" and not quiet:  # 091 Task 5
             line = f"Checks passed on PR #{w.number} ({title}) at {head7}."
             # 081
             if only_ignored:

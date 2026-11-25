@@ -1,0 +1,29 @@
+[
+  {
+    "native": {
+      "parked": true,
+      "plan_approved_by": null
+    },
+    "sent": [
+      "CI failed on https://github.com/octo/app/pull/1: unit",
+      "https://github.com/octo/app/pull/1 merged"
+    ],
+    "status": "done",
+    "step": "native wakes",
+    "task": "t1",
+    "wakes": [
+      {
+        "delivered": 1,
+        "key": "ci:1:16cf43e",
+        "kind": "ci",
+        "text": "CI failed on https://github.com/octo/app/pull/1: unit"
+      },
+      {
+        "delivered": 1,
+        "key": "ended:1",
+        "kind": "ended",
+        "text": "https://github.com/octo/app/pull/1 merged"
+      }
+    ]
+  }
+]
