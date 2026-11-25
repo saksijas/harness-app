@@ -34,7 +34,7 @@ its view cannot be read. Both fail closed, with error_kind "policy".
 
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -59,10 +59,11 @@ def claude_env() -> dict[str, str]:
     return {AUTO_MEMORY_ENV: "1"}
 
 
-def claude_settings() -> str:
+def claude_settings(extra: Mapping[str, Any] | None = None) -> str:
     """`ClaudeAgentOptions.settings`: a JSON object the SDK merges with the
-    sandbox settings into `--settings`."""
-    return json.dumps({AUTO_MEMORY_SETTING: False}, sort_keys=True)
+    sandbox settings into `--settings`. `extra` (091 Task 2: a native task's
+    user hooks and env) never beats the auto-memory key."""
+    return json.dumps({**(extra or {}), AUTO_MEMORY_SETTING: False}, sort_keys=True)
 
 
 # --- Codex ----------------------------------------------------------------------

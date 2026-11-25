@@ -224,6 +224,10 @@ class RunSpec:
     # local setup, every built-in tool, and MCP without strict mode.
     native_lane: bool = False
     # end 091 Task 1
+    # 091 Task 2: the user's `hooks` and `env` settings (native/setup_link.py),
+    # merged into the run's `--settings`
+    settings_extra: dict[str, Any] = field(default_factory=dict)
+    # end 091 Task 2
 
     def __post_init__(self) -> None:
         # 012

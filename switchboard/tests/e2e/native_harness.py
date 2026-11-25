@@ -33,12 +33,19 @@ Ways this harness could make a scenario lie, written down before the code:
    not), so "unchanged" compares the native lane with itself;
 4. `argv_of` builds options some other way than the runtime does, so the
    flags it reports are not what the CLI would get.
+5. (091 Task 2) a fixture "original checkout" or "user setup" is the world's
+   real repo or a real `~/.claude`, so a test links (or breaks) a directory
+   it does not own: both are built under the world's temp dir only;
+6. the worktree a test inspects is not the task's own (`worktree` reads the
+   task row, never a guessed path), and "no links" passes on a worktree that
+   was never set up.
 Each method below checks its own: it filters by the task's run ids, takes
 the newest run and requires exactly one start for it, asserts the repo's
 task mode through `config.repo_task_mode`, and calls `ClaudeRuntime._open`.
 """
 
 import contextlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +55,7 @@ from switchboard.config import repo_task_mode
 from switchboard.core.models import Run
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import ClaudeRuntime
-from tests.e2e.m4_harness import World
+from tests.e2e.m4_harness import World, git
 
 
 class _Opened(Exception):
@@ -77,16 +84,114 @@ class NativeWorld(World):
         if self.client is None:
             self.start()
 
-    def native_repo(self, alias: str = "app") -> None:
+    def native_repo(
+        self, alias: str = "app", agent_setup_from: Path | None = None
+    ) -> None:
         path = self.cfg / "repos.yaml"
         data = yaml.safe_load(path.read_text())
         [entry] = [r for r in data["repos"] if r["alias"] == alias]
         entry["task_mode"] = "native"
+        if agent_setup_from is not None:  # 091 Task 2
+            entry["agent_setup_from"] = str(agent_setup_from)
         path.write_text(yaml.safe_dump(data))
         if self.client is not None:
             self.restart()
         self.up()
         assert repo_task_mode(self.config, alias) == "native"
+
+    # --- 091 Task 2: the operator's setup, built under the world's temp dir ----
+
+    def original_checkout(self) -> Path:
+        root = self.tmp / "original"
+        for rel, text in {
+            ".claude/skills/x/SKILL.md": "x",
+            ".claude/rules/a.md": "a",
+            ".claude/settings.local.json": "{}",
+            ".claude/worktrees/w/big": "big",
+            ".claude/logs/l": "l",
+            ".claude/scheduled_tasks.lock": "",
+            ".mcp.json": "{}",
+        }.items():
+            f = root / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        # the operator's global ignore, as the worktree sees it
+        exclude = self.repo_path / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        have = exclude.read_text() if exclude.exists() else ""
+        exclude.write_text(have + ".mcp.json\n")
+        self.original = root
+        return root
+
+    def user_setup(self, plugins: list[str] | None = None) -> Path:
+        u = self.user_dir = self.tmp / "user-claude"
+        for rel, text in {
+            "skills/s1/SKILL.md": "s1",
+            "hooks/h.py": "pass",
+            "CLAUDE.md": "@RTK.md\n",
+            "RTK.md": "rtk",
+            "settings.json": json.dumps(
+                {
+                    "hooks": {"Stop": []},
+                    "env": {"A": "1"},
+                    "permissions": {"allow": []},
+                    "model": "opus",
+                }
+            ),
+        }.items():
+            f = u / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        rows = {}
+        for v in ("5.1.0", "6.4.2"):
+            d = u / "plugins/cache/m/sp" / v
+            d.mkdir(parents=True)
+            rows.setdefault("sp@m", []).append({"version": v, "installPath": str(d)})
+        (u / "plugins/installed_plugins.json").write_text(
+            json.dumps({"version": 2, "plugins": rows})
+        )
+        self.set_native(user_setup_from=str(u), plugins=plugins or [])
+        return u
+
+    def set_native(self, **kw: Any) -> None:
+        path = self.cfg / "switchboard.yaml"
+        data = yaml.safe_load(path.read_text())
+        data.setdefault("native", {}).update(kw)
+        path.write_text(yaml.safe_dump(data))
+        if self.client is not None:
+            self.restart()
+
+    def account_has(self, *rels: str) -> None:
+        for acc in (self.tmp / "accounts").iterdir():
+            for rel in rels:
+                (acc / rel).mkdir(parents=True, exist_ok=True)
+
+    def worktree(self, task_id: str) -> Path:
+        run = self.run(task_id)
+        assert run.worktree and Path(run.worktree).is_dir()
+        return Path(run.worktree)
+
+    def git(self, cwd: Path, *args: str) -> str:
+        return git(*args, cwd=cwd)
+
+    def admit_refused(self, goal: str, **kw: Any) -> tuple[str, str]:
+        """(task id, refusal text) of a start the daemon refuses."""
+        from switchboard.core.runs import RuntimeUnavailable
+        from switchboard.native import service as native_service
+
+        task = self._admit(goal, **kw)
+        try:
+            self.call(native_service.start, self.manager, task.id)
+        except RuntimeUnavailable as exc:
+            return str(task.id), str(exc)
+        raise AssertionError(f"{task.id} started, expected a refusal")
+
+    def task_events(self, task_id: str, kind: str) -> list[dict]:
+        return [
+            e
+            for e in self.call(self.core.events_for, "task", task_id)
+            if e["kind"] == kind
+        ]
 
     # --- acting -----------------------------------------------------------------
 
@@ -174,6 +279,7 @@ class NativeWorld(World):
             "permission_mode": o.permission_mode,
             "system_prompt": o.system_prompt,
             "plugins": [p["path"] for p in o.plugins],
+            "settings": o.settings,
             "model": o.model,
             "effort": o.effort,
         }
