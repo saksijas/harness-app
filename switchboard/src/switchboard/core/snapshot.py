@@ -205,6 +205,25 @@ def task_snapshot(core: Core, task_ids: Iterable[str]) -> dict[str, Any]:
 
     tasks = []
     for task_id in dict.fromkeys(task_ids):
+        # 091 Task 6: a native task: its phase and PR list, from stored rows
+        try:
+            from switchboard.native import status as native_status
+
+            native = native_status.phase(core, task_id)
+            if native is not None:
+                task = core.get_task(task_id)
+                tasks.append(
+                    {
+                        "task_id": task_id,
+                        "title": orchestrator_title(core, task),
+                        "status": task.status,
+                        **native_status.as_dict(native),
+                    }
+                )
+                continue
+        except Exception:
+            continue
+        # end 091 Task 6
         try:
             task = core.get_task(task_id)
             c = records.get(core, task_id)
