@@ -155,8 +155,18 @@ async def on_idle(manager: Any, run_id: str, summary: str) -> None:
     task_id = row.task_id
     if core.pending_question_for(run_id) is not None:
         return
-    if _parked_this_turn(core, run_id, row):
+    # 091 Task 5: wakes that waited for this idle are delivered now; a park
+    # with nothing left to wait on closes the task
+    from switchboard.native import wakes
+
+    if store.undelivered(core, task_id) and task_id in await wakes.deliver_due(manager):
         return
+    if _parked_this_turn(core, run_id, row):
+        parked = store.for_task(core, task_id)
+        if parked is not None and parked.parked_at is not None:
+            await wakes.close_if_done(manager, task_id, run_id)
+        return
+    # end 091 Task 5
     if row.nudged_at is None:
         with core.tx():
             store.mark_nudged_tx(core, task_id)
@@ -213,16 +223,23 @@ async def on_idle(manager: Any, run_id: str, summary: str) -> None:
 
 # 091 Task 7: the orchestrator's message_agent on a native task
 async def message(manager: Any, task_id: str, text: str, *, message_id: str) -> None:
-    """`text` into the task's session: its latest run, when idle or running.
-    ValueError: not a native task, or no live session. (Task 5 replaces the
-    body with a wake row; `message_id` is the operator's message.)"""
-    if store.for_task(manager.core, task_id) is None:
+    """The operator's `text` for the task's session: an operator wake (key
+    `op:<message_id>`, 091 Task 5), delivered now when the session can take
+    it (a running one reads it when its turn ends), else at its next idle.
+    ValueError: not a native task, or the task is closed."""
+    # 091 Task 5: a wake row, then delivery
+    from switchboard.native import wakes
+
+    core = manager.core
+    if store.for_task(core, task_id) is None:
         raise ValueError(f"task {task_id} is not a native task")
-    runs = manager.core.list_runs(task_id=task_id)
-    run = runs[0] if runs else None  # newest first
-    if run is None or run.status not in ("idle", "running"):
-        raise ValueError("the task has no live session")
-    await manager.send(run.id, text, source="operator")
+    if core.get_task(task_id).status in ("done", "cancelled"):
+        raise ValueError("the task is closed")
+    with core.tx():
+        key = wakes.operator_key(core, task_id, message_id, text)
+        store.add_wake_tx(core, task_id, key=key, kind="operator", text=text)
+    await wakes.deliver_now(manager, task_id)
+    # end 091 Task 5
 
 
 # end 091 Task 7
