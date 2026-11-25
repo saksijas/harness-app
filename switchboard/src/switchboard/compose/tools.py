@@ -345,8 +345,8 @@ class ComposeTools:
             return await self._open_task(args)
         if refused := self._needs_user_message("open_task runs"):
             return refused  # as _open_task's, before anything is read
-        token = admit.NATIVE_ASK.set(
-            (_reviewers_arg(args), args.get("plan", "ask") == "skip")
+        token = admit.ask_native(  # 091 final fix (minor): this task only
+            _reviewers_arg(args), args.get("plan", "ask") == "skip"
         )
         try:
             return await self._open_task(args)

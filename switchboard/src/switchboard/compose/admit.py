@@ -11,11 +11,12 @@ task through `admit_brief` (started, with one `compose.resume` wake, or a
 draft with none); `start_draft` is a draft's Start (the dashboard, Telegram,
 the orchestrator on the operator's message)."""
 
+import asyncio  # 091 final fix (minor)
 import json
 import logging  # 091 Task 7
 import re
 import sqlite3  # 091 Task 7
-from contextvars import ContextVar  # 091 Task 7
+from contextvars import ContextVar, Token  # 091 Task 7; final fix (minor)
 from dataclasses import asdict, dataclass
 from typing import Any, Literal  # 031 Task 13: Any
 
@@ -716,9 +717,34 @@ def start_draft(
 # a Linear or GitHub issue through its intake's pick) through NATIVE_ASK,
 # set by open_task around its call and read here.
 log = logging.getLogger(__name__)
-NATIVE_ASK: ContextVar[tuple[tuple[str, ...] | None, bool]] = ContextVar(
-    "native_ask", default=(None, False)
-)
+# 091 final fix (minor): the ask names the asyncio task that set it; a task
+# spawned meanwhile copies the context but is not that task (`_ask`)
+_Ask = tuple[tuple[str, ...] | None, bool, object | None]
+NATIVE_ASK: ContextVar[_Ask] = ContextVar("native_ask", default=(None, False, None))
+
+
+def _current() -> object | None:
+    try:
+        return asyncio.current_task()
+    except RuntimeError:  # no running loop
+        return None
+
+
+def ask_native(reviewers: tuple[str, ...] | None, direct: bool) -> Token[Any]:
+    """Set the operator's ask for admissions this asyncio task makes (reset
+    with `NATIVE_ASK.reset(token)`)."""
+    return NATIVE_ASK.set((reviewers, direct, _current()))
+
+
+def _ask() -> tuple[tuple[str, ...] | None, bool]:
+    """The ask, when this asyncio task set it; else none."""
+    reviewers, direct, owner = NATIVE_ASK.get()
+    if owner is None or owner is not _current():
+        return None, False
+    return reviewers, direct
+
+
+# end 091 final fix (minor)
 NATIVE_TARGET = (
     "a native task cannot continue an existing PR or branch; open it without "
     "a target and its session opens its own PR"
@@ -764,7 +790,7 @@ def _admit_native(
                 "UNIQUE constraint failed: task_sources.source, "
                 "task_sources.external_ref"
             )
-    reviewers, asked_direct = NATIVE_ASK.get()
+    reviewers, asked_direct = _ask()  # 091 final fix (minor)
     try:
         task = native_service.admit(
             core, config, title=_title(title, cleaned), repo=repo, goal=cleaned,
@@ -804,7 +830,7 @@ async def start_native(manager: Any, task_id: str) -> str | None:
 
     # 091 Task 7 fix 1: tasks the start spawns (the session's pump) copy
     # this context; NATIVE_ASK is cleared for them
-    token = NATIVE_ASK.set((None, False))
+    token = NATIVE_ASK.set((None, False, None))
     try:
         await native_service.start(manager, task_id)
     except Exception as exc:

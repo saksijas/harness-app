@@ -530,3 +530,49 @@ def test_i4_the_operators_own_label_still_starts(tmp_path, monkeypatch):
         w.spec(task)  # the session started
     finally:
         w.stop()
+
+
+# --- 091 final fix (minor): the operator's ask does not leak into spawned work -----
+
+
+def test_minor_native_ask_reaches_only_the_call_that_set_it(native_world):
+    """open_task's reviewers and plan "skip" ride to the admission through a
+    context variable; a task spawned while it is set (a helper, a pump)
+    copies the context, and an admission it makes later must not take the
+    operator's ask."""
+    import asyncio
+
+    from switchboard.compose import admit
+
+    w = native_world
+    w.native_repo(reviewers=["okudrenko"])
+
+    def one(title: str) -> str:
+        got = admit.admit_composed(
+            w.core, w.config, title=title, repo="app", goal="g",
+            started_by="operator", origin="orchestrator", draft=True,
+        )  # fmt: skip
+        assert got.error is None, got.error
+        return got.task.id
+
+    async def go() -> tuple[str, str]:
+        token = admit.ask_native(("jpaterson",), True)
+        try:
+            spawned = asyncio.create_task(asyncio.sleep(0, result=None))
+            await spawned
+            later = asyncio.create_task(_later())
+            asked = one("asked")
+        finally:
+            admit.NATIVE_ASK.reset(token)
+        return asked, await later
+
+    async def _later() -> str:
+        await asyncio.sleep(0)
+        return one("spawned")
+
+    asked, spawned = w.call(go)
+    assert (w.native(asked).reviewers, w.native(asked).direct) == (("jpaterson",), True)
+    assert (w.native(spawned).reviewers, w.native(spawned).direct) == (
+        ("okudrenko",),
+        False,
+    )
