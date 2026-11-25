@@ -325,9 +325,13 @@ def test_session_pushes_and_opens_a_pr(native_world):
     assert w.watch_for(pr)["origin"] == "delivery"
     wrote = w.task_events(task, "native.wrote")  # the push and the create
     assert [e["command"] for e in wrote] == ["git push -u origin x-plan", pr["command"]]
-    # fix round 1/3: the push's result names the branch it sent (PR
-    # recording reads it), recorded after git ran
-    assert [e["branches"] for e in w.task_events(task, "native.pushed")] == [["x-plan"]]
+    # 091 final fix C2: the pre-push hook records what it let go (PR
+    # recording reads it); the reader's `native.pushed` is gone
+    hooks = w.config.settings.db_path.parent / "native" / "hooks" / task
+    assert (hooks / "pushed").read_text().splitlines() == [
+        f"refs/heads/x-plan {w.head(task)}"
+    ]
+    assert w.task_events(task, "native.pushed") == []
     [recorded] = w.task_events(task, "native.pr_recorded")
     assert (recorded["number"], recorded["role"]) == (pr["number"], "plan")
     # recorded once per PR: a second record of the same URL writes nothing

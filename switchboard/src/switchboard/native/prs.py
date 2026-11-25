@@ -95,14 +95,17 @@ def _failed(core: Any, task_id: str, run_id: str, url: str, reason: str) -> None
         log.exception("could not record %s for %s", RECORD_FAILED, task_id)
 
 
-def _pushed_branches(core: Any, task_id: str) -> set[str]:
-    """Every branch a push of this task's session sent (`native.pushed`,
-    recorded from the push's result)."""
-    out: set[str] = set()
-    for e in core.events_for("task", task_id):
-        if e.get("kind") == "native.pushed" and isinstance(e.get("branches"), list):
-            out.update(b for b in e["branches"] if isinstance(b, str))
-    return out
+# 091 final fix C2: what the task's pre-push hook let go, not the reader's
+def _pushed_by_hook(manager: Any, task_id: str) -> set[tuple[str, str]]:
+    """Every (remote ref, sha) this task's pre-push hook let go
+    (native/push_hook.py, `<hooks dir>/pushed`)."""
+    from switchboard.native import push_hook
+
+    state = manager.config.settings.db_path.parent
+    return push_hook.pushed(push_hook.hooks_dir(state, task_id))
+
+
+# end 091 final fix C2
 
 
 async def _title(auth: Any, slug: str, number: int) -> str:
@@ -161,12 +164,14 @@ async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
                 f"could not read the PR from GitHub ({type(exc).__name__}: {exc})",
             )  # fmt: skip
             return None
-        # fix round 1: only a PR from a branch this task's session pushed
-        # (its `native.wrote` events) or the task's own branch
-        ours = _pushed_branches(core, task_id) | {
-            b for b in (task.branch, core.get_run(run_id).branch) if b
-        }
-        if state.head_ref not in ours:
+        # fix round 1: only a PR from the task's own branch or (091 final fix
+        # C2) one whose head ref and head SHA this task's pre-push hook let go
+        ours = {b for b in (task.branch, core.get_run(run_id).branch) if b}
+        pushed = _pushed_by_hook(manager, task_id)
+        if (
+            state.head_ref not in ours
+            and (f"refs/heads/{state.head_ref}", state.head_sha) not in pushed
+        ):
             core.record_event(
                 "task", task_id, NOT_OURS, run_id=run_id, url=url,
                 head=state.head_ref,

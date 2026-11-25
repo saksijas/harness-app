@@ -1321,9 +1321,8 @@ class ClaudeRuntime:
 
     async def _native_wrote(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
         """`run.runtime.gh_write` (lane native) for a native session's own
-        publish; Core records `native.wrote` on the task (the branches a push
-        sent come from its result: RunManager, `native.pushed`). Never
-        raises."""
+        publish; Core records `native.wrote` on the task (what a push sent
+        is recorded by the pre-push hook: 091 final fix C2). Never raises."""
         from switchboard.core import agent_gh
 
         try:

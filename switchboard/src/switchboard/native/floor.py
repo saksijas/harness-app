@@ -584,3 +584,43 @@ def check(command: str, cwd: Path, *, default_branch: str) -> Verdict:
             pushes.append(NativePush(p.cwd, p.sources, tuple(branches)))
         return Verdict("allow", pushes=tuple(pushes))
     return Verdict("not_publish")
+
+
+# 091 final fix C2
+_CREATE_FLAGS = {
+    "checkout": ("-b", "-B", "--orphan"),
+    "switch": ("-c", "-C", "--create", "--force-create", "--orphan"),
+    "worktree": ("-b", "-B"),
+}
+
+
+def created_branches(command: str) -> set[str]:
+    """The branch names a readable line's git parts create (`checkout -b`,
+    `switch -c`, `worktree add -b`, `branch <name>`): a push source among
+    them may not resolve before the line runs, and the pre-push hook scans
+    it when it does."""
+    from switchboard.runtimes.approval_kind import split_commands, unwrap
+
+    segments = split_commands(pair_guard.heredoc_messages(command)[0]) or []
+    out: set[str] = set()
+    for seg in segments:
+        run = unwrap(seg)
+        words = _rtk(run[0]) if run else []
+        if not words or pair_guard.program(words[0]) != "git":
+            continue
+        sub, args = _git_sub(words)
+        if sub == "branch":
+            out.update(a for a in args if not a.startswith("-"))
+            continue
+        flags = _CREATE_FLAGS.get(sub, ())
+        for i, a in enumerate(args):
+            name, eq, value = a.partition("=")
+            if name in flags:
+                if eq:
+                    out.add(value)
+                elif i + 1 < len(args):
+                    out.add(args[i + 1])
+    return out
+
+
+# end 091 final fix C2

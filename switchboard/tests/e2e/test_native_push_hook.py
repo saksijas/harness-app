@@ -167,9 +167,10 @@ def test_ordinary_pushes_go_through(native_world):
     got = w.bash(task, "git add -A && git commit -qm x && git push origin feature")
     assert got.allowed and w.remote_sha("feature") == w.head(task), got.output
     assert w.remote_sha("main") == w.seed_sha
-    # recorded from the push's result, not before git ran
-    pushed = w.task_events(task, "native.pushed")
-    assert [e["branches"] for e in pushed] == [["feature"]] * 3
+    # 091 final fix C2: recorded by the hook, as git sends it
+    pushed = _pushed_file(w, task).read_text().splitlines()
+    assert [line.split()[0] for line in pushed] == ["refs/heads/feature"] * 3
+    assert pushed[-1] == f"refs/heads/feature {w.head(task)}"
 
 
 def test_the_repos_own_hooks_still_run(native_world):
@@ -432,3 +433,58 @@ def test_c1_env_without_dropping_the_environment_still_pushes(native_world):
     commit_files(w._worktree(task), {"src/fee.py": "x = 7\n"}, "more", w.clock)
     got = w.bash(task, "env FOO=1 git push origin feature")
     assert got.allowed and w.remote_sha("feature") == w.head(task), got
+
+
+# --- 091 final fix C2: the hook records what it let through; the PR is the session's --
+
+
+def _pushed_file(w: NativeWorld, task: str) -> Path:
+    return w.config.settings.db_path.parent / "native" / "hooks" / task / "pushed"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # created, committed and pushed as HEAD in one line: the reader reads
+        # the old branch before the line runs
+        "git checkout -q -b plan-y && git add -A && git commit -qm plan"
+        " && git push -u origin HEAD",
+        # created and pushed by name in one line: the name does not resolve
+        # when the reader's early scan runs
+        "git add -A && git commit -qm plan && git checkout -q -b plan-y"
+        " && git push -u origin plan-y",
+    ],
+)
+def test_c2_a_branch_created_and_pushed_in_one_line_is_the_sessions(native_world, line):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    wt = w._worktree(task)
+    (wt / "docs").mkdir(exist_ok=True)
+    (wt / "docs" / "p.md").write_text("the plan\n")
+    got = w.bash(task, line)
+    assert got.allowed, got.reason
+    assert w.remote_sha("plan-y") == w.head(task), got.output
+    # the hook wrote what it let go: `<remote ref> <local sha>`, 0600
+    pushed = _pushed_file(w, task)
+    assert f"refs/heads/plan-y {w.head(task)}" in pushed.read_text().splitlines()
+    assert pushed.stat().st_mode & 0o777 == 0o600
+    pr = w.session_opens_pr(task, head="plan-y")
+    assert w.task_events(task, "native.pr_not_ours") == []
+    [row] = w.native_prs(task)
+    assert (row.number, row.role) == (pr["number"], "plan")
+    assert w.watch_for(pr)["task_id"] == task
+    assert w.watch_for(pr)["state"] == "watching"
+
+
+def test_c2_a_refused_push_is_not_recorded(native_world):
+    w = native_world
+    task = _feature(w)
+    before = _pushed_file(w, task).read_text()
+    got = w.bash(
+        task,
+        "git checkout -q --ignore-other-worktrees -B main && git push -q origin HEAD",
+    )
+    assert DEFAULT.format(branch="main") in got.output
+    assert _pushed_file(w, task).read_text() == before
+    assert "refs/heads/main" not in before

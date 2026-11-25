@@ -183,8 +183,9 @@ def main(argv: list[str]) -> int:
         ignore = tuple(json.loads(os.environ.get("SB_NATIVE_SCAN_IGNORE") or "[]"))
     except ValueError:
         ignore = ()
+    lines = sys.stdin.read().splitlines()
     refusals = verdicts(
-        sys.stdin.read().splitlines(),
+        lines,
         remote_url=remote_url,
         origin_url=os.environ.get("SB_NATIVE_ORIGIN_URL", ""),
         default_branch=os.environ.get("SB_NATIVE_DEFAULT_BRANCH", ""),
@@ -193,7 +194,62 @@ def main(argv: list[str]) -> int:
     )
     for reason in dict.fromkeys(refusals):
         print(reason, file=sys.stderr)
-    return 1 if refusals else 0
+    if refusals:
+        return 1
+    # 091 final fix C2: what the floor let go, for PR ownership (prs.record)
+    if path := os.environ.get("SB_NATIVE_PUSHED"):
+        try:
+            record_pushed(Path(path), lines)
+        except OSError as exc:
+            print(
+                f"native floor: the push could not be recorded ({exc})", file=sys.stderr
+            )
+            return 1
+    return 0
+    # end 091 final fix C2
+
+
+# 091 final fix C2
+PUSHED = "pushed"
+
+
+def record_pushed(path: Path, lines: list[str]) -> None:
+    """Append `<remote ref> <local sha>` for each allowed pre-push line to
+    `path` (created 0600). Blocking."""
+    out = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) == 4 and parts[1] != ZERO:
+            out.append(f"{parts[2]} {parts[1]}\n")
+    if not out:
+        return
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        os.write(fd, "".join(out).encode())
+    finally:
+        os.close(fd)
+
+
+def pushed(hooks: Path) -> set[tuple[str, str]]:
+    """Every (remote ref, sha) the hook in `hooks` let go; empty when the
+    file is missing or unreadable."""
+    try:
+        text = (hooks / PUSHED).read_text()
+    except OSError:
+        return set()
+    return {
+        (parts[0], parts[1])
+        for parts in (line.split() for line in text.splitlines())
+        if len(parts) == 2
+    }
+
+
+def hooks_dir(state_dir: Path, task_id: str) -> Path:
+    """The task's hooks directory (`install`)."""
+    return state_dir / "native" / "hooks" / task_id
+
+
+# end 091 final fix C2
 
 
 # --- installing it ---------------------------------------------------------------
@@ -253,6 +309,7 @@ def install(
             ("SB_NATIVE_ORIGIN_URL", origin_url),
             ("SB_NATIVE_REPO", str(worktree)),
             ("SB_NATIVE_SCAN_IGNORE", json.dumps(list(scan_ignore))),
+            ("SB_NATIVE_PUSHED", str(hooks / "pushed")),  # 091 final fix C2
         )
     )
     theirs = q(str(own / "pre-push"))

@@ -709,7 +709,10 @@ class NativeWorld(World):
         self.wait(
             lambda: any(p.number == number for p in self.native_prs(task_id))
             or any(e["url"] == m.group(0)
-                   for e in self.task_events(task_id, "native.pr_record_failed")),
+                   for e in self.task_events(task_id, "native.pr_record_failed"))
+            # 091 final fix C2: a PR refused as not the session's ends the wait
+            or any(e["url"] == m.group(0)
+                   for e in self.task_events(task_id, "native.pr_not_ours")),
             f"PR #{number} recorded",
         )  # fmt: skip
         return {

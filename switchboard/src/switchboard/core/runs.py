@@ -539,9 +539,7 @@ class RunManager:
         self._helper_tasks: set[asyncio.Task[Any]] = set()
         # 091 Task 3: (run id, tool id) of each native `gh pr create` call
         self._native_creates: set[tuple[str, str]] = set()
-        # fix round 3: the branches each allowed native push would update,
-        # recorded (`native.pushed`) only when its result says it ran
-        self._native_pushes: dict[tuple[str, str], list[str]] = {}
+        # 091 final fix C2: no `_native_pushes` (the hook records pushes)
         # end 091 Task 3
         # 091 Task 8: the watch pass finds this manager for the review ping
         from switchboard.native import review_ping
@@ -3397,13 +3395,7 @@ class RunManager:
                 and self._native_pr_create(run_id, tool_input)
             ):
                 self._native_creates.add((run_id, tool_id))
-            if (
-                tool == "Bash"
-                and tool_id
-                and isinstance(tool_input, dict)
-                and (branches := self._native_push_branches(run_id, tool_input))
-            ):
-                self._native_pushes[(run_id, tool_id)] = branches
+            # 091 final fix C2: `native.pushed` is gone (the hook's file)
         except Exception:
             log.exception("native PR call of run %s not noted", run_id)
         # end 091 Task 3
@@ -3422,15 +3414,6 @@ class RunManager:
         # 091 Task 3: each PR a native session's `gh pr create` printed is
         # recorded, off the session's stream (native/prs.record never raises;
         # it records only a PR whose head this session pushed)
-        branches = self._native_pushes.pop((run_id, tool_id), None)
-        if branches and not is_error:  # fix round 3: the push ran
-            try:
-                self.core.record_event(
-                    "task", self.core.get_run(run_id).task_id, "native.pushed",
-                    run_id=run_id, branches=branches,
-                )  # fmt: skip
-            except Exception:
-                log.exception("native.pushed of run %s not recorded", run_id)
         if (run_id, tool_id) in self._native_creates:
             self._native_creates.discard((run_id, tool_id))
             if not is_error:
@@ -3563,22 +3546,6 @@ class RunManager:
             reason=redact(why)[:300],
         )  # fmt: skip
 
-    def _native_push_branches(self, run_id: str, tool_input: dict) -> list[str]:
-        """The branches a native run's allowed push line would update."""
-        from switchboard.native import floor as native_floor
-
-        command = tool_input.get("command")
-        if not isinstance(command, str) or "push" not in command:
-            return []
-        run = self.core.get_run(run_id)
-        if self._native_of(run.task_id) is None or not run.worktree:
-            return []
-        repo = self.config.repo(self.core.get_task(run.task_id).repo)
-        got = native_floor.check(
-            command, Path(run.worktree), default_branch=repo.default_branch
-        )
-        return [b for p in got.pushes for b in p.branches]
-
     def _native_pr_create(self, run_id: str, tool_input: Any) -> bool:
         """The call is a native task's run's Bash line with `gh pr create`."""
         from switchboard.native import prs as native_prs
@@ -3621,8 +3588,9 @@ class RunManager:
             )
         try:
             refused, notes = await asyncio.to_thread(
-                _native_scan, repo, worktree, got.pushes, base
-            )
+                _native_scan, repo, worktree, got.pushes, base,
+                native_floor.created_branches(command),  # 091 final fix C2
+            )  # fmt: skip
         except Exception as exc:
             log.exception("native push scan of %s failed", run_id)
             return f"native floor: Core could not scan what the push would send ({exc})"
@@ -6639,12 +6607,17 @@ def _pair_base(config: Config, repo: RepoConfig) -> str:
 
 # 091 Task 3
 def _native_scan(
-    repo: RepoConfig, worktree: Path, pushes: Any, base: str
+    repo: RepoConfig,
+    worktree: Path,
+    pushes: Any,
+    base: str,
+    created: set[str] | frozenset[str] = frozenset(),
 ) -> tuple[str | None, list[str]]:
     """(the deny reason or None, the other findings' lines) for the pushes
     the floor read (`floor.NativePush`). Each source is resolved where its
     push runs (inside the session's worktree); one that does not name a
-    commit denies the push. Blocking."""
+    commit denies the push, unless (091 final fix C2) the same line creates
+    that branch: the pre-push hook, which always runs, scans it. Blocking."""
     from switchboard.native import floor as native_floor
     from switchboard.workflow import exfil_scan, gitops
 
@@ -6661,6 +6634,8 @@ def _native_scan(
             ["rev-parse", "--verify", "-q", "--end-of-options", f"{src}^{{commit}}"],
             admin_dir=admin, work_tree=worktree,
         )  # fmt: skip
+        if code != 0 and src in created:  # 091 final fix C2: the hook's
+            continue
         if code != 0:
             return (
                 f"native floor: the push source {src!r} does not name a commit;"

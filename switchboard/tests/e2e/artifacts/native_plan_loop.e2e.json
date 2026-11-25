@@ -73,13 +73,6 @@
         "run_id": "r1"
       },
       {
-        "branches": [
-          "x-plan"
-        ],
-        "kind": "native.pushed",
-        "run_id": "r1"
-      },
-      {
         "command": "gh pr create --repo octo/app --head x-plan --base main --title x-plan --body \"the plan\"",
         "kind": "native.wrote",
         "run_id": "r1"
