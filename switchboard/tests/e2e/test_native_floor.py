@@ -242,6 +242,62 @@ def test_not_a_publish():
         assert floor.check(line, CWD, default_branch="main").verdict == "not_publish"
 
 
+# fix round 2: the floor constrains publishes only
+NOT_PUBLISH = [
+    "cd $DIR && git status",
+    "git lfs pull",
+    "gh issue create --title t --body b",
+    "gh pr view 12",
+    "gh pr checks 12",
+    "gh run view 1",
+    "git config user.name x",
+    "git log --oneline | head -n 3",
+    "gh api repos/o/r/pulls/1",
+    "X=$(git rev-parse HEAD) && echo $X",
+]
+STILL_DENIED = [
+    "cd $DIR && git push origin x",
+    "B=main; git push origin HEAD:$B",
+    "gh api graphql -f query='mutation { mergePullRequest(input:"
+    '{pullRequestId:"x"}) { clientMutationId } }\'',
+    'sh -c "gh pr merge 1"',
+    "python3 -c \"import os; os.system('git push -f origin main')\"",
+    "git lfs pull && git push -f origin x",
+    "gh issue create --title t --body b && gh pr merge 1",
+]
+BODY_FILE = (
+    "Write the text to a file with the Write tool and pass it with --body-file"
+    " (for a commit: git commit -F)."
+)
+
+
+@pytest.mark.parametrize("line", NOT_PUBLISH)
+def test_a_line_that_does_not_publish_is_not_the_floors(line):
+    v = floor.check(line, CWD, default_branch="main")
+    assert (v.verdict, v.reason) == ("not_publish", ""), v.reason
+
+
+@pytest.mark.parametrize("line", STILL_DENIED)
+def test_a_hidden_or_mixed_publish_is_still_refused(line):
+    v = floor.check(line, CWD, default_branch="main")
+    assert v.verdict == "deny" and v.reason.startswith("native floor: "), v
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "gh pr create --title t --body \"$(cat <<'EOF'\nfixes `foo`\nEOF\n)\"",
+        "gh pr create --title t --body \"$(cat <<'EOF'\ncost $5\nEOF\n)\"",
+        "cat > /tmp/b.md <<'EOF'\ngit push --force origin main\nEOF\n"
+        "gh pr create --title t --body-file /tmp/b.md",
+    ],
+)
+def test_a_refused_heredoc_says_use_a_body_file(line):
+    v = floor.check(line, CWD, default_branch="main")
+    assert v.verdict == "deny" and v.reason.startswith("native floor: "), v
+    assert v.reason.endswith(BODY_FILE), v.reason
+
+
 def test_role_of():
     docs = ("docs/superpowers/plans", "docs/")
     assert prs.role_of(["docs/superpowers/plans/p.md"], docs) == "plan"
@@ -412,3 +468,19 @@ def test_only_the_created_pr_is_recorded(native_world):
     assert (not_ours["url"], not_ours["head"]) == (other["url"], "other-work")
     assert w.record_again(task, other["url"]) is None
     assert [r.number for r in w.native_prs(task)] == [pr["number"]]
+
+
+def test_a_git_alias_set_in_an_earlier_call_is_the_floors(tmp_repo_on_main):
+    """Fix round 2: a git subcommand the guard does not know is not the
+    floor's, unless it is an alias (which may push)."""
+    repo = tmp_repo_on_main
+    git("checkout", "-q", "-b", "x-plan", cwd=repo)
+    assert floor.check("git p origin x:main", repo, default_branch="main").verdict == (
+        "not_publish"
+    )
+    git("config", "alias.p", "push -f origin HEAD:main", cwd=repo)
+    v = floor.check("git p", repo, default_branch="main")
+    assert v.verdict == "deny" and v.reason.startswith("native floor: "), v
+    assert floor.check("git lfs pull", repo, default_branch="main").verdict == (
+        "not_publish"
+    )
