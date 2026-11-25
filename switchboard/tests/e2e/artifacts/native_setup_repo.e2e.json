@@ -45,6 +45,17 @@
         ],
         "kind": "native.setup_linked",
         "worktree": "<tmp>/worktrees/app/t1"
+      },
+      {
+        "branch": "main",
+        "kind": "native.origin_fetched"
+      },
+      {
+        "hooks": [
+          "pre-push"
+        ],
+        "kind": "native.push_hook_installed",
+        "origin_url": "<tmp>/remotes/octo/app.git"
       }
     ],
     "prompt": "x",

@@ -1,37 +1,184 @@
-"""The PRs a native task's session opened (091 Task 3 owns this module).
+"""The PRs a native session opens (091 Task 3; spec 2026-11-25-091 §7.2).
 
-091 Task 4 placeholder: only `URL` and `record`, the two names `service.park`
-calls. Task 3's version replaces this file at merge."""
+The session opens its PRs itself (`gh pr create`, allowed by the floor);
+RunManager.tool_result hands each PR URL the call printed to `record`, which
+reads the PR's files and draft flag from GitHub, writes its `native_prs` row
+with a role, starts its PR watch (as a delivery PR's) and records
+`native.pr_recorded`. Recording is idempotent per PR; a failure is a
+`native.pr_record_failed` task event, never the session's tool call failing.
+"""
 
+import json
+import logging
 import re
-from typing import Any
+from typing import Any, Literal
 
 from switchboard.native import store
-from switchboard.prwatch import store as prwatch_store
+from switchboard.native.store import NativePr
+
+log = logging.getLogger(__name__)
 
 URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+RECORDED = "native.pr_recorded"
+RECORD_FAILED = "native.pr_record_failed"
+NOT_OURS = "native.pr_not_ours"  # fix round 1: its head is not this task's
+DOCS_DIR = "docs/"
 
 
-# 091 Task 4: placeholder body, Task 3 owns this function
-async def record(manager: Any, run_id: str, url: str) -> "store.NativePr | None":
-    """Record the PR `url` for the run's task and start its watch; None: not a
-    PR URL, or already recorded."""
-    m = URL.fullmatch(url)
-    if m is None:
-        return None
+def role_of(
+    files: list[str], docs_dirs: tuple[str, ...]
+) -> Literal["plan", "implementation"]:
+    """`plan` only when every file is under one of `docs_dirs` or ends
+    `.md` (and there is at least one file); else `implementation`."""
+    dirs = tuple(d.rstrip("/") + "/" for d in docs_dirs if d and d.strip("/"))
+
+    def docs(path: str) -> bool:
+        return path.endswith(".md") or path.startswith(dirs)
+
+    return "plan" if files and all(docs(f) for f in files) else "implementation"
+
+
+def creates_pr(command: Any) -> bool:
+    """`command` has a plain `gh pr create` part, read by Core's lexer the
+    way the floor's guard reads it (a line it cannot read: no)."""
+    from switchboard.runtimes import pair_guard
+    from switchboard.runtimes.approval_kind import split_commands, unwrap
+
+    if not isinstance(command, str):
+        return False
+    segments = split_commands(pair_guard.heredoc_messages(command)[0])
+    for seg in segments or []:
+        run = unwrap(seg)
+        words = run[0] if run else []
+        if words[:1] == ["rtk"]:
+            words = words[2:] if words[1:2] == ["proxy"] else words[1:]
+        if not words or pair_guard.program(words[0]) != "gh":
+            continue
+        args = words[1:]
+        while args[:1] in (["-R"], ["--repo"]):
+            args = args[2:]
+        if args[:2] == ["pr", "create"]:
+            return True
+    return False
+
+
+def _text(content: Any) -> str:
+    """A tool result's text: Claude's string, or its text blocks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+            elif isinstance(item, str):
+                parts.append(item)
+        return "\n".join(parts)
+    try:
+        return json.dumps(content)
+    except (TypeError, ValueError):
+        return str(content)
+
+
+def urls_in(content: Any) -> list[str]:
+    """Each PR URL in a tool result, once, in order."""
+    found = [m.group(0) for m in URL.finditer(_text(content))]
+    return list(dict.fromkeys(found))
+
+
+def _failed(core: Any, task_id: str, run_id: str, url: str, reason: str) -> None:
+    try:
+        core.record_event(
+            "task", task_id, RECORD_FAILED, run_id=run_id, url=url, reason=reason[:300]
+        )
+    except Exception:
+        log.exception("could not record %s for %s", RECORD_FAILED, task_id)
+
+
+def _pushed_branches(core: Any, task_id: str) -> set[str]:
+    """Every branch a push of this task's session sent (`native.pushed`,
+    recorded from the push's result)."""
+    out: set[str] = set()
+    for e in core.events_for("task", task_id):
+        if e.get("kind") == "native.pushed" and isinstance(e.get("branches"), list):
+            out.update(b for b in e["branches"] if isinstance(b, str))
+    return out
+
+
+async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
+    """The PR `url` that the native run `run_id` opened, recorded: its row
+    (role from its files, the draft flag from GitHub), its PR watch
+    (`origin="delivery"`, the task's id) and `native.pr_recorded`, in one
+    transaction. None: already recorded, or not recorded (a
+    `native.pr_record_failed` event says why). Never raises."""
+    from switchboard.core.github import github_auth
+    from switchboard.prwatch import gh_reads
+    from switchboard.prwatch import store as prwatch_store
+
     core = manager.core
-    slug, number = m.group(1), int(m.group(2))
-    task_id = core.get_run(run_id).task_id
-    if store.pr_for(core, slug, number) is not None:
+    try:
+        task_id = core.get_run(run_id).task_id
+    except Exception:
+        log.exception("native PR %s: run %s not found", url, run_id)
         return None
-    with core.tx():
-        pr = store.add_pr_tx(
-            core, task_id, slug=slug, number=number, url=url,
-            role="implementation", draft=False,
-        )  # fmt: skip
-        prwatch_store.start_watch_tx(
-            core.conn, slug=slug, number=number, url=url, task_id=task_id,
-            origin="delivery", now=core.clock(),
-            settings=manager.config.settings.pr_watch,
-        )  # fmt: skip
-    return pr
+    try:
+        m = URL.fullmatch(url)
+        if m is None:
+            _failed(core, task_id, run_id, url, "not a pull request URL")
+            return None
+        task = core.get_task(task_id)
+        repo = manager.config.repo(task.repo)
+        slug, number = m.group(1), int(m.group(2))
+        if not repo.github or slug.casefold() != repo.github.casefold():
+            _failed(core, task_id, run_id, url, f"not the task's repo ({repo.github})")
+            return None
+        slug = repo.github
+        if store.pr_for(core, slug, number) is not None:
+            return None
+        auth = github_auth(manager.config)
+        if auth is None:
+            _failed(core, task_id, run_id, url, "GitHub is not set up (gh_config_dir)")
+            return None
+        try:
+            files = await gh_reads.pr_files(auth, slug, number)
+            state = await gh_reads.pr_state(auth, slug, number)
+        except Exception as exc:
+            _failed(
+                core, task_id, run_id, url,
+                f"could not read the PR from GitHub ({type(exc).__name__}: {exc})",
+            )  # fmt: skip
+            return None
+        # fix round 1: only a PR from a branch this task's session pushed
+        # (its `native.wrote` events) or the task's own branch
+        ours = _pushed_branches(core, task_id) | {
+            b for b in (task.branch, core.get_run(run_id).branch) if b
+        }
+        if state.head_ref not in ours:
+            core.record_event(
+                "task", task_id, NOT_OURS, run_id=run_id, url=url,
+                head=state.head_ref,
+            )  # fmt: skip
+            return None
+        docs_dirs = tuple(d for d in (repo.plan_docs_dir, DOCS_DIR) if d)
+        role = role_of(files, docs_dirs)
+        with core.tx():
+            row = store.add_pr_tx(
+                core, task_id, slug=slug, number=number, url=state.url or url,
+                role=role, draft=state.is_draft,
+            )  # fmt: skip
+            if row is None:
+                return None
+            prwatch_store.start_watch_tx(
+                core.conn, slug=slug, number=number, url=row.url, task_id=task_id,
+                origin="delivery", now=core.clock(),
+                settings=manager.config.settings.pr_watch,
+            )  # fmt: skip
+            core._event(
+                "task", task_id, RECORDED, run_id=run_id, slug=slug, number=number,
+                url=row.url, role=role, draft=row.draft,
+            )  # fmt: skip
+        return row
+    except Exception as exc:
+        log.exception("native PR %s of run %s not recorded", url, run_id)
+        _failed(core, task_id, run_id, url, f"{type(exc).__name__}: {exc}")
+        return None

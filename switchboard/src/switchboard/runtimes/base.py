@@ -228,6 +228,14 @@ class RunSpec:
     # merged into the run's `--settings`
     settings_extra: dict[str, Any] = field(default_factory=dict)
     # end 091 Task 2
+    # 091 Task 3: the repo's default branch, for the native floor's "no push
+    # to the default branch" (RepoConfig.default_branch; set with native_lane).
+    # Empty: unknown, and the floor refuses every publish (no fallback).
+    native_default_branch: str = ""
+    # fix round 3: the hooks directory whose pre-push enforces the floor
+    # (native/push_hook.py); the runtime points git's core.hooksPath at it
+    native_hooks_dir: Path | None = None
+    # end 091 Task 3
 
     def __post_init__(self) -> None:
         # 012
@@ -382,6 +390,14 @@ class RuntimeCallbacks(Protocol):
         raise NotImplementedError
 
     # end Pair Task 1
+
+    # 091 Task 3: the scan before a native session's allowed push
+    # (RunManager.native_push_scan): the deny reason, or None to allow. A
+    # callbacks object that does not override it refuses the push.
+    async def native_push_scan(self, run_id: str, command: str = "") -> str | None:
+        return "native floor: Core cannot scan this push here"
+
+    # end 091 Task 3
 
     # agents gh: Core's check of an allowed gh write (RunManager): the run's
     # access read again, the guard again, then the thread or workflow run

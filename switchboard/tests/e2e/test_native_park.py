@@ -23,6 +23,8 @@ from switchboard.runtimes import policy, worker_tools
 from tests.e2e.native_harness import NativeWorld
 
 PR_URL = "https://github.com/octo/app/pull/7"
+# the launch's own events (091 Tasks 1 and 3), not the nudge's
+LAUNCH = {"native.admitted", "native.origin_fetched", "native.push_hook_installed"}
 PARKED = "Parked. End your turn now."
 
 
@@ -57,7 +59,7 @@ def test_park_records_and_is_not_a_stall(native_world):
         parked=n.parked_at is not None,
         reason=n.park_reason,
         waiting_on=list(n.waiting_on),
-        prs=w.native_prs(task),
+        prs=w.native_pr_rows(task),
         watches=w.rows("SELECT slug, number, origin, task_id FROM pr_watches"),
         sent=w.sent_texts(task),
         stalls=w.stalls(task),
@@ -90,7 +92,7 @@ def test_idle_without_park_is_nudged_once_then_needs_the_operator(native_world):
     assert w.telegram_texts()[-1].endswith("stopped without a reason")
     assert w.telegram_texts()[-1] == f"x: {STOPPED_SHORT.lower()}"
     assert [e["kind"] for e in w.call(w.core.events_for, "task", task)
-            if e["kind"].startswith("native.") and e["kind"] != "native.admitted"] == [
+            if e["kind"].startswith("native.") and e["kind"] not in LAUNCH] == [
         "native.nudged", "native.stopped_short"]  # fmt: skip
     [short] = w.task_events(task, "native.stopped_short")
     assert short["last"] == "Still nothing."
@@ -128,19 +130,32 @@ def test_park_records_a_pr_the_recorder_missed(native_world):
     w = native_world
     w.native_repo()
     task = w.admit("x")
-    assert w.native_prs(task) == []  # `gh pr create | tee out` printed no URL
-    w.tool(task, "park", {"reason": "PR out", "waiting_on": [PR_URL, "operator"]})
-    [pr] = w.native_prs(task)
-    assert (pr["slug"], pr["number"], pr["url"]) == ("octo/app", 7, PR_URL)
+    # 091 merge of Task 3: the real `prs.record` reads the PR from GitHub and
+    # takes only a PR from a branch the session pushed, so the session pushes
+    # and opens it with the URL sent to a file (the recorder sees no URL)
+    w.session_commits(task, {"src/fee.py": "x = 1\n"}, branch="x-build")
+    assert w.bash(task, "git push -u origin x-build").allowed
+    got = w.bash(
+        task,
+        "gh pr create --repo octo/app --head x-build --base main --title x > pr.txt",
+    )
+    assert got.allowed, got.reason
+    url = (w.worktree(task) / "pr.txt").read_text().strip()
+    number = int(url.rsplit("/", 1)[1])
+    assert w.native_pr_rows(task) == []  # the recorder saw no URL
+    w.tool(task, "park", {"reason": "PR out", "waiting_on": [url, "operator"]})
+    [pr] = w.native_pr_rows(task)
+    assert (pr["slug"], pr["number"], pr["url"]) == ("octo/app", number, url)
     [watch] = w.rows("SELECT slug, number, task_id, origin FROM pr_watches")
     assert (watch["slug"], watch["number"], watch["origin"]) == (
         "octo/app",
-        7,
+        number,
         "delivery",
     )
     assert watch["task_id"] == task
-    w.tool(task, "park", {"reason": "again", "waiting_on": [PR_URL]})  # recorded: kept
-    assert len(w.native_prs(task)) == 1 and len(w.rows("SELECT * FROM pr_watches")) == 1
+    w.tool(task, "park", {"reason": "again", "waiting_on": [url]})  # recorded: kept
+    assert len(w.native_pr_rows(task)) == 1
+    assert len(w.rows("SELECT * FROM pr_watches")) == 1
 
 
 def test_park_refuses_a_bad_call(native_world):

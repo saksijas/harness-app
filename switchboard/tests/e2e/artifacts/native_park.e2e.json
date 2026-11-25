@@ -1,15 +1,7 @@
 [
   {
     "parked": true,
-    "prs": [
-      {
-        "draft": 0,
-        "number": 7,
-        "role": "implementation",
-        "slug": "octo/app",
-        "url": "https://github.com/octo/app/pull/7"
-      }
-    ],
+    "prs": [],
     "reason": "plan PR out",
     "sent": [],
     "stalls": [],
@@ -18,14 +10,7 @@
     "waiting_on": [
       "https://github.com/octo/app/pull/7"
     ],
-    "watches": [
-      {
-        "number": 7,
-        "origin": "delivery",
-        "slug": "octo/app",
-        "task_id": "t1"
-      }
-    ]
+    "watches": []
   },
   {
     "argv": {
@@ -49,6 +34,23 @@
         "linear_id": null,
         "origin": "test",
         "reviewers": []
+      },
+      {
+        "branch": "main",
+        "kind": "native.origin_fetched"
+      },
+      {
+        "hooks": [
+          "pre-push"
+        ],
+        "kind": "native.push_hook_installed",
+        "origin_url": "<tmp>/remotes/octo/app.git"
+      },
+      {
+        "kind": "native.pr_record_failed",
+        "reason": "could not read the PR from GitHub (ReadError: failed: gh exited 1)",
+        "run_id": "r1",
+        "url": "https://github.com/octo/app/pull/7"
       },
       {
         "kind": "native.parked",

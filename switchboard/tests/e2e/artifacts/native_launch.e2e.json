@@ -21,6 +21,17 @@
         "linear_id": null,
         "origin": "test",
         "reviewers": []
+      },
+      {
+        "branch": "main",
+        "kind": "native.origin_fetched"
+      },
+      {
+        "hooks": [
+          "pre-push"
+        ],
+        "kind": "native.push_hook_installed",
+        "origin_url": "<tmp>/remotes/octo/app.git"
       }
     ],
     "prompt": "Add a retry to the fee sync",
