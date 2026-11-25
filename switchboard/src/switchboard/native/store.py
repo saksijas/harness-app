@@ -134,3 +134,48 @@ def for_task(core: Core, task_id: str) -> NativeTask | None:
         "SELECT * FROM native_tasks WHERE task_id = ?", (task_id,)
     ).fetchone()
     return NativeTask.from_row(row) if row is not None else None
+
+
+# --- native_prs (091 Task 3) ---------------------------------------------------------
+
+
+def add_pr_tx(
+    core: Core,
+    task_id: str,
+    *,
+    slug: str,
+    number: int,
+    url: str,
+    role: str,
+    draft: bool,
+) -> NativePr | None:
+    """The PR's row, new; None when the PR is already recorded (UNIQUE(slug,
+    number)), for this task or any other."""
+    from switchboard.core.store import new_id
+
+    _in_tx(core, "add_pr_tx")
+    cur = core.conn.execute(
+        "INSERT INTO native_prs (id, task_id, slug, number, url, role, draft,"
+        " opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(slug, number) DO NOTHING",
+        (new_id("np"), task_id, slug, number, url, role, int(draft), core.now()),
+    )
+    if cur.rowcount == 0:
+        return None
+    return pr_for(core, slug, number)
+
+
+def prs(core: Core, task_id: str) -> list[NativePr]:
+    """The task's PRs, oldest first."""
+    rows = core.conn.execute(
+        "SELECT * FROM native_prs WHERE task_id = ? ORDER BY opened_at, rowid",
+        (task_id,),
+    ).fetchall()
+    return [NativePr.from_row(r) for r in rows]
+
+
+def pr_for(core: Core, slug: str, number: int) -> NativePr | None:
+    row = core.conn.execute(
+        "SELECT * FROM native_prs WHERE slug = ? AND number = ?", (slug, number)
+    ).fetchone()
+    return NativePr.from_row(row) if row is not None else None

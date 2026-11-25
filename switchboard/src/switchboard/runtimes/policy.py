@@ -359,6 +359,9 @@ DENY_GRAPH_PATH = 'code_graph: pass project_path "{path}" (this checkout) on eve
 # end skip permissions
 # 088 crew lane fix: a crew loop's own push or gh write (allowed, recorded)
 CREW_LANE_WRITE = "crew lane: the loop publishes itself (recorded)"
+# 091 Task 3: a native session's own publish within the thin floor
+NATIVE_LANE_WRITE = "native lane: the session publishes itself (recorded)"
+# end 091 Task 3
 # agents gh: every non-Pair run's publish is Core's (core/agent_gh.py); the
 # gh guard's answers (runtimes/gh_guard) and the token-read deny
 CORE_PUBLISHES = (
@@ -865,6 +868,7 @@ def decide(
     sb_tool: bool = False,  # 012: RunSpec.sb_tool
     crew_lane: bool = False,  # 088 crew lane fix: RunSpec.crew_lane
     native_lane: bool = False,  # 091 Task 1: RunSpec.native_lane (Task 3 reads it)
+    native_default_branch: str = "main",  # 091 Task 3: the repo's default branch
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -955,6 +959,29 @@ def decide(
     ):
         return Decision("allow", CREW_LANE_WRITE)
     # end 088 crew lane fix
+    # 091 Task 3: a native session publishes itself under the thin floor
+    # (native/floor.py; spec 2026-11-25-091 §5.4): a refusal names the rule,
+    # an allowed publish is recorded (`native.wrote`) and a push is scanned
+    # first (the runtime, RunManager.native_push_scan); a line that does not
+    # publish goes on as it would have. Never a composed agent or a Pair run.
+    if (
+        native_lane
+        and not compose_child
+        and pair is None
+        and pair_role is None
+        and tool_name == "Bash"
+        and isinstance(tool_input, dict)
+    ):
+        from switchboard.native import floor
+
+        got = floor.check(
+            tool_input.get("command"), cwd, default_branch=native_default_branch
+        )
+        if got.verdict == "deny":
+            return Decision("deny", got.reason)
+        if got.verdict == "allow":
+            return Decision("allow", NATIVE_LANE_WRITE)
+    # end 091 Task 3
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
     if (

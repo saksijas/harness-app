@@ -71,6 +71,7 @@ from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
     DENY_PAIR_UNSANDBOXED,
     GH_WRITE,  # agents gh
     GRANT_ALLOWED,
+    NATIVE_LANE_WRITE,  # 091 Task 3
     PAIR_PUSH,
     SB_TOOL,  # 012
     Decision,
@@ -291,6 +292,10 @@ def _capability_hooks(
     sb_tool: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
     # 088 crew lane fix: a crew loop's own push or gh write, recorded
     crew_wrote: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    # 091 Task 3: a native session's push scanned first (the deny reason or
+    # None), then its own allowed publish recorded
+    native_scan: Callable[[dict[str, Any]], Awaitable[str | None]] | None = None,
+    native_wrote: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -340,6 +345,7 @@ def _capability_hooks(
             sb_tool=spec.sb_tool,  # 012
             crew_lane=spec.crew_lane,  # 088 crew lane fix
             native_lane=spec.native_lane,  # 091 Task 1
+            native_default_branch=spec.native_default_branch,  # 091 Task 3
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -356,6 +362,23 @@ def _capability_hooks(
             tool_input = data.get("tool_input")
             await crew_wrote(tool_input if isinstance(tool_input, dict) else {})
         # end 088 crew lane fix
+        # 091 Task 3: the secret scan before an allowed push (here: the
+        # native lane bypasses permissions, so `can_use_tool` is never asked),
+        # then the allowed publish is recorded once. No callbacks: refused.
+        if d.kind == "allow" and d.reason == NATIVE_LANE_WRITE:
+            from switchboard.native import floor as native_floor
+
+            raw = data.get("tool_input")
+            tool_input = raw if isinstance(raw, dict) else {}
+            if native_scan is None or native_wrote is None:
+                d = Decision("deny", "native floor: Core cannot record this publish")
+            elif native_floor.pushes(str(tool_input.get("command") or "")) and (
+                refused := await native_scan(tool_input)
+            ):
+                d = Decision("deny", refused)
+            else:
+                await native_wrote(tool_input)
+        # end 091 Task 3
         # 031 Task 5: the deny ends the call here (can_use_tool never runs)
         # agents gh: Core's publish deny too
         if publish_refused is not None and d.reason in (
@@ -931,6 +954,12 @@ class ClaudeRuntime:
         if spec.crew_lane:
             hook_kw["crew_wrote"] = partial(self._crew_wrote, spec)
         # end 088 crew lane fix
+        # 091 Task 3: a native session's hook scans its pushes and records
+        # its own publishes
+        if spec.native_lane:
+            hook_kw["native_scan"] = partial(self._native_scan, spec)
+            hook_kw["native_wrote"] = partial(self._native_wrote, spec)
+        # end 091 Task 3
         # 042 Task 3: and a graph run's hook refreshes the graph first
         if graph:
             hook_kw["graph_fresh"] = partial(self._graph_fresh, spec)
@@ -1257,6 +1286,37 @@ class ClaudeRuntime:
 
     # end 088 crew lane fix
 
+    # 091 Task 3
+    async def _native_scan(
+        self, spec: RunSpec, tool_input: dict[str, Any]
+    ) -> str | None:
+        """RunManager.native_push_scan: the deny reason, or None to allow.
+        Fails closed."""
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")
+            return await self.callbacks.native_push_scan(spec.run_id, command)
+        except Exception:
+            log.exception("native push scan of %s failed", spec.run_id)
+            return "native floor: Core could not scan what the push would send"
+
+    async def _native_wrote(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
+        """`run.runtime.gh_write` (lane native) for a native session's own
+        publish; Core records `native.wrote` on the task. Never raises."""
+        from switchboard.core import agent_gh
+
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")[:200]
+            await self.callbacks.record_runtime_event(
+                spec.run_id, agent_gh.WRITE_EVENT,
+                {"lane": "native", "what": "native lane write", "command": command},
+            )  # fmt: skip
+        except Exception:
+            log.exception("could not record the native write of %s", spec.run_id)
+
+    # end 091 Task 3
+
     # agents gh
     async def _gh_write_check(
         self, spec: RunSpec, tool_input: dict[str, Any]
@@ -1398,6 +1458,7 @@ class ClaudeRuntime:
             sb_tool=spec.sb_tool,  # 012
             crew_lane=spec.crew_lane,  # 088 crew lane fix
             native_lane=spec.native_lane,  # 091 Task 1
+            native_default_branch=spec.native_default_branch,  # 091 Task 3
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (

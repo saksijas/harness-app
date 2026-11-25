@@ -36,9 +36,38 @@ Ways this harness could make a scenario lie, written down before the code:
 Each method below checks its own: it filters by the task's run ids, takes
 the newest run and requires exactly one start for it, asserts the repo's
 task mode through `config.repo_task_mode`, and calls `ClaudeRuntime._open`.
+
+091 Task 3: the session's own Bash and its PRs.
+- `session_commits(task_id, files, branch=)`: the session makes `branch` in
+  its worktree and commits `files` on it; `head(task_id)` its HEAD;
+- `bash(task_id, command)` / `hook_answer(spec, command)`: the session runs
+  `command` in Bash: the runtime's `tool_use`, the REAL ClaudeRuntime's
+  PreToolUse hook (built for the run's spec with the world's RunManager as
+  its callbacks), then, when allowed, the line really runs in the worktree
+  (the operator's `origin` is the "GitHub" bare remote, his gh the fake gh)
+  and its output is the `tool_result`. A `Bash` (allowed, reason, output);
+- `session_opens_pr(task_id, head=, draft=)`: `gh pr create` through
+  `bash`; the fake gh prints the URL. Waits until the PR is recorded or its
+  failure is; returns {number, url, command, allowed, output};
+- `native_prs`, `watch_for(pr)`, `events(task_id, kind=)`,
+  `record_again(task_id, url)`.
+Ways these could lie, written first:
+5. the hook is asked with a spec the run never had (so the floor it shows
+   is not the session's): `bash` takes the spec the fake runtime started;
+6. `can_use_tool` is asked when the CLI would not (the native lane bypasses
+   permissions: only the hook decides), hiding a hook that allows what it
+   should not: `bash` asserts skip_permissions and asks the hook only;
+7. a denied line still runs (a refused push reaching the remote): `bash`
+   runs the line only on the hook's allow;
+8. GitHub serves PR reads the fake never had: `_github_follows` writes each
+   created PR's read row from the bare remote (its files are git's diff),
+   the only thing the fake gh does not do itself.
 """
 
 import contextlib
+import os
+import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +77,20 @@ from switchboard.config import repo_task_mode
 from switchboard.core.models import Run
 from switchboard.runtimes.base import RunSpec
 from switchboard.runtimes.claude import ClaudeRuntime
-from tests.e2e.m4_harness import World
+from tests.e2e.m4_harness import SLUG, World, commit_files, git, git_env
+
+
+# 091 Task 3
+@dataclass(frozen=True)
+class Bash:
+    """A session's Bash call: the hook's answer and, when it ran, its output."""
+
+    allowed: bool
+    reason: str
+    output: str
+
+
+# end 091 Task 3
 
 
 class _Opened(Exception):
@@ -195,6 +237,178 @@ class NativeWorld(World):
         self.call(self.manager.start_task, task.id, runtime="claude")
         return self.spec(task.id)
 
+    # 091 Task 3: the session's own Bash and its PRs ---------------------------
+
+    def _worktree(self, task_id: str) -> Path:
+        return Path(self.run(task_id).worktree or "")
+
+    def head(self, task_id: str) -> str:
+        return git("rev-parse", "HEAD", cwd=self._worktree(task_id))
+
+    def session_commits(
+        self, task_id: str, files: dict[str, str], *, branch: str
+    ) -> str:
+        wt = self._worktree(task_id)
+        git("checkout", "-q", "-b", branch, cwd=wt)
+        return commit_files(wt, files, "change", self.clock)
+
+    def _session_env(self) -> dict[str, str]:
+        """The operator's shell: his `origin` (the "GitHub" bare remote) and
+        his gh (the fake, on PATH, with the world's state)."""
+        return {
+            **os.environ,
+            **git_env(self.clock),
+            "GH_CONFIG_DIR": str(self.gh_dir),
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "remote.origin.url",
+            "GIT_CONFIG_VALUE_0": str(self.bare),
+            "GIT_CONFIG_KEY_1": "remote.origin.fetch",
+            "GIT_CONFIG_VALUE_1": "+refs/heads/*:refs/remotes/origin/*",
+        }
+
+    def _options(self, spec: RunSpec) -> Any:
+        """The real ClaudeRuntime's options for `spec` (a capturing client:
+        no CLI starts), its callbacks the world's RunManager."""
+        cache = self.__dict__.setdefault("_hook_options", {})
+        if spec.run_id in cache:
+            return cache[spec.run_id]
+        from tests.e2e.m4s_harness import CapturingClient
+
+        clients: list[CapturingClient] = []
+
+        def capture(options: Any) -> CapturingClient:
+            clients.append(CapturingClient(options))
+            return clients[-1]
+
+        rt = ClaudeRuntime.for_config(self.config, client_factory=capture)
+        rt.callbacks = self.manager
+        self.call(rt.start, spec, "brief")
+        cache[spec.run_id] = clients[-1].options
+        return cache[spec.run_id]
+
+    def _hook(self, spec: RunSpec, command: str) -> tuple[bool, str]:
+        options = self._options(spec)
+        tool_input = {"command": command}
+        matchers = (options.hooks or {}).get("PreToolUse") or []
+        assert matchers, "the run has no PreToolUse hook"
+        for matcher in matchers:
+            for hook in matcher.hooks:
+                out = self.call(
+                    hook,
+                    {"tool_name": "Bash", "tool_input": tool_input,
+                     "hook_event_name": "PreToolUse"},
+                    "tu_native", {"signal": None},
+                )  # fmt: skip
+                got = (out or {}).get("hookSpecificOutput") or {}
+                if got.get("permissionDecision") in ("deny", "ask"):
+                    return False, str(got.get("permissionDecisionReason", ""))
+        return True, ""
+
+    def hook_answer(self, spec: RunSpec, command: str) -> Bash:
+        """The hook's answer for `command` in the run of `spec`; nothing runs."""
+        allowed, reason = self._hook(spec, command)
+        return Bash(allowed, reason, "")
+
+    def bash(self, task_id: str, command: str) -> Bash:
+        spec = self.spec(task_id)
+        assert spec.native_lane and spec.skip_permissions, "not the native lane"
+        n = self.__dict__.get("_tool_n", 0) + 1
+        self.__dict__["_tool_n"] = n
+        tool_id, tool_input = f"tu_native_{n}", {"command": command}
+        self.call(self.manager.tool_use, spec.run_id, "Bash", tool_input, tool_id)
+        allowed, reason = self._hook(spec, command)
+        if not allowed:
+            self.call(self.manager.tool_result, spec.run_id, tool_id, reason, True)
+            return Bash(False, reason, "")
+        got = subprocess.run(
+            ["bash", "-c", command], cwd=self._worktree(task_id),
+            env=self._session_env(), capture_output=True, text=True, timeout=60,
+        )  # fmt: skip
+        self._github_follows()
+        output = got.stdout + got.stderr
+        self.call(
+            self.manager.tool_result, spec.run_id, tool_id, output, got.returncode != 0
+        )
+        return Bash(True, "", output)
+
+    def _github_follows(self) -> None:
+        """GitHub's read rows (`pr_reads`) for each PR the fake gh created:
+        its files are the bare remote's diff from the base."""
+        state = self.gh_state()
+        rows = state.get("pr_reads") or {}
+        for pr in state["prs"]:
+            key = f"{pr['repo']}#{pr['number']}"
+            if key in rows:
+                continue
+            diff = git(
+                "--git-dir", str(self.bare), "diff", "--name-only",
+                f"{pr['base']}...{pr['headRefOid']}", cwd=self.tmp,
+            )  # fmt: skip
+            rows[key] = {
+                "number": pr["number"], "url": pr["url"], "state": pr["state"],
+                "headRefOid": pr["headRefOid"], "baseRefName": pr["base"],
+                "headRefName": pr["head"], "author": pr["author"],
+                "isDraft": pr["isDraft"], "mergedAt": None,
+                "isCrossRepository": False, "live_head": pr["head"],
+                "files": [{"path": p} for p in diff.splitlines() if p],
+            }  # fmt: skip
+        self.set_gh(pr_reads=rows)
+
+    def session_opens_pr(
+        self, task_id: str, *, head: str, draft: bool = False
+    ) -> dict[str, Any]:
+        command = (
+            f"gh pr create --repo {SLUG} --head {head} --base main"
+            f' --title {head} --body "the plan"' + (" --draft" if draft else "")
+        )
+        got = self.bash(task_id, command)
+        assert got.allowed, got.reason
+        from switchboard.native.prs import URL
+
+        m = URL.search(got.output)
+        assert m is not None, got.output
+        number = int(m.group(2))
+        self.wait(
+            lambda: any(p.number == number for p in self.native_prs(task_id))
+            or any(e["url"] == m.group(0)
+                   for e in self.events(task_id, kind="native.pr_record_failed")),
+            f"PR #{number} recorded",
+        )  # fmt: skip
+        return {
+            "number": number, "url": m.group(0), "command": command,
+            "allowed": got.allowed, "output": got.output,
+        }  # fmt: skip
+
+    def native_prs(self, task_id: str) -> list[Any]:
+        from switchboard.native import store as native_store
+
+        return list(self.call(native_store.prs, self.core, task_id))
+
+    def watch_for(self, pr: dict[str, Any]) -> dict[str, Any]:
+        def read() -> dict[str, Any]:
+            row = self.core.conn.execute(
+                "SELECT * FROM pr_watches WHERE slug = ? AND number = ?",
+                (SLUG, pr["number"]),
+            ).fetchone()
+            assert row is not None, f"no watch of PR #{pr['number']}"
+            return dict(row)
+
+        return self.call(read)
+
+    def events(self, task_id: str, kind: str | None = None) -> list[dict[str, Any]]:
+        return [
+            e
+            for e in self.call(self.core.events_for, "task", task_id)
+            if kind is None or e["kind"] == kind
+        ]
+
+    def record_again(self, task_id: str, url: str) -> Any:
+        from switchboard.native import prs as native_prs
+
+        return self.call(native_prs.record, self.manager, self.run(task_id).id, url)
+
+    # end 091 Task 3
+
     # --- the artifact -----------------------------------------------------------
 
     def artifact(self, name: str) -> None:
@@ -235,4 +449,28 @@ class NativeWorld(World):
                 system_prompt=argv["system_prompt"],
                 prompt=self.prompt(task_id),
             )
+            # 091 Task 3: the PRs the session opened
+            if rows := self.native_prs(task_id):
+                self.record(
+                    "native PRs recorded",
+                    task=task_id,
+                    prs=[
+                        {
+                            "slug": r.slug,
+                            "number": r.number,
+                            "url": r.url,
+                            "role": r.role,
+                            "draft": r.draft,
+                        }
+                        for r in rows
+                    ],
+                    watches=[
+                        {
+                            k: self.watch_for({"number": r.number})[k]
+                            for k in ("task_id", "origin", "state")
+                        }
+                        for r in rows
+                    ],
+                )
+            # end 091 Task 3
         self.write_artifact(name)

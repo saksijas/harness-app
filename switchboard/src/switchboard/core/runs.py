@@ -1549,6 +1549,12 @@ class RunManager:
             from switchboard.native import lane as native_lane
 
             spec = native_lane.shape(spec, self.config.settings.native)
+            # 091 Task 3: the floor's default branch is the repo's own
+            spec = dataclasses.replace(
+                spec,
+                native_default_branch=self.config.repo(task.repo).default_branch,
+            )
+            # end 091 Task 3
         # end 091 Task 1
         return spec
 
@@ -3269,6 +3275,17 @@ class RunManager:
             except Exception:
                 log.exception("plan of run %s not recorded", run_id)
         # end repolish Task 9
+        # 091 Task 3: a native session's `gh pr create`, whose result names
+        # the PR it opened (tool_result records it)
+        try:
+            native_pr = self._native_pr_create(run_id, tool_input)
+            if tool == "Bash" and tool_id and native_pr:
+                self.__dict__.setdefault("_native_creates", set()).add(
+                    (run_id, tool_id)
+                )
+        except Exception:
+            log.exception("native PR call of run %s not noted", run_id)
+        # end 091 Task 3
 
     # workspace Task 1
     async def tool_result(
@@ -3281,6 +3298,17 @@ class RunManager:
         self._transcribe(
             run_id, "tool_result", content, tool_id=_tid(tool_id), is_error=is_error
         )
+        # 091 Task 3: each PR a native session's `gh pr create` printed is
+        # recorded, off the session's stream (native/prs.record never raises)
+        creates = self.__dict__.get("_native_creates") or set()
+        if (run_id, tool_id) in creates:
+            creates.discard((run_id, tool_id))
+            if not is_error:
+                from switchboard.native import prs as native_prs
+
+                for url in native_prs.urls_in(content):
+                    self._spawn_helper(native_prs.record(self, run_id, url))
+        # end 091 Task 3
 
     def _transcribe(self, run_id: str, kind: str, value: Any, **cols: Any) -> None:
         """One transcript row: text whole for user and assistant, a tool's
@@ -3348,6 +3376,56 @@ class RunManager:
 
     # end Pair Task 7
 
+    # 091 Task 3
+    def _native_pr_create(self, run_id: str, tool_input: Any) -> bool:
+        """The call is a native task's run's Bash line with `gh pr create`."""
+        from switchboard.native import prs as native_prs
+
+        if not isinstance(tool_input, dict):
+            return False
+        if not native_prs.creates_pr(tool_input.get("command")):
+            return False
+        return self._native_of(self.core.get_run(run_id).task_id) is not None
+
+    async def native_push_scan(self, run_id: str, command: str = "") -> str | None:
+        """The scan before a native session's allowed push (spec §5.4), on
+        the Pair precedent (pair_push_scan): what each source the push names
+        (else HEAD) holds beyond merge-base(the remote default branch, fetched
+        fresh, it), through `exfil_scan.scan_candidate` in a thread. A
+        secret-class finding, or a range it could not read, is the deny
+        reason (floor.SECRET); other findings are recorded quietly as
+        `native.scan_note`. Fails closed."""
+        from switchboard.native import floor as native_floor
+
+        run = self.core.get_run(run_id)
+        task = self.core.get_task(run.task_id)
+        repo = self.config.repo(task.repo)
+        try:
+            base = await asyncio.to_thread(_pair_base, self.config, repo)
+        except Exception:
+            log.exception("native push scan of %s: base fetch failed", run_id)
+            return (
+                "native floor: the push was not scanned (the base could not be"
+                " refreshed); try again"
+            )
+        sources = native_floor.push_sources(command) or ["HEAD"]
+        try:
+            refused, notes = await asyncio.to_thread(
+                _native_scan, repo, Path(run.worktree or ""), sources, base
+            )
+        except Exception as exc:
+            log.exception("native push scan of %s failed", run_id)
+            return (
+                f"native floor: Core could not scan what the push would send ({exc})"
+            )
+        if notes:
+            self.core.record_event(
+                "task", task.id, "native.scan_note", run_id=run_id, findings=notes
+            )
+        return refused
+
+    # end 091 Task 3
+
     # M4 Task 13a
     async def record_runtime_event(
         self, run_id: str, event_kind: str, data: dict[str, Any]
@@ -3377,6 +3455,21 @@ class RunManager:
             except Exception:
                 log.exception("could not record the publish refusal of %s", run_id)
         # end 031 Task 5
+        # 091 Task 3: a native session's own publish, on its task, by Core's
+        # own rows (the runtime's `lane` alone never makes one)
+        from switchboard.core import agent_gh
+
+        if event_kind == agent_gh.WRITE_EVENT and data.get("lane") == "native":
+            try:
+                task_id = self.core.get_run(run_id).task_id
+                if self._native_of(task_id) is not None:
+                    self.core.record_event(
+                        "task", task_id, "native.wrote",
+                        run_id=run_id, command=data.get("command", ""),
+                    )  # fmt: skip
+            except Exception:
+                log.exception("could not record native.wrote for %s", run_id)
+        # end 091 Task 3
         # 042 Task 2: the run's code graph, for Spend (runs.code_graph)
         if event_kind in GRAPH_EVENTS:
             try:
@@ -6311,6 +6404,50 @@ def _pair_base(config: Config, repo: RepoConfig) -> str:
     remote = gitops.remote_auth(auth, config.settings.db_path.parent)
     fetched = gitops.fetch_target(remote, repo, repo.github, repo.default_branch)
     return fetched.target_sha
+
+
+# 091 Task 3
+def _native_scan(
+    repo: RepoConfig, worktree: Path, sources: list[str], base: str
+) -> tuple[str | None, list[str]]:
+    """(floor.SECRET reason or None, the other findings' lines). Each source
+    is read in the session's worktree; one that does not name a commit is
+    skipped (git push would refuse it). Blocking."""
+    from switchboard.native import floor as native_floor
+    from switchboard.workflow import exfil_scan, gitops
+
+    base = gitops._sha(base)  # the fresh fetch's SHA (_pair_base)
+    admin = gitops.admin_dir(repo, worktree)
+    blocking: list[str] = []
+    notes: list[str] = []
+    for src in sources:
+        code, out, _ = gitops._git_raw(
+            repo,
+            ["rev-parse", "--verify", "-q", "--end-of-options", f"{src}^{{commit}}"],
+            admin_dir=admin, work_tree=worktree,
+        )  # fmt: skip
+        if code != 0:
+            continue
+        head = out.strip()
+        code, out, _ = gitops._git_raw(repo, ["merge-base", base, head])
+        if code != 0:
+            blocking.append(f"{src}: no common history with {repo.default_branch}")
+            continue
+        mb = out.strip()
+        if mb == head:
+            continue
+        for f in exfil_scan.scan_candidate(repo, mb, head).findings:
+            line = exfil_scan.display(f)
+            if f.kind in exfil_scan.SECRET_KINDS or f.kind == "unscanned":
+                blocking.append(line)
+            else:
+                notes.append(line)
+    if blocking:
+        return native_floor.SECRET.format(finding="; ".join(blocking[:3])), notes
+    return None, notes
+
+
+# end 091 Task 3
 
 
 def _pair_scan(
