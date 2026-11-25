@@ -133,8 +133,10 @@ def _failed_checks(core: Core, slug: str, checks: Any) -> list[str]:
     read, only_ignored = ci_watch.drop_ignored(core, slug, checks)
     if only_ignored or gh_reads.classify_checks(read) != "failed":
         return []
+    from switchboard.prwatch.poller import _check_name  # 091 final fix (minor)
+
     judged = read.required or read.all
-    names = [c.name for c in judged if c.bucket in ("fail", "cancel")]
+    names = [_check_name(c.name) for c in judged if c.bucket in ("fail", "cancel")]
     return list(dict.fromkeys(names))
 
 
@@ -177,6 +179,7 @@ async def on_watch_pass(
     ignored: list[tuple[str, Any]] = []
     # fix 1: a person's plan approval is their newest verdict in the pass
     verdicts: dict[str, str] = {}
+    bodies: dict[str, str] = {}  # 091 final fix (minor): the approval's body
     approved_by: str | None = None
     ordered = sorted(items, key=lambda i: (i.created_at or "", i.gh_id))
     for it in ordered:
@@ -201,6 +204,7 @@ async def on_watch_pass(
                 person = it.author not in agents and not it.author.endswith("[bot]")
                 if person:
                     verdicts[it.author] = state
+                    bodies[it.author] = it.body or ""
                     continue
             if state == "CHANGES_REQUESTED":
                 verdicts[it.author] = state
@@ -214,7 +218,10 @@ async def on_watch_pass(
             wakes.append(_Wake(key, "comment", _with_body(line, it.body)))
     approved_by = next((a for a, v in verdicts.items() if v == "APPROVED"), None)
     if approved_by is not None:
-        text = f"Plan approved by {approved_by}. Start building."
+        text = _with_body(
+            f"Plan approved by {approved_by}. Start building.",
+            bodies.get(approved_by, ""),
+        )  # 091 final fix (minor): as other review wakes do
         wakes.append(_Wake(f"approved:{w.number}", "approved", text))
     failed = _failed_checks(core, w.slug, checks)
     if failed and head7:
