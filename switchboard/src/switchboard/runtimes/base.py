@@ -225,8 +225,9 @@ class RunSpec:
     native_lane: bool = False
     # end 091 Task 1
     # 091 Task 3: the repo's default branch, for the native floor's "no push
-    # to the default branch" (RepoConfig.default_branch; set with native_lane)
-    native_default_branch: str = "main"
+    # to the default branch" (RepoConfig.default_branch; set with native_lane).
+    # Empty: unknown, and the floor refuses every publish (no fallback).
+    native_default_branch: str = ""
     # end 091 Task 3
 
     def __post_init__(self) -> None:

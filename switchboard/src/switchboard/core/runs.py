@@ -537,6 +537,9 @@ class RunManager:
         # background helper work when no delivery engine runs it.
         self._helper_starting: set[str] = set()
         self._helper_tasks: set[asyncio.Task[Any]] = set()
+        # 091 Task 3: (run id, tool id) of each native `gh pr create` call
+        self._native_creates: set[tuple[str, str]] = set()
+        # end 091 Task 3
         # Fix round 1: a child turn that ended before its request was
         # `running` (its final text, by run id), finished after the move.
         self._helper_early: dict[str, str] = {}
@@ -3278,11 +3281,12 @@ class RunManager:
         # 091 Task 3: a native session's `gh pr create`, whose result names
         # the PR it opened (tool_result records it)
         try:
-            native_pr = self._native_pr_create(run_id, tool_input)
-            if tool == "Bash" and tool_id and native_pr:
-                self.__dict__.setdefault("_native_creates", set()).add(
-                    (run_id, tool_id)
-                )
+            if (
+                tool == "Bash"
+                and tool_id
+                and self._native_pr_create(run_id, tool_input)
+            ):
+                self._native_creates.add((run_id, tool_id))
         except Exception:
             log.exception("native PR call of run %s not noted", run_id)
         # end 091 Task 3
@@ -3299,10 +3303,10 @@ class RunManager:
             run_id, "tool_result", content, tool_id=_tid(tool_id), is_error=is_error
         )
         # 091 Task 3: each PR a native session's `gh pr create` printed is
-        # recorded, off the session's stream (native/prs.record never raises)
-        creates = self.__dict__.get("_native_creates") or set()
-        if (run_id, tool_id) in creates:
-            creates.discard((run_id, tool_id))
+        # recorded, off the session's stream (native/prs.record never raises;
+        # it records only a PR whose head this session pushed)
+        if (run_id, tool_id) in self._native_creates:
+            self._native_creates.discard((run_id, tool_id))
             if not is_error:
                 from switchboard.native import prs as native_prs
 
@@ -3389,17 +3393,26 @@ class RunManager:
 
     async def native_push_scan(self, run_id: str, command: str = "") -> str | None:
         """The scan before a native session's allowed push (spec §5.4), on
-        the Pair precedent (pair_push_scan): what each source the push names
-        (else HEAD) holds beyond merge-base(the remote default branch, fetched
+        the Pair precedent (pair_push_scan): what each source the guard read
+        for the push (floor.check's `pushes`, never a second reading of the
+        line) holds beyond merge-base(the remote default branch, fetched
         fresh, it), through `exfil_scan.scan_candidate` in a thread. A
-        secret-class finding, or a range it could not read, is the deny
-        reason (floor.SECRET); other findings are recorded quietly as
-        `native.scan_note`. Fails closed."""
+        secret-class finding, a range it could not read or a source that
+        does not resolve is the deny reason; other findings are recorded
+        quietly as `native.scan_note`. Fails closed."""
         from switchboard.native import floor as native_floor
 
         run = self.core.get_run(run_id)
         task = self.core.get_task(run.task_id)
         repo = self.config.repo(task.repo)
+        worktree = Path(run.worktree or "")
+        got = await asyncio.to_thread(
+            native_floor.check, command, worktree, default_branch=repo.default_branch
+        )
+        if got.verdict == "deny":
+            return got.reason
+        if not got.pushes:
+            return None
         try:
             base = await asyncio.to_thread(_pair_base, self.config, repo)
         except Exception:
@@ -3408,10 +3421,9 @@ class RunManager:
                 "native floor: the push was not scanned (the base could not be"
                 " refreshed); try again"
             )
-        sources = native_floor.push_sources(command) or ["HEAD"]
         try:
             refused, notes = await asyncio.to_thread(
-                _native_scan, repo, Path(run.worktree or ""), sources, base
+                _native_scan, repo, worktree, got.pushes, base
             )
         except Exception as exc:
             log.exception("native push scan of %s failed", run_id)
@@ -3463,9 +3475,14 @@ class RunManager:
             try:
                 task_id = self.core.get_run(run_id).task_id
                 if self._native_of(task_id) is not None:
+                    raw = data.get("branches")
+                    branches = (
+                        [b for b in raw if isinstance(b, str)]
+                        if isinstance(raw, list) else []
+                    )  # fmt: skip
                     self.core.record_event(
-                        "task", task_id, "native.wrote",
-                        run_id=run_id, command=data.get("command", ""),
+                        "task", task_id, "native.wrote", run_id=run_id,
+                        command=data.get("command", ""), branches=branches,
                     )  # fmt: skip
             except Exception:
                 log.exception("could not record native.wrote for %s", run_id)
@@ -6408,11 +6425,12 @@ def _pair_base(config: Config, repo: RepoConfig) -> str:
 
 # 091 Task 3
 def _native_scan(
-    repo: RepoConfig, worktree: Path, sources: list[str], base: str
+    repo: RepoConfig, worktree: Path, pushes: Any, base: str
 ) -> tuple[str | None, list[str]]:
-    """(floor.SECRET reason or None, the other findings' lines). Each source
-    is read in the session's worktree; one that does not name a commit is
-    skipped (git push would refuse it). Blocking."""
+    """(the deny reason or None, the other findings' lines) for the pushes
+    the floor read (`floor.NativePush`). Each source is resolved where its
+    push runs (inside the session's worktree); one that does not name a
+    commit denies the push. Blocking."""
     from switchboard.native import floor as native_floor
     from switchboard.workflow import exfil_scan, gitops
 
@@ -6420,14 +6438,21 @@ def _native_scan(
     admin = gitops.admin_dir(repo, worktree)
     blocking: list[str] = []
     notes: list[str] = []
-    for src in sources:
+    sources = [(p.cwd, src) for p in pushes for src in p.sources]
+    for cwd, src in dict.fromkeys(sources):
+        if os.path.realpath(cwd) != os.path.realpath(worktree):
+            return f"native floor: a push from {cwd} cannot be scanned", notes
         code, out, _ = gitops._git_raw(
             repo,
             ["rev-parse", "--verify", "-q", "--end-of-options", f"{src}^{{commit}}"],
             admin_dir=admin, work_tree=worktree,
         )  # fmt: skip
         if code != 0:
-            continue
+            return (
+                f"native floor: the push source {src!r} does not name a commit;"
+                " push HEAD or a branch",
+                notes,
+            )
         head = out.strip()
         code, out, _ = gitops._git_raw(repo, ["merge-base", base, head])
         if code != 0:

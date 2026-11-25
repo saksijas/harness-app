@@ -366,15 +366,11 @@ def _capability_hooks(
         # native lane bypasses permissions, so `can_use_tool` is never asked),
         # then the allowed publish is recorded once. No callbacks: refused.
         if d.kind == "allow" and d.reason == NATIVE_LANE_WRITE:
-            from switchboard.native import floor as native_floor
-
             raw = data.get("tool_input")
             tool_input = raw if isinstance(raw, dict) else {}
             if native_scan is None or native_wrote is None:
                 d = Decision("deny", "native floor: Core cannot record this publish")
-            elif native_floor.pushes(str(tool_input.get("command") or "")) and (
-                refused := await native_scan(tool_input)
-            ):
+            elif refused := await native_scan(tool_input):  # None: no push
                 d = Decision("deny", refused)
             else:
                 await native_wrote(tool_input)
@@ -1302,15 +1298,23 @@ class ClaudeRuntime:
 
     async def _native_wrote(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
         """`run.runtime.gh_write` (lane native) for a native session's own
-        publish; Core records `native.wrote` on the task. Never raises."""
+        publish, with the branches its pushes update (as the floor read
+        them); Core records `native.wrote` on the task. Never raises."""
         from switchboard.core import agent_gh
+        from switchboard.native import floor as native_floor
 
         try:
             assert self.callbacks is not None
-            command = str(tool_input.get("command") or "")[:200]
+            line = str(tool_input.get("command") or "")
+            got = await asyncio.to_thread(
+                native_floor.check, line, spec.cwd,
+                default_branch=spec.native_default_branch,
+            )  # fmt: skip
+            branches = [b for p in got.pushes for b in p.branches]
             await self.callbacks.record_runtime_event(
                 spec.run_id, agent_gh.WRITE_EVENT,
-                {"lane": "native", "what": "native lane write", "command": command},
+                {"lane": "native", "what": "native lane write",
+                 "command": line[:200], "branches": branches},
             )  # fmt: skip
         except Exception:
             log.exception("could not record the native write of %s", spec.run_id)

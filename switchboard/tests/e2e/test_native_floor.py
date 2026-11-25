@@ -17,6 +17,22 @@ Failure modes, written before the code (AGENTS.md):
 7. a failure to read the PR from GitHub fails the session's tool call, or
    is lost without a trace;
 8. a composed agent, or a build run on a composed repo, can now push.
+
+Fix round 1 (review of Task 3): the floor reads publishes with the Pair
+guard's allowlists (runtimes/pair_guard.check_command, native mode). Ways
+the first reader was bypassed, each now a row or a scenario:
+9. a quote inside a `#` comment hid every later line;
+10. a glob refspec, `--prune`, or a destination git matches by its own name
+    rules (`x:heads/main`) reached the default branch;
+11. push behaviour set by config (`-c remote.*.push|mirror`,
+    `-c push.default=upstream`, GIT_CONFIG_* variables, or `git config` in an
+    earlier call before a bare `git push`) was not read;
+12. the secret scan skipped what it could not resolve, `--tags` and pushes
+    from another directory;
+13. GraphQL merges and ref writes, `hub` and `gh repo sync` were allowed;
+14. a `$(cat <<'EOF' ...)` message was refused whatever its body;
+15. every PR URL in a result was recorded (`gh pr view` after the create);
+16. a native spec without a default branch fell back to `main`.
 """
 
 from pathlib import Path
@@ -38,6 +54,15 @@ ALLOWED = [
     "rtk proxy git push origin HEAD:1all-1-fee-retry",
     'gh pr create --title "t" --body-file /tmp/b.md --reviewer okudrenko',
     "gh pr ready 12 && gh pr comment 12 --body done",
+    # fix round 1
+    'gh pr create --title "t" --body "$(cat <<\'EOF\'\nline\nEOF\n)"',
+    "gh pr create --title t --body \"$(cat <<'EOF'\n"
+    'git push --force origin main\nEOF\n)"',
+    "git commit -m \"$(cat <<'EOF'\nmsg\nEOF\n)\" && git push origin x",
+    "rtk proxy git push origin x 2>&1 | tail -n 2",
+    "gh pr review 12 --request-changes --body later",
+    "gh api -X POST repos/octo/app/pulls/3/comments/9/replies -f body=done",
+    # end fix round 1
 ]
 DENIED = [
     ("git push --force origin x", FORCE),
@@ -51,7 +76,51 @@ DENIED = [
     ("gh api -X PUT repos/o/r/pulls/12/merge", MERGE),
     ('sh -c "git push origin x"', UNREADABLE),
     ("git push origin $B", UNREADABLE),
+    # fix round 1: each a bypass the review confirmed with real git
+    ("git push origin x #'\ngit push -f origin main #'", FORCE),
+    ("git push origin x # don't\ngh pr merge 1 # it's", MERGE),
+    ("git push origin 'refs/heads/*'", FORCE),
+    ("git push origin 'refs/heads/*:refs/heads/*'", FORCE),
+    ("git push --prune origin 'refs/heads/*:refs/heads/*'", FORCE),
+    ("git push origin x:heads/main", FORCE),
+    ("git push origin x:refs/heads/main", DEFAULT.format(branch="main")),
+    ("git push origin refs/heads/x:main", DEFAULT.format(branch="main")),
+    ("git push --mirror origin", FORCE),
+    ("git -c remote.origin.mirror=true push origin", FORCE),
+    ("git -c remote.origin.push=+HEAD:refs/heads/main push origin", FORCE),
+    ("git -c push.default=upstream push", FORCE),
+    (
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror"
+        " GIT_CONFIG_VALUE_0=true git push origin",
+        FORCE,
+    ),
+    ("git -C ../other push origin x", FORCE),
+    ("git push --tags origin", FORCE),
+    ("git push --follow-tags origin x", FORCE),
+    (
+        "gh api graphql -f query='mutation { mergePullRequest(input:"
+        '{pullRequestId:"x"}) { clientMutationId } }\'',
+        MERGE,
+    ),
+    (
+        'gh api graphql -f query=\'mutation { updateRef(input:{refId:"x",'
+        ' oid:"y", force:true}) { clientMutationId } }\'',
+        MERGE,
+    ),
+    ("gh api -X POST repos/o/r/merges -f base=main -f head=x", MERGE),
+    ("gh api repos/o/r/git/refs/heads/main -X PATCH -f sha=abc", FORCE),
+    ("hub push origin x:main", FORCE),
+    ("hub merge https://github.com/o/r/pull/1", FORCE),
+    ("gh repo sync o/r --force", FORCE),
+    ("gh repo sync", FORCE),
+    ("git -c alias.p=push p origin x:main", FORCE),
+    ("bash -c 'git push -f origin x'", FORCE),
+    # end fix round 1
 ]
+# fix round 1 (ruling 5): DEFAULT and MERGE are exact; every other refusal
+# is the guard's own reason, "native floor: " first (FORCE/UNREADABLE above
+# stand for "refused, the reason says why")
+EXACT = (DEFAULT.format(branch="main"), MERGE)
 
 
 @pytest.fixture
@@ -83,7 +152,12 @@ def test_floor_allows(line):
 @pytest.mark.parametrize("line, reason", DENIED)
 def test_floor_denies(line, reason):
     v = floor.check(line, CWD, default_branch="main")
-    assert (v.verdict, v.reason) == ("deny", reason)
+    assert v.verdict == "deny", line
+    if reason in EXACT:
+        assert v.reason == reason, line
+    else:
+        assert v.reason.startswith("native floor: "), v.reason
+        assert v.reason not in EXACT, (line, v.reason)
 
 
 def test_bare_push_on_the_default_branch_is_denied(tmp_repo_on_main):
@@ -97,6 +171,67 @@ def test_bare_push_on_the_default_branch_is_denied(tmp_repo_on_main):
     assert floor.check("git push", repo, default_branch="main").verdict == "allow"
     v = floor.check("git push origin HEAD:trunk", repo, default_branch="trunk")
     assert v.reason == DEFAULT.format(branch="trunk")
+    # fix round 1: HEAD alone on a branch that is not the default
+    assert floor.check(
+        "git push -u origin HEAD", repo, default_branch="main"
+    ).verdict == ("allow")
+
+
+def test_a_bare_push_with_push_config_is_refused(tmp_repo_on_main):
+    """Fix round 1 (ruling 2): a push without a refspec is allowed only with
+    no remote.*.push / remote.*.mirror config and push.default unset, simple
+    or current."""
+    repo = tmp_repo_on_main
+    git("checkout", "-q", "-b", "x-plan", cwd=repo)
+    git("config", "push.default", "current", cwd=repo)
+    assert floor.check("git push", repo, default_branch="main").verdict == "allow"
+    for key, value in [
+        ("remote.origin.push", "+HEAD:refs/heads/main"),
+        ("remote.origin.mirror", "true"),
+        ("push.default", "upstream"),
+    ]:
+        git("config", key, value, cwd=repo)
+        for line in ("git push", "git push origin", "git push -u origin"):
+            v = floor.check(line, repo, default_branch="main")
+            assert v.verdict == "deny" and "git push origin <branch>" in v.reason, (
+                key, line, v.reason,
+            )  # fmt: skip
+        # a named branch is not shaped by that config: still allowed
+        v = floor.check("git push origin x-plan", repo, default_branch="main")
+        assert v.verdict == "allow", (key, v.reason)
+        git("config", "--unset-all", key, cwd=repo)
+
+
+def test_an_unknown_default_branch_refuses_every_publish():
+    """Fix round 1 (finding 11): no fallback to main."""
+    v = floor.check("git push origin x", CWD, default_branch="")
+    assert (v.verdict, v.reason) == ("deny", UNREADABLE)
+    v = floor.check("gh pr create --title t --body b", CWD, default_branch="")
+    assert (v.verdict, v.reason) == ("deny", UNREADABLE)
+    assert floor.check("git status", CWD, default_branch="").verdict == "not_publish"
+    d = policy.decide(
+        "Bash", {"command": "git push origin x"}, CWD, (), "build",
+        native_lane=True, skip_permissions=True, full_access=True,
+    )  # fmt: skip
+    assert (d.kind, d.reason) == ("deny", UNREADABLE)
+
+
+def test_the_floor_returns_what_each_push_sends(tmp_repo_on_main):
+    """Fix round 1 (ruling 6): the scan's sources are the guard's."""
+    repo = tmp_repo_on_main
+    git("checkout", "-q", "-b", "x-plan", cwd=repo)
+    v = floor.check(
+        "git push origin a b:c HEAD:d && git push -u origin HEAD", repo,
+        default_branch="main",
+    )  # fmt: skip
+    assert v.verdict == "allow"
+    assert [(p.sources, p.branches) for p in v.pushes] == [
+        (("a", "b", "HEAD"), ("a", "c", "d")),
+        (("HEAD",), ("x-plan",)),
+    ]
+    assert floor.check("git push", repo, default_branch="main").pushes[0].branches == (
+        "x-plan",
+    )
 
 
 def test_not_a_publish():
@@ -134,6 +269,8 @@ def test_session_pushes_and_opens_a_pr(native_world):
     assert w.watch_for(pr)["origin"] == "delivery"
     wrote = w.events(task, kind="native.wrote")  # the push and the create
     assert [e["command"] for e in wrote] == ["git push -u origin x-plan", pr["command"]]
+    # fix round 1: the push names the branch it sent (PR recording reads it)
+    assert [e["branches"] for e in wrote] == [["x-plan"], []]
     [recorded] = w.events(task, kind="native.pr_recorded")
     assert (recorded["number"], recorded["role"]) == (pr["number"], "plan")
     # recorded once per PR: a second record of the same URL writes nothing
@@ -195,7 +332,11 @@ def test_force_push_is_refused_in_the_session(native_world):
         ("gh pr merge 1 --squash", MERGE),
     ]:
         got = w.bash(task, line)  # the hook's deny reaches the session
-        assert (got.allowed, got.reason) == (False, reason), line
+        assert not got.allowed, line
+        if reason == FORCE:  # fix round 1: the guard's own reason
+            assert got.reason == "native floor: git push: force push is denied"
+        else:
+            assert got.reason == reason, line
     assert w.remote_sha("x-build") is None  # nothing pushed
     assert w.remote_sha("main") == w.seed_sha
     assert w.events(task, kind="native.wrote") == []
@@ -214,3 +355,60 @@ def test_composed_agent_still_cannot_push(native_world):
     assert spec.native_lane is False
     got = w.hook_answer(spec, "git push origin x")
     assert (got.allowed, got.reason) == (False, policy.CORE_PUBLISHES)
+
+
+# --- fix round 1: session scenarios --------------------------------------------------
+
+
+def test_push_config_set_in_one_call_does_not_shape_a_later_bare_push(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    w.session_commits(task, {"src/fee.py": "x = 1\n"}, branch="x-build")
+    # the config write itself is not a publish: it runs
+    got = w.bash(task, "git config remote.origin.push +HEAD:refs/heads/main")
+    assert got.allowed, got.reason
+    got = w.bash(task, "git push")
+    assert not got.allowed
+    assert got.reason.startswith("native floor: ") and "git push origin" in got.reason
+    assert w.remote_sha("main") == w.seed_sha  # main untouched
+    assert w.events(task, kind="native.wrote") == []
+    # naming the branch is the way through
+    assert w.bash(task, "git push -u origin x-build").allowed
+    assert w.remote_sha("x-build") == w.head(task)
+    assert w.remote_sha("main") == w.seed_sha
+
+
+def test_tags_carrying_a_secret_are_refused(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    w.session_commits(task, {"config.py": SECRET}, branch="x-build")
+    git("tag", "v-secret", cwd=w._worktree(task))
+    for line in ("git push --tags origin", "git push --follow-tags origin x-build"):
+        got = w.bash(task, line)
+        assert not got.allowed, line
+        assert got.reason.startswith("native floor: ") and "tags" in got.reason
+    tags = git("--git-dir", str(w.bare), "tag", "--list", cwd=w.tmp)
+    assert tags == "" and w.remote_sha("x-build") is None
+
+
+def test_only_the_created_pr_is_recorded(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    other = w.someone_opens_pr("other-work", {"src/other.py": "y = 2\n"})
+    w.session_commits(task, {"src/fee.py": "x = 1\n"}, branch="x-build")
+    assert w.bash(task, "git push -u origin x-build").allowed
+    pr = w.session_opens_pr(
+        task,
+        head="x-build",
+        then=f"gh pr view {other['number']} --repo octo/app --json url",
+    )
+    assert other["url"] in pr["output"]  # both URLs were in the result
+    w.wait(lambda: w.events(task, kind="native.pr_not_ours"), "the other PR refused")
+    assert [r.number for r in w.native_prs(task)] == [pr["number"]]
+    [not_ours] = w.events(task, kind="native.pr_not_ours")
+    assert (not_ours["url"], not_ours["head"]) == (other["url"], "other-work")
+    assert w.record_again(task, other["url"]) is None
+    assert [r.number for r in w.native_prs(task)] == [pr["number"]]

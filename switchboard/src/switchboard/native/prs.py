@@ -13,7 +13,7 @@ import logging
 import re
 from typing import Any, Literal
 
-from switchboard.native import floor, store
+from switchboard.native import store
 from switchboard.native.store import NativePr
 
 log = logging.getLogger(__name__)
@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 RECORDED = "native.pr_recorded"
 RECORD_FAILED = "native.pr_record_failed"
+NOT_OURS = "native.pr_not_ours"  # fix round 1: its head is not this task's
 DOCS_DIR = "docs/"
 
 
@@ -38,12 +39,25 @@ def role_of(
 
 
 def creates_pr(command: Any) -> bool:
-    """`command` has a plain `gh pr create` segment."""
+    """`command` has a plain `gh pr create` part, read by Core's lexer the
+    way the floor's guard reads it (a line it cannot read: no)."""
+    from switchboard.runtimes import pair_guard
+    from switchboard.runtimes.approval_kind import split_commands, unwrap
+
     if not isinstance(command, str):
         return False
-    for seg in floor.split_segments(command):
-        words = floor._words(seg)
-        if words and floor._is_gh(words[0]) and words[1:3] == ["pr", "create"]:
+    segments = split_commands(pair_guard.heredoc_messages(command)[0])
+    for seg in segments or []:
+        run = unwrap(seg)
+        words = run[0] if run else []
+        if words[:1] == ["rtk"]:
+            words = words[2:] if words[1:2] == ["proxy"] else words[1:]
+        if not words or pair_guard.program(words[0]) != "gh":
+            continue
+        args = words[1:]
+        while args[:1] in (["-R"], ["--repo"]):
+            args = args[2:]
+        if args[:2] == ["pr", "create"]:
             return True
     return False
 
@@ -79,6 +93,15 @@ def _failed(core: Any, task_id: str, run_id: str, url: str, reason: str) -> None
         )
     except Exception:
         log.exception("could not record %s for %s", RECORD_FAILED, task_id)
+
+
+def _pushed_branches(core: Any, task_id: str) -> set[str]:
+    """Every branch a push of this task's session updated (`native.wrote`)."""
+    out: set[str] = set()
+    for e in core.events_for("task", task_id):
+        if e.get("kind") == "native.wrote" and isinstance(e.get("branches"), list):
+            out.update(b for b in e["branches"] if isinstance(b, str))
+    return out
 
 
 async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
@@ -122,6 +145,17 @@ async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
             _failed(
                 core, task_id, run_id, url,
                 f"could not read the PR from GitHub ({type(exc).__name__}: {exc})",
+            )  # fmt: skip
+            return None
+        # fix round 1: only a PR from a branch this task's session pushed
+        # (its `native.wrote` events) or the task's own branch
+        ours = _pushed_branches(core, task_id) | {
+            b for b in (task.branch, core.get_run(run_id).branch) if b
+        }
+        if state.head_ref not in ours:
+            core.record_event(
+                "task", task_id, NOT_OURS, run_id=run_id, url=url,
+                head=state.head_ref,
             )  # fmt: skip
             return None
         docs_dirs = tuple(d for d in (repo.plan_docs_dir, DOCS_DIR) if d)

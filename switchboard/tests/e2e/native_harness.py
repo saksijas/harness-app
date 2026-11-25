@@ -355,12 +355,12 @@ class NativeWorld(World):
         self.set_gh(pr_reads=rows)
 
     def session_opens_pr(
-        self, task_id: str, *, head: str, draft: bool = False
+        self, task_id: str, *, head: str, draft: bool = False, then: str = ""
     ) -> dict[str, Any]:
         command = (
             f"gh pr create --repo {SLUG} --head {head} --base main"
             f' --title {head} --body "the plan"' + (" --draft" if draft else "")
-        )
+        ) + (f" && {then}" if then else "")
         got = self.bash(task_id, command)
         assert got.allowed, got.reason
         from switchboard.native.prs import URL
@@ -378,6 +378,29 @@ class NativeWorld(World):
             "number": number, "url": m.group(0), "command": command,
             "allowed": got.allowed, "output": got.output,
         }  # fmt: skip
+
+    # fix round 1
+    def someone_opens_pr(self, head: str, files: dict[str, str]) -> dict[str, Any]:
+        """Someone else's PR on the "GitHub" repo: `head` pushed from the
+        seed checkout, opened with the fake gh (never through a session)."""
+        git("checkout", "-q", "-b", head, "main", cwd=self.src)
+        commit_files(self.src, files, "someone's change", self.clock)
+        git("push", "-q", str(self.bare), head, cwd=self.src)
+        git("checkout", "-q", "main", cwd=self.src)
+        got = subprocess.run(
+            ["gh", "pr", "create", "--repo", SLUG, "--head", head, "--base", "main",
+             "--title", head],
+            env=self._session_env(), capture_output=True, text=True, timeout=60,
+        )  # fmt: skip
+        assert got.returncode == 0, got.stderr
+        self._github_follows()
+        from switchboard.native.prs import URL
+
+        m = URL.search(got.stdout)
+        assert m is not None, got.stdout
+        return {"number": int(m.group(2)), "url": m.group(0)}
+
+    # end fix round 1
 
     def native_prs(self, task_id: str) -> list[Any]:
         from switchboard.native import store as native_store
