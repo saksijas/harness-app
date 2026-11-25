@@ -48,7 +48,7 @@ def test_park_records_and_is_not_a_stall(native_world):
     w.advance(minutes=45)
     w.stall_tick()
     assert w.stalls(task) == [] and w.sent_texts(task) == []
-    assert w.events(task, "native.parked") == [
+    assert w.task_events(task, "native.parked") == [
         {"kind": "native.parked", "reason": "plan PR out", "waiting_on": [PR_URL]}
     ]
     w.record(
@@ -92,7 +92,7 @@ def test_idle_without_park_is_nudged_once_then_needs_the_operator(native_world):
     assert [e["kind"] for e in w.call(w.core.events_for, "task", task)
             if e["kind"].startswith("native.") and e["kind"] != "native.admitted"] == [
         "native.nudged", "native.stopped_short"]  # fmt: skip
-    [short] = w.events(task, "native.stopped_short")
+    [short] = w.task_events(task, "native.stopped_short")
     assert short["last"] == "Still nothing."
     w.reply(task, "Third.")  # flagged once: no second notice, no second nudge
     assert w.sent_texts(task) == [NUDGE]
@@ -109,7 +109,7 @@ def test_a_park_after_the_nudge_resets_the_marks(native_world):
     assert w.native(task).nudged_at is None
     w.reply(task, "Parked.")
     assert w.sent_texts(task) == [NUDGE] and w.native(task).stopped_short_at is None
-    assert w.events(task, "native.stopped_short") == []
+    assert w.task_events(task, "native.stopped_short") == []
 
 
 def test_an_open_question_is_not_stopping_short(native_world):

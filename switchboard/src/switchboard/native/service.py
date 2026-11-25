@@ -193,3 +193,20 @@ async def on_idle(manager: Any, run_id: str, summary: str) -> None:
 
 
 # end 091 Task 4
+
+
+# 091 Task 7: the orchestrator's message_agent on a native task
+async def message(manager: Any, task_id: str, text: str, *, message_id: str) -> None:
+    """`text` into the task's session: its latest run, when idle or running.
+    ValueError: not a native task, or no live session. (Task 5 replaces the
+    body with a wake row; `message_id` is the operator's message.)"""
+    if store.for_task(manager.core, task_id) is None:
+        raise ValueError(f"task {task_id} is not a native task")
+    runs = manager.core.list_runs(task_id=task_id)
+    run = runs[0] if runs else None  # newest first
+    if run is None or run.status not in ("idle", "running"):
+        raise ValueError("the task has no live session")
+    await manager.send(run.id, text, source="operator")
+
+
+# end 091 Task 7

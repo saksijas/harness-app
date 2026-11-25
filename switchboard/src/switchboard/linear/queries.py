@@ -59,9 +59,10 @@ query SbTeamStates($id: String!) {
 }
 """.strip()
 
+# 091 Task 7 fix: each team's id and name too (create_issue's team lookup)
 WORKSPACE = """
 query SbWorkspace($label: String!) {
-  teams(first: 100) { nodes { key states { nodes { name } } } }
+  teams(first: 100) { nodes { id key name states { nodes { name } } } }
   issueLabels(first: 20, filter: { name: { eqIgnoreCase: $label } }) { nodes { name } }
 }
 """.strip()

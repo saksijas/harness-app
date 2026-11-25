@@ -63,6 +63,22 @@ Ways this harness could make a scenario lie, written down before the code:
 Each method below checks its own: it filters by the task's run ids, takes
 the newest run and requires exactly one start for it, asserts the repo's
 task mode through `config.repo_task_mode`, and calls `ClaudeRuntime._open`.
+
+091 Task 7: `NativeOrchestratorWorld` (at the end) is a NativeWorld that
+also carries the scripted orchestrator (`ComposeBrain`, as `NativeBrain`)
+and the fake Linear (`ComposeLinearWorld`'s). Ways it could lie, first:
+5. `last_task` names a task the scenario did not open (an older one, or a
+   child), so a check reads another task's brief;
+6. `linear_created` counts issues the scenario seeded itself as ones the
+   orchestrator created (or misses one created through `SbIssueCreate`);
+7. `$issue` resolves to an issue the call did not create (a stale ref), so
+   `open_task` opens a ticket the jam did not end in;
+8. `compose_wakes_for` misses a compose wake still in flight, so "no compose
+   wake" holds only because it was read too early.
+`last_task` reads the newest top-level task row and asserts it is new since
+the last one it returned; `linear_created` excludes every issue `issue()`
+seeded; `$issue` is set from the create_issue call's own result, only when
+it succeeded; `compose_wakes_for` settles the compose wakes first.
 """
 
 import contextlib
@@ -333,7 +349,7 @@ class NativeWorld(World):
             task_id,
         )
 
-    def events(self, task_id: str, kind: str) -> list[dict]:
+    def task_events(self, task_id: str, kind: str) -> list[dict]:
         return [
             {k: v for k, v in e.items() if k != "at"}
             for e in self.call(self.core.events_for, "task", task_id)
@@ -455,3 +471,112 @@ class NativeWorld(World):
                 prompt=self.prompt(task_id),
             )
         self.write_artifact(name)
+
+
+# 091 Task 7: the orchestrator hands off (spec 2026-11-25-091 §9)
+from tests.e2e import m4_harness  # noqa: E402
+from tests.e2e.compose_harness import (  # noqa: E402
+    ComposeBrain,
+    ComposeLinearWorld,
+    WakeView,
+)
+
+
+class NativeBrain(ComposeBrain):
+    """ComposeBrain; a create_issue that succeeded names `$issue` (its
+    identifier) for the wake's later calls."""
+
+    async def scripted_call(self, name: str, args: dict, view: WakeView) -> None:
+        before = len(self.w.brain_calls)
+        await super().scripted_call(name, args, view)
+        if name != "create_issue" or len(self.w.brain_calls) <= before:
+            return
+        rec = self.w.brain_calls[before]
+        if rec["tool"] == "create_issue" and not rec["is_error"]:
+            import json
+
+            self.w.compose_named["$issue"] = json.loads(rec["result"])["identifier"]
+
+
+class NativeOrchestratorWorld(NativeWorld, ComposeLinearWorld):
+    """NativeWorld with the scripted orchestrator and the fake Linear (091
+    Task 7 fix: team 1ALL, "All Hands", on `app`; ENG and OPS as LinearWorld
+    adds them; WEB and API both named "Shared")."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
+        # 091 Task 7 fix: `app` routes the operator's own team, 1ALL (a key
+        # that starts with a digit); ENG and OPS stay; two teams share a name
+        kw.setdefault("linear_team", "1ALL")
+        super().__init__(tmp_path, monkeypatch, **kw)
+        self.linear_fake.add_team("1ALL", name="All Hands")
+        self.linear_fake.add_team("WEB", name="Shared")
+        self.linear_fake.add_team("API", name="Shared")
+        # end 091 Task 7 fix
+        monkeypatch.setattr(m4_harness, "ScriptedBrain", NativeBrain)
+        self._seeded: set[str] = set()
+        self._last_task: str | None = None
+
+    def native_repo(
+        self, alias: str = "app", reviewers: list[str] | None = None
+    ) -> None:
+        if reviewers is not None:
+            path = self.cfg / "repos.yaml"
+            data = yaml.safe_load(path.read_text())
+            [entry] = [r for r in data["repos"] if r["alias"] == alias]
+            entry["reviewers"] = list(reviewers)
+            path.write_text(yaml.safe_dump(data))
+        super().native_repo(alias)
+
+    def issue(self, title: str, **kw: Any) -> Any:
+        got = super().issue(title, **kw)
+        self._seeded.add(got.id)
+        return got
+
+    # --- reading ----------------------------------------------------------------
+
+    def last_task(self) -> str:
+        """The newest top-level task; a native one joins the artifact."""
+        from switchboard.native import store as native_store
+
+        self.settle()
+        row = self.call(
+            lambda: self.core.conn.execute(
+                "SELECT id FROM tasks WHERE parent_id IS NULL"
+                " ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+        )
+        assert row is not None, "no task"
+        task_id = str(row["id"])
+        assert task_id != self._last_task, f"no new task since {task_id}"
+        self._last_task = task_id
+        native = self.call(native_store.for_task, self.core, task_id)
+        if native is not None and task_id not in self.admitted:
+            self.admitted.append(task_id)
+        return task_id
+
+    def native(self, task_id: str) -> Any:
+        from switchboard.native import store as native_store
+
+        return self.call(native_store.for_task, self.core, task_id)
+
+    def linear_created(self) -> list[tuple[str, str, str]]:
+        """(team, title, description) of each issue made in Linear that the
+        scenario did not seed, oldest first."""
+        issues = self.linear_fake.issues.values()
+        made = sorted(
+            (i for i in issues if i["id"] not in self._seeded), key=lambda i: i["seq"]
+        )
+        return [(i["team"], i["title"], i["description"]) for i in made]
+
+    def compose_wakes_for(self, task_id: str) -> list[str]:
+        """The compose wakes (their reasons) the orchestrator got about the
+        task, after every one submitted has arrived."""
+        self.settle_wakes()
+        return [
+            str(x["reason"])
+            for x in self.compose_wakes
+            if x["reason"] and task_id in x["task_ids"]
+        ]
+
+
+# end 091 Task 7

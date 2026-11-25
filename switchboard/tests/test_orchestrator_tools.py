@@ -129,6 +129,10 @@ TOOL_NAMES = [
     # 088 T17, a deliberate change: the crew view's stored reads (ungated)
     "crew_loops", "crew_fleet", "crew_needs",
     # end 088 T17
+    # 091 Task 7, a deliberate change: the jam's Linear ticket on the
+    # operator's message
+    "create_issue",
+    # end 091 Task 7
 ]  # fmt: skip
 
 

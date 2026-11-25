@@ -2802,6 +2802,10 @@ class RunManager:
                 resume = jam_resume
                 self.core.set_session(run.id, jam_resume)
         # end 047 Task 2
+        # 091 Task 7: a native draft's Start (no prompt): its stored brief
+        if native is not None and prompt is None and resume_from is None:
+            text, core_text = native.brief, None
+        # end 091 Task 7
         # 050 Task 5: the stopped run's session, when this run landed on its
         # account and runtime; else a fresh session told what it had done
         if resume_from is not None and resume_from.session_id:

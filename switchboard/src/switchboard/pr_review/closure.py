@@ -45,7 +45,9 @@ _UNCERTAIN = re.compile(
     _F,
 )
 _DEFERRAL = re.compile(r"\b(?:defer\w*|follow[- ]?up)\b", _F)
-_TICKET = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b", re.ASCII)
+# 091 Task 7 fix 2: a team key may start with a digit (1ALL) but holds a letter
+_TICKET = re.compile(r"\b(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,10}-\d+\b", re.ASCII)
+# end 091 Task 7 fix 2
 # A GitHub @handle, not the domain half of an email address.
 _OWNER = re.compile(r"(?<![\w.+-])@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?![\w-]|\.\w)", _F)
 # "before merging main into this branch" is advice about updating the branch,

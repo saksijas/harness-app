@@ -148,7 +148,8 @@ def test_every_tool_in_exactly_one_class():
     # 032 Task 2, a deliberate change: queue_study after it
     # 088 T15, a deliberate change: the three crew host tools after it
     # 088 T17, a deliberate change: the three crew view reads after them
-    assert TOOL_NAMES[-32:-23] == (
+    # 091 Task 7, a deliberate change: create_issue last
+    assert TOOL_NAMES[-33:-24] == (
         "ask_operator", "open_task", "linear_read", "open_pr", "finish",
         "spawn_agent", "message_agent", "stop_agent", "wait_for",
     )  # fmt: skip

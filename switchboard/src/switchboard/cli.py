@@ -739,6 +739,13 @@ def _add_composed(args: argparse.Namespace, config: Config) -> int:
     if got.error is not None or got.task is None:
         print(f"task not created: {got.error}", file=sys.stderr)
         return 2
+    # 091 Task 7: a native repo's task has no compose wake; the CLI holds no
+    # runtime, so its session starts on the dashboard's Start
+    if got.workflow_id is None:
+        print("a native task: press Start on the dashboard", file=sys.stderr)
+        print(got.task.id)
+        return 0
+    # end 091 Task 7
     core.record_task_event(
         got.task.id, DUE_EVENT, line="New task from the CLI: compose it from the goal."
     )
