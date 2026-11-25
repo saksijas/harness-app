@@ -646,6 +646,25 @@ sandbox:
 # wiki:
 #   builder: false
 #
+# --- Native tasks (091) ----------------------------------------------------------
+# A native task is one long-lived Claude session per task, set up like your own
+# terminal session; repos.yaml `task_mode: native` turns it on per repo (read
+# the SECURITY note there first: protect the default branch before you do).
+# These keys are edited by hand: the orchestrator's change_config refuses the
+# whole block.
+# native:
+#   default_mode: composed          # composed | native: what a repo without task_mode uses
+#   user_setup_from: ~/.claude      # your user-level setup: hooks, agents, commands, rules,
+#                                   # CLAUDE.md and skills are linked into the run's account
+#                                   # directory (never replacing what it has). Unset: none.
+#   plugins: [superpowers@superpowers-marketplace]   # your own installs, loaded whole with
+#                                   # their hooks; an id not installed stops the run
+#   model: null                     # else claude_model
+#   effort: null
+#   agent_reviewers: [harness-reviewer]   # logins whose reviews wake a session (with write
+#                                   # access); an agent reviewer's approval never starts a build
+#   ping_reviewers: true            # one Slack DM per reviewer per PR, with the PR title
+#
 # --- Tool gateway (012) ----------------------------------------------------------
 # Agents call `sb-tool list | search | call` in Bash; Core runs the call on the
 # host with its own credentials, writes the result under .switchboard/tools/
