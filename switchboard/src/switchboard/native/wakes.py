@@ -7,7 +7,8 @@ items, checks and merge state to `on_watch_pass`; a merge or close goes to
 key), so a second pass or a restart writes nothing new:
 
 - a review (`review:<gh id>`) or a comment (`comment:<kind>:<gh id>`) by a
-  login with write access (OWNER, MEMBER, COLLABORATOR) or one of
+  login with an OWNER, MEMBER or COLLABORATOR association (read-only org
+  members included: 091 final fix I7) or one of
   `native.agent_reviewers`, never by Switchboard's own login. Anything else
   is one `native.item_ignored` event and no wake;
 - a person's approval of a plan PR (`approved:<number>`), which also records

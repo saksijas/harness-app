@@ -80,8 +80,8 @@ def card_text(p: Phase) -> str:
 def _review(core: Core, watch_id: str, agents: set[str], own: str) -> str:
     """The watch's review verdict: any person's standing CHANGES_REQUESTED,
     else an APPROVED, else "". Each reviewer's newest verdict stands, from
-    the stored items of a reviewer with write access (or an agent
-    reviewer); never Switchboard's own login."""
+    the stored items of a reviewer with an OWNER, MEMBER or COLLABORATOR
+    association (or an agent reviewer); never Switchboard's own login."""
     from switchboard.native import wakes
 
     rows = core.conn.execute(
