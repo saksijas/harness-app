@@ -402,3 +402,155 @@ def test_wake_texts():
     assert CUT == "… (cut; read the rest at the link)"
     assert JOIN == "\n\n---\n\n"
     assert wakes.on_watch_pass.__name__ == "on_watch_pass"
+
+
+# --- fix round 1 ---------------------------------------------------------------------
+
+
+def test_the_sessions_reply_under_the_operators_login_does_not_wake(native_world):
+    from switchboard.prwatch import store as prwatch_store
+
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    pr = w.open_pr(task, {"docs/superpowers/plans/p.md": "plan"}, "x-plan")
+    w.watcher_login("sb-daemon")  # the daemon's gh is not the operator's
+    w.session_parks(task, on=pr)
+    n = len(w.sent_texts(task))
+    author = w.gh_state()["pr_reads"][f"octo/app#{pr['number']}"]["author"]["login"]
+    w.comment(pr, by=author, body="Split it in 3a and 3b.", association="OWNER")
+    w.poll()
+    assert w.call(prwatch_store.own_login, w.core.conn) == "sb-daemon" != author
+    assert len(w.sent_texts(task)) == n and w.wakes(task) == []
+    w.comment(pr, by="okudrenko", body="Also 4.")  # the control: a reviewer wakes
+    assert w.poll() == [task]
+
+
+def _direct_pr(w: NativeWorld) -> tuple[str, dict]:
+    w.native_repo()
+    task = w.admit("x", direct=True)
+    assert w.native(task).direct
+    return task, w.impl_pr_out_and_parked(task)
+
+
+def test_a_direct_task_closes_when_its_pr_merged(native_world):
+    w = native_world
+    task, pr = _direct_pr(w)
+    w.merge(pr)
+    w.poll()
+    assert w.sent_texts(task)[-1] == f"{pr['url']} merged"
+    w.session_parks(task)
+    assert w.call(w.core.get_task, task).status == "done"
+
+
+def test_a_direct_task_whose_pr_closed_unmerged_stays_open(native_world):
+    w = native_world
+    task, pr = _direct_pr(w)
+    w.close(pr)
+    w.poll()
+    assert w.sent_texts(task)[-1] == f"{pr['url']} closed without merge"
+    w.session_parks(task)
+    assert w.call(w.core.get_task, task).status not in ("done", "cancelled")
+    assert w.task_events(task, "native.closed") == []
+
+
+def test_a_run_the_operator_stopped_keeps_its_wakes(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    pr = w.plan_pr_out_and_parked(task)
+    run_id = w.run(task).id
+    w.call(w.manager.stop, run_id, by="operator")
+    w.comment(pr, by="okudrenko", body="Ping.")
+    assert w.poll() == []
+    assert w.poll() == []
+    assert [r.id for r in w.runs(task)] == [run_id]  # never resumed
+    assert [x["delivered"] for x in w.wakes(task)] == [0]
+    [deferred] = w.task_events(task, "native.wake_deferred")
+    assert deferred["reason"] == (
+        "the session was stopped by the operator: start it again to deliver"
+    )
+
+
+def test_a_run_core_stopped_resumes_for_a_wake(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    pr = w.plan_pr_out_and_parked(task)
+    run_id = w.run(task).id
+    w.call(w.manager.stop, run_id)  # Core's own stop (by="core")
+    w.comment(pr, by="okudrenko", body="Ping.")
+    assert w.poll() == [task]
+    new = w.run(task)
+    assert new.id != run_id
+    assert w.sent_texts(task)[-1].startswith(f"Comment on {pr['url']} by okudrenko")
+    assert [x["delivered"] for x in w.wakes(task)] == [1]
+
+
+def test_a_failed_run_notes_why_its_wakes_wait(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    pr = w.plan_pr_out_and_parked(task)
+    run_id = w.run(task).id
+    w.call(w.manager.stall_stop, run_id, cause="silent", status="failed")
+    assert w.call(w.core.get_run, run_id).status == "failed"
+    w.comment(pr, by="okudrenko", body="Ping.")
+    assert w.poll() == []
+    assert w.poll() == []
+    [deferred] = w.task_events(task, "native.wake_deferred")
+    assert deferred["reason"].startswith("the session failed (")
+    assert [x["delivered"] for x in w.wakes(task)] == [0]
+
+
+def test_a_running_session_takes_only_the_operators_message(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    pr = w.plan_pr_out_and_parked(task)
+    w.comment(pr, by="okudrenko", body="First.")
+    w.poll()  # delivered: the session is running now
+    w.comment(pr, by="okudrenko", body="Second.")
+    w.poll()
+    got = w.call(
+        native_service.message, w.manager, task, "Use the v2 API.", message_id="m2"
+    )
+    assert got == "sent"
+    assert w.sent_texts(task)[-1] == "Use the v2 API."  # the review still waits
+    assert [(x["kind"], x["delivered"]) for x in w.wakes(task)] == [
+        ("comment", 1), ("comment", 0), ("operator", 1),
+    ]  # fmt: skip
+    w.session_parks(task, on=pr)
+    assert w.sent_texts(task)[-1].startswith(f"Comment on {pr['url']} by okudrenko")
+
+
+def test_operator_message_says_queued_or_deferred(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    w.plan_pr_out_and_parked(task)
+    run_id = w.run(task).id
+    w.call(w.manager.stop, run_id, by="operator")
+    got = w.call(native_service.message, w.manager, task, "Hi.", message_id="m3")
+    assert got == (
+        "deferred: the session was stopped by the operator: start it again to deliver"
+    )
+    w.call(w.core.set_run_status, run_id, "waiting")  # e.g. a limit wait
+    got = w.call(native_service.message, w.manager, task, "Hi.", message_id="m4")
+    assert got == "queued until the session is idle"
+
+
+def test_approval_then_changes_in_one_pass_is_the_review_only(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    pr = w.plan_pr_out_and_parked(task)
+    w.review(pr, by="okudrenko", state="APPROVED")
+    w.review(pr, by="okudrenko", state="CHANGES_REQUESTED", body="Wait, step 2.")
+    w.poll()
+    assert w.sent_texts(task)[-1] == (
+        f"Review on {pr['url']} by okudrenko (changes requested): {w.last_item_link}"
+        "\n\nWait, step 2."
+    )
+    assert [x["key"].split(":")[0] for x in w.wakes(task)] == ["review"]
+    assert w.native(task).plan_approved_at is None

@@ -133,6 +133,10 @@ Ways these could lie, written first:
    is forced through `poller.poll_one` and must end `ok` or `stopped`;
 22. a reopened session's text is looked for in `sent` only (a session closed
    by a restart is resumed, not sent to): `resumed_texts` reads the resumes.
+23. (fix 1) "the session's own reply does not wake it" passes only because
+   the watcher's login is the session's: `watcher_login` gives the daemon
+   another login before its first pass, and the test asserts the login the
+   poller read.
 """
 
 import contextlib
@@ -873,6 +877,18 @@ class NativeWorld(World):
         assert row.role == "implementation"
         self.session_parks(task_id, on=pr)
         return pr
+
+    def watcher_login(self, login: str) -> None:
+        """From now on the daemon's gh answers `api user` as `login`, while the
+        session's PRs keep the login they were opened with (fix 1: the
+        session posts as the operator, the watcher may be another account).
+        Call before the first pass: the poller reads its login once."""
+        from switchboard.prwatch import store as prwatch_store
+
+        assert self.call(prwatch_store.own_login, self.core.conn) == "", (
+            "the watcher read its login already"
+        )
+        self.set_gh(login=login)
 
     def wakes(self, task_id: str) -> list[dict]:
         return self.rows(

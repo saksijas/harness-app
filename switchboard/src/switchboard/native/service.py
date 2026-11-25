@@ -222,11 +222,13 @@ async def on_idle(manager: Any, run_id: str, summary: str) -> None:
 
 
 # 091 Task 7: the orchestrator's message_agent on a native task
-async def message(manager: Any, task_id: str, text: str, *, message_id: str) -> None:
+async def message(manager: Any, task_id: str, text: str, *, message_id: str) -> str:
     """The operator's `text` for the task's session: an operator wake (key
     `op:<message_id>`, 091 Task 5), delivered now when the session can take
     it (a running one reads it when its turn ends), else at its next idle.
-    ValueError: not a native task, or the task is closed."""
+    ValueError: not a native task, or the task is closed. Returns how it
+    went (fix 1): "sent", "queued until the session is idle", or
+    "deferred: <reason>"."""
     # 091 Task 5: a wake row, then delivery
     from switchboard.native import wakes
 
@@ -238,7 +240,12 @@ async def message(manager: Any, task_id: str, text: str, *, message_id: str) -> 
     with core.tx():
         key = wakes.operator_key(core, task_id, message_id, text)
         store.add_wake_tx(core, task_id, key=key, kind="operator", text=text)
-    await wakes.deliver_now(manager, task_id)
+    outcome, reason = await wakes.deliver_now(manager, task_id)
+    if outcome == wakes.SENT:
+        return "sent"
+    if outcome == wakes.DEFERRED_OUTCOME:
+        return f"deferred: {reason}"
+    return "queued until the session is idle"
     # end 091 Task 5
 
 

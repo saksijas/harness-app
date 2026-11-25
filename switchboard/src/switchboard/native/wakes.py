@@ -175,10 +175,15 @@ async def on_watch_pass(
             log.exception("reading the merge state of %s failed", url)
     wakes: list[_Wake] = []
     ignored: list[tuple[str, Any]] = []
+    # fix 1: a person's plan approval is their newest verdict in the pass
+    verdicts: dict[str, str] = {}
     approved_by: str | None = None
-    for it in sorted(items, key=lambda i: (i.created_at or "", i.gh_id)):
+    ordered = sorted(items, key=lambda i: (i.created_at or "", i.gh_id))
+    for it in ordered:
         if own and it.author == own:
-            continue  # the session's own reply
+            continue  # the daemon's own reply
+        if pr.author and it.author == pr.author:
+            continue  # fix 1: the session's own (it opened the PR)
         key = (
             f"review:{it.gh_id}" if it.kind == "review"
             else f"comment:{it.kind}:{it.gh_id}"
@@ -195,9 +200,10 @@ async def on_watch_pass(
                     continue  # an approval of an implementation PR: no wake
                 person = it.author not in agents and not it.author.endswith("[bot]")
                 if person:
-                    if approved_by is None:
-                        approved_by = it.author
+                    verdicts[it.author] = state
                     continue
+            if state == "CHANGES_REQUESTED":
+                verdicts[it.author] = state
             line = (
                 f"Review on {url} by {it.author} ({_STATE_WORDS[state]}):"
                 f" {_link(url, it)}"
@@ -206,6 +212,7 @@ async def on_watch_pass(
         else:
             line = f"Comment on {url} by {it.author}: {_link(url, it)}"
             wakes.append(_Wake(key, "comment", _with_body(line, it.body)))
+    approved_by = next((a for a, v in verdicts.items() if v == "APPROVED"), None)
     if approved_by is not None:
         text = f"Plan approved by {approved_by}. Start building."
         wakes.append(_Wake(f"approved:{w.number}", "approved", text))
@@ -299,22 +306,61 @@ def _note_deferred(core: Core, task_id: str, reason: str, keys: list[str]) -> No
     core.record_event("task", task_id, DEFERRED, reason=reason, keys=keys)
 
 
-async def _deliver(manager: Any, task_id: str, *, running_ok: bool = False) -> bool:
+SENT, WAITING, DEFERRED_OUTCOME = "sent", "queued", "deferred"
+OPERATOR_STOPPED = "the session was stopped by the operator: start it again to deliver"
+
+
+def _last_status(core: Core, run_id: str) -> dict[str, Any]:
+    """The run's newest `run.status` event's data ({} when none)."""
+    events = [e for e in core.events_for("run", run_id) if e["kind"] == "run.status"]
+    return events[-1] if events else {}
+
+
+def _defer(core: Core, task_id: str, reason: str, keys: list[str]) -> tuple[str, str]:
+    log.warning("wakes of native task %s deferred: %s", task_id, reason)
+    _note_deferred(core, task_id, reason, keys)
+    return DEFERRED_OUTCOME, reason[:REASON_MAX]
+
+
+async def _deliver(
+    manager: Any, task_id: str, *, running_ok: bool = False
+) -> tuple[str, str]:
+    """(SENT | WAITING | DEFERRED_OUTCOME, reason). With `running_ok` (the
+    operator's own message) a running session takes the operator wakes now,
+    in queue mode; every other wake waits for its idle."""
     core = manager.core
     task = core.get_task(task_id)
     if task.status in ("done", "cancelled", "queued"):
-        return False
+        return WAITING, ""
     wakes = store.undelivered(core, task_id)
     if not wakes:
-        return False
+        return WAITING, ""
     runs = core.list_runs(task_id=task_id)  # newest first
     run = runs[0] if runs else None
     if run is None:
-        return False
-    live = ("running", "starting") if running_ok else ()
-    if run.status not in ("idle", "stopped", "done", *live):
-        return False  # running or waiting: it takes them when idle
+        return WAITING, ""
     keys = [wk.key for wk in wakes]
+    # fix 1: a failed run waits on its failure question; a run the operator
+    # or the orchestrator stopped is never resumed by a wake
+    if run.status == "failed":
+        why = _last_status(core, run.id).get("error_kind") or "failed"
+        return _defer(
+            core, task_id,
+            f"the session failed ({why}): start it again to deliver", keys,
+        )  # fmt: skip
+    if run.status == "stopped" and _last_status(core, run.id).get("by") in (
+        "operator",
+        "orchestrator",
+    ):
+        return _defer(core, task_id, OPERATOR_STOPPED, keys)
+    if run.status in ("running", "starting"):
+        # fix 1: only the operator's own words reach a working session
+        wakes = [wk for wk in wakes if wk.kind == "operator"] if running_ok else []
+        if not wakes:
+            return WAITING, ""
+        keys = [wk.key for wk in wakes]
+    elif run.status not in ("idle", "stopped", "done"):
+        return WAITING, ""  # waiting: it takes them when idle
     text = JOIN.join(wk.text for wk in wakes)
     source = "operator" if all(wk.kind == "operator" for wk in wakes) else "core"
     try:
@@ -333,15 +379,12 @@ async def _deliver(manager: Any, task_id: str, *, running_ok: bool = False) -> b
         if after.status in ("failed", "stopped", "done"):
             raise _Deferred(f"the session could not take the message ({after.status})")
     except Exception as exc:
-        reason = str(exc) or type(exc).__name__
-        log.warning("wakes of native task %s deferred: %s", task_id, reason)
-        _note_deferred(core, task_id, reason, keys)
-        return False
+        return _defer(core, task_id, str(exc) or type(exc).__name__, keys)
     with core.tx():
         store.deliver_tx(core, [wk.id for wk in wakes], target.id)
         store.unpark_tx(core, task_id)
         core._event("task", task_id, DELIVERED, run_id=target.id, keys=keys)
-    return True
+    return SENT, ""
 
 
 async def deliver_due(manager: Any) -> list[str]:
@@ -360,16 +403,17 @@ async def deliver_due(manager: Any) -> list[str]:
             return []
         for task_id in due:
             try:
-                if await _deliver(manager, task_id):
+                if (await _deliver(manager, task_id))[0] == SENT:
                     woken.append(task_id)
             except Exception:
                 log.exception("delivering the wakes of %s failed", task_id)
     return woken
 
 
-async def deliver_now(manager: Any, task_id: str) -> bool:
-    """The task's wakes into its session now, a running session included (in
-    queue mode, read when its turn ends): the operator's own message."""
+async def deliver_now(manager: Any, task_id: str) -> tuple[str, str]:
+    """The operator's message now: an idle (or stopped) session takes every
+    waiting wake, a running one only the operator's (queue mode, read when
+    its turn ends). (SENT | WAITING | DEFERRED_OUTCOME, reason)."""
     lock = _LOCKS.setdefault(manager.core, asyncio.Lock())
     async with lock:
         return await _deliver(manager, task_id, running_ok=True)
@@ -393,9 +437,10 @@ def operator_key(core: Core, task_id: str, message_id: str, text: str) -> str:
 
 
 def closable(core: Core, row: store.NativeTask) -> bool:
-    """The task parked with nothing left: every recorded implementation PR
-    merged or closed, at least one merged (a `direct` task: no open PR), no
-    wake undelivered, and it waits on no one."""
+    """The task parked with nothing left: no wake undelivered, it waits on no
+    one, and of its recorded PRs none is open and at least one merged (an
+    implementation PR, unless the task is `direct`). A `direct` task with no
+    PR closes when it parks waiting on nothing."""
     from switchboard.prwatch import store as prwatch_store
 
     if "operator" in row.waiting_on or store.undelivered(core, row.task_id):
@@ -409,8 +454,12 @@ def closable(core: Core, row: store.NativeTask) -> bool:
             if watch is not None and watch.pr_state in ("MERGED", "CLOSED")
             else None
         )
-    if row.direct:
-        return all(ended.values()) and not row.waiting_on
+    if row.direct:  # fix 1: a PR closed unmerged is not done
+        if not prs:
+            return not row.waiting_on
+        return all(ended.values()) and "MERGED" in ended.values()
+    if not all(ended.values()):
+        return False
     impl = [p for p in prs if p.role == "implementation"]
     if not impl or not all(ended[p.number] for p in impl):
         return False

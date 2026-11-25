@@ -931,12 +931,13 @@ class ComposeTools:
             )
         text = _str_task_text(args, TEXT_MAX)
         try:
-            await native_service.message(
+            # 091 Task 5 fix 1: the reply says how the message went
+            delivery = await native_service.message(
                 self.manager, task_id, text, message_id=self.wake.message_id or ""
             )
         except ValueError as exc:
             raise ToolInputError(str(exc)) from None
-        return _ok({"task": task_id, "sent": "message"})
+        return _ok({"task": task_id, "message": delivery})
 
     async def _stop_native(self, args: dict[str, Any]) -> dict[str, Any]:
         """stop_agent {task}: stop the native task's live run."""
