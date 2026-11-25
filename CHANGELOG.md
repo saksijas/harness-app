@@ -21,7 +21,7 @@ All notable changes to Switchboard are recorded here. The format follows
   protection on the default branch before switching a repo.** The orchestrator gains
   `create_issue` (a team key or name); Linear keys and identifiers may start with a digit
   (`1ALL-4708`); `change_config` refuses the `native` block and a repo's `task_mode` and
-  `agent_setup_from`. Migrations 58 and 59. README "Native tasks (091)"; HOW-IT-WORKS 5y.
+  `agent_setup_from`. The task card shows a phase (`Designing` to `Done`, `Fixing`, `Needs you`), four one-line notices go to Telegram, and the operator's `status` read lists each open native task. Migrations 58 and 59. README "Native tasks (091)"; HOW-IT-WORKS 5y.
 - **079 reviewer wiki, stage 1** (off by default: `pr-review.yaml` `wiki`, `wiki.builder`).
   Dated fact pages with sources, per repository, product or entity, in their own git repository
   under `<state>/pr-review/data/wiki`. `switchboard wiki commit` runs eight code checks (scope,
