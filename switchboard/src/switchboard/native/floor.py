@@ -54,7 +54,17 @@ NAME_THE_BRANCH = (
 # fix round 2: the floor constrains publishes only. A line the guard cannot
 # read is the floor's when it holds one of these (substring on purpose:
 # `mergePullRequest` counts) or policy.publishes reads a publish in it.
-_PUBLISH_WORDS = re.compile(r"push|send-pack|merge|mutation|hub|sync|api|graphql|refs/")
+# 091 final fix I5: word-bounded where a plain read-only line says them:
+# `merge` not in `merge-base`, `api` only as gh's subcommand (or GitHub's API
+# host), `hub` only as a program word, `sync` only in `gh repo sync`
+_PUBLISH_WORDS = re.compile(
+    r"push|send-pack|merge(?!-base)|mutation|graphql|refs/"
+    r"|(?<![\w.-])gh(?:\s+(?:-R|--repo)(?:=|\s+)\S+)?\s+[\"']?api(?![\w-])"
+    r"|api\.github\.com"
+    r"|(?:^|[;&|(\n`]|\$\()\s*(?:[\w./~-]*/)?hub(?=\s|$|[;&|)])"
+    r"|(?<![\w-])repo\s+sync(?![\w-])",
+    re.MULTILINE,
+)
 BODY_FILE = (
     "Write the text to a file with the Write tool and pass it with --body-file"
     " (for a commit: git commit -F)."
@@ -89,10 +99,17 @@ _CONFIG_SECTION = frozenset({"--rename-section", "--remove-section"})
 _REMOTE_WRITES = frozenset(
     {"add", "set-url", "rename", "remove", "rm", "set-head", "set-branches"}
 )
+# 091 final fix I5: on a line the lexer cannot read, `git … config` and `git
+# … remote <write>` adjacency, or a `config <section.key> <value>` write
 _UNREADABLE_CONFIG = re.compile(
-    r"(?<![\w.-])config(?![\w-])|(?<![\w.-])remote\s+(?:add|set-url|rename|remove"
-    r"|rm|set-head|set-branches)(?![\w-])"
+    r"(?<![\w.-])git(?:\s+(?:-[Cc]\s+\S+|--(?:git-dir|work-tree|namespace"
+    r"|config-env)(?:=|\s+)\S+|-\S+))*\s+[\"']?(?:config(?![\w-])|remote\s+"
+    r"(?:add|set-url|rename|remove|rm|set-head|set-branches)(?![\w-]))"
+    r"|(?<![\w./-])config\s+(?:-\S+\s+)*[A-Za-z][\w-]*\.[^\s=]+\s+[^\s|;&>]"
 )
+# 091 final fix I5: gh's own `{owner}` / `{repo}` / `{branch}` placeholders
+# (no comma: no brace expansion in bash or zsh), read as plain words
+_GH_PLACEHOLDER = re.compile(r"\{(owner|repo|branch)\}")
 
 
 def _git_sub(words: list[str]) -> tuple[str, list[str]]:
@@ -293,13 +310,44 @@ def _hook_off(segments: list[list[str]] | None, command: str) -> bool:
         if not words or pair_guard.program(words[0]) != "git":
             continue
         sub, args = _git_sub(words)
-        if sub == "push" and "--no-verify" in args:
+        if sub == "push" and any(
+            a.startswith("--no-veri") and "--no-verify".startswith(a) for a in args
+        ):
             return True
-        if any("hookspath" in w.lower() for w in words) and not (
-            sub == "config" and _config_read(args)
+        # 091 final fix I5: a hooks path only in a `-c` / `--config-env` value
+        # or a `git config` key, not in a commit message or a grep pattern
+        if any("hookspath" in v.lower() for v in _config_values(words)):
+            return True
+        if (
+            sub == "config"
+            and not _config_read(args)
+            and any("hookspath" in a.lower() for a in args)
         ):
             return True
     return False
+
+
+# 091 final fix I5
+def _config_values(words: list[str]) -> list[str]:
+    """The `-c` / `--config-env` values among a git part's global options."""
+    out: list[str] = []
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        w = words[i]
+        if w in ("-c", "--config-env"):
+            if i + 1 < len(words):
+                out.append(words[i + 1])
+            i += 2
+            continue
+        if w.startswith("--config-env="):
+            out.append(w.split("=", 1)[1])
+        elif w.startswith("-c") and len(w) > 2:
+            out.append(w[2:])
+        i += 2 if w in ("-C", "--git-dir", "--work-tree") else 1
+    return out
+
+
+# end 091 final fix I5
 
 
 def _shared_config_write(
@@ -543,6 +591,7 @@ def check(command: str, cwd: Path, *, default_branch: str) -> Verdict:
     ctx = PairContext(
         "", "", default_branch, None, cwd, (), native=NativeRules(default_branch)
     )
+    command = _GH_PLACEHOLDER.sub(r"\1", command)  # 091 final fix I5
     # fix round 4: the repo's shared config is the operator's
     from switchboard.runtimes.approval_kind import split_commands
 

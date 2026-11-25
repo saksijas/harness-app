@@ -604,3 +604,86 @@ def test_a_failed_fetch_is_noted_and_the_run_goes_on(native_world):
     assert w.spec(task).native_lane
     [failed] = w.task_events(task, "native.origin_fetch_failed")
     assert failed["reason"]
+
+
+# --- 091 final fix I5: ordinary read-only lines are not the floor's ---------------
+
+READ_ONLY = [
+    "git diff $(git merge-base HEAD origin/main) -- src/config/",
+    "for f in $(git diff --name-only origin/main); do echo $f; done | grep config",
+    'BASE=$(git merge-base HEAD origin/main); git diff "$BASE" --stat',
+    "gh api repos/{owner}/{repo}/pulls/12/reviews",
+    "git grep -n hooksPath",
+    'git commit -m "fix core.hooksPath handling"',
+    "echo unset GIT_DIR",
+    "git log --oneline | grep -i merge",
+    "git merge-base HEAD origin/main",
+    'git commit -m "sync the api client with the hub"',
+]
+MERGE_MUTATIONS = [
+    "mergePullRequest",
+    "enablePullRequestAutoMerge",
+    "updateRef",
+    "updateRefs",
+    "deleteRef",
+    "updatePullRequestBranch",
+    "mergeBranch",
+]
+
+
+@pytest.mark.parametrize("line", READ_ONLY)
+def test_i5_a_read_only_line_is_not_the_floors(line):
+    v = floor.check(line, CWD, default_branch="main")
+    assert (v.verdict, v.reason) == ("not_publish", ""), (line, v.reason)
+
+
+def test_i5_a_push_after_a_commit_naming_hookspath_is_still_a_push():
+    v = floor.check(
+        'git commit -m "fix core.hooksPath handling" && git push origin x',
+        CWD, default_branch="main",
+    )  # fmt: skip
+    assert v.verdict == "allow", v.reason
+    assert [p.branches for p in v.pushes] == [("x",)]
+    v = floor.check(
+        'git commit -m "fix core.hooksPath handling" && git push origin x:main',
+        CWD, default_branch="main",
+    )  # fmt: skip
+    assert (v.verdict, v.reason) == ("deny", DEFAULT.format(branch="main"))
+
+
+def test_i5_resolving_a_review_thread_is_allowed():
+    v = floor.check(
+        "gh api graphql -f query='mutation { resolveReviewThread(input:"
+        '{threadId:"x"}) { thread { id } } }\'',
+        CWD, default_branch="main",
+    )  # fmt: skip
+    assert v.verdict == "allow", v.reason
+
+
+@pytest.mark.parametrize("name", MERGE_MUTATIONS)
+def test_i5_a_merge_type_mutation_is_refused(name):
+    v = floor.check(
+        f"gh api graphql -f query='mutation {{ {name}(input:"
+        '{id:"x"}) { clientMutationId } }\'',
+        CWD, default_branch="main",
+    )  # fmt: skip
+    assert (v.verdict, v.reason) == ("deny", MERGE), name
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "git diff $(git merge-base HEAD origin/main) && git push -f origin x",
+        "git -c core.hooksPath=/dev/null commit -m x",
+        "git --config-env=core.hooksPath=H push origin x",
+        "git config core.hooksPath /dev/null",
+        "for b in a; do git push -f origin $b; done",
+        "X=$(git rev-parse HEAD); git config alias.p push",
+        "$(echo git) config alias.p push",
+        "hub merge x",
+        "gh repo sync o/r",
+    ],
+)
+def test_i5_the_narrower_reads_still_refuse(line):
+    v = floor.check(line, CWD, default_branch="main")
+    assert v.verdict == "deny" and v.reason.startswith("native floor: "), (line, v)

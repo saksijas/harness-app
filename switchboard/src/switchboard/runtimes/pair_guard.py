@@ -63,6 +63,11 @@ class PushRead:
 
 NATIVE_DEFAULT = "native floor: no push to the default branch ({branch})"
 NATIVE_MERGE = "native floor: merging is the operator's"
+# 091 final fix I5: the GraphQL mutations that merge or move a ref
+_NATIVE_MERGE_MUTATIONS = re.compile(
+    r"(?<![A-Za-z0-9_])(?:mergePullRequest|enablePullRequestAutoMerge|updateRefs?"
+    r"|deleteRef|updatePullRequestBranch|mergeBranch)(?![A-Za-z0-9_])"
+)
 # end 091 Task 3
 
 
@@ -1175,12 +1180,17 @@ def _check_api(args: list[str], ctx: PairContext) -> GuardResult:
         if path.endswith(("/merge", "/merges")):
             return GuardResult("deny", NATIVE_MERGE)
         if path == "graphql":
-            if any("mutation" in v.casefold() for _, v in fields):
+            # 091 final fix I5: only the merge-type mutations are refused; any
+            # other mutation (resolveReviewThread, ...) is a recorded write
+            if any(_NATIVE_MERGE_MUTATIONS.search(v) for _, v in fields):
                 return GuardResult("deny", NATIVE_MERGE)
             if any(v.partition("=")[2].startswith("@") for _, v in fields):
                 return _deny("gh api graphql: a query from a file cannot be read")
             if method not in (None, "POST"):
                 return _deny("gh api graphql: only a query")
+            if any("mutation" in v.casefold() for _, v in fields):
+                return _publishing(GuardResult("allow", "gh api graphql mutation"))
+            # end 091 final fix I5
             return GuardResult("allow", "gh api graphql query")
     # end 091 Task 3
     if endpoint.split("?", 1)[0] == "graphql":
