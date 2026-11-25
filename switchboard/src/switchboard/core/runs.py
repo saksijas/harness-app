@@ -1549,6 +1549,10 @@ class RunManager:
             from switchboard.native import lane as native_lane
 
             spec = native_lane.shape(spec, self.config.settings.native)
+            # 091 Task 2: the user setup into the account, plugins by path
+            plugins, extra = self._native_user_setup(task.id, spec.config_dir)
+            spec = dataclasses.replace(spec, plugins=plugins, settings_extra=extra)
+            # end 091 Task 2
         # end 091 Task 1
         return spec
 
@@ -1567,6 +1571,83 @@ class RunManager:
         return native_store.for_task(self.core, task_id)
 
     # end 091 Task 1
+
+    # 091 Task 2
+    def _native_user_setup(
+        self, task_id: str, account_dir: Path
+    ) -> tuple[tuple[str, ...], dict[str, Any]]:
+        """The user setup linked into `account_dir`, the plugins' paths and
+        the user's hooks/env settings (native/setup_link.py); a failure is
+        recorded (`native.setup_failed`) and refuses the run. Nothing when
+        `native.user_setup_from` is not set."""
+        from switchboard.native import setup_link
+
+        cfg = self.config.settings.native
+        try:
+            if cfg.user_setup_from is None:
+                if cfg.plugins:
+                    raise setup_link.SetupLinkError(
+                        "native.plugins", "it needs native.user_setup_from"
+                    )
+                return (), {}
+            setup_link.link_user_setup(cfg.user_setup_from, account_dir)
+            return (
+                setup_link.plugin_paths(cfg.user_setup_from, list(cfg.plugins)),
+                setup_link.user_settings(cfg.user_setup_from),
+            )
+        except setup_link.SetupLinkError as exc:
+            self.core.record_task_event(
+                task_id, "native.setup_failed", path=exc.path, reason=exc.reason
+            )
+            raise RuntimeUnavailable(str(exc)) from exc
+
+    def _account_dir_or_refuse(self, task_id: str, alias: str) -> Path:
+        """The configured account's directory; an alias no configured account
+        carries (the capacity states are rows, not config) refuses the run
+        as a setup failure instead of a StopIteration."""
+        for a in self.config.accounts:
+            if a.alias == alias:
+                return a.config_dir
+        reason = f"account {alias!r} is not configured"
+        self.core.record_task_event(
+            task_id, "native.setup_failed", path=alias, reason=reason
+        )
+        raise RuntimeUnavailable(f"{alias}: {reason}")
+
+    async def _link_native_setup(
+        self, task_id: str, repo: RepoConfig, path: Path, account_dir: Path
+    ) -> None:
+        """A native task's worktree gets the original checkout's `.claude`
+        linked once (`native.setup_linked` names the worktree); the user
+        setup is checked first, so a broken one refuses before any run."""
+        from switchboard.native import setup_link
+
+        self._native_user_setup(task_id, account_dir)
+        if repo.agent_setup_from is None:
+            return
+        done = self.core.conn.execute(
+            "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = 'native.setup_linked'"
+            " AND json_extract(data_json, '$.worktree') = ? LIMIT 1",
+            (task_id, str(path)),
+        ).fetchone()
+        if done is not None:
+            return
+        try:
+            entries = await asyncio.to_thread(
+                setup_link.link_repo_setup, repo.agent_setup_from, path
+            )
+        except setup_link.SetupLinkError as exc:
+            self.core.record_task_event(
+                task_id, "native.setup_failed", path=exc.path, reason=exc.reason,
+                worktree=str(path),
+            )  # fmt: skip
+            raise RuntimeUnavailable(str(exc)) from exc
+        self.core.record_task_event(
+            task_id, "native.setup_linked", worktree=str(path), entries=entries
+        )
+
+    # end 091 Task 2
 
     # 012: the tool gateway
     def sb_tool_names(self, run: Run) -> tuple[str, ...]:
@@ -2593,6 +2674,11 @@ class RunManager:
                 if repo.workspace.copy:
                     await self._copy_for_manual_run(task.id, repo, path, fresh)
                 # end P1 Task 3
+                # 091 Task 2: a native task's worktree gets the original's .claude
+                if native is not None:
+                    config_dir = self._account_dir_or_refuse(task.id, account)
+                    await self._link_native_setup(task.id, repo, path, config_dir)
+                # end 091 Task 2
                 self.core.set_task_worktree(task.id, str(path), branch)
             # end M4 Task 8
             eff = await self._effective_setup_bounded(snap, path, repo)

@@ -38,6 +38,7 @@
         "project",
         "local"
       ],
+      "settings": "{\"autoMemoryEnabled\": false}",
       "strict_mcp_config": false
     },
     "events": [

@@ -81,6 +81,7 @@ from switchboard.runtimes.repo_context import (  # M4S Task 19
     CLAUDE_SETTING_SOURCES,
     CREW_LANE_SETTING_SOURCES,  # 088 crew lane fix
     NATIVE_LANE_SETTING_SOURCES,  # 091 Task 1
+    claude_settings,  # 091 Task 2
 )
 from switchboard.runtimes.sandbox import (  # fullaccess: full_access_options
     full_access_options,
@@ -686,6 +687,10 @@ class ClaudeRuntime:
             )
         # end fullaccess
         # end M4S Task 11
+        # 091 Task 2: the user's hooks and env ride in --settings
+        if spec.settings_extra:
+            isolation["settings"] = claude_settings(spec.settings_extra)
+        # end 091 Task 2
         allow_git = True
         if spec.capability == "build":
             # The CLI's own startup git and the agent's git commands stay on
