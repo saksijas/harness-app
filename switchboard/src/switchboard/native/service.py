@@ -117,6 +117,12 @@ async def park(manager: Any, run_id: str, reason: str, waiting_on: list[str]) ->
     with core.tx():
         store.park_tx(core, task_id, reason, waiting_on)
         core._event("task", task_id, PARKED, reason=reason, waiting_on=list(waiting_on))
+    # 091 final fix I6: a park on the operator, or on nothing that can wake
+    # it, tells him once (never fails the park)
+    from switchboard.native import status
+
+    status.notify_park(core, manager.notify_operator, task_id)
+    # end 091 final fix I6
     return PARKED_TEXT
 
 

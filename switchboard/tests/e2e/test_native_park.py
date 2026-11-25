@@ -207,3 +207,67 @@ def test_native_text_constants():
     )
     assert STOPPED_SHORT == "Stopped without a reason"
     assert native_service.park.__name__ == "park"
+
+
+# --- 091 final fix I6: a park nothing can end says so ------------------------------
+
+
+def _card(w, task: str) -> str:
+    from switchboard.native import status
+
+    return w.call(status.phase, w.core, task).text
+
+
+def _park_notices(w) -> list[str]:
+    return [
+        r["text"]
+        for r in w.rows(
+            "SELECT text FROM messages WHERE direction = 'core_to_user'"
+            " AND kind = 'notice' AND text LIKE '%needs you:%' ORDER BY rowid"
+        )
+    ]
+
+
+def test_i6_waiting_on_is_required():
+    assert "waiting_on" in worker_tools.PARK_SCHEMA["required"]
+    with pytest.raises(ValueError, match="waiting_on"):
+        worker_tools.park_body({"reason": "x"})
+
+
+def test_i6_a_park_on_the_operator_needs_you_once(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("Fee retry")
+    pr = w.open_pr(task, {"src/fee.py": "x = 1\n"}, "x-build")  # a live watch
+    got = w.tool(task, "park", {
+        "reason": "which fee table?", "waiting_on": ["operator", pr["url"]],
+    })  # fmt: skip
+    assert got == PARKED
+    w.reply(task, "Parked.")
+    assert _card(w, task) == "Needs you: which fee table?"
+    assert _park_notices(w) == ["Fee retry: needs you: which fee table?"]
+    _card(w, task)  # reading again sends nothing
+    w.stall_tick()
+    assert len(_park_notices(w)) == 1
+    # a new park is a new notice
+    w.tool(task, "park", {"reason": "still unsure", "waiting_on": ["operator"]})
+    assert _park_notices(w)[1:] == ["Fee retry: needs you: still unsure"]
+
+
+def test_i6_a_park_with_nothing_to_wake_it_needs_you(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("Fee retry")
+    w.tool(task, "park", {"reason": "done for now", "waiting_on": []})
+    w.reply(task, "Parked.")
+    assert _card(w, task) == "Needs you: done for now"
+    assert _park_notices(w) == ["Fee retry: needs you: done for now"]
+
+
+def test_i6_a_park_on_a_watched_pr_is_not_needs_you(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("Fee retry")
+    w.impl_pr_out_and_parked(task)
+    assert _card(w, task) == "In review"
+    assert _park_notices(w) == []

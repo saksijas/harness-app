@@ -187,6 +187,8 @@ def _needs_you(core: Core, task_id: str, row: store.NativeTask, run: Any) -> str
     ).fetchone()
     if last is not None and last["kind"] == wakes.DEFERRED and last["reason"]:
         return str(last["reason"])
+    if (parked := park_needs_you(core, row)) is not None:  # 091 final fix I6
+        return parked
     # 091 final fix I2: a task with no run says why its start failed
     if run is None:
         failed = core.conn.execute(
@@ -298,3 +300,47 @@ def plan_approved(core: Core, post: Gate | None, row: Any, by: str) -> bool:
         core, post, row.task_id, PLAN_APPROVED, str(row.number),
         f"Plan approved by {by}; building: {title_of(core, row.task_id)}",
     )  # fmt: skip
+
+
+# 091 final fix I6: a park nothing can end
+PARK_NEEDS_YOU = "native.park_needs_you"
+
+
+def park_needs_you(core: Core, row: store.NativeTask) -> str | None:
+    """The park reason, when the task is parked on the operator (`operator`
+    in `waiting_on`) or on nothing that can wake it (no live PR watch of the
+    task and no undelivered wake); else None."""
+    if row.parked_at is None:
+        return None
+    reason = row.park_reason or "parked"
+    if any(w.strip().casefold() == "operator" for w in row.waiting_on):
+        return reason
+    watched = core.conn.execute(
+        "SELECT 1 FROM pr_watches WHERE task_id = ? AND state = 'watching' LIMIT 1",
+        (row.task_id,),
+    ).fetchone()
+    if watched is None and not store.undelivered(core, row.task_id):
+        return reason
+    return None
+
+
+def notify_park(core: Core, post: Gate | None, task_id: str) -> bool:
+    """One notice for a park that needs the operator, once per park (keyed
+    by the task and the park's `native.parked` event)."""
+    from switchboard.native import service
+
+    row = store.for_task(core, task_id)
+    if row is None or (reason := park_needs_you(core, row)) is None:
+        return False
+    park = core.conn.execute(
+        "SELECT MAX(id) FROM events WHERE subject_type = 'task' AND subject_id = ?"
+        " AND kind = ?",
+        (task_id, service.PARKED),
+    ).fetchone()[0]
+    return notify_once(
+        core, post, task_id, PARK_NEEDS_YOU, str(park),
+        f"{title_of(core, task_id)}: needs you: {reason[:200]}",
+    )  # fmt: skip
+
+
+# end 091 final fix I6

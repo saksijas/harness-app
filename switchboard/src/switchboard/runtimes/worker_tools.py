@@ -789,7 +789,7 @@ PARK_SCHEMA: dict[str, Any] = {
             "maxItems": PARK_WAITING_MAX,
         },
     },
-    "required": ["reason"],
+    "required": ["reason", "waiting_on"],  # 091 final fix I6
     "additionalProperties": False,
 }
 Park = Callable[[dict[str, Any]], Awaitable[str]]
@@ -805,7 +805,9 @@ def park_body(args: Any) -> dict[str, Any]:
         raise ValueError("reason must be 1..500 characters")
     if len(reason) > PARK_REASON_MAX:
         raise ValueError("reason must be 1..500 characters")
-    waiting = args.get("waiting_on", [])
+    if "waiting_on" not in args:  # 091 final fix I6: required
+        raise ValueError("waiting_on is required: PR URLs, or `operator`")
+    waiting = args.get("waiting_on")
     if (
         not isinstance(waiting, list)
         or len(waiting) > PARK_WAITING_MAX
