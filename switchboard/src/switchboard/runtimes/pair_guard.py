@@ -63,11 +63,34 @@ class PushRead:
 
 NATIVE_DEFAULT = "native floor: no push to the default branch ({branch})"
 NATIVE_MERGE = "native floor: merging is the operator's"
-# 091 final fix I5: the GraphQL mutations that merge or move a ref
-_NATIVE_MERGE_MUTATIONS = re.compile(
-    r"(?<![A-Za-z0-9_])(?:mergePullRequest|enablePullRequestAutoMerge|updateRefs?"
-    r"|deleteRef|updatePullRequestBranch|mergeBranch)(?![A-Za-z0-9_])"
-)
+# 091 final fix N1: the GraphQL mutations a native session may call (an
+# allow-list: every other mutation is refused as a merge)
+NATIVE_MUTATIONS = frozenset(
+    {"resolveReviewThread", "unresolveReviewThread",
+     "addPullRequestReviewThreadReply", "addComment", "requestReviews",
+     "markPullRequestReadyForReview", "convertPullRequestToDraft",
+     "minimizeComment"}
+)  # fmt: skip
+_GQL_CALL = re.compile(r"(?<![A-Za-z0-9_$])([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+_GQL_OPERATION = re.compile(r"\b(?:mutation|query|subscription)\s+[A-Za-z_]\w*")
+
+
+def _mutation_refused(fields: list[tuple[str, str]]) -> bool:
+    """A field holds a mutation that calls anything outside NATIVE_MUTATIONS
+    (every name called with arguments counts, nested ones too: a refusal,
+    never a guess)."""
+    for _, value in fields:
+        if "mutation" not in value.casefold():
+            continue
+        text = _GQL_OPERATION.sub(" ", value)
+        called = {m.group(1) for m in _GQL_CALL.finditer(text)}
+        called -= {"mutation", "query", "subscription"}
+        if not called or not called <= NATIVE_MUTATIONS:
+            return True
+    return False
+
+
+# end 091 final fix N1
 # end 091 Task 3
 
 
@@ -1180,9 +1203,9 @@ def _check_api(args: list[str], ctx: PairContext) -> GuardResult:
         if path.endswith(("/merge", "/merges")):
             return GuardResult("deny", NATIVE_MERGE)
         if path == "graphql":
-            # 091 final fix I5: only the merge-type mutations are refused; any
-            # other mutation (resolveReviewThread, ...) is a recorded write
-            if any(_NATIVE_MERGE_MUTATIONS.search(v) for _, v in fields):
+            # 091 final fix I5, N1: a mutation is allowed (a recorded write)
+            # only when it calls nothing outside NATIVE_MUTATIONS
+            if _mutation_refused(fields):
                 return GuardResult("deny", NATIVE_MERGE)
             if any(v.partition("=")[2].startswith("@") for _, v in fields):
                 return _deny("gh api graphql: a query from a file cannot be read")

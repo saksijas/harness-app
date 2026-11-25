@@ -687,3 +687,44 @@ def test_i5_a_merge_type_mutation_is_refused(name):
 def test_i5_the_narrower_reads_still_refuse(line):
     v = floor.check(line, CWD, default_branch="main")
     assert v.verdict == "deny" and v.reason.startswith("native floor: "), (line, v)
+
+
+# --- 091 final fix N1: GraphQL mutations are an allow-list -------------------------
+
+DENIED_MUTATIONS = [
+    'createCommitOnBranch(input:{branch:{repositoryNameWithOwner:"o/r",'
+    ' branchName:"main"}, expectedHeadOid:"x", message:{headline:"m"},'
+    " fileChanges:{additions:[]}})",
+    'enqueuePullRequest(input:{pullRequestId:"x"})',
+    'createRef(input:{repositoryId:"x", name:"refs/heads/main", oid:"y"})',
+    'revertPullRequest(input:{pullRequestId:"x"})',
+    'addPullRequestReview(input:{pullRequestId:"x", event:APPROVE})',
+    'deleteBranchProtectionRule(input:{branchProtectionRuleId:"x"})',
+]
+ALLOWED_MUTATIONS = [
+    'resolveReviewThread(input:{threadId:"x"})',
+    'addComment(input:{subjectId:"x", body:"done"})',
+]
+
+
+@pytest.mark.parametrize("call", DENIED_MUTATIONS)
+def test_n1_a_mutation_outside_the_allow_list_is_refused(call):
+    line = f"gh api graphql -f query='mutation {{ {call} {{ clientMutationId }} }}'"
+    v = floor.check(line, CWD, default_branch="main")
+    assert (v.verdict, v.reason) == ("deny", MERGE), call
+
+
+@pytest.mark.parametrize("call", ALLOWED_MUTATIONS)
+def test_n1_an_allowed_mutation_is_a_recorded_write(call):
+    line = f"gh api graphql -f query='mutation {{ {call} {{ clientMutationId }} }}'"
+    v = floor.check(line, CWD, default_branch="main")
+    assert v.verdict == "allow", (call, v.reason)
+
+
+def test_n1_a_query_stays_a_read():
+    v = floor.check(
+        "gh api graphql -f query='{ repository(owner:\"o\", name:\"r\")"
+        " { pullRequest(number:1) { mergeable } } }'",
+        CWD, default_branch="main",
+    )  # fmt: skip
+    assert v.verdict == "not_publish", v.reason
