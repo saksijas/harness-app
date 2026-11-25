@@ -554,3 +554,61 @@ def test_approval_then_changes_in_one_pass_is_the_review_only(native_world):
     )
     assert [x["key"].split(":")[0] for x in w.wakes(task)] == ["review"]
     assert w.native(task).plan_approved_at is None
+
+
+# --- fix round 2 ---------------------------------------------------------------------
+
+
+def _plan_then_impl(w: NativeWorld) -> tuple[str, dict, dict]:
+    w.native_repo()
+    task = w.admit("x")
+    plan = w.plan_pr_out_and_parked(task)
+    impl = w.impl_pr_out_and_parked(task)  # branched off the plan
+    roles = {r.number: r.role for r in w.native_prs(task)}
+    assert roles == {plan["number"]: "plan", impl["number"]: "implementation"}
+    return task, plan, impl
+
+
+def test_an_open_plan_pr_does_not_keep_a_merged_build_open(native_world):
+    w = native_world
+    task, plan, impl = _plan_then_impl(w)
+    w.merge(impl)
+    w.poll()
+    assert w.sent_texts(task)[-1] == f"{impl['url']} merged"
+    assert w.watch_for(plan)["state"] != "stopped"  # the plan PR is still open
+    w.session_parks(task)
+    assert w.call(w.core.get_task, task).status == "done"
+
+
+def test_a_merged_plan_and_an_unmerged_build_stay_open(native_world):
+    w = native_world
+    task, plan, impl = _plan_then_impl(w)
+    w.merge(plan)
+    w.close(impl)
+    w.poll()
+    w.session_parks(task)
+    assert w.call(w.core.get_task, task).status not in ("done", "cancelled")
+    assert w.task_events(task, "native.closed") == []
+
+
+def test_under_stop_all_only_the_operators_words_reach_an_idle_session(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    pr = w.plan_pr_out_and_parked(task)
+    w.stop_all()
+    w.comment(pr, by="okudrenko", body="Ping.")
+    assert w.poll() == []  # a core wake is refused under stop-all
+    n = len(w.sent_texts(task))
+    got = w.call(native_service.message, w.manager, task, "Hold on.", message_id="m5")
+    assert got == "sent"
+    assert w.sent_texts(task)[n:] == ["Hold on."]
+    sources = [
+        e["source"]
+        for e in w.call(w.core.events_for, "run", w.run(task).id)
+        if e["kind"] == "run.turn_source"
+    ]
+    assert sources[-1] == "operator"
+    assert [(x["kind"], x["delivered"]) for x in w.wakes(task)] == [
+        ("comment", 0), ("operator", 1),
+    ]  # fmt: skip

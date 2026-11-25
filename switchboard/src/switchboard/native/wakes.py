@@ -361,6 +361,13 @@ async def _deliver(
         keys = [wk.key for wk in wakes]
     elif run.status not in ("idle", "stopped", "done"):
         return WAITING, ""  # waiting: it takes them when idle
+    # fix 2: under crew's stop-all only the operator's own words reach a run
+    # (RunManager.send): those go alone, the others wait
+    crew = getattr(manager, "crew", None)
+    if crew is not None and crew.stop_all_on:
+        mine = [wk for wk in wakes if wk.kind == "operator"]
+        if mine:
+            wakes, keys = mine, [wk.key for wk in mine]
     text = JOIN.join(wk.text for wk in wakes)
     source = "operator" if all(wk.kind == "operator" for wk in wakes) else "core"
     try:
@@ -438,32 +445,24 @@ def operator_key(core: Core, task_id: str, message_id: str, text: str) -> str:
 
 def closable(core: Core, row: store.NativeTask) -> bool:
     """The task parked with nothing left: no wake undelivered, it waits on no
-    one, and of its recorded PRs none is open and at least one merged (an
-    implementation PR, unless the task is `direct`). A `direct` task with no
-    PR closes when it parks waiting on nothing."""
+    one, and it has at least one recorded implementation PR, none of them
+    open and at least one merged, direct or not (fix 2: a plan PR, which may
+    stay open for good, never counts)."""
     from switchboard.prwatch import store as prwatch_store
 
     if "operator" in row.waiting_on or store.undelivered(core, row.task_id):
         return False
-    ended: dict[int, str | None] = {}
-    prs = store.prs(core, row.task_id)
-    for p in prs:
+    ended: list[str | None] = []
+    for p in store.prs(core, row.task_id):
+        if p.role != "implementation":
+            continue
         watch = prwatch_store.watch_for_pr(core.conn, p.slug, p.number)
-        ended[p.number] = (
+        ended.append(
             watch.pr_state
             if watch is not None and watch.pr_state in ("MERGED", "CLOSED")
             else None
         )
-    if row.direct:  # fix 1: a PR closed unmerged is not done
-        if not prs:
-            return not row.waiting_on
-        return all(ended.values()) and "MERGED" in ended.values()
-    if not all(ended.values()):
-        return False
-    impl = [p for p in prs if p.role == "implementation"]
-    if not impl or not all(ended[p.number] for p in impl):
-        return False
-    return any(ended[p.number] == "MERGED" for p in impl)
+    return bool(ended) and all(ended) and "MERGED" in ended
 
 
 async def close_if_done(manager: Any, task_id: str, run_id: str) -> bool:

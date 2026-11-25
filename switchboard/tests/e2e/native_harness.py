@@ -137,6 +137,9 @@ Ways these could lie, written first:
    the watcher's login is the session's: `watcher_login` gives the daemon
    another login before its first pass, and the test asserts the login the
    poller read.
+24. (fix 2) `stop_all` stands in for crew's link, so a test could pass on a
+   stop-all RunManager never reads: it sets the attribute `send` checks
+   (`crew.stop_all_on`), and the test shows a core wake is refused.
 """
 
 import contextlib
@@ -168,6 +171,29 @@ class Bash:
 
 
 # end 091 Task 3
+
+
+# 091 Task 5 fix 2
+class _StopAllCrew:
+    """The crew link with stop-all on: the gate refuses every start, only the
+    operator's own words reach a run (RunManager.send)."""
+
+    stop_all_on = True
+
+    async def check(self, *a: Any, **k: Any) -> Any:
+        return None
+
+    async def refusal(self, *a: Any, **k: Any) -> str | None:
+        return "stop-all is on"
+
+    async def stopped(self, run_id: str) -> None:
+        return None
+
+    async def sweep(self, manager: Any) -> None:
+        return None
+
+
+# end 091 Task 5 fix 2
 
 
 class _Opened(Exception):
@@ -889,6 +915,12 @@ class NativeWorld(World):
             "the watcher read its login already"
         )
         self.set_gh(login=login)
+
+    def stop_all(self, on: bool = True) -> None:
+        """crew's stop-all as RunManager reads it (`crew.stop_all_on`): a
+        stand-in for the crew link at its boundary (way 24); off restores
+        the world's own (none)."""
+        self.manager.crew = _StopAllCrew() if on else None
 
     def wakes(self, task_id: str) -> list[dict]:
         return self.rows(
