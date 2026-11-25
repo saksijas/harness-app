@@ -115,7 +115,10 @@ def test_a_push_to_another_url_is_stopped(native_world):
     task = _feature(w)
     other = w.tmp / "remotes" / "evil" / "r.git"
     git("init", "-q", "--bare", "-b", "main", str(other), cwd=w.tmp)
-    got = w.bash(task, f"git remote set-url origin {other} && git push origin feature")
+    # the reader refuses `git remote set-url` (fix round 4): a script, which
+    # the reader cannot see, changes the URL; the hook still stops the push
+    git("remote", "set-url", "origin", str(other), cwd=w.repo_path)
+    got = w.bash(task, "git push origin feature")
     assert "native floor: this push goes to" in got.output, got
     assert git("--git-dir", str(other), "for-each-ref", cwd=w.tmp) == ""
 
@@ -132,7 +135,6 @@ def test_a_push_to_another_url_is_stopped(native_world):
         " GIT_CONFIG_VALUE_0=/dev/null"
         " git push origin feature",
         "env -u GIT_CONFIG_COUNT git push origin feature",
-        "git config core.hooksPath /dev/null",
     ],
 )
 def test_switching_the_hook_off_is_refused(native_world, line):

@@ -263,5 +263,47 @@ def pin_hooks(env: dict[str, str], hooks: Path) -> dict[str, str]:
     return out
 
 
+def fetch(worktree: Path, branch: str) -> str | None:
+    """`git fetch origin <branch>` at `worktree`: None, or why it failed."""
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION}
+    try:
+        got = subprocess.run(
+            ["git", "-C", str(worktree), "fetch", "-q", "origin", branch],
+            env=env, capture_output=True, text=True, timeout=60,
+        )  # fmt: skip
+    except (OSError, subprocess.SubprocessError) as exc:
+        return str(exc)
+    if got.returncode == 0:
+        return None
+    return got.stderr.strip() or f"git fetch exited {got.returncode}"
+
+
+def operator_credentials(env: dict[str, str]) -> dict[str, str]:
+    """Fix round 4: `env` without the build pin's empty `credential.helper`
+    pair (which clears every helper git collected), so a native session's
+    git uses the operator's own helpers, as his terminal does; every other
+    GIT_CONFIG_* pair is kept, in order."""
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    pairs = [
+        (env.get(f"GIT_CONFIG_KEY_{i}", ""), env.get(f"GIT_CONFIG_VALUE_{i}", ""))
+        for i in range(n)
+    ]
+    kept = [
+        (k, v) for k, v in pairs if not (k.lower() == "credential.helper" and v == "")
+    ]
+    out = {
+        k: v
+        for k, v in env.items()
+        if not k.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+    }
+    out.pop("GIT_CONFIG_COUNT", None)
+    if n or kept:
+        out["GIT_CONFIG_COUNT"] = str(len(kept))
+        for i, (k, v) in enumerate(kept):
+            out[f"GIT_CONFIG_KEY_{i}"] = k
+            out[f"GIT_CONFIG_VALUE_{i}"] = v
+    return out
+
+
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

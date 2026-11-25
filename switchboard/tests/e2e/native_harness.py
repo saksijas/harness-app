@@ -242,6 +242,36 @@ class NativeWorld(World):
     def argv(self, task_id: str) -> dict:
         return self.argv_of(self.spec(task_id))
 
+    # fix round 4
+    def env_of(self, spec: RunSpec) -> dict[str, str]:
+        """The env the real ClaudeRuntime hands the CLI for `spec` (built by
+        `_open`, as argv_of builds its options)."""
+        built: list[Any] = []
+
+        def factory(options: Any) -> _StubClient:
+            built.append(options)
+            return _StubClient(options)
+
+        rt = ClaudeRuntime(client_factory=factory)
+
+        async def open_() -> None:
+            with contextlib.suppress(_Opened):
+                await rt._open(spec, None)
+
+        self.call(open_)
+        [o] = built
+        return dict(o.env)
+
+    @staticmethod
+    def config_pairs(env: dict[str, str]) -> list[tuple[str, str]]:
+        """git's GIT_CONFIG_* pairs in `env`, in order."""
+        n = int(env.get("GIT_CONFIG_COUNT") or 0)
+        return [
+            (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(n)
+        ]
+
+    # end fix round 4
+
     def composed_build_spec(self) -> RunSpec:
         """A build run of "app" while it is composed: a plain code task's
         first run, its spec as the fake runtime got it."""
@@ -278,8 +308,10 @@ class NativeWorld(World):
             pin = worktrees.build_git_env(
                 spec.git_dir, spec.cwd, full_access=spec.full_access
             )
-            if spec.native_hooks_dir is not None:
-                pin = push_hook.pin_hooks(pin, spec.native_hooks_dir)
+            if spec.native_hooks_dir is not None:  # as runtimes/claude.py does
+                pin = push_hook.pin_hooks(
+                    push_hook.operator_credentials(pin), spec.native_hooks_dir
+                )
             env.update(pin)
         return env
 

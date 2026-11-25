@@ -22,6 +22,10 @@
         "reviewers": []
       },
       {
+        "branch": "main",
+        "kind": "native.origin_fetched"
+      },
+      {
         "hooks": [
           "pre-push"
         ],

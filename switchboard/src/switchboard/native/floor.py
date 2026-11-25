@@ -55,6 +55,97 @@ _GH_PUBLISH = frozenset({"create", "ready", "merge", "edit", "comment", "review"
 # that runs git (native/push_hook.py is the wall; the reader its first line)
 _GIT_WORD = re.compile(r"(?<![\w.-])git(?![\w-])")
 _HOOK_OFF = re.compile(r"hookspath|GIT_CONFIG", re.IGNORECASE)
+# fix round 4: the repo's .git/config is shared with every task (and pinned
+# by the laptop config guard): a native session may set `user.*` and
+# `branch.*` there, and read anything; every other write is the operator's
+CONFIG = "native floor: this changes the repo's shared git config; ask the operator"
+_CONFIG_OWN = ("user.", "branch.")
+_CONFIG_SCOPES = frozenset(
+    {"--global", "--system", "--file", "-f", "--blob", "--worktree"}
+)
+_CONFIG_VALUED = frozenset(
+    {"--file", "-f", "--blob", "--type", "-t", "--default", "--comment", "--value",
+     "--url"}
+)  # fmt: skip
+_CONFIG_READS = frozenset(
+    {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color",
+     "--get-colorbool", "-l", "--list"}
+)  # fmt: skip
+_CONFIG_WRITES = frozenset(
+    {"--add", "--unset", "--unset-all", "--replace-all", "-e", "--edit"}
+)
+_CONFIG_SECTION = frozenset({"--rename-section", "--remove-section"})
+_REMOTE_WRITES = frozenset(
+    {"add", "set-url", "rename", "remove", "rm", "set-head", "set-branches"}
+)
+_UNREADABLE_CONFIG = re.compile(
+    r"(?<![\w.-])config(?![\w-])|(?<![\w.-])remote\s+(?:add|set-url|rename|remove"
+    r"|rm|set-head|set-branches)(?![\w-])"
+)
+
+
+def _git_sub(words: list[str]) -> tuple[str, list[str]]:
+    """(the git subcommand, its arguments) of a `git ...` part."""
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        i += 2 if words[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+    return (words[i], words[i + 1 :]) if i < len(words) else ("", [])
+
+
+def _config_write_refused(args: list[str]) -> bool:
+    """`git config <args>` writes the shared config outside `user.*` and
+    `branch.*`, or writes another scope's file (--global, --file, ...)."""
+    flags: list[str] = []
+    pos: list[str] = []
+    i = 0
+    while i < len(args):
+        t = args[i]
+        name = t.split("=", 1)[0]
+        if t.startswith("-") and t != "-":
+            flags.append(name)
+            i += 2 if (name in _CONFIG_VALUED and "=" not in t) else 1
+            continue
+        pos.append(t)
+        i += 1
+    if pos[:1] in (["get"], ["list"]) or any(f in _CONFIG_READS for f in flags):
+        return False
+    if pos[:1] in (["rename-section"], ["remove-section"], ["edit"]) or any(
+        f in _CONFIG_SECTION for f in flags
+    ):
+        return True
+    if pos[:1] in (["set"], ["unset"]):
+        write, key = True, (pos[1] if len(pos) > 1 else "")
+    else:
+        write = any(f in _CONFIG_WRITES for f in flags) or len(pos) >= 2
+        key = pos[0] if pos else ""
+    if not write:
+        return False
+    if any(f in _CONFIG_SCOPES for f in flags):
+        return True
+    return not key.lower().startswith(_CONFIG_OWN)
+
+
+def _shared_config_write(segments: list[list[str]] | None, command: str) -> bool:
+    """A git part of the line writes the repo's shared config (or a remote);
+    a line that cannot be read counts when it names one."""
+    from switchboard.runtimes.approval_kind import unwrap
+
+    if segments is None:
+        return bool(_GIT_WORD.search(command) and _UNREADABLE_CONFIG.search(command))
+    for seg in segments:
+        run = unwrap(seg)
+        words = _rtk(run[0]) if run else []
+        if not words or pair_guard.program(words[0]) != "git":
+            continue
+        sub, args = _git_sub(words)
+        if sub == "config" and _config_write_refused(args):
+            return True
+        rest = [a for a in args if not a.startswith("-")]
+        if sub == "remote" and rest[:1] and rest[0] in _REMOTE_WRITES:
+            return True
+    return False
+
+
 _SETS_ENV = frozenset({"export", "declare", "typeset", "readonly", "unset"})
 _PREFIX = "native floor: "
 _PUSH_DEFAULTS = ("", "simple", "current")
@@ -272,6 +363,13 @@ def check(command: str, cwd: Path, *, default_branch: str) -> Verdict:
     ctx = PairContext(
         "", "", default_branch, None, cwd, (), native=NativeRules(default_branch)
     )
+    # fix round 4: the repo's shared config is the operator's
+    from switchboard.runtimes.approval_kind import split_commands
+
+    if _shared_config_write(
+        split_commands(pair_guard.heredoc_messages(command)[0]), command
+    ):
+        return Verdict("deny", CONFIG)
     # fix round 3: the hook switched off in plain sight
     if _GIT_WORD.search(command) and _HOOK_OFF.search(command):
         return Verdict("deny", UNREADABLE)

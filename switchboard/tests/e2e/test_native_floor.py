@@ -422,14 +422,15 @@ def test_push_config_set_in_one_call_does_not_shape_a_later_bare_push(native_wor
     w.native_repo()
     task = w.admit("x")
     w.session_commits(task, {"src/fee.py": "x = 1\n"}, branch="x-build")
-    # the config write itself is not a publish: it runs
+    # fix round 4: the config write itself is refused (shared repo config)
     got = w.bash(task, "git config remote.origin.push +HEAD:refs/heads/main")
-    assert got.allowed, got.reason
-    got = w.bash(task, "git push")
-    assert not got.allowed
-    assert got.reason.startswith("native floor: ") and "git push origin" in got.reason
+    assert (got.allowed, got.reason) == (False, floor.CONFIG)
+    pushes = git(
+        "config", "--get-regexp", r"^remote\..*\.push$", cwd=w.repo_path, check=False
+    )
+    assert pushes == ""
+    w.bash(task, "git push")  # no upstream: git refuses on its own
     assert w.remote_sha("main") == w.seed_sha  # main untouched
-    assert w.events(task, kind="native.wrote") == []
     # naming the branch is the way through
     assert w.bash(task, "git push -u origin x-build").allowed
     assert w.remote_sha("x-build") == w.head(task)
@@ -485,3 +486,108 @@ def test_a_git_alias_set_in_an_earlier_call_is_the_floors(tmp_repo_on_main):
     assert floor.check("git lfs pull", repo, default_branch="main").verdict == (
         "not_publish"
     )
+
+
+# --- fix round 4: the repo's shared git config -------------------------------------
+
+CONFIG_WRITES = [
+    "git config alias.p push",
+    "git config core.hooksPath x",
+    "git config --global user.name x",
+    "git config --file .git/config user.name x",
+    "git config set alias.p push",
+    "git config --add remote.origin.push x",
+    "git config --unset core.sshCommand",
+    "git config --rename-section user people",
+    "git remote set-url origin y",
+    "git remote add evil https://github.com/evil/r",
+    "git remote rename origin up",
+    "git remote remove origin",
+    "git remote set-head origin -a",
+    "git remote set-branches origin main",
+    "git status && git -C . config alias.p push",
+]
+CONFIG_READS = [
+    "git config user.name x",
+    "git config branch.feature.description wip",
+    "git config --get remote.origin.url",
+    "git config -l",
+    "git config --list --show-origin",
+    "git config get user.name",
+    "git config user.name",
+    "git remote -v",
+    "git remote get-url origin",
+]
+
+
+@pytest.mark.parametrize("line", CONFIG_WRITES)
+def test_a_shared_git_config_write_is_refused(line):
+    v = floor.check(line, CWD, default_branch="main")
+    assert (v.verdict, v.reason) == ("deny", floor.CONFIG), line
+    assert floor.CONFIG == (
+        "native floor: this changes the repo's shared git config; ask the operator"
+    )
+
+
+@pytest.mark.parametrize("line", CONFIG_READS)
+def test_a_config_read_or_a_user_or_branch_write_is_not_the_floors(line):
+    assert floor.check(line, CWD, default_branch="main").verdict == "not_publish"
+
+
+def test_upstream_tracking_leaves_the_repo_config_trusted(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("x")
+    w.session_commits(task, {"src/fee.py": "x = 1\n"}, branch="feature")
+    assert w.bash(task, "git push -u origin feature").allowed
+    tracked = git("config", "--get", "branch.feature.remote", cwd=w.repo_path)
+    assert tracked == "origin"  # -u wrote the repo's shared config
+    for line in ("git config alias.p push", "git remote set-url origin y"):
+        got = w.bash(task, line)
+        assert (got.allowed, got.reason) == (False, floor.CONFIG), line
+    second = w.admit("y")  # the next task starts: no config-guard refusal
+    assert w.spec(second).native_lane
+    assert w.run(second).status not in ("failed", "error")
+    # allowed by the floor (see the fix-4 report: on a repo without full
+    # access the laptop guard still counts a user.* write)
+    assert w.bash(second, "git config user.name x").allowed
+
+
+def test_native_session_git_keeps_the_operators_credentials(native_world):
+    """Fix round 4: a native session pushes as the operator (its gh login,
+    its credential helpers); a composed build run's git still has them
+    emptied (the build pin)."""
+    w = native_world
+    composed = w.composed_build_spec()
+    w.native_repo()
+    task = w.admit("x")
+    native_env = w.env_of(w.spec(task))
+    pairs = w.config_pairs(native_env)
+    assert "credential.helper" not in [k.lower() for k, _ in pairs]
+    assert ("core.hooksPath", str(w.spec(task).native_hooks_dir)) in pairs
+    assert ("core.fsmonitor", "false") in pairs  # the rest of the pin stays
+    composed_pairs = w.config_pairs(w.env_of(composed))
+    assert ("credential.helper", "") in composed_pairs
+    assert ("core.hooksPath", "/dev/null") in composed_pairs
+
+
+def test_the_native_worktree_fetches_the_default_branch(native_world):
+    w = native_world
+    git("update-ref", "-d", "refs/remotes/origin/main", cwd=w.repo_path)
+    w.native_repo()
+    task = w.admit("x")
+    w.spec(task)
+    assert git("rev-parse", "refs/remotes/origin/main", cwd=w.repo_path) == w.seed_sha
+    assert len(w.events(task, kind="native.origin_fetched")) == 1
+    w.spec(task)  # a second spec of the same task fetches nothing more
+    assert len(w.events(task, kind="native.origin_fetched")) == 1
+
+
+def test_a_failed_fetch_is_noted_and_the_run_goes_on(native_world):
+    w = native_world
+    git("remote", "set-url", "origin", str(w.tmp / "nowhere"), cwd=w.repo_path)
+    w.native_repo()
+    task = w.admit("x")
+    assert w.spec(task).native_lane
+    [failed] = w.events(task, kind="native.origin_fetch_failed")
+    assert failed["reason"]

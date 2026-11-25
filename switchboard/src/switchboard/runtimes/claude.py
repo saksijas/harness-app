@@ -725,8 +725,9 @@ class ClaudeRuntime:
                 from switchboard.native import push_hook
 
                 isolation["env"] = push_hook.pin_hooks(
-                    isolation["env"], spec.native_hooks_dir
-                )
+                    push_hook.operator_credentials(isolation["env"]),
+                    spec.native_hooks_dir,
+                )  # fix round 4: and the operator's credential helpers
             # end 091 Task 3 fix round 3
             # Pair Task 8: after the empty `credential.helper` that clears the
             # operator's helpers (last wins), the author's own: gh, signed in
