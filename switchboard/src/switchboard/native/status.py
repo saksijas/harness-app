@@ -309,12 +309,18 @@ PARK_NEEDS_YOU = "native.park_needs_you"
 def park_needs_you(core: Core, row: store.NativeTask) -> str | None:
     """The park reason, when the task is parked on the operator (`operator`
     in `waiting_on`) or on nothing that can wake it (no live PR watch of the
-    task and no undelivered wake); else None."""
+    task and no undelivered wake), and the park does not close the task
+    (`wakes.closable`, 091 final fix N2); else None."""
     if row.parked_at is None:
         return None
     reason = row.park_reason or "parked"
     if any(w.strip().casefold() == "operator" for w in row.waiting_on):
         return reason
+    # 091 final fix N2: the final park after the last merge closes the task
+    from switchboard.native import wakes
+
+    if wakes.closable(core, row):
+        return None
     watched = core.conn.execute(
         "SELECT 1 FROM pr_watches WHERE task_id = ? AND state = 'watching' LIMIT 1",
         (row.task_id,),

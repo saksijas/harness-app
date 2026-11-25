@@ -271,3 +271,24 @@ def test_i6_a_park_on_a_watched_pr_is_not_needs_you(native_world):
     w.impl_pr_out_and_parked(task)
     assert _card(w, task) == "In review"
     assert _park_notices(w) == []
+
+
+# --- 091 final fix N2, N3: the normal completion is not "needs you" -----------------
+
+
+def test_n2_the_last_merge_and_the_final_park_need_no_one(native_world):
+    from switchboard.native.status import PARK_NEEDS_YOU
+
+    w = native_world
+    w.native_repo()
+    task = w.admit("Fee retry")
+    pr = w.impl_pr_out_and_parked(task)
+    w.merge(pr)
+    w.poll()
+    assert w.sent_texts(task)[-1] == f"{pr['url']} merged"
+    w.session_parks(task)  # parks on nothing: the task is done
+    assert w.call(w.core.get_task, task).status == "done"
+    assert _park_notices(w) == []
+    assert _card(w, task) == "Done"
+    key = f"native:{task}:{PARK_NEEDS_YOU}:%"
+    assert w.rows("SELECT 1 FROM attention_items WHERE key LIKE ?", key) == []
