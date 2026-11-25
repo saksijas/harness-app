@@ -47,15 +47,15 @@
         "reviewers": []
       },
       {
-        "branch": "main",
-        "kind": "native.origin_fetched"
-      },
-      {
         "hooks": [
           "pre-push"
         ],
         "kind": "native.push_hook_installed",
         "origin_url": "<tmp>/remotes/octo/app.git"
+      },
+      {
+        "branch": "main",
+        "kind": "native.origin_fetched"
       }
     ],
     "prompt": "x",

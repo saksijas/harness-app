@@ -539,6 +539,9 @@ class RunManager:
         self._helper_tasks: set[asyncio.Task[Any]] = set()
         # 091 Task 3: (run id, tool id) of each native `gh pr create` call
         self._native_creates: set[tuple[str, str]] = set()
+        # 091 final fix I3: what `_link_native_setup` set up, per (task id,
+        # account dir); `_spec_of` only reads it
+        self._native_prepared: dict[tuple[str, str], _NativePrep] = {}
         # 091 final fix C2: no `_native_pushes` (the hook records pushes)
         # end 091 Task 3
         # 091 Task 8: the watch pass finds this manager for the review ping
@@ -1563,17 +1566,22 @@ class RunManager:
             from switchboard.native import lane as native_lane
 
             spec = native_lane.shape(spec, self.config.settings.native)
-            # 091 Task 2: the user setup into the account, plugins by path
-            plugins, extra = self._native_user_setup(task.id, spec.config_dir)
-            spec = dataclasses.replace(spec, plugins=plugins, settings_extra=extra)
-            # end 091 Task 2
-            # 091 Task 3: the floor's default branch is the repo's own
+            # 091 final fix I3: the user setup's plugins and settings and the
+            # hooks directory, as the async start step (`_link_native_setup`)
+            # recorded them: no git, no fetch, no linking here. Not set up
+            # (yet) for this account: no plugins, and every publish refused
+            prep = self._native_prepared.get((task.id, str(spec.config_dir)))
+            hooks = prep.hooks if prep is not None else None
             spec = dataclasses.replace(
                 spec,
-                native_default_branch=self.config.repo(task.repo).default_branch,
+                plugins=prep.plugins if prep is not None else (),
+                settings_extra=dict(prep.extra) if prep is not None else {},
+                native_default_branch=(
+                    self.config.repo(task.repo).default_branch if hooks else ""
+                ),
+                native_hooks_dir=hooks,
             )
-            spec = self._native_push_hook(task, spec)  # fix round 3
-            # end 091 Task 3
+            # end 091 final fix I3
         # end 091 Task 1
         return spec
 
@@ -1595,32 +1603,26 @@ class RunManager:
 
     # 091 Task 2
     def _native_user_setup(
-        self, task_id: str, account_dir: Path
+        self, account_dir: Path
     ) -> tuple[tuple[str, ...], dict[str, Any]]:
         """The user setup linked into `account_dir`, the plugins' paths and
-        the user's hooks/env settings (native/setup_link.py); a failure is
-        recorded (`native.setup_failed`) and refuses the run. Nothing when
-        `native.user_setup_from` is not set."""
+        the user's hooks/env settings (native/setup_link.py). Nothing when
+        `native.user_setup_from` is not set. Blocking (091 final fix I3: run
+        in a thread by `_link_native_setup`); raises SetupLinkError."""
         from switchboard.native import setup_link
 
         cfg = self.config.settings.native
-        try:
-            if cfg.user_setup_from is None:
-                if cfg.plugins:
-                    raise setup_link.SetupLinkError(
-                        "native.plugins", "it needs native.user_setup_from"
-                    )
-                return (), {}
-            setup_link.link_user_setup(cfg.user_setup_from, account_dir)
-            return (
-                setup_link.plugin_paths(cfg.user_setup_from, list(cfg.plugins)),
-                setup_link.user_settings(cfg.user_setup_from),
-            )
-        except setup_link.SetupLinkError as exc:
-            self.core.record_task_event(
-                task_id, "native.setup_failed", path=exc.path, reason=exc.reason
-            )
-            raise RuntimeUnavailable(str(exc)) from exc
+        if cfg.user_setup_from is None:
+            if cfg.plugins:
+                raise setup_link.SetupLinkError(
+                    "native.plugins", "it needs native.user_setup_from"
+                )
+            return (), {}
+        setup_link.link_user_setup(cfg.user_setup_from, account_dir)
+        return (
+            setup_link.plugin_paths(cfg.user_setup_from, list(cfg.plugins)),
+            setup_link.user_settings(cfg.user_setup_from),
+        )
 
     def _account_dir_or_refuse(self, task_id: str, alias: str) -> Path:
         """The configured account's directory; an alias no configured account
@@ -1640,10 +1642,46 @@ class RunManager:
     ) -> None:
         """A native task's worktree gets the original checkout's `.claude`
         linked once (`native.setup_linked` names the worktree); the user
-        setup is checked first, so a broken one refuses before any run."""
+        setup is checked first, so a broken one refuses before any run.
+        091 final fix I3: also the user setup's plugins and settings, the
+        pre-push hook and the one origin fetch, each blocking part in a
+        thread; `_spec_of` reads the result (`_native_prepared`)."""
         from switchboard.native import setup_link
 
-        self._native_user_setup(task_id, account_dir)
+        try:
+            plugins, extra = await asyncio.to_thread(
+                self._native_user_setup, account_dir
+            )
+        except setup_link.SetupLinkError as exc:
+            self.core.record_task_event(
+                task_id, "native.setup_failed", path=exc.path, reason=exc.reason
+            )
+            raise RuntimeUnavailable(str(exc)) from exc
+        await self._link_repo_setup(task_id, repo, path)
+        hooks = await self._native_push_hook(task_id, repo, path)
+        self._native_prepared[(task_id, str(account_dir))] = _NativePrep(
+            plugins=plugins, extra=extra, hooks=hooks
+        )
+
+    async def _native_ready(self, run: Run) -> None:
+        """091 final fix I3: a native run about to reopen (after a restart, or
+        on another account) is set up first, as a start is."""
+        task = self.core.get_task(run.task_id)
+        if self._native_of(task.id) is None or not run.worktree or not run.account:
+            return
+        account_dir = self._account_dir_or_refuse(task.id, run.account)
+        if (task.id, str(account_dir)) in self._native_prepared:
+            return
+        await self._link_native_setup(
+            task.id, self.config.repo(task.repo), Path(run.worktree), account_dir
+        )
+
+    async def _link_repo_setup(
+        self, task_id: str, repo: RepoConfig, path: Path
+    ) -> None:
+        """The original checkout's `.claude`, linked once per worktree."""
+        from switchboard.native import setup_link
+
         if repo.agent_setup_from is None:
             return
         done = self.core.conn.execute(
@@ -2018,6 +2056,7 @@ class RunManager:
                     self.config,
                 )
                 # end M4S Task 13
+                await self._native_ready(run)  # 091 final fix I3
                 await runtime.resume(
                     self._open_spec(run, resuming=True),
                     text,  # agents gh
@@ -3490,52 +3529,61 @@ class RunManager:
     # end Pair Task 7
 
     # 091 Task 3
-    def _native_push_hook(self, task: Any, spec: Any) -> Any:
+    async def _native_push_hook(
+        self, task_id: str, repo: RepoConfig, worktree: Path
+    ) -> Path | None:
         """Fix round 3: the native worktree's hooks directory (native/
-        push_hook.py), installed and named on the spec; recorded once. When it
-        cannot be installed, the floor refuses every publish (no default
-        branch) and `native.push_hook_failed` says why."""
+        push_hook.py), installed (in a thread: 091 final fix I3) and recorded
+        once; then the one origin fetch. None when it cannot be installed:
+        the floor then refuses every publish (no default branch) and
+        `native.push_hook_failed` says why."""
         from switchboard.native import push_hook
 
-        repo = self.config.repo(task.repo)
-        try:
-            code, origin = push_hook._git(spec.cwd, "remote", "get-url", "origin")
+        def install() -> tuple[Path, str]:
+            code, origin = push_hook._git(worktree, "remote", "get-url", "origin")
             if code != 0 or not origin:
                 origin = f"https://github.com/{repo.github}" if repo.github else ""
             hooks = push_hook.install(
-                self.config.settings.db_path.parent, task.id, spec.cwd,
+                self.config.settings.db_path.parent, task_id, worktree,
                 default_branch=repo.default_branch, origin_url=origin,
                 scan_ignore=tuple(repo.exfil_scan.ignore_paths),
             )  # fmt: skip
-            self._native_fetch_once(task.id, spec.cwd, repo.default_branch)
+            return hooks, origin
+
+        try:
+            hooks, origin = await asyncio.to_thread(install)
         except Exception as exc:
-            log.exception("native push hook of %s not installed", task.id)
+            log.exception("native push hook of %s not installed", task_id)
             self.core.record_event(
-                "task", task.id, "native.push_hook_failed", reason=str(exc)[:300]
+                "task", task_id, "native.push_hook_failed", reason=str(exc)[:300]
             )
-            return dataclasses.replace(spec, native_default_branch="")
+            return None
         if not any(
             e["kind"] == push_hook.INSTALLED
-            for e in self.core.events_for("task", task.id)
+            for e in self.core.events_for("task", task_id)
         ):
             self.core.record_event(
-                "task", task.id, push_hook.INSTALLED,
+                "task", task_id, push_hook.INSTALLED,
                 hooks=push_hook.installed(hooks), origin_url=origin,
             )  # fmt: skip
-        return dataclasses.replace(spec, native_hooks_dir=hooks)
+        await self._native_fetch_once(task_id, worktree, repo.default_branch)
+        return hooks
 
-    def _native_fetch_once(self, task_id: str, worktree: Path, default: str) -> None:
+    async def _native_fetch_once(
+        self, task_id: str, worktree: Path, default: str
+    ) -> None:
         """Fix round 4: `git fetch origin <default>` once for a native task's
         worktree (the hook's new-branch scan compares with origin/<default>);
         `native.origin_fetched`, or `native.origin_fetch_failed` with git's
-        reason (the run goes on). Blocking."""
+        reason (the run goes on). The fetch runs in a thread (091 final fix
+        I3)."""
         from switchboard.activity import redact
         from switchboard.native import push_hook
 
         kinds = {e["kind"] for e in self.core.events_for("task", task_id)}
         if kinds & {"native.origin_fetched", "native.origin_fetch_failed"}:
             return
-        why = push_hook.fetch(worktree, default)
+        why = await asyncio.to_thread(push_hook.fetch, worktree, default)
         if why is None:
             self.core.record_event(
                 "task", task_id, "native.origin_fetched", branch=default
@@ -6606,6 +6654,20 @@ def _pair_base(config: Config, repo: RepoConfig) -> str:
 
 
 # 091 Task 3
+# 091 final fix I3
+@dataclasses.dataclass(frozen=True)
+class _NativePrep:
+    """What `RunManager._link_native_setup` set up for a native task on one
+    account: the user setup's plugins and settings, the hooks directory."""
+
+    plugins: tuple[str, ...]
+    extra: dict[str, Any]
+    hooks: Path | None
+
+
+# end 091 final fix I3
+
+
 def _native_scan(
     repo: RepoConfig,
     worktree: Path,

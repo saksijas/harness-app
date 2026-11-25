@@ -296,3 +296,62 @@ def test_i1_a_setup_path_must_be_absolute(bad):
         NativeSettings(user_setup_from=bad)
     with pytest.raises(ValidationError, match="must be an absolute path"):
         RepoConfig(alias="a", path="/r", agent_setup_from=bad)
+
+
+# --- 091 final fix I3: building a spec does no git, no fetch, no linking ----------
+
+
+def test_i3_building_a_native_spec_runs_no_subprocess(native_world, monkeypatch):
+    """`_spec` runs on every sb-tool call (gateway/service.py) and in the
+    event loop: the native lane's linking, hook install and origin fetch
+    happen once, in the async start step, never while a spec is built."""
+    import subprocess
+
+    w = native_world
+    w.native_repo(agent_setup_from=w.original_checkout())
+    w.user_setup(plugins=["sp@m"])
+    task = w.admit("x")
+    run = w.run(task)
+    calls: list[list[str]] = []
+    real = subprocess.Popen
+
+    class Counting(real):  # type: ignore[misc, valid-type]
+        def __init__(self, args, *a, **k):
+            calls.append(list(args) if not isinstance(args, str) else [args])
+            super().__init__(args, *a, **k)
+
+    monkeypatch.setattr(subprocess, "Popen", Counting)
+    first = w.call(w.manager._spec, run)
+    second = w.call(w.manager._spec, run)
+    assert calls == []
+    # the spec still carries what the start step set up
+    assert first.native_hooks_dir is not None
+    assert (first.native_hooks_dir / "pre-push").is_file()
+    assert first.native_default_branch == "main"
+    assert first.plugins == (str(w.user_dir / "plugins/cache/m/sp/6.4.2"),)
+    assert first.settings_extra == second.settings_extra != {}
+    assert len(w.task_events(task, "native.origin_fetched")) == 1
+
+
+def test_i3_a_session_reopened_after_a_restart_is_set_up_again(native_world):
+    """The start step's result lives in the daemon's memory: after a restart
+    the reopened session is set up again before its spec is built (plugins,
+    the hook), not opened with every publish refused."""
+    w = native_world
+    w.native_repo()
+    w.user_setup(plugins=["sp@m"])
+    task = w.admit("x")
+    w.restart()  # a running session resumes with the restart prompt
+    w.wait(lambda: w.fake("claude").resumed, "the session resumed")
+    [(spec, _)] = w.fake("claude").resumed
+    assert spec.native_default_branch == "main" and spec.native_hooks_dir is not None
+    assert spec.plugins == (str(w.user_dir / "plugins/cache/m/sp/6.4.2"),)
+    w.reply(task, "Thinking.")  # idle
+    w.restart()  # an idle session reopens for a message
+    from switchboard.native import service as native_service
+
+    w.call(native_service.message, w.manager, task, "go on", message_id="m1")
+    w.wait(lambda: len(w.fake("claude").resumed) >= 1, "reopened")
+    spec = w.fake("claude").resumed[-1][0]
+    assert spec.native_default_branch == "main" and spec.native_hooks_dir is not None
+    assert spec.plugins == (str(w.user_dir / "plugins/cache/m/sp/6.4.2"),)
