@@ -525,6 +525,7 @@ CONFIG_READS = [
     "git config user.name",
     "git remote -v",
     "git remote get-url origin",
+    "git config --get core.hooksPath",  # fix round 5: a read again
 ]
 
 

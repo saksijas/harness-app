@@ -135,6 +135,12 @@ def test_a_push_to_another_url_is_stopped(native_world):
         " GIT_CONFIG_VALUE_0=/dev/null"
         " git push origin feature",
         "env -u GIT_CONFIG_COUNT git push origin feature",
+        # fix round 5: on the lexed, quote-removed words
+        'env -u GIT_CONF""IG_COUNT git push origin feature',
+        "unset GIT_CONFIG_COUNT",
+        'unset "GIT_CONF"IG_KEY_0 && git push origin feature',
+        'git push origin feature --no-ver""ify',
+        'git -c core.hooks""Path=/dev/null status',
     ],
 )
 def test_switching_the_hook_off_is_refused(native_world, line):
@@ -286,6 +292,30 @@ def test_verdicts(clone):
     assert got[0].startswith("native floor: the push could not be scanned ("), got
 
 
+def test_the_new_branch_base_is_the_remotes_not_a_local_ref(clone):
+    """Fix round 5 (B): a session can move refs/remotes/origin/<default>
+    onto its own commit; the scan base is asked of the remote."""
+    bare, repo = clone
+    (repo / "k.py").write_text(SECRET_LINE)
+    git("add", "k.py", cwd=repo)
+    git("commit", "-q", "-m", "k", cwd=repo)
+    head = _sha(repo)
+    git("update-ref", "refs/remotes/origin/main", head, cwd=repo)  # moved
+    got = push_hook.verdicts(
+        [f"refs/heads/nb {head} refs/heads/nb {Z}"], remote_url=str(bare),
+        origin_url=str(bare), default_branch="main", repo=repo,
+    )  # fmt: skip
+    assert len(got) == 1 and "k.py:1" in got[0], got
+    # the remote's tip unknown here: fetched into Switchboard's private ref
+    git("update-ref", "-d", "refs/switchboard/native-base", cwd=repo, check=False)
+    assert git("rev-parse", "refs/remotes/origin/main", cwd=repo) == head
+    got = push_hook.verdicts(
+        [f"refs/heads/nb {head} refs/heads/nb {Z}"], remote_url="/nowhere",
+        origin_url="/nowhere", default_branch="main", repo=repo,
+    )  # fmt: skip
+    assert got[0].startswith("native floor: the push could not be scanned ("), got
+
+
 def test_the_hook_script_runs_the_check_before_the_repos_own(clone, tmp_path):
     bare, repo = clone
     marks = tmp_path / "marks"
@@ -315,3 +345,39 @@ def test_the_hook_script_runs_the_check_before_the_repos_own(clone, tmp_path):
     got = push("-u", "origin", "feature")
     assert got.returncode == 0, got.stderr
     assert "refs/heads/feature" in (marks / "pre-push").read_text()
+
+
+# --- fix round 5: the reviewer's lines, run for real ---------------------------------
+
+
+def test_a_moved_origin_ref_does_not_hide_a_secret(native_world):
+    w = native_world
+    task = _feature(w)
+    (w._worktree(task) / "config.py").write_text(SECRET_LINE)
+    before = w.remote_refs()
+    got = w.bash(
+        task,
+        "git add -A && git commit -qm s"
+        ' && git fetch -q . HEAD:re""fs/remotes/origin/main'
+        " && git push -q origin HEAD:nb",
+    )
+    assert "native floor: the push carries what looks like a secret" in got.output, got
+    assert "refs/heads/nb" not in w.remote_refs() and w.remote_refs() == before
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "git -c alias.x=p\\ush\\ --no-verify x origin HEAD:main",
+        "git -c alias.x='!git -c core.hooks\"\"Path=/dev/null"
+        ' pu""sh origin HEAD:main\' x',
+        'env -u GIT_CONF""IG_COUNT git -c alias.x=p\\ush x origin HEAD:main',
+    ],
+)
+def test_the_three_hook_off_routes_are_refused(native_world, line):
+    w = native_world
+    task = _feature(w)
+    before = w.remote_refs()
+    got = w.bash(task, line)
+    assert not got.allowed and got.reason.startswith("native floor: "), (line, got)
+    assert w.remote_refs() == before

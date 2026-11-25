@@ -12,10 +12,19 @@ the current branch, and for a push with no refspec the push config
 an earlier call cannot shape it.
 
 `check` is a function of the line, the cwd's branch and push config, and
-`default_branch`. What no command reader can see (a script file, an
-interpreter's own code, a program the session wrote) is out of reach here,
-as it is for the Pair guard; branch protection on the default branch is the
-wall behind the floor.
+`default_branch`. Fix round 3: the push rules are enforced where git runs
+them, by the pre-push hook (native/push_hook.py); this reader is the first
+line: clear refusals for plain mistakes, merges, the repo's shared config,
+and the visible ways to switch the hook off.
+
+What the floor guarantees (fix round 5, the controller's ruling), exactly:
+the hook stops plain and lexically-obscured pushes to the default branch,
+force pushes, deletes and unscanned commits while it runs. A session that
+executes code designed to evade it (a script file, an interpreter's own
+code, a spelling no reader closes, e.g. an obfuscated `gh pr merge`) can
+push or merge. Branch protection on the default branch (required reviews,
+no force push, no deletion) is the wall, and the native lane is not safe to
+switch on for a repo without it.
 """
 
 import re
@@ -134,6 +143,84 @@ def _config_write_refused(args: list[str], default_branch: str) -> bool:
     if any(f in _CONFIG_SCOPES for f in flags):
         return True
     return not _guard_ignored(key, default_branch)
+
+
+def _config_read(args: list[str]) -> bool:
+    """`git config <args>` only reads."""
+    flags = [a.split("=", 1)[0] for a in args if a.startswith("-") and a != "-"]
+    pos = [a for a in args if not a.startswith("-")]
+    if pos[:1] in (["get"], ["list"]) or any(f in _CONFIG_READS for f in flags):
+        return True
+    return (
+        len(pos) <= 1
+        and not any(f in _CONFIG_WRITES or f in _CONFIG_SECTION for f in flags)
+        and pos[:1] not in (["set"], ["unset"], ["edit"])
+    )
+
+
+def _unsets_git(seg: list[str]) -> bool:
+    """`env -u GIT_*` / `env --unset=GIT_*` / `unset GIT_*` in a part's
+    (quote-removed) words."""
+    for i, w in enumerate(seg):
+        name = pair_guard.program(w)
+        if name == "unset" and any(a.startswith("GIT_") for a in seg[i + 1 :]):
+            return True
+        if name != "env":
+            continue
+        rest = seg[i + 1 :]
+        for j, t in enumerate(rest):
+            value = None
+            if t in ("-u", "--unset") and j + 1 < len(rest):
+                value = rest[j + 1]
+            elif t.startswith("--unset="):
+                value = t.split("=", 1)[1]
+            elif t.startswith("-u") and len(t) > 2:
+                value = t[2:]
+            if value is not None and value.startswith("GIT_"):
+                return True
+    return False
+
+
+def _hook_off(segments: list[list[str]] | None, command: str) -> bool:
+    """Fix rounds 3, 5: a visible way to switch the pre-push hook off, read
+    on the lexed, quote-removed words: `--no-verify` on a push, a hooks
+    path on a git part (a config read excepted), a GIT_CONFIG* variable set
+    on a line with a git part, or any GIT_* variable unset. A line the lexer
+    cannot read is judged on its text."""
+    from switchboard.runtimes.approval_kind import unwrap
+
+    if segments is None:
+        return bool(_GIT_WORD.search(command) and _HOOK_OFF.search(command))
+    runs = [unwrap(seg) for seg in segments]
+    has_git = any(
+        r and _rtk(r[0])[:1] and pair_guard.program(_rtk(r[0])[0]) == "git"
+        for r in runs
+    )
+    for seg, run in zip(segments, runs, strict=True):
+        if _unsets_git(seg):
+            return True
+        if has_git and any(
+            w.upper().startswith("GIT_CONFIG") and "=" in w for w in seg
+        ):
+            return True
+        if (
+            has_git
+            and seg
+            and pair_guard.program(seg[0]) in _SETS_ENV
+            and any(w.upper().startswith("GIT_CONFIG") for w in seg[1:])
+        ):
+            return True
+        words = _rtk(run[0]) if run else []
+        if not words or pair_guard.program(words[0]) != "git":
+            continue
+        sub, args = _git_sub(words)
+        if sub == "push" and "--no-verify" in args:
+            return True
+        if any("hookspath" in w.lower() for w in words) and not (
+            sub == "config" and _config_read(args)
+        ):
+            return True
+    return False
 
 
 def _shared_config_write(
@@ -275,7 +362,13 @@ def _role(words: list[str], hidden: bool, cwd: Path) -> str:
         if sub in ("push", "send-pack"):
             return "publish"
         if sub and sub not in pair_guard.GIT_SUBCOMMANDS:  # an alias may push
-            return "publish" if hidden or _is_alias(cwd, sub) else "other"
+            # fix round 5: an unknown subcommand with -c / --config-env may be
+            # an alias defined right there (the guard refuses it)
+            inline = any(
+                w in ("-c", "--config-env") or w.startswith(("--config-env=", "-c"))
+                for w in words[1:i]
+            )
+            return "publish" if hidden or inline or _is_alias(cwd, sub) else "other"
         return "other"
     if name == "gh":
         args = words[1:]
@@ -327,11 +420,6 @@ def _publish_line(command: str, ctx: PairContext) -> tuple[str | None, Verdict |
             return None, _refused(reason, command)
         return None, Verdict("not_publish")
     runs = [unwrap(seg) for seg in segments]
-    # fix round 3: `--no-verify` skips the pre-push hook
-    for run in runs:
-        words = _rtk(run[0]) if run else []
-        if words[:1] == ["git"] and "push" in words and "--no-verify" in words:
-            return None, Verdict("deny", UNREADABLE)
     roles = [
         "publish"
         if run is None and hidden
@@ -385,8 +473,8 @@ def check(command: str, cwd: Path, *, default_branch: str) -> Verdict:
         default_branch,
     ):
         return Verdict("deny", CONFIG)
-    # fix round 3: the hook switched off in plain sight
-    if _GIT_WORD.search(command) and _HOOK_OFF.search(command):
+    # fix rounds 3, 5: the hook switched off in plain sight (lexed words)
+    if _hook_off(split_commands(pair_guard.heredoc_messages(command)[0]), command):
         return Verdict("deny", UNREADABLE)
     # fix round 2: the guard reads only the parts that publish
     line, decided = _publish_line(command, ctx)

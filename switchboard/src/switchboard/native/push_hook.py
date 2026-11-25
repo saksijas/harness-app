@@ -25,6 +25,7 @@ own config). Branch protection on the default branch is the wall behind.
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -65,8 +66,36 @@ def _norm(url: str) -> str:
     return url.strip().rstrip("/").removesuffix(".git").rstrip("/")
 
 
+BASE_REF = "refs/switchboard/native-base"
+_SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+
+
+def remote_base(repo: Path, url: str, default_branch: str) -> tuple[str | None, str]:
+    """Fix round 5: (the remote default branch's tip, or None; why not),
+    asked of the remote itself (`git ls-remote`), never a local ref the
+    session can move (Pair's `_pair_base` precedent). A tip not present
+    here is fetched into Switchboard's private BASE_REF. Blocking."""
+    code, out = _git(repo, "ls-remote", url, f"refs/heads/{default_branch}")
+    sha = out.split()[0] if code == 0 and out.split() else ""
+    if not _SHA.match(sha):
+        return None, f"the remote's {default_branch} cannot be read"
+    if _git(repo, "cat-file", "-e", f"{sha}^{{commit}}")[0] != 0:
+        code, _ = _git(
+            repo, "fetch", "-q", "--no-tags", url,
+            f"+refs/heads/{default_branch}:{BASE_REF}",
+        )  # fmt: skip
+        if code != 0 or _git(repo, "cat-file", "-e", f"{sha}^{{commit}}")[0] != 0:
+            return None, f"the remote's {default_branch} cannot be fetched"
+    return sha, ""
+
+
 def _scan(
-    repo: Path, local: str, remote: str, default_branch: str, ignore: tuple[str, ...]
+    repo: Path,
+    local: str,
+    remote: str,
+    default_branch: str,
+    ignore: tuple[str, ...],
+    url: str = "",
 ) -> str | None:
     """The refusal for what pushing `local` sends, or None."""
     from switchboard.config import ExfilScanConfig, RepoConfig
@@ -76,13 +105,14 @@ def _scan(
         return NOT_SCANNED.format(why=f"{local[:12]} is not a commit here")
     if remote != ZERO:
         base = remote
-    else:
-        ref = f"refs/remotes/origin/{default_branch}"
-        code, base = _git(repo, "merge-base", ref, local)
+    else:  # fix round 5: the base is the remote's, never a local ref
+        tip, why = remote_base(repo, url, default_branch)
+        if tip is None:
+            return NOT_SCANNED.format(why=why)
+        code, base = _git(repo, "merge-base", tip, local)
         if code != 0:
             return NOT_SCANNED.format(
-                why=f"no common history with origin/{default_branch}; run"
-                f" git fetch origin {default_branch}"
+                why=f"no common history with the remote's {default_branch}"
             )
     if base == local:
         return None
@@ -139,7 +169,9 @@ def verdicts(
             and _git(repo, "merge-base", "--is-ancestor", remote, local)[0]
         ):
             out.append(FORCE)  # not a fast-forward (or the remote's tip is unknown)
-        elif reason := _scan(repo, local, remote, default_branch, scan_ignore):
+        elif reason := _scan(
+            repo, local, remote, default_branch, scan_ignore, remote_url
+        ):
             out.append(reason)
     return out
 
@@ -230,7 +262,7 @@ def install(
         "# Switchboard's native push floor (091); rewritten at every launch.\n"
         'tmp=$(mktemp "${TMPDIR:-/tmp}/sb-pre-push.XXXXXX") || exit 1\n'
         "trap 'rm -f \"$tmp\"' EXIT\n"
-        'cat > "$tmp"\n'
+        'cat > "$tmp" || exit 1\n'
         f"{env} {q(sys.executable)} -I -m switchboard.native.push_hook"
         ' "$@" < "$tmp" || exit 1\n'
         f'if [ -x {theirs} ]; then {theirs} "$@" < "$tmp"; exit $?; fi\n'
