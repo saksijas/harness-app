@@ -264,3 +264,35 @@ def test_native_run_starts_although_linked_settings_define_hooks(native_world):
     assert w.task_events(task, "native.setup_failed") == []
     assert w.call(w.manager._hook_refusal, run) is None
     assert w.argv(task)["permission_mode"] == "bypassPermissions"  # _open ran
+
+
+# --- 091 final fix I1: `~` in a setup path ---------------------------------------
+
+
+def test_i1_a_home_relative_setup_path_is_expanded(native_world, monkeypatch):
+    """`~/.claude` and `~/Repos/app` (as README's example writes them) name
+    the operator's home, not a directory called `~` under the daemon's cwd."""
+    w = native_world
+    monkeypatch.setenv("HOME", str(w.tmp))
+    orig = w.original_checkout()  # <tmp>/original
+    w.user_setup()  # <tmp>/user-claude
+    w.set_native(user_setup_from="~/user-claude")
+    w.native_repo(agent_setup_from=Path("~/original"))
+    assert w.config.settings.native.user_setup_from == w.tmp / "user-claude"
+    assert w.config.repo("app").agent_setup_from == orig
+    task = w.admit("x")
+    acct = w.spec(task).config_dir
+    assert (acct / "skills" / "s1").is_symlink()
+    assert (w.worktree(task) / ".claude" / "skills").is_symlink()
+
+
+@pytest.mark.parametrize("bad", ["relative/claude", "~nobody-such-user/x"])
+def test_i1_a_setup_path_must_be_absolute(bad):
+    from pydantic import ValidationError
+
+    from switchboard.config import NativeSettings, RepoConfig
+
+    with pytest.raises(ValidationError, match="must be an absolute path"):
+        NativeSettings(user_setup_from=bad)
+    with pytest.raises(ValidationError, match="must be an absolute path"):
+        RepoConfig(alias="a", path="/r", agent_setup_from=bad)

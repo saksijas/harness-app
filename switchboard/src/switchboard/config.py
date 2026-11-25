@@ -959,6 +959,24 @@ class RepoDocPages(BaseModel):
 # end 087 T1
 
 
+# 091 final fix I1
+def _setup_path(v: Path | None) -> Path | None:
+    """A native setup path (`agent_setup_from`, `native.user_setup_from`):
+    `~` expanded, then absolute (RepoConfig._path_is_absolute's rule)."""
+    if v is None:
+        return None
+    try:
+        v = Path(v).expanduser()
+    except RuntimeError:  # `~user` with no such user
+        raise ValueError(f"setup path {v} must be an absolute path") from None
+    if not v.is_absolute():
+        raise ValueError(f"setup path {v} must be an absolute path")
+    return Path(os.path.normpath(v))
+
+
+# end 091 final fix I1
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -1119,6 +1137,14 @@ class RepoConfig(BaseModel):
         return s
 
     # end M4 Task 1
+
+    # 091 final fix I1: `~` expanded, then absolute, as `path` is
+    @field_validator("agent_setup_from")
+    @classmethod
+    def _setup_path_is_absolute(cls, v: Path | None) -> Path | None:
+        return _setup_path(v)
+
+    # end 091 final fix I1
 
     # M3c final fixes: startup and `Config.reload_repos` both validate here.
     @field_validator("path")
@@ -1957,6 +1983,14 @@ class NativeSettings(BaseModel):
     effort: str | None = None
     agent_reviewers: list[str] = Field(default_factory=list)
     ping_reviewers: bool = True
+
+    # 091 final fix I1
+    @field_validator("user_setup_from")
+    @classmethod
+    def _setup_path_is_absolute(cls, v: Path | None) -> Path | None:
+        return _setup_path(v)
+
+    # end 091 final fix I1
 
 
 # end 091 Task 1
