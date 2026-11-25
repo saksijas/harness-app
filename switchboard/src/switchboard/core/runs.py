@@ -1601,6 +1601,19 @@ class RunManager:
             )
             raise RuntimeUnavailable(str(exc)) from exc
 
+    def _account_dir_or_refuse(self, task_id: str, alias: str) -> Path:
+        """The configured account's directory; an alias no configured account
+        carries (the capacity states are rows, not config) refuses the run
+        as a setup failure instead of a StopIteration."""
+        for a in self.config.accounts:
+            if a.alias == alias:
+                return a.config_dir
+        reason = f"account {alias!r} is not configured"
+        self.core.record_task_event(
+            task_id, "native.setup_failed", path=alias, reason=reason
+        )
+        raise RuntimeUnavailable(f"{alias}: {reason}")
+
     async def _link_native_setup(
         self, task_id: str, repo: RepoConfig, path: Path, account_dir: Path
     ) -> None:
@@ -1625,17 +1638,11 @@ class RunManager:
                 setup_link.link_repo_setup, repo.agent_setup_from, path
             )
         except setup_link.SetupLinkError as exc:
-            # the config key names the path that is wrong
-            reason = (
-                f"agent_setup_from: {exc.reason}"
-                if exc.path.startswith(str(repo.agent_setup_from))
-                else exc.reason
-            )
             self.core.record_task_event(
-                task_id, "native.setup_failed", path=exc.path, reason=reason,
+                task_id, "native.setup_failed", path=exc.path, reason=exc.reason,
                 worktree=str(path),
             )  # fmt: skip
-            raise RuntimeUnavailable(f"{exc.path}: {reason}") from exc
+            raise RuntimeUnavailable(str(exc)) from exc
         self.core.record_task_event(
             task_id, "native.setup_linked", worktree=str(path), entries=entries
         )
@@ -2658,11 +2665,7 @@ class RunManager:
                 # end P1 Task 3
                 # 091 Task 2: a native task's worktree gets the original's .claude
                 if native is not None:
-                    config_dir = next(
-                        a.config_dir
-                        for a in self.config.accounts
-                        if a.alias == account
-                    )
+                    config_dir = self._account_dir_or_refuse(task.id, account)
                     await self._link_native_setup(task.id, repo, path, config_dir)
                 # end 091 Task 2
                 self.core.set_task_worktree(task.id, str(path), branch)

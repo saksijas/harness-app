@@ -53,19 +53,33 @@ def _link(dst: Path, target: Path) -> bool:
     """`dst` -> `target`; False when `dst` is already there (left alone)."""
     if dst.is_symlink() or dst.exists():
         return False
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.symlink_to(target)
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.symlink_to(target)
+    except OSError as exc:
+        raise SetupLinkError(str(dst), f"cannot link: {exc.strerror or exc}") from exc
     return True
 
 
-def _no_dangling(directory: Path, label: str) -> None:
+def _no_dangling(directory: Path, label: str, seen: set[Path] | None = None) -> None:
     """A link below a linked directory that goes nowhere is an error too
-    (the session would find a skill or rule that is not there)."""
-    for child in sorted(directory.iterdir()):
+    (the session would find a skill or rule that is not there). Links to
+    directories are followed; a directory already scanned (a link cycle) is
+    not scanned again."""
+    seen = set() if seen is None else seen
+    real = directory.resolve()
+    if real in seen:
+        return
+    seen.add(real)
+    try:
+        children = sorted(directory.iterdir())
+    except OSError as exc:
+        raise SetupLinkError(label, f"cannot read it: {exc.strerror or exc}") from exc
+    for child in children:
         rel = f"{label}/{child.name}"
         _target(child, rel)
-        if child.is_dir() and not child.is_symlink():
-            _no_dangling(child, rel)
+        if child.is_dir():
+            _no_dangling(child, rel, seen)
 
 
 def link_repo_setup(source_root: Path, worktree: Path) -> list[str]:
@@ -85,7 +99,7 @@ def link_repo_setup(source_root: Path, worktree: Path) -> list[str]:
             continue
         rel = f".claude/{entry.name}"
         wanted.append((rel, _target(entry, rel)))
-        if entry.is_dir() and not entry.is_symlink():
+        if entry.is_dir():
             _no_dangling(entry, rel)
     for name in ROOT_FILES:
         src = source_root / name
@@ -148,6 +162,8 @@ def link_user_setup(source: Path, account_dir: Path) -> list[str]:
         if not (src.exists() or src.is_symlink()):
             continue
         target = _target(src, rel)
+        if src.is_dir():
+            _no_dangling(src, rel)
         if _link(account_dir / rel, target):
             linked.append(rel)
     return linked

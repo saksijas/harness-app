@@ -135,28 +135,78 @@ def test_user_setup_is_added_to_the_account(native_world):
     w.artifact("native_setup_user")
 
 
+def _dangling_dir(root: Path, name: str) -> Path:
+    """A real directory holding a link that goes nowhere."""
+    d = root / name
+    d.mkdir(parents=True)
+    os.symlink(root / "nowhere", d / "bad")
+    return d
+
+
 @pytest.mark.parametrize(
-    "break_it, names",
+    "break_it",
     [
-        ("missing_source", "agent_setup_from"),
-        ("dangling_link", ".claude/skills/gone"),
-        ("plugin_not_installed", "nope@m"),
+        "missing_source",
+        "dangling_link",
+        "dangling_behind_linked_dir_original",
+        "dangling_behind_linked_dir_user",
+        "link_cycle_is_fine_but_dangling_inside_is_not",
+        "plugin_not_installed",
     ],
 )
-def test_broken_setup_refuses_and_names_the_path(native_world, break_it, names):
+def test_broken_setup_refuses_and_names_the_path(native_world, break_it):
     w = native_world
     orig = w.original_checkout()
     w.user_setup(plugins=["nope@m"] if break_it == "plugin_not_installed" else [])
     if break_it == "missing_source":
-        w.native_repo(agent_setup_from=w.tmp / "no-such-checkout")
+        gone = w.tmp / "no-such-checkout"
+        want = (str(gone), "agent_setup_from is not a directory")
+        w.native_repo(agent_setup_from=gone)
+    elif break_it == "plugin_not_installed":
+        want = ("nope@m", f"plugin nope@m is not installed under {w.user_dir}")
+        w.native_repo(agent_setup_from=orig)
     else:
+        dangling = "it is a link to a path that does not exist"
         if break_it == "dangling_link":
             os.symlink(w.tmp / "nowhere", orig / ".claude" / "skills" / "gone")
+            want = (".claude/skills/gone", dangling)
+        elif break_it == "dangling_behind_linked_dir_original":
+            real = _dangling_dir(w.tmp / "elsewhere", "z")
+            os.symlink(real, orig / ".claude" / "skills" / "z")
+            want = (".claude/skills/z/bad", dangling)
+        elif break_it == "dangling_behind_linked_dir_user":
+            real = _dangling_dir(w.tmp / "elsewhere", "zs")
+            os.symlink(real, w.user_dir / "skills" / "zs")
+            want = ("skills/zs/bad", dangling)
+        else:  # a cycle must not hang the scan; the dangling link beyond it is found
+            real = _dangling_dir(w.tmp / "elsewhere", "c")
+            os.symlink(real, real / "loop")
+            os.symlink(real, orig / ".claude" / "skills" / "c")
+            want = (".claude/skills/c/bad", dangling)
         w.native_repo(agent_setup_from=orig)
     task, why = w.admit_refused("x")
-    assert names in why or names.split("/")[-1] in why
     [ev] = w.task_events(task, "native.setup_failed")
-    assert names in json.dumps(ev) or "agent_setup_from" in json.dumps(ev)
+    assert (ev["path"], ev["reason"]) == want
+    assert why == f"{want[0]}: {want[1]}"
+    assert w.runs(task) == []
+
+
+def test_unwritable_account_refuses_with_the_path(native_world):
+    w = native_world
+    w.native_repo()
+    w.user_setup()
+    accounts = sorted((w.tmp / "accounts").iterdir())
+    try:
+        for a in accounts:
+            a.chmod(0o500)
+        task, why = w.admit_refused("x")
+    finally:
+        for a in accounts:
+            a.chmod(0o700)
+    [ev] = w.task_events(task, "native.setup_failed")
+    assert Path(ev["path"]).parent in accounts and Path(ev["path"]).name == "hooks"
+    assert ev["reason"].startswith("cannot link: ")
+    assert why.startswith(f"{ev['path']}: cannot link: ")
     assert w.runs(task) == []
 
 
