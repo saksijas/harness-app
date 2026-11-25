@@ -192,6 +192,7 @@
           "crew_platform.python",
           "crew_platform.env_file",
           "crew_platform.gh_config_dir",
+          "native.user_setup_from",
           "code_graph.server",
           "code_graph.builder",
           "tool_gateway.docs_paths",
@@ -305,6 +306,48 @@
             [
               "hooks",
               "hooks: hooks, never changed from chat; the operator edits switchboard.yaml by hand"
+            ]
+          ],
+          "the native lane's setup": [
+            [
+              "native",
+              "native: the native lane's setup, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "native.default_mode",
+              "native.default_mode: the native lane's setup, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "native.user_setup_from",
+              "native.user_setup_from: the native lane's setup, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "native.plugins",
+              "native.plugins: the native lane's setup, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "native.model",
+              "native.model: the native lane's setup, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "native.effort",
+              "native.effort: the native lane's setup, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "native.agent_reviewers",
+              "native.agent_reviewers: the native lane's setup, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "native.ping_reviewers",
+              "native.ping_reviewers: the native lane's setup, never changed from chat; the operator edits switchboard.yaml by hand"
+            ],
+            [
+              "repos.app.task_mode",
+              "repos.app.task_mode: accounts.yaml and the repo list are never changed from chat; the operator edits them"
+            ],
+            [
+              "repos.app.agent_setup_from",
+              "repos.app.agent_setup_from: accounts.yaml and the repo list are never changed from chat; the operator edits them"
             ]
           ],
           "the state, worktree or repo roots": [
