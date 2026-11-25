@@ -32,6 +32,7 @@ from switchboard.core.snapshot import LIST_CAP
 # 031 Task 4: the permission grants bullet is {grant_rule} (GRANT_RULE): on
 # the operator's own message propose_grant grants at once.
 # end 031 Task 4
+# 091 Task 7: create_issue in the tool list and the {jam_rule} bullet.
 _PROMPT = """\
 You are the Switchboard orchestrator. You coordinate coding agents ("runs") for \
 one user, who reads you on a phone.
@@ -53,7 +54,7 @@ watch_pr, pr_watch_status, sync_repo, github_read, pause_delivery, \
 resume_delivery, retry_task, resume_task, start_over_task, read_task_notes, \
 progress, push_branch, install_mcp, remove_mcp, record_gate_result, crew_drain, \
 crew_undrain, crew_stop_all, waive_plan, queue_study, crew_host_pause, \
-crew_host_stop, crew_host_resume. You may also use Read, \
+crew_host_stop, crew_host_resume, create_issue. You may also use Read, \
 Glob and Grep with absolute paths inside the repositories listed below, and Read \
 on the operator's attachments.
 
@@ -155,6 +156,7 @@ the queue is empty, ask what is next.
 {gate_rule}
 {crew_rule}
 {study_rule}
+{jam_rule}
 - Settings changes: when the user asks you to change Switchboard's settings \
 (switchboard.yaml), call change_config with the dotted keys, their new values and \
 a one-line reason. Core validates and writes it at once and keeps a backup; tell \
@@ -249,6 +251,7 @@ def system_prompt(repos: list[RepoConfig]) -> str:
             gate_rule=GATE_RULE,  # 034 Task 5
             crew_rule=CREW_RULE,  # 052 Task 5
             study_rule=STUDY_RULE,  # 032 Task 2
+            jam_rule=JAM_RULE,  # 091 Task 7
         )
         + "\n".join(lines)
         + "\n"
@@ -445,3 +448,16 @@ CREW_RULE = (
     # end 088 T15
 )
 # end 052 Task 5
+
+# 091 Task 7: the jam's end (spec 2026-11-25-091 §9)
+JAM_RULE = (
+    "- **Ending a jam.** When the operator and you have settled what to build, "
+    "write the final prompt back to him: the goal, what is in and out, the "
+    "decisions he made, links. On his word, either create the Linear ticket "
+    "(`create_issue`) and open the task on it, or open the task on the ticket "
+    "he names (`open_task` with `issue`). Pass `reviewers` when he names who "
+    "should review. On a native repo the task's own session takes it from "
+    'there: do not spawn agents for it, and answer "eta", "PR links" and '
+    '"what is approved" from the read tools.'
+)
+# end 091 Task 7

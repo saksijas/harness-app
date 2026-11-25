@@ -11,6 +11,7 @@ group in a fence (`# 031 Task <n>` ... `# end 031 Task <n>`).
 import asyncio  # 031 Task 3
 import json  # 031 Task 14
 import logging  # 031 Task 3 correction
+import re  # 091 Task 7
 from pathlib import Path  # 031 Task 3
 from typing import Any
 
@@ -28,6 +29,7 @@ from switchboard.compose import wakes as compose_wakes  # 031 Task 7
 from switchboard.config import (  # 031 Task 14
     auto_approve_plan_source,
     repo_auto_approve_plan,
+    repo_task_mode,  # 091 Task 7
 )
 from switchboard.core import mockups  # 031 Task 3
 
@@ -45,6 +47,16 @@ WAIVED_NOTE = (
     "plan waived (direct mode): gather context, note it, build, review and push"
 )
 # end direct mode
+# 091 Task 7: a native task (native/), its own session drives it
+NATIVE_REFUSED = (
+    "{tool} does not apply: {task} is a native task and its own session "
+    "drives it. Use message_agent to tell it something."
+)
+NATIVE_NOTE = "started: the task's own session takes it from here"
+NATIVE_DIRECT_NOTE = "direct mode: the session skips the plan PR and builds"
+REVIEWERS_MAX = 10
+REVIEWER_RE = re.compile(r"^[A-Za-z0-9-]{1,39}$")
+# end 091 Task 7
 
 
 # 031 Task 14 (review finding): plain open_task's record of the user message
@@ -87,6 +99,36 @@ class ComposeTools:
     _admit_locks: dict[str, Any]
     _linear_fallback: Any
     # end 031 Task 14
+
+    # 091 Task 7
+    def _native_task(self, args: Any) -> str | None:
+        """The `task` argument when it names a native task, else None."""
+        from switchboard.native import store as native_store
+
+        raw = args.get("task") if isinstance(args, dict) else None
+        if not isinstance(raw, str) or not raw.strip():
+            return None
+        task_id = raw.strip()
+        return task_id if native_store.for_task(self.core, task_id) else None
+
+    def _native_refusal(self, tool: str, args: Any) -> dict[str, Any] | None:
+        """A compose tool on a native task refuses and says why."""
+        from switchboard.orchestrator.tools import _error
+
+        if (task_id := self._native_task(args)) is None:
+            return None
+        return _error(NATIVE_REFUSED.format(tool=tool, task=task_id))
+
+    def _where(self, task_id: str) -> tuple[str | None, int | None]:
+        """(branch, pr_number) of a composed or a native task."""
+        from switchboard.native import store as native_store
+
+        if native_store.for_task(self.core, task_id) is not None:
+            return self.core.get_task(task_id).branch, None
+        c = records.get(self.core, task_id)
+        return c.branch, c.pr_number
+
+    # end 091 Task 7
 
     # 031 Task 2: the notebook group. Task 4 scopes both to the wake's tasks.
     def _compose_off(self) -> bool:
@@ -142,6 +184,8 @@ class ComposeTools:
             _str_arg,
         )
 
+        if refused := self._native_refusal("request_plan_approval", args):  # 091 Task 7
+            return refused
         if self._compose_off():
             return _error(admit.OFF)
         if self.engine is None:
@@ -292,6 +336,25 @@ class ComposeTools:
     # 031 Task 4: a composed task from the operator's message, and Core's
     # fenced read of a Linear issue.
     async def open_task(self, args: dict[str, Any]) -> dict[str, Any]:
+        """091 Task 7: `reviewers` replaces a native task's repo default, and
+        on a native repo every path below admits a native task and starts
+        its session (`admit.NATIVE_ASK` carries reviewers and plan "skip"
+        to the admission, whichever path it takes)."""
+        if self._compose_off():
+            return await self._open_task(args)
+        if refused := self._needs_user_message("open_task runs"):
+            return refused  # as _open_task's, before anything is read
+        token = admit.NATIVE_ASK.set(
+            (_reviewers_arg(args), args.get("plan", "ask") == "skip")
+        )
+        try:
+            return await self._open_task(args)
+        finally:
+            admit.NATIVE_ASK.reset(token)
+
+    # end 091 Task 7
+
+    async def _open_task(self, args: dict[str, Any]) -> dict[str, Any]:
         """{repo, title, goal, target?, issue?}: admit a composed task the
         operator started (B-R3); with `target` ({pr} or {branch}) on that
         existing PR or branch (B-R28). Its id joins this wake's tasks.
@@ -362,9 +425,9 @@ class ComposeTools:
         if msg and (done := _opened_for(self.core, opened)) is not None:
             if done not in self.wake.task_ids:  # a replay's new wake
                 self.wake.task_ids = (*self.wake.task_ids, done)
-            c = records.get(self.core, done)
-            got = _ok({"task_id": done, "branch": c.branch,
-                       "pr_number": c.pr_number, "note": ALREADY_OPENED})  # fmt: skip
+            branch, pr_number = self._where(done)  # 091 Task 7
+            got = _ok({"task_id": done, "branch": branch,
+                       "pr_number": pr_number, "note": ALREADY_OPENED})  # fmt: skip
             return self._waive_opened(got) if plan == "skip" else got
         # end 031 Task 14
         target = None
@@ -380,7 +443,10 @@ class ComposeTools:
         from switchboard.linear import ticket_judge
 
         ticket_plan = None
-        if target is None:
+        # 091 Task 7: a native task's ticket is the jam's (create_issue or
+        # open_task's issue): no judge
+        native = repo_task_mode(self.manager.config, repo) == "native"
+        if target is None and not native:
             # fix round 1: admission's cheap refusals first (no model call,
             # no Linear read for a task that would be refused)
             why = admit.precheck(
@@ -403,6 +469,16 @@ class ComposeTools:
             return _error(f"task not opened: {got.error}")
         task_id = got.task.id
         self.wake.task_ids = (*self.wake.task_ids, task_id)
+        # 091 Task 7: a native task: its session starts now
+        if got.workflow_id is None:
+            await admit.start_native(self.manager, task_id)
+            native_out = {"task_id": task_id,
+                          "branch": self.core.get_task(task_id).branch,
+                          "pr_number": None, "note": NATIVE_NOTE}  # fmt: skip
+            if plan == "skip":
+                native_out["plan"] = NATIVE_DIRECT_NOTE
+            return _ok(native_out)
+        # end 091 Task 7
         c = records.get(self.core, task_id)
         out = {"task_id": task_id, "branch": c.branch, "pr_number": c.pr_number}
         if plan == "skip":  # direct mode
@@ -430,6 +506,11 @@ class ComposeTools:
         if got.get("is_error"):
             return got
         out = json.loads(got["content"][0]["text"])
+        # 091 Task 7: a native task's direct mode is in its brief already
+        if self._native_task({"task": out["task_id"]}) is not None:
+            out["plan"] = NATIVE_DIRECT_NOTE
+            return _ok(out)
+        # end 091 Task 7
         try:
             self._waive(out["task_id"])
         except ValueError as exc:
@@ -571,11 +652,13 @@ class ComposeTools:
             return _error(f"task not opened: {exc}; follow it in the status snapshot")
         except AdmissionRefused as exc:
             return _error(f"task not opened: {exc.reason}. Fix: {exc.fix}")
-        c = records.get(self.core, task_id)
+        branch, pr_number = self._where(task_id)  # 091 Task 7
         task = self.core.get_task(task_id)
+        native = self._native_task({"task": task_id}) is not None  # 091 Task 7
         return _ok({
-            "task_id": task_id, "branch": c.branch, "pr_number": c.pr_number,
-            "issue": task.linear_id or task.github_issue, "note": ISSUE_NOTE,
+            "task_id": task_id, "branch": branch, "pr_number": pr_number,
+            "issue": task.linear_id or task.github_issue,
+            "note": NATIVE_NOTE if native else ISSUE_NOTE,  # 091 Task 7
         })  # fmt: skip
 
     # end 031 Task 14
@@ -659,6 +742,8 @@ class ComposeTools:
             _str_arg,
         )
 
+        if refused := self._native_refusal("open_pr", args):  # 091 Task 7
+            return refused
         if self._compose_off():
             return _error(admit.OFF)
         if self.engine is None:
@@ -694,6 +779,8 @@ class ComposeTools:
             _str_arg,
         )
 
+        if refused := self._native_refusal("finish", args):  # 091 Task 7
+            return refused
         if self._compose_off():
             return _error(admit.OFF)
         if self.engine is None:
@@ -740,6 +827,8 @@ class ComposeTools:
             _str_arg,
         )
 
+        if refused := self._native_refusal("spawn_agent", args):  # 091 Task 7
+            return refused
         if self._compose_off():
             return _error(admit.OFF)
         task_id = _str_arg(args, "task", max_length=ID_MAX).strip()
@@ -787,6 +876,10 @@ class ComposeTools:
             _str_arg,
         )
 
+        # 091 Task 7: {task} on a native task reaches its session
+        if args.get("agent_id") is None and args.get("task") is not None:
+            return await self._message_native(args)
+        # end 091 Task 7
         if self._compose_off():
             return _error(admit.OFF)
         agent_id = _str_arg(args, "agent_id", max_length=ID_MAX).strip()
@@ -807,6 +900,10 @@ class ComposeTools:
         """{agent_id}: stop the agent (its run, or its place in the queue)."""
         from switchboard.orchestrator.tools import ID_MAX, _error, _ok, _str_arg
 
+        # 091 Task 7: {task} on a native task stops its session
+        if args.get("agent_id") is None and args.get("task") is not None:
+            return await self._stop_native(args)
+        # end 091 Task 7
         if self._compose_off():
             return _error(admit.OFF)
         agent_id = _str_arg(args, "agent_id", max_length=ID_MAX).strip()
@@ -814,6 +911,51 @@ class ComposeTools:
             self.manager, self.core, agent_id, by="orchestrator"
         )
         return _ok({"agent_id": agent_id, "state": "stopped"})
+
+    # 091 Task 7
+    async def _message_native(self, args: dict[str, Any]) -> dict[str, Any]:
+        """message_agent {task, text}: into the native task's session."""
+        from switchboard.native import service as native_service
+        from switchboard.orchestrator.tools import (
+            TEXT_MAX,
+            ToolInputError,
+            _ok,
+        )
+
+        task_id = self._native_task(args)
+        if task_id is None:
+            raise ToolInputError(
+                "task is not a native task; message a composed task's agent "
+                "with agent_id"
+            )
+        text = _str_task_text(args, TEXT_MAX)
+        try:
+            await native_service.message(
+                self.manager, task_id, text, message_id=self.wake.message_id or ""
+            )
+        except ValueError as exc:
+            raise ToolInputError(str(exc)) from None
+        return _ok({"task": task_id, "sent": "message"})
+
+    async def _stop_native(self, args: dict[str, Any]) -> dict[str, Any]:
+        """stop_agent {task}: stop the native task's live run."""
+        from switchboard.orchestrator.tools import ToolInputError, _ok
+
+        task_id = self._native_task(args)
+        if task_id is None:
+            raise ToolInputError(
+                "task is not a native task; stop a composed task's agent with "
+                "agent_id"
+            )
+        live = [
+            r for r in self.core.list_runs(task_id=task_id)
+            if r.status not in ("done", "stopped")
+        ]  # fmt: skip
+        for run in live:
+            await self.manager.stop(run.id, by="orchestrator")
+        return _ok({"task": task_id, "state": "stopped", "runs": len(live)})
+
+    # end 091 Task 7
 
     # end 031 Task 6
 
@@ -832,6 +974,8 @@ class ComposeTools:
             _str_arg,
         )
 
+        if refused := self._native_refusal("wait_for", args):  # 091 Task 7
+            return refused
         if self._compose_off():
             return _error(admit.OFF)
         waker = getattr(self.manager, "compose_waker", None)
@@ -868,3 +1012,36 @@ class ComposeTools:
         return _ok(said)
 
     # end 031 Task 7
+
+
+# 091 Task 7
+def _str_task_text(args: dict[str, Any], limit: int) -> str:
+    from switchboard.orchestrator.tools import ToolInputError, _str_arg
+
+    text = _str_arg(args, "text", max_length=limit)
+    if not text.strip():
+        raise ToolInputError("text is empty")
+    return text
+
+
+def _reviewers_arg(args: dict[str, Any]) -> tuple[str, ...] | None:
+    """open_task's `reviewers`: at most REVIEWERS_MAX GitHub logins; None
+    when not given (the repo's default)."""
+    from switchboard.orchestrator.tools import ToolInputError
+
+    raw = args.get("reviewers")
+    if raw is None:
+        return None
+    if (
+        not isinstance(raw, list)
+        or len(raw) > REVIEWERS_MAX
+        or not all(isinstance(r, str) and REVIEWER_RE.fullmatch(r) for r in raw)
+    ):
+        raise ToolInputError(
+            f"reviewers must be at most {REVIEWERS_MAX} GitHub logins "
+            "(letters, digits and dashes)"
+        )
+    return tuple(dict.fromkeys(raw)) or None
+
+
+# end 091 Task 7

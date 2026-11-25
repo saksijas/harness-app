@@ -12,12 +12,18 @@ draft with none); `start_draft` is a draft's Start (the dashboard, Telegram,
 the orchestrator on the operator's message)."""
 
 import json
+import logging  # 091 Task 7
 import re
+import sqlite3  # 091 Task 7
+from contextvars import ContextVar  # 091 Task 7
 from dataclasses import asdict, dataclass
 from typing import Any, Literal  # 031 Task 13: Any
 
 from switchboard.compose import approval, records  # direct mode: approval
-from switchboard.config import Config
+from switchboard.config import (
+    Config,
+    repo_task_mode,  # 091 Task 7
+)
 from switchboard.core.models import Task
 from switchboard.core.service import Core
 from switchboard.core.store import new_id
@@ -296,6 +302,15 @@ def admit_composed(
     form = (origin, started_by) if form_waiver else None  # PR form
     if (why := _refusal(config, repo, goal, plan, wake, form)) is not None:
         return Admitted(None, None, why)
+    # 091 Task 7: a native repo's task is a native task (native/service.py)
+    if repo_task_mode(config, repo) == "native":
+        return _admit_native(
+            core, config, title=title, repo=repo, goal=goal,
+            started_by=started_by, origin=origin, linear_id=linear_id,
+            github_issue=github_issue, target=target, brief=brief, draft=draft,
+            task_event=task_event, direct=plan == "skip",
+        )  # fmt: skip
+    # end 091 Task 7
     repo_cfg = config.repo(repo)
     cleaned = clean_goal(goal)
     slug = intake.slug_for(repo_cfg)
@@ -577,9 +592,16 @@ async def admit_brief(
         plan=plan, wake=wake,  # direct mode
         form_waiver=form_waiver,  # PR form
     )  # fmt: skip
-    if got.error is not None or got.task is None or got.workflow_id is None:
+    if got.error is not None or got.task is None:
         raise _refused(got)
     task_id = got.task.id
+    # 091 Task 7: a native task has no workflow and no compose wake: its
+    # own session starts instead
+    if got.workflow_id is None:
+        if start:
+            await start_native(engine.manager, task_id)
+        return intake.Admitted(core.get_task(task_id), None, start, None)  # type: ignore[arg-type]
+    # end 091 Task 7
     if start:
         name = INTAKE_NAMES.get(origin, origin)
         _wake(engine, task_id, wake_line or f"New task from {name}: compose it "
@@ -667,3 +689,106 @@ def start_draft(
 
 
 # end 031 Task 14
+
+
+# 091 Task 7: every admission on a native repo is a native task (spec
+# 2026-11-25-091 §9). The operator's own asks of open_task (its reviewers,
+# plan "skip") reach the admission whichever path it takes (a plain goal, or
+# a Linear or GitHub issue through its intake's pick) through NATIVE_ASK,
+# set by open_task around its call and read here.
+log = logging.getLogger(__name__)
+NATIVE_ASK: ContextVar[tuple[tuple[str, ...] | None, bool]] = ContextVar(
+    "native_ask", default=(None, False)
+)
+NATIVE_TARGET = (
+    "a native task cannot continue an existing PR or branch; open it without "
+    "a target and its session opens its own PR"
+)
+NATIVE_START_FAILED = "native.start_failed"
+
+
+def _admit_native(
+    core: Core,
+    config: Config,
+    *,
+    title: str,
+    repo: str,
+    goal: str,
+    started_by: str,
+    origin: str,
+    linear_id: str | None,
+    github_issue: str | None,
+    target: Target | None,
+    brief: intake.Brief | None,
+    draft: bool,
+    task_event: tuple[str, dict[str, Any]] | None,
+    direct: bool,
+) -> Admitted:
+    """`admit_composed` on a native repo, after its refusals: the native task
+    (`native.service.admit`), its source row, its `task_event` and, unless
+    `draft`, `started_by`. No workflow and no wake; the async callers start
+    its session (`start_native`). A second admission of one source raises
+    sqlite3.IntegrityError before anything is written, as composed's does
+    (nothing awaits between the check and the writes)."""
+    from switchboard.native import service as native_service
+
+    if target is not None:
+        return Admitted(None, None, NATIVE_TARGET)
+    cleaned = clean_goal(goal)
+    if brief is not None and brief.external_ref is not None:
+        dup = core.conn.execute(
+            "SELECT task_id FROM task_sources WHERE source = ? AND external_ref = ?",
+            (brief.source, brief.external_ref),
+        ).fetchone()
+        if dup is not None:
+            raise sqlite3.IntegrityError(
+                "UNIQUE constraint failed: task_sources.source, "
+                "task_sources.external_ref"
+            )
+    reviewers, asked_direct = NATIVE_ASK.get()
+    try:
+        task = native_service.admit(
+            core, config, title=_title(title, cleaned), repo=repo, goal=cleaned,
+            linear_id=linear_id, reviewers=reviewers,
+            direct=direct or asked_direct, origin=origin,
+        )  # fmt: skip
+    except ValueError as exc:
+        return Admitted(None, None, str(exc))
+    with core.tx():
+        if github_issue is not None:
+            core.conn.execute(
+                "UPDATE tasks SET github_issue = ? WHERE id = ?",
+                (github_issue, task.id),
+            )
+        if brief is not None:
+            core.conn.execute(
+                "INSERT INTO task_sources (task_id, source, external_ref,"
+                " brief_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (task.id, brief.source, brief.external_ref,
+                 json.dumps(brief.to_json(), sort_keys=True), core.now()),
+            )  # fmt: skip
+        if task_event is not None:
+            core._event("task", task.id, task_event[0], **task_event[1])
+        if not draft:
+            core.conn.execute(
+                "UPDATE tasks SET started_by = ? WHERE id = ?", (started_by, task.id)
+            )
+    return Admitted(core.get_task(task.id), None, None)
+
+
+async def start_native(manager: Any, task_id: str) -> None:
+    """The admitted native task's session (`native.service.start`). A start
+    that fails leaves the task a draft its Start starts, with one
+    `native.start_failed` event; it never undoes the admission."""
+    from switchboard.native import service as native_service
+
+    try:
+        await native_service.start(manager, task_id)
+    except Exception as exc:
+        log.exception("the native task %s did not start", task_id)
+        manager.core.record_event(
+            "task", task_id, NATIVE_START_FAILED, error=f"{type(exc).__name__}: {exc}"
+        )
+
+
+# end 091 Task 7

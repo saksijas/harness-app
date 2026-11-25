@@ -541,6 +541,9 @@ def _blocked_calls(task_id: str, run_id: str) -> dict:
         "crew_fleet": {},
         "crew_needs": {},
         # end 088 T17
+        # 091 Task 7, a deliberate change: refused too.
+        "create_issue": {"team": "ENG", "title": "T", "description": "D"},
+        # end 091 Task 7
     }
 
 

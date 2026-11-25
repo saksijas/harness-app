@@ -227,7 +227,8 @@ def test_options_restrict_tools_and_settings(brain, tmp_path) -> None:
     # 088 T15, a deliberate change: + crew_host_pause, crew_host_stop,
     # crew_host_resume
     # 088 T17, a deliberate change: + crew_loops, crew_fleet, crew_needs
-    assert len(options.allowed_tools) == 62
+    # 091 Task 7, a deliberate change: + create_issue
+    assert len(options.allowed_tools) == 63
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

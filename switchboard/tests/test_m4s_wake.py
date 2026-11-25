@@ -237,11 +237,14 @@ def test_every_orchestrator_tool_is_classified() -> None:
     # direct mode, a deliberate change: waive_plan last, user wake.
     # 088 T15, a deliberate change: the crew host controls last, user wake.
     # 088 T17, a deliberate change: the crew view's reads last, ungated.
+    # 091 Task 7, a deliberate change: create_issue last, user wake.
+    assert policy.TOOL_NAMES[-1:] == ("create_issue",) and "create_issue" in user
+    names_091 = policy.TOOL_NAMES[:-1]
     view = ("crew_loops", "crew_fleet", "crew_needs")
-    assert policy.TOOL_NAMES[-3:] == view and set(view) <= set(ungated)
+    assert names_091[-3:] == view and set(view) <= set(ungated)
     host = ("crew_host_pause", "crew_host_stop", "crew_host_resume")
-    assert policy.TOOL_NAMES[-6:-3] == host and set(host) <= user
-    all_names = policy.TOOL_NAMES[:-6]
+    assert names_091[-6:-3] == host and set(host) <= user
+    all_names = names_091[:-6]
     # end 088 T17
     # end 088 T15
     # 032 Task 2, a deliberate change: queue_study last, user wake.
