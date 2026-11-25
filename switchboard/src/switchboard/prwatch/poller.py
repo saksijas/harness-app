@@ -257,6 +257,14 @@ async def _poll(
         except Exception:
             log.exception("the CI step of watch %s failed", w.id)
         # end 081
+        # 091 Task 8: a native draft PR that became ready pings its reviewers
+        from switchboard.native import review_ping
+
+        try:
+            await review_ping.on_watch_pass(core, w, pr)
+        except Exception:
+            log.exception("the native review ping of watch %s failed", w.id)
+        # end 091 Task 8
     return outcome
 
 

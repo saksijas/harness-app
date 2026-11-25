@@ -67,6 +67,7 @@ class NativePr:
     role: str
     draft: bool
     opened_at: str
+    title: str = ""  # 091 Task 8
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> "NativePr":
@@ -79,6 +80,7 @@ class NativePr:
             role=row["role"],
             draft=bool(row["draft"]),
             opened_at=row["opened_at"],
+            title=row["title"] or "",  # 091 Task 8
         )
 
 
@@ -202,6 +204,7 @@ def add_pr_tx(
     url: str,
     role: str,
     draft: bool,
+    title: str = "",  # 091 Task 8
 ) -> NativePr | None:
     """The PR's row, new; None when the PR is already recorded (UNIQUE(slug,
     number)), for this task or any other."""
@@ -210,9 +213,19 @@ def add_pr_tx(
     _in_tx(core, "add_pr_tx")
     cur = core.conn.execute(
         "INSERT INTO native_prs (id, task_id, slug, number, url, role, draft,"
-        " opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        " opened_at, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(slug, number) DO NOTHING",
-        (new_id("np"), task_id, slug, number, url, role, int(draft), core.now()),
+        (
+            new_id("np"),
+            task_id,
+            slug,
+            number,
+            url,
+            role,
+            int(draft),
+            core.now(),
+            title,
+        ),
     )
     if cur.rowcount == 0:
         return None
@@ -233,3 +246,15 @@ def pr_for(core: Core, slug: str, number: int) -> NativePr | None:
         "SELECT * FROM native_prs WHERE slug = ? AND number = ?", (slug, number)
     ).fetchone()
     return NativePr.from_row(row) if row is not None else None
+
+
+# 091 Task 8: a recorded draft PR turned ready
+def set_draft_tx(core: Core, slug: str, number: int, draft: bool) -> None:
+    _in_tx(core, "set_draft_tx")
+    core.conn.execute(
+        "UPDATE native_prs SET draft = ? WHERE slug = ? AND number = ?",
+        (int(draft), slug, number),
+    )
+
+
+# end 091 Task 8

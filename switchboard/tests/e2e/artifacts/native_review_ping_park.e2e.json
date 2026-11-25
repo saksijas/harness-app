@@ -1,0 +1,17 @@
+[
+  {
+    "dms": 0,
+    "parked": 1,
+    "pinged": 0,
+    "recorded": 1,
+    "step": "park returned"
+  },
+  {
+    "dms": 2,
+    "pinged": [
+      "ana",
+      "bo"
+    ],
+    "step": "slack released"
+  }
+]
