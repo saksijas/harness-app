@@ -219,6 +219,11 @@ class RunSpec:
     # checkout's own agent setup (setting source "project").
     crew_lane: bool = False
     # end 088 crew lane fix
+    # 091 Task 1: the run is a native task's session (native/lane.py, spec
+    # 2026-11-25-091 §5.1): a Claude session loads the user, project and
+    # local setup, every built-in tool, and MCP without strict mode.
+    native_lane: bool = False
+    # end 091 Task 1
 
     def __post_init__(self) -> None:
         # 012

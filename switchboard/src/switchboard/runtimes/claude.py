@@ -80,6 +80,7 @@ from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
 from switchboard.runtimes.repo_context import (  # M4S Task 19
     CLAUDE_SETTING_SOURCES,
     CREW_LANE_SETTING_SOURCES,  # 088 crew lane fix
+    NATIVE_LANE_SETTING_SOURCES,  # 091 Task 1
 )
 from switchboard.runtimes.sandbox import (  # fullaccess: full_access_options
     full_access_options,
@@ -338,6 +339,7 @@ def _capability_hooks(
             study=spec.study,  # 032 Task 3
             sb_tool=spec.sb_tool,  # 012
             crew_lane=spec.crew_lane,  # 088 crew lane fix
+            native_lane=spec.native_lane,  # 091 Task 1
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -841,6 +843,12 @@ class ClaudeRuntime:
             extra["tools"] = [t for t in extra["tools"] if t != "AskUserQuestion"]
             extra["disallowed_tools"] = ["AskUserQuestion"]
         # end 088 T13
+        # 091 Task 1: a native task gets no list (no `--tools`): every
+        # built-in loads, as in the operator's own session
+        if spec.native_lane:
+            extra.pop("tools", None)
+            extra.pop("disallowed_tools", None)
+        # end 091 Task 1
         # Connectors Task 5: the servers Switchboard passes; on a connector
         # run none may pose as a claude.ai connector (its tools would read
         # as the connector's).
@@ -871,9 +879,13 @@ class ClaudeRuntime:
             # below still load. Persona skills are never passed as `skills=`.
             # 088 crew lane fix: a crew loop loads the checkout's own setup
             # (CLAUDE.md, rules, skills), as the operator's `claude --bg` did
-            setting_sources=list(CREW_LANE_SETTING_SOURCES)
+            # 091 Task 1: a native task loads the user, project and local setup
+            setting_sources=list(NATIVE_LANE_SETTING_SOURCES)
+            if spec.native_lane
+            else list(CREW_LANE_SETTING_SOURCES)
             if spec.crew_lane
             else list(CLAUDE_SETTING_SOURCES),
+            # end 091 Task 1
             # end M4S Task 19
             # M4R final fix R: the empty list is also the CLI's switch for
             # dynamic skill discovery (a `.claude/skills` below the cwd, found
@@ -890,7 +902,10 @@ class ClaudeRuntime:
             # Connectors Task 5: but not on a connector run (the CLI drops
             # claude.ai connectors under strict MCP): what loaded is checked
             # right after connect instead (runtimes/connector_session).
-            strict_mcp_config=not spec.connectors,
+            # 091 Task 1: nor on a native task's (the repo's .mcp.json and the
+            # user's servers load, as in the operator's own session)
+            strict_mcp_config=not spec.connectors and not spec.native_lane,
+            # end 091 Task 1
             # end M4S Task 12
             can_use_tool=partial(
                 self._can_use_tool, spec, allow_git=allow_git, own_servers=own
@@ -1382,6 +1397,7 @@ class ClaudeRuntime:
             study=spec.study,  # 032 Task 3
             sb_tool=spec.sb_tool,  # 012
             crew_lane=spec.crew_lane,  # 088 crew lane fix
+            native_lane=spec.native_lane,  # 091 Task 1
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (

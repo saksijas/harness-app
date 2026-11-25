@@ -864,6 +864,7 @@ def decide(
     study: bool = False,  # 032 Task 3: RunSpec.study
     sb_tool: bool = False,  # 012: RunSpec.sb_tool
     crew_lane: bool = False,  # 088 crew lane fix: RunSpec.crew_lane
+    native_lane: bool = False,  # 091 Task 1: RunSpec.native_lane (Task 3 reads it)
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 

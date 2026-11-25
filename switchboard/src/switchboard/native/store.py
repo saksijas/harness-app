@@ -1,0 +1,136 @@
+"""The native task rows (migration 58; 091 Task 1). Every `*_tx` writer needs
+`core.tx()`; reads take the connection. Nothing here starts a run.
+
+- `native_tasks`: one per native task (a plain manual task): its brief, its
+  reviewers, direct mode, and its park and plan-approval state;
+- `native_prs`: each PR the task's session opened;
+- `native_wakes`: what waits for the session (a review, CI, a merge), at most
+  one per (task, key).
+"""
+
+import json
+import sqlite3
+from dataclasses import dataclass
+
+from switchboard.core.service import Core
+
+
+def _in_tx(core: Core, who: str) -> None:
+    if not core.conn.in_transaction:
+        raise AssertionError(f"{who} needs core.tx()")
+
+
+def _names(raw: str | None) -> tuple[str, ...]:
+    return tuple(str(x) for x in json.loads(raw)) if raw else ()
+
+
+@dataclass(frozen=True)
+class NativeTask:
+    task_id: str
+    brief: str
+    reviewers: tuple[str, ...]
+    direct: bool
+    parked_at: str | None
+    park_reason: str | None
+    waiting_on: tuple[str, ...]
+    nudged_at: str | None
+    stopped_short_at: str | None
+    plan_approved_at: str | None
+    plan_approved_by: str | None
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> "NativeTask":
+        return cls(
+            task_id=row["task_id"],
+            brief=row["brief"],
+            reviewers=_names(row["reviewers_json"]),
+            direct=bool(row["direct"]),
+            parked_at=row["parked_at"],
+            park_reason=row["park_reason"],
+            waiting_on=_names(row["waiting_on_json"]),
+            nudged_at=row["nudged_at"],
+            stopped_short_at=row["stopped_short_at"],
+            plan_approved_at=row["plan_approved_at"],
+            plan_approved_by=row["plan_approved_by"],
+            created_at=row["created_at"],
+        )
+
+
+@dataclass(frozen=True)
+class NativePr:
+    id: str
+    task_id: str
+    slug: str
+    number: int
+    url: str
+    role: str
+    draft: bool
+    opened_at: str
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> "NativePr":
+        return cls(
+            id=row["id"],
+            task_id=row["task_id"],
+            slug=row["slug"],
+            number=int(row["number"]),
+            url=row["url"],
+            role=row["role"],
+            draft=bool(row["draft"]),
+            opened_at=row["opened_at"],
+        )
+
+
+@dataclass(frozen=True)
+class NativeWake:
+    id: str
+    task_id: str
+    key: str
+    kind: str
+    text: str
+    created_at: str
+    delivered_at: str | None
+    run_id: str | None
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> "NativeWake":
+        return cls(
+            id=row["id"],
+            task_id=row["task_id"],
+            key=row["key"],
+            kind=row["kind"],
+            text=row["text"],
+            created_at=row["created_at"],
+            delivered_at=row["delivered_at"],
+            run_id=row["run_id"],
+        )
+
+
+# --- native_tasks ------------------------------------------------------------------
+
+
+def insert_task_tx(
+    core: Core,
+    task_id: str,
+    *,
+    brief: str,
+    reviewers: tuple[str, ...],
+    direct: bool,
+) -> NativeTask:
+    _in_tx(core, "insert_task_tx")
+    core.conn.execute(
+        "INSERT INTO native_tasks (task_id, brief, reviewers_json, direct,"
+        " created_at) VALUES (?, ?, ?, ?, ?)",
+        (task_id, brief, json.dumps(list(reviewers)), int(direct), core.now()),
+    )
+    got = for_task(core, task_id)
+    assert got is not None
+    return got
+
+
+def for_task(core: Core, task_id: str) -> NativeTask | None:
+    row = core.conn.execute(
+        "SELECT * FROM native_tasks WHERE task_id = ?", (task_id,)
+    ).fetchone()
+    return NativeTask.from_row(row) if row is not None else None

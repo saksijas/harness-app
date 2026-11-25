@@ -1020,6 +1020,14 @@ class RepoConfig(BaseModel):
     # `auto_approve_plan` (off by default; `repo_auto_approve_plan`).
     auto_approve_plan: bool | None = None
     # end 041
+    # 091 Task 1: native tasks (spec 2026-11-25-091 §5). `task_mode` None
+    # inherits switchboard.yaml `native.default_mode` (`repo_task_mode`);
+    # `agent_setup_from`: the original checkout whose `.claude` a native
+    # task's worktree links; `reviewers`: who a native task's PRs ask.
+    task_mode: Literal["composed", "native"] | None = None
+    agent_setup_from: Path | None = None
+    reviewers: list[str] = Field(default_factory=list)
+    # end 091 Task 1
     # 062 stack on built: a plan task's dependents start once its PR is open
     # (built), without waiting for review approval. None inherits
     # switchboard.yaml `plan_stack_on_built` (`repo_plan_stack_on_built`).
@@ -1936,6 +1944,22 @@ class MyPrsSettings(BaseModel):
 # end 090 Task 1
 
 
+# 091 Task 1: native tasks (spec 2026-11-25-091 §5.1, §5.3)
+class NativeSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default_mode: Literal["composed", "native"] = "composed"
+    user_setup_from: Path | None = None
+    plugins: list[str] = Field(default_factory=list)
+    model: str | None = None
+    effort: str | None = None
+    agent_reviewers: list[str] = Field(default_factory=list)
+    ping_reviewers: bool = True
+
+
+# end 091 Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1965,6 +1989,7 @@ class Settings(BaseModel):
     # end 088 T4
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
     my_prs: MyPrsSettings = Field(default_factory=MyPrsSettings)  # 090 Task 1
+    native: NativeSettings = Field(default_factory=NativeSettings)  # 091 Task 1
     turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
     wiki: WikiSettings = Field(default_factory=WikiSettings)  # 079
@@ -2918,6 +2943,24 @@ def repo_auto_approve_plan(config: "Config", alias: str | None) -> bool:
     if repo.auto_approve_plan is not None:
         return repo.auto_approve_plan
     return config.settings.auto_approve_plan
+
+
+# 091 Task 1
+def repo_task_mode(
+    config: "Config", alias: str | None
+) -> Literal["composed", "native"]:
+    """The repo's `task_mode` when its repos.yaml entry sets it, else
+    switchboard.yaml's `native.default_mode` ("composed" by default).
+    "composed" for an unknown alias (the existing flow)."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        return "composed"
+    if repo.task_mode is not None:
+        return repo.task_mode
+    return config.settings.native.default_mode
+
+
+# end 091 Task 1
 
 
 AutoApproveSource = Literal["repo", "inherited"]

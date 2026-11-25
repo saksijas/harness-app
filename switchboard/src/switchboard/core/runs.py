@@ -1544,6 +1544,12 @@ class RunManager:
                 instructions=crew_loops.CREW_LANE_INSTRUCTIONS,
             )  # fmt: skip
         # end 088 T13
+        # 091 Task 1: a native task's run is the native lane (native/lane.py)
+        if self._native_of(task.id) is not None:
+            from switchboard.native import lane as native_lane
+
+            spec = native_lane.shape(spec, self.config.settings.native)
+        # end 091 Task 1
         return spec
 
     # 088 T13
@@ -1552,6 +1558,15 @@ class RunManager:
         return crew_loops.loop_for_task(self.core, task_id)
 
     # end 088 T13
+
+    # 091 Task 1
+    def _native_of(self, task_id: str) -> Any:
+        """The native task row of `task_id` (native/store.py), or None."""
+        from switchboard.native import store as native_store
+
+        return native_store.for_task(self.core, task_id)
+
+    # end 091 Task 1
 
     # 012: the tool gateway
     def sb_tool_names(self, run: Run) -> tuple[str, ...]:
@@ -2291,6 +2306,18 @@ class RunManager:
             else None
         )
         # end 088 T13
+        # 091 Task 1: a native task (never a step, a composed agent, a jam, a
+        # study or a crew loop)
+        native = (
+            self._native_of(task_id)
+            if launch is None
+            and agent is None
+            and jam is None
+            and study is None
+            and crew_loop is None
+            else None
+        )
+        # end 091 Task 1
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -2548,6 +2575,9 @@ class RunManager:
                     self.config.settings.worktree_root,
                     task.id,
                     git_config=git_config,  # M4S Task 13
+                    # 091 Task 1: a native task's branch named at admission
+                    branch=task.branch if native is not None and task.branch else None,
+                    # end 091 Task 1
                 )
                 if repo.workspace.copy:
                     await self._copy_for_manual_run(task.id, repo, path, fresh)
@@ -2701,7 +2731,13 @@ class RunManager:
         # step's Core-composed prompt carries its own, at its trusted base).
         # 031 Task 6: a research agent has no repo (B-R7)
         # 088 T13: a crew loop's prompt is exactly its start sentence and note
-        elif crew_loop is None and (agent is None or agent.capability != "research"):
+        # 091 Task 1: nor a native task's (its session loads the repo's own
+        # setup; spec 2026-11-25-091 §5.4)
+        elif (
+            crew_loop is None
+            and native is None
+            and (agent is None or agent.capability != "research")
+        ):  # end 091 Task 1
             from switchboard.workflow import repo_instructions
 
             section = await asyncio.to_thread(
@@ -2745,16 +2781,20 @@ class RunManager:
                 self.core.record_event(
                     "run", run.id, FULL_ACCESS_EVENT, on=True,
                     source=full_access_source(self.config, task.repo)
-                    if crew_loop is None
-                    else "crew_loop",  # 088 T13
+                    if crew_loop is None and native is None
+                    else "crew_loop"  # 088 T13
+                    if crew_loop is not None
+                    else "native",  # 091 Task 1
                 )  # fmt: skip
             # skip permissions: likewise, no per-call audit after it
             if spec.skip_permissions:
                 self.core.record_event(
                     "run", run.id, SKIP_PERMISSIONS_EVENT, on=True,
                     source=skip_permissions_source(self.config, task.repo)
-                    if crew_loop is None
-                    else "crew_loop",  # 088 T13
+                    if crew_loop is None and native is None
+                    else "crew_loop"  # 088 T13
+                    if crew_loop is not None
+                    else "native",  # 091 Task 1
                 )  # fmt: skip
             # end skip permissions
             if resume and jam is not None:
