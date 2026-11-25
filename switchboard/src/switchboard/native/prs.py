@@ -108,11 +108,12 @@ def _pushed_branches(core: Any, task_id: str) -> set[str]:
 async def _title(auth: Any, slug: str, number: int) -> str:
     """091 Task 8: the PR's title; "" when GitHub does not say (the ping then
     uses the task's title)."""
+    from switchboard.core.github import GitHubError
     from switchboard.prwatch import gh_reads
 
     try:
         return await gh_reads.pr_title(auth, slug, number)
-    except (gh_reads.ReadError, ValueError):
+    except (GitHubError, ValueError):  # ReadError, RateLimited: cosmetic
         return ""
 
 
@@ -194,7 +195,10 @@ async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
         if not row.draft:
             from switchboard.native import review_ping
 
-            manager._spawn_helper(review_ping.ping_safely(manager, row))
+            try:
+                manager._spawn_helper(review_ping.ping_safely(manager, row))
+            except Exception:
+                log.exception("native PR %s: the review ping was not started", url)
         # end 091 Task 8
         return row
     except Exception as exc:

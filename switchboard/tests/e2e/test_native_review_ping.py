@@ -224,3 +224,104 @@ def test_a_composed_repo_pings_nobody(tmp_path, monkeypatch):
         assert w.rows("SELECT kind FROM events WHERE kind LIKE 'native.ping%'") == []
     finally:
         w.stop()
+
+
+# --- fix round 2 --------------------------------------------------------------
+
+
+class GatedSlack(FakeSlack):
+    """The fake Slack whose DMs wait until `release()`."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.open = True
+
+    async def call_with_headers(self, method, token, payload):
+        import asyncio
+
+        while method == "chat.postMessage" and not self.open:
+            await asyncio.sleep(0.01)
+        return await super().call_with_headers(method, token, payload)
+
+
+def test_a_rate_limited_title_read_keeps_the_pr(world, monkeypatch):
+    from datetime import UTC, datetime
+
+    from switchboard.prwatch import gh_reads
+
+    async def limited(*a, **k):
+        raise gh_reads.RateLimited(datetime(2026, 1, 1, tzinfo=UTC))
+
+    monkeypatch.setattr(gh_reads, "pr_title", limited)
+    w = world
+    task = w.admit("x", reviewers=("ana",))
+    plan_pr(w, task, "x-plan", expect=1)
+    assert w.task_events(task, "native.pr_record_failed") == []
+    assert [r["number"] for r in w.native_pr_rows(task)] == [1]
+    assert pinged(w, task) == ["ana"]
+    # the title is unknown: the note falls back to the task's title
+    assert w.slack.posted[0]["text"].endswith("\n" + w.core.get_task(task).title)
+
+
+def test_a_pr_title_is_not_live_slack_markup(world, monkeypatch):
+    from switchboard.prwatch import gh_reads
+
+    async def evil(*a, **k):
+        return "<!channel> see <http://x.test|here> & more"
+
+    monkeypatch.setattr(gh_reads, "pr_title", evil)
+    w = world
+    task = w.admit("x", reviewers=("ana",))
+    plan_pr(w, task, "x-plan", expect=1)
+    text = w.slack.posted[0]["text"]
+    note = text.split("\n", 1)[1]
+    assert note == "&lt;!channel&gt; see &lt;http://x.test|here&gt; &amp; more"
+    assert "<!channel>" not in text
+
+
+def test_park_does_not_wait_on_slack(tmp_path, monkeypatch):
+    import subprocess
+
+    monkeypatch.setenv("SLACK_USER_TOKEN", TOKEN)
+    w = NativeWorld(tmp_path, monkeypatch)
+    try:
+        w.slack = GatedSlack([PEOPLE], SCOPES)
+        w.slack.open = False
+        w.native_repo()
+        w.manager.slack_transport = w.slack
+        w.set_gh(my_prs_emails={"ana": "ana@example.com", "bo": "bo@example.com"})
+        task = w.admit("x", reviewers=("ana", "bo"))
+        w.session_commits(task, {"docs/superpowers/plans/p.md": "p"}, branch="x-plan")
+        assert w.bash(task, "git push -u origin x-plan").allowed
+        # the PR is opened outside the session's recorded tool call: the
+        # recorder missed it, `park` records it
+        got = subprocess.run(
+            ["gh", "pr", "create", "--repo", "octo/app", "--head", "x-plan",
+             "--base", "main", "--title", "x-plan"],
+            env=w._session_env(w.spec(task)), cwd=w._worktree(task),
+            capture_output=True, text=True, timeout=60,
+        )  # fmt: skip
+        assert got.returncode == 0, got.stderr
+        w._github_follows()
+        url = got.stdout.strip().splitlines()[-1]
+        assert w.native_pr_rows(task) == []
+        parked = w.tool(task, "park", {"reason": "plan out", "waiting_on": [url]})
+        assert parked.startswith("Parked")
+        # park returned: parked and recorded, while the DMs are held back
+        assert len(w.task_events(task, "native.parked")) == 1
+        assert len(w.task_events(task, "native.pr_recorded")) == 1
+        assert w.slack.posted == [] and pinged(w, task) == []
+        w.record(
+            "park returned",
+            parked=len(w.task_events(task, "native.parked")),
+            recorded=len(w.task_events(task, "native.pr_recorded")),
+            dms=len(w.slack.posted), pinged=len(pinged(w, task)),
+        )  # fmt: skip
+        w.slack.open = True
+        w.wait(lambda: len(pinged(w, task)) == 2, "both pinged once released")
+        w.record(
+            "slack released", dms=len(w.slack.posted), pinged=sorted(pinged(w, task))
+        )
+        w.write_artifact("native_review_ping_park")
+    finally:
+        w.stop()

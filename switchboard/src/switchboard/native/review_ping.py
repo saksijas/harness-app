@@ -121,7 +121,9 @@ async def _ping(
         if _already(core, task.repo, pr.number, person.id):
             _skip(core, pr.task_id, login, "already_pinged")
             continue
-        body = PingIn(slack_user_ids=[person.id], note=title, confirm=True)
+        # a PR title is anyone's text: no live Slack markup in the note
+        note = my_ping._escape(title)
+        body = PingIn(slack_user_ids=[person.id], note=note, confirm=True)
         try:
             [res] = await my_ping.send(core, api, row, directory, body, repo=task.repo)
         except Exception as exc:  # a Slack failure is the reviewer's skip
