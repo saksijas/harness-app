@@ -71,21 +71,181 @@ NATIVE_MUTATIONS = frozenset(
      "markPullRequestReadyForReview", "convertPullRequestToDraft",
      "minimizeComment"}
 )  # fmt: skip
-_GQL_CALL = re.compile(r"(?<![A-Za-z0-9_$])([A-Za-z_][A-Za-z0-9_]*)\s*\(")
-_GQL_OPERATION = re.compile(r"\b(?:mutation|query|subscription)\s+[A-Za-z_]\w*")
+# 091 final fix N1b: the mutation document is tokenised, never matched by a
+# regex: strings and `#` comments dropped, commas are whitespace
+_GQL_NAME = re.compile(r"[_A-Za-z][_0-9A-Za-z]*")
+_GQL_NUMBER = re.compile(r"-?[0-9][0-9.eE+-]*")
+_GQL_PUNCT = frozenset("{}()[]:=@!$|&")
+_GQL_OPEN = {"{": "}", "(": ")", "[": "]"}
+
+
+class _Unreadable(Exception):
+    """A GraphQL document the floor will not guess about."""
+
+
+def _gql_tokens(doc: str) -> list[str]:
+    out: list[str] = []
+    i, n = 0, len(doc)
+    while i < n:
+        ch = doc[i]
+        if ch in " \t\r\n,\ufeff":
+            i += 1
+        elif ch == "#":
+            while i < n and doc[i] not in "\r\n":
+                i += 1
+        elif doc.startswith('"""', i):
+            j = i + 3
+            while True:
+                k = doc.find('"""', j)
+                if k < 0:
+                    raise _Unreadable("an open block string")
+                if doc[k - 1] == "\\":
+                    j = k + 3
+                    continue
+                i = k + 3
+                break
+        elif ch == '"':
+            j = i + 1
+            while j < n and doc[j] != '"':
+                if doc[j] in "\r\n":
+                    raise _Unreadable("a string across lines")
+                j += 2 if doc[j] == "\\" else 1
+            if j >= n:
+                raise _Unreadable("an open string")
+            i = j + 1
+        elif doc.startswith("...", i):
+            out.append("...")
+            i += 3
+        elif ch in _GQL_PUNCT:
+            out.append(ch)
+            i += 1
+        elif m := _GQL_NAME.match(doc, i):
+            out.append(m.group(0))
+            i = m.end()
+        elif m := _GQL_NUMBER.match(doc, i):
+            out.append("0")
+            i = m.end()
+        else:
+            raise _Unreadable(f"an unexpected {ch!r}")
+    return out
+
+
+def _gql_skip(toks: list[str], i: int) -> int:
+    """The index after the bracket group opening at `i`."""
+    stack: list[str] = []
+    while i < len(toks):
+        t = toks[i]
+        if t in _GQL_OPEN:
+            stack.append(_GQL_OPEN[t])
+        elif t in ("}", ")", "]"):
+            if not stack or stack.pop() != t:
+                raise _Unreadable("unbalanced brackets")
+            if not stack:
+                return i + 1
+        i += 1
+    raise _Unreadable("unbalanced brackets")
+
+
+def _gql_name(toks: list[str], i: int) -> bool:
+    return i < len(toks) and _GQL_NAME.fullmatch(toks[i]) is not None
+
+
+def _gql_directives(toks: list[str], i: int) -> int:
+    while i < len(toks) and toks[i] == "@":
+        if not _gql_name(toks, i + 1):
+            raise _Unreadable("a directive without a name")
+        i += 2
+        if i < len(toks) and toks[i] == "(":
+            i = _gql_skip(toks, i)
+    return i
+
+
+def _gql_fields(toks: list[str], i: int) -> tuple[list[str], int]:
+    """The top-level fields of the selection set opening at `i` (aliases
+    read through), and the index after it."""
+    if i >= len(toks) or toks[i] != "{":
+        raise _Unreadable("no selection set")
+    fields: list[str] = []
+    i += 1
+    while True:
+        if i >= len(toks):
+            raise _Unreadable("unbalanced brackets")
+        if toks[i] == "}":
+            return fields, i + 1
+        if not _gql_name(toks, i):
+            raise _Unreadable(f"{toks[i]!r} where a field belongs")  # `...` too
+        if i + 1 < len(toks) and toks[i + 1] == ":":
+            if not _gql_name(toks, i + 2):
+                raise _Unreadable("an alias without a field")
+            i += 2
+        fields.append(toks[i])
+        i += 1
+        if i < len(toks) and toks[i] == "(":
+            i = _gql_skip(toks, i)
+        i = _gql_directives(toks, i)
+        if i < len(toks) and toks[i] == "{":
+            i = _gql_skip(toks, i)
+
+
+def gql_mutation_fields(doc: str) -> list[str] | None:
+    """The top-level fields of every mutation operation in `doc` ([] when it
+    has none); None when the document cannot be read for sure."""
+    try:
+        toks = _gql_tokens(doc)
+        out: list[str] = []
+        i = 0
+        while i < len(toks):
+            t = toks[i]
+            if t == "{":  # a query's shorthand
+                i = _gql_skip(toks, i)
+                continue
+            if t in ("query", "mutation", "subscription"):
+                i += 1
+                if _gql_name(toks, i) and toks[i] != "{":
+                    i += 1
+                if i < len(toks) and toks[i] == "(":
+                    i = _gql_skip(toks, i)
+                i = _gql_directives(toks, i)
+                if t == "mutation":
+                    fields, i = _gql_fields(toks, i)
+                    if not fields:
+                        raise _Unreadable("a mutation with no field")
+                    out += fields
+                elif i < len(toks) and toks[i] == "{":
+                    i = _gql_skip(toks, i)
+                else:
+                    raise _Unreadable("an operation without a selection set")
+                continue
+            if t == "fragment":
+                if not (_gql_name(toks, i + 1) and toks[i + 2 : i + 3] == ["on"]
+                        and _gql_name(toks, i + 3)):  # fmt: skip
+                    raise _Unreadable("a fragment without its type")
+                i = _gql_directives(toks, i + 4)
+                if i >= len(toks) or toks[i] != "{":
+                    raise _Unreadable("a fragment without a selection set")
+                i = _gql_skip(toks, i)
+                continue
+            raise _Unreadable(f"{t!r} at the top of the document")
+        return out
+    except _Unreadable:
+        return None
 
 
 def _mutation_refused(fields: list[tuple[str, str]]) -> bool:
-    """A field holds a mutation that calls anything outside NATIVE_MUTATIONS
-    (every name called with arguments counts, nested ones too: a refusal,
-    never a guess)."""
+    """The `query` document holds a mutation that calls anything outside
+    NATIVE_MUTATIONS, or cannot be read while it mentions `mutation` (a
+    refusal, never a guess). Any other field is a variable, not the
+    document."""
     for _, value in fields:
-        if "mutation" not in value.casefold():
+        key, eq, doc = value.partition("=")
+        if not eq or key != "query":
             continue
-        text = _GQL_OPERATION.sub(" ", value)
-        called = {m.group(1) for m in _GQL_CALL.finditer(text)}
-        called -= {"mutation", "query", "subscription"}
-        if not called or not called <= NATIVE_MUTATIONS:
+        got = gql_mutation_fields(doc)
+        if got is None:
+            if "mutation" in doc.casefold():
+                return True
+            continue
+        if any(f not in NATIVE_MUTATIONS for f in got):
             return True
     return False
 

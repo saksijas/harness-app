@@ -728,3 +728,71 @@ def test_n1_a_query_stays_a_read():
         CWD, default_branch="main",
     )  # fmt: skip
     assert v.verdict == "not_publish", v.reason
+
+
+# --- 091 final fix N1b: mutation fields are read by a tokenizer ---------------------
+
+DANGEROUS = [
+    "createCommitOnBranch",
+    "enqueuePullRequest",
+    "createRef",
+    "revertPullRequest",
+    "addPullRequestReview",
+    "deleteBranchProtectionRule",
+]
+GAPS = {
+    "comma": "{name} ,(input:{{}}){{x}}",
+    "comment": "{name} #\n (input:{{}}){{x}}",
+    "comment-text": "{name} # c\n (input:{{}}){{x}}",
+    "no-args": "{name} {{x}}",
+}
+
+
+def _gql(doc: str):
+    line = "gh api graphql -f query='" + doc + "'"
+    return floor.check(line, CWD, default_branch="main")
+
+
+@pytest.mark.parametrize("gap", sorted(GAPS))
+@pytest.mark.parametrize("name", DANGEROUS)
+def test_n1b_a_gap_before_the_arguments_still_names_the_field(name, gap):
+    field = GAPS[gap].format(name=name)
+    v = _gql("mutation { addComment(input:{}){x} " + field + " }")
+    assert (v.verdict, v.reason) == ("deny", MERGE), (name, gap)
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        "mutation { a: createRef(input:{}){x} }",  # an alias
+        "mutation { a : addComment(input:{}){x} b: createRef(input:{}){x} }",
+        # two operations: the second one's field counts
+        "mutation A { addComment(input:{}){x} } mutation B { createRef(input:{}){x} }",
+        "query Q { viewer { login } } mutation M { createRef(input:{}){x} }",
+        # a fragment spread at the top: its fields cannot be read here
+        "mutation { ...F } fragment F on Mutation { createRef(input:{}){x} }",
+        "mutation { addComment(input:{}){x} ",  # unbalanced
+        "mutation { }",  # no field
+        "MUTATION { createRef(input:{}){x} }",  # not GraphQL: unreadable
+    ],
+)
+def test_n1b_unreadable_or_hidden_mutations_are_refused(doc):
+    v = _gql(doc)
+    assert (v.verdict, v.reason) == ("deny", MERGE), doc
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        'mutation { addComment(input:{subjectId:"x", body:"a, b # c"}){x} }',
+        # a string that spells a dangerous call is only text
+        'mutation { addComment(input:{body:"createRef(input:{})"}){x} }',
+        'mutation { addComment(input:{body:"""multi\n createRef(x) """}){x} }',
+        "mutation Resolve($id: ID!) { resolveReviewThread(input:{threadId:$id})"
+        " { thread { id } } }",
+        "mutation { c: addComment(input:{}){x} r: requestReviews(input:{}){x} }",
+    ],
+)
+def test_n1b_allowed_mutations_stay_allowed(doc):
+    v = _gql(doc)
+    assert v.verdict == "allow", (doc, v.reason)
