@@ -177,6 +177,15 @@ async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
                 "task", task_id, RECORDED, run_id=run_id, slug=slug, number=number,
                 url=row.url, role=role, draft=row.draft,
             )  # fmt: skip
+        # 091 Task 8: a PR recorded ready asks its reviewers on Slack
+        if not row.draft:
+            from switchboard.native import review_ping
+
+            try:
+                await review_ping.on_pr_ready(manager, row)
+            except Exception:
+                log.exception("native PR %s: the review ping failed", url)
+        # end 091 Task 8
         return row
     except Exception as exc:
         log.exception("native PR %s of run %s not recorded", url, run_id)

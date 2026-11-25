@@ -1,0 +1,193 @@
+"""091 Task 8: one Slack ping per reviewer (spec 2026-11-25-091 §9.1).
+One artifact, `native_review_ping`.
+
+Failure modes, written before the code:
+1. a reviewer is pinged twice for one PR (a second record, a later PR's
+   ping, the PR going ready after it was pinged as non-draft);
+2. a draft PR pings before it is ready, or a PR that turns ready pings
+   nobody (the watch pass never reaches the hook);
+3. no Slack token or missing scopes ends in a question, a retry, or a ping
+   that fails per send instead of a recorded skip;
+4. `native.ping_reviewers: false` still sends;
+5. a login with no Slack match blocks the other reviewers' pings;
+6. a Slack failure fails the PR recording;
+7. a composed repo's PR (not native) pings anyone;
+8. the repeat guard borrows the My PRs page's 4 hours, so a ping after 5
+   hours repeats.
+"""
+
+import pytest
+
+from switchboard.prwatch import poller
+from tests.e2e.my_prs_harness import FakeSlack, member
+from tests.e2e.native_harness import NativeWorld
+
+TOKEN = "xoxp-native-token"
+PEOPLE = [
+    member("U1", "ana", "ana@example.com"),
+    member("U2", "bo", "bo@example.com"),
+]
+SCOPES = "im:write,users:read,users:read.email,chat:write"
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    monkeypatch.setenv("SLACK_USER_TOKEN", TOKEN)
+    w = NativeWorld(tmp_path, monkeypatch)
+    w.slack = FakeSlack([PEOPLE], SCOPES)
+    w.native_repo()
+    w.manager.slack_transport = w.slack
+    w.set_gh(my_prs_emails={"ana": "ana@example.com", "bo": "bo@example.com"})
+    yield w
+    w.stop()
+
+
+def plan_pr(w, task, head, *, draft=False, expect=2):
+    w.session_commits(task, {"docs/superpowers/plans/p.md": head}, branch=head)
+    assert w.bash(task, f"git push -u origin {head}").allowed
+    before = len(w.task_events(task, "native.pinged")) + len(
+        w.task_events(task, "native.ping_skipped")
+    )
+    got = w.session_opens_pr(task, head=head, draft=draft)
+    w.wait(
+        lambda: (
+            len(w.task_events(task, "native.pinged"))
+            + len(w.task_events(task, "native.ping_skipped"))
+            >= before + expect
+        ),
+        f"{expect} ping outcomes",
+    )
+    return got
+
+
+def dms(w):
+    return [(p["channel"], p["text"]) for p in w.slack.posted]
+
+
+def pinged(w, task):
+    return [e["login"] for e in w.task_events(task, "native.pinged")]
+
+
+def skipped(w, task):
+    return [
+        (e["login"], e["reason"]) for e in w.task_events(task, "native.ping_skipped")
+    ]
+
+
+def pings(w):
+    return w.rows("SELECT repo, number, slack_user_id, ok FROM pr_pings ORDER BY rowid")
+
+
+def test_a_recorded_pr_pings_each_reviewer_once(world):
+    w = world
+    task = w.admit("x", reviewers=("ana", "bo"))
+    pr = plan_pr(w, task, "x-plan")
+    assert sorted(pinged(w, task)) == ["ana", "bo"]
+    assert sorted(c for c, _ in dms(w)) == ["DU1", "DU2"]
+    assert all(
+        f"#{pr['number']}" in t and "Can you review this" in t for _, t in dms(w)
+    )
+    assert all(t.endswith("\n" + w.core.get_task(task).title) for _, t in dms(w))
+    # the same PR recorded again, and 5 hours later an implementation PR
+    assert w.record_again(task, pr["url"]) is None
+    w.advance(minutes=300)
+    w.session_commits(task, {"src/fee.py": "x = 1\n"}, branch="x-build")
+    assert w.bash(task, "git push -u origin x-build").allowed
+    before = len(w.task_events(task, "native.pinged"))
+    pr2 = w.session_opens_pr(task, head="x-build")
+    w.wait(lambda: len(w.task_events(task, "native.pinged")) >= before + 2, "pings")
+    first = [p for p in pings(w) if p["number"] == pr["number"]]
+    assert len(first) == 2 and all(p["ok"] for p in first)
+    assert len(w.slack.posted) == 4  # two for each PR, none repeated
+    assert [p["number"] for p in pings(w)].count(pr2["number"]) == 2
+    w.record(
+        "pings",
+        task=task,
+        dms=sorted(dms(w)),
+        pinged=sorted(pinged(w, task)),
+        pr_pings=[(p["number"], p["slack_user_id"], p["ok"]) for p in pings(w)],
+    )
+    w.write_artifact("native_review_ping")
+
+
+def ready(w, number):
+    """GitHub: the PR is no longer a draft."""
+    state = w.gh_state()
+    for p in state["prs"]:
+        if p["number"] == number:
+            p["isDraft"] = False
+    for row in (state.get("pr_reads") or {}).values():
+        if row["number"] == number:
+            row["isDraft"] = False
+    w.set_gh(**state)
+
+
+def test_a_draft_pings_nobody_until_it_is_ready(world):
+    w = world
+    task = w.admit("x", reviewers=("ana", "bo"))
+    pr = plan_pr(w, task, "x-plan", draft=True, expect=0)
+    assert w.slack.posted == [] and w.native_pr_rows(task)[0]["draft"] == 1
+    poll = lambda: w.call(  # noqa: E731
+        poller.poll_one, w.core, w.watch_for(pr)["id"], now=w.clock(), force=True
+    )
+    poll()  # still a draft
+    assert w.slack.posted == []
+    ready(w, pr["number"])
+    poll()
+    assert sorted(pinged(w, task)) == ["ana", "bo"]
+    assert w.native_pr_rows(task)[0]["draft"] == 0
+    poll()  # a later pass pings nobody again
+    assert len(w.slack.posted) == 2
+
+
+def test_no_token_skips_each_reviewer_without_a_question(world, monkeypatch):
+    w = world
+    monkeypatch.delenv("SLACK_USER_TOKEN")
+    task = w.admit("x", reviewers=("ana", "bo"))
+    plan_pr(w, task, "x-plan")
+    assert sorted(skipped(w, task)) == [
+        ("ana", "no_slack_token"),
+        ("bo", "no_slack_token"),
+    ]
+    assert w.slack.posted == [] and pinged(w, task) == []
+    assert w.rows("SELECT id FROM questions") == []
+    assert len(w.native_pr_rows(task)) == 1  # the recording stands
+
+
+def test_missing_scopes_skip(world):
+    w = world
+    w.slack.scopes = "users:read"
+    task = w.admit("x", reviewers=("ana",))
+    plan_pr(w, task, "x-plan", expect=1)
+    assert skipped(w, task) == [("ana", "missing_scopes")]
+    assert w.slack.posted == []
+
+
+def test_off_pings_nothing(world):
+    w = world
+    w.set_native(ping_reviewers=False)
+    w.manager.slack_transport = w.slack
+    task = w.admit("x", reviewers=("ana", "bo"))
+    plan_pr(w, task, "x-plan", expect=0)
+    w.settle()
+    assert w.slack.posted == []
+    assert pinged(w, task) == [] and skipped(w, task) == []
+
+
+def test_a_login_with_no_match_is_skipped_and_the_other_pinged(world):
+    w = world
+    task = w.admit("x", reviewers=("zed", "bo"))
+    plan_pr(w, task, "x-plan")
+    assert skipped(w, task) == [("zed", "no_slack_match")]
+    assert pinged(w, task) == ["bo"]
+    assert [c for c, _ in dms(w)] == ["DU2"]
+
+
+def test_a_slack_failure_is_a_skip_and_the_recording_stands(world):
+    w = world
+    w.slack.missing_users.add("U1")
+    task = w.admit("x", reviewers=("ana", "bo"))
+    plan_pr(w, task, "x-plan")
+    assert pinged(w, task) == ["bo"]
+    assert [who for who, _ in skipped(w, task)] == ["ana"]
+    assert len(w.native_pr_rows(task)) == 1

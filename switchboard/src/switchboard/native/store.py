@@ -233,3 +233,15 @@ def pr_for(core: Core, slug: str, number: int) -> NativePr | None:
         "SELECT * FROM native_prs WHERE slug = ? AND number = ?", (slug, number)
     ).fetchone()
     return NativePr.from_row(row) if row is not None else None
+
+
+# 091 Task 8: a recorded draft PR turned ready
+def set_draft_tx(core: Core, slug: str, number: int, draft: bool) -> None:
+    _in_tx(core, "set_draft_tx")
+    core.conn.execute(
+        "UPDATE native_prs SET draft = ? WHERE slug = ? AND number = ?",
+        (int(draft), slug, number),
+    )
+
+
+# end 091 Task 8

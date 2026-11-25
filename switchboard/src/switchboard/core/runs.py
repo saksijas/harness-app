@@ -543,6 +543,11 @@ class RunManager:
         # recorded (`native.pushed`) only when its result says it ran
         self._native_pushes: dict[tuple[str, str], list[str]] = {}
         # end 091 Task 3
+        # 091 Task 8: the watch pass finds this manager for the review ping
+        from switchboard.native import review_ping
+
+        review_ping.bind(self)
+        # end 091 Task 8
         # Fix round 1: a child turn that ended before its request was
         # `running` (its final text, by run id), finished after the move.
         self._helper_early: dict[str, str] = {}
