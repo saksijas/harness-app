@@ -223,10 +223,12 @@ REVIEWER_VERDICTS = ("approve", "changes", "escalate")  # R21
 PAIR_TOOL_IDS = frozenset(f"mcp__{SERVER}__{t}" for t in AUTHOR_TOOLS)
 PAIR_TEXT_MAX_BYTES = 20 * 1024
 PAIR_PR_URL = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]+$")
+# 091 Task 7 fix 2: a team key may start with a digit (1ALL) but holds a letter
 _ISSUE_REF = re.compile(
-    r"^(?:[A-Z][A-Z0-9]{0,9}-\d{1,7}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}"
-    r"-[0-9a-f]{4}-[0-9a-f]{12})$"
+    r"^(?:(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,10}-\d{1,7}"
+    r"|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
 )
+# end 091 Task 7 fix 2
 PairCall = Callable[[str, dict[str, Any]], Awaitable[str]]  # (name, body) -> text
 
 _PEER_DESC = (

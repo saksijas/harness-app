@@ -1468,7 +1468,8 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
     (
         "create_issue",
         "Create a Linear issue when the operator asks (\"create the ticket\"): "
-        "team (a team key of the configured repos, such as ENG), title and "
+        # 091 Task 7 fix 2: the workspace's teams
+        "team (a team key or name of the Linear workspace, such as ENG), title and "
         "description (the final prompt of the jam). Core creates it with its "
         "Linear key; then open the task on it (open_task with issue). Only "
         "while you handle a user message. Returns identifier and url.",
@@ -1785,8 +1786,9 @@ class OrchestratorTools(ComposeTools):
     @_guarded
     async def create_issue(self, args: dict[str, Any]) -> ToolResult:
         """{team, title, description}: a new Linear issue with Core's key, in
-        a team of the configured repos; {identifier, url}. The operator's
-        own message only."""
+        a team of the Linear workspace (its key or name); {identifier, url},
+        and a note when no repo is mapped to that team. The operator's own
+        message only."""
         import uuid
 
         from switchboard.linear import ticket_judge
@@ -1841,7 +1843,13 @@ class OrchestratorTools(ComposeTools):
             return _error(f"no issue created: {exc}")
         finally:
             await client.aclose()
-        return _ok({"identifier": made.identifier, "url": made.url})
+        out = {"identifier": made.identifier, "url": made.url}
+        # 091 Task 7 fix 2: open_task routes an issue by its team's repo
+        mapped = {(r.linear_team or "").casefold() for r in config.repos}
+        if team.casefold() not in mapped:
+            out["note"] = f"No repo is mapped to team {team}: pass repo= to open_task."
+        # end 091 Task 7 fix 2
+        return _ok(out)
 
     # end 091 Task 7
 

@@ -55,7 +55,8 @@ def pr_text_findings(title: str, body_text: str) -> exfil_scan.ScanResult:
 # out; no `linear_issues` row leaves just the identifier.
 _LINEAR_URL = re.compile(
     r"^https://linear\.app/([A-Za-z0-9-]{1,64})/issue/"
-    r"([A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9})(?:/[^\s]*)?$"
+    # 091 Task 7 fix 2: a team key may start with a digit but holds a letter
+    r"((?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,10}-[0-9]{1,9})(?:/[^\s]*)?$"
 )
 
 

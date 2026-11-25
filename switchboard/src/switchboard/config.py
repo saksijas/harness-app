@@ -346,7 +346,9 @@ class DeliverySettings(BaseModel):
 # Settings.linear_config_dir is set (the daemon-only key file lives there).
 # The team-key shape doctor's `linear mapping` check (M4L Task 9) names odd
 # `linear_team` values with (RepoConfig keeps linear_team unvalidated).
-LINEAR_TEAM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,9}$")
+# 091 Task 7 fix 2: a team key may start with a digit (1ALL) but holds a letter
+LINEAR_TEAM_RE = re.compile(r"^(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,10}$")
+# end 091 Task 7 fix 2
 
 
 class LinearSettings(BaseModel):

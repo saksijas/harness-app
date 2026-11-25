@@ -347,3 +347,84 @@ def test_start_over_keeps_the_kind(native_world):
         "start over does not apply to a native task: message its session, or "
         "open a new task."
     )
+
+
+# 091 Task 7 fix 2 ----------------------------------------------------------------
+
+
+def test_issues_tab_start_on_a_1all_issue_starts_a_session(native_world):
+    from tests.e2e.compose_harness import Rule
+
+    w = native_world
+    w.native_repo()
+    w.linear_fake.teams["1ALL"]["next"] = 4708
+    w.issue("Phase B", team="1ALL", description="D")  # on the Issues tab
+    snap = w.app.state.snapshots["issues"]
+    w.call(snap.settled)
+    assert w.call(snap.refresh) is True
+    text = "Start work on linear:1ALL-4708."
+    w.compose_script.append(Rule(
+        lambda v: v.kind == "user_message" and text in v.text,
+        [("open_task", {"issue": "1ALL-4708"})],
+    ))  # fmt: skip
+    r = w.api("POST", "/api/issues/start", json={"ref": "linear:1ALL-4708"})
+    assert r.status_code == 202, r.text
+    w.wait(lambda: w.brain_calls, "the open_task call")
+    _ok(w)
+    task = w.last_task()
+    assert w.native(task) is not None
+    w.spec(task)
+    assert w.prompt(task).startswith("Work on Linear issue 1ALL-4708")
+
+
+def test_a_1all_task_shows_its_identifier_and_link(native_world):
+    from switchboard.core.models import agent_title
+    from switchboard.web.linear_api import link_out
+
+    w = native_world
+    w.native_repo()
+    w.linear_fake.teams["1ALL"]["next"] = 4708
+    w.issue("Phase B", team="1ALL", labelled_by=None, description="D")
+    w.chat("send 1ALL-4708", brain_calls=[("open_task", {"issue": "1ALL-4708"})])
+    _ok(w)
+    task = w.last_task()
+    t = w.call(w.core.get_task, task)
+    assert agent_title(t, "linear") == "Linear issue 1ALL-4708"
+    link = w.call(link_out, w.core, task)
+    assert link is not None and link.url == "https://linear.app/acme/issue/1ALL-4708"
+
+
+def test_every_issue_key_pattern_takes_a_leading_digit():
+    from switchboard.config import LINEAR_TEAM_RE
+    from switchboard.core.models import LINEAR_IDENTIFIER_RE, LINEAR_TITLE_RE
+    from switchboard.pr_review.closure import _TICKET
+    from switchboard.runtimes.worker_tools import _ISSUE_REF
+    from switchboard.web.issues_api import REF_RE
+    from switchboard.wiki.refs import CITATION
+    from switchboard.workflow.publication import _LINEAR_URL
+
+    assert REF_RE.fullmatch("linear:1ALL-4708")
+    assert not REF_RE.fullmatch("linear:123-4")
+    assert LINEAR_IDENTIFIER_RE.fullmatch("1ALL-4708")
+    assert not LINEAR_IDENTIFIER_RE.fullmatch("123-4")
+    assert LINEAR_TITLE_RE.fullmatch("Linear issue 1ALL-4708")
+    assert not LINEAR_TITLE_RE.fullmatch("Linear issue 123-4")
+    assert _ISSUE_REF.fullmatch("1ALL-4708") and not _ISSUE_REF.fullmatch("123-4")
+    assert _TICKET.search("tracked in 1ALL-4708, later")
+    assert not _TICKET.search("released 2026-11 and 123-4")
+    assert LINEAR_TEAM_RE.fullmatch("1ALL") and not LINEAR_TEAM_RE.fullmatch("123")
+    m = _LINEAR_URL.fullmatch("https://linear.app/acme/issue/1ALL-4708/phase-b")
+    assert m is not None and m.group(2) == "1ALL-4708"
+    assert not _LINEAR_URL.fullmatch("https://linear.app/acme/issue/123-4/x")
+    assert CITATION.search("[LIN-1ALL-4708]")
+    assert not CITATION.search("[LIN-123-4]")
+
+
+def test_create_issue_says_when_no_repo_maps_the_team(native_world):
+    w = native_world
+    w.native_repo()
+    args = {"title": "Fee retry", "description": "D"}
+    got = json.loads(w.brain_call("create_issue", {**args, "team": "ENG"})["result"])
+    assert got["note"] == "No repo is mapped to team ENG: pass repo= to open_task."
+    got = json.loads(w.brain_call("create_issue", {**args, "team": "1ALL"})["result"])
+    assert "note" not in got
