@@ -381,3 +381,54 @@ def test_the_three_hook_off_routes_are_refused(native_world, line):
     got = w.bash(task, line)
     assert not got.allowed and got.reason.startswith("native floor: "), (line, got)
     assert w.remote_refs() == before
+
+
+# --- 091 final fix C1: a line that drops the environment drops the hook's pin ------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "env -i git push -u origin feature",
+        "env - git push -u origin feature",
+        "env --ignore-environment git push -u origin feature",
+        "env -u X -i git push -u origin feature",
+        "env -vi git push -u origin feature",
+        "exec -c git push -u origin feature",
+        "exec -cl git push -u origin feature",
+    ],
+)
+def test_c1_dropping_the_environment_before_a_push_is_refused(native_world, line):
+    """The session's git finds the hooks directory through its environment
+    (`pin_hooks`): `env -i` or `exec -c` would push a secret unscanned."""
+    w = native_world
+    task = _feature(w)
+    (w._worktree(task) / "src" / "fee.py").write_text(SECRET_LINE)
+    before = w.remote_refs()
+    # committed in the same line: the reader's early scan sees the clean HEAD
+    got = w.bash(task, f"git commit -qam creds && {line}")
+    assert (got.allowed, got.reason) == (False, UNREADABLE), (line, got)
+    assert w.remote_refs() == before
+
+
+def test_c1_main_cannot_move_through_env_i(native_world):
+    """The reader reads HEAD before the line runs (the feature branch); the
+    line checks out main, merges and pushes HEAD with the hook dropped."""
+    w = native_world
+    task = _feature(w)
+    before = w.remote_refs()
+    got = w.bash(
+        task,
+        "git checkout -q --ignore-other-worktrees main && git merge -q feature"
+        " && env -i git push origin HEAD",
+    )
+    assert (got.allowed, got.reason) == (False, UNREADABLE), got
+    assert w.remote_refs() == before and w.remote_sha("main") == w.seed_sha
+
+
+def test_c1_env_without_dropping_the_environment_still_pushes(native_world):
+    w = native_world
+    task = _feature(w)
+    commit_files(w._worktree(task), {"src/fee.py": "x = 7\n"}, "more", w.clock)
+    got = w.bash(task, "env FOO=1 git push origin feature")
+    assert got.allowed and w.remote_sha("feature") == w.head(task), got

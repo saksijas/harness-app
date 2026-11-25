@@ -1585,7 +1585,6 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - **A Codex native lane.** Claude only today (`admit` refuses another runtime); the request was about `.claude`.
 - **Linear write-back.** The task keeps its issue link and the session updates the ticket the way the repo's setup says; Switchboard writes nothing back.
 - **A protection check before `task_mode: native` is honoured.** Doctor, and the launch, read the default branch's protection (required reviews, no force push, no deletion) and refuse or WARN when it is missing. The floor is not a wall (a session that runs evasive code can push or merge), so branch protection is.
-- **`env -i` before a `git push`** drops the hook's pin (plain, in real git); one line in `floor._unsets_git`. Also over-strict: the hooks-path check matches any word (a commit message that says `core.hooksPath` is refused) and `unset` matches at any word position.
 - Smaller, from the reviews: a plan-role PR that only touches docs never auto-closes a direct task; `git push ... | tail` records a branch that was never sent; a corrupt `installed_plugins.json` reads as "not installed".
 
 ## Done (removed from this plan)

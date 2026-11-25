@@ -158,27 +158,103 @@ def _config_read(args: list[str]) -> bool:
     )
 
 
+# 091 final fix C1
+_ENV_VALUED_CHARS = "uCPS"  # BSD and GNU env: the rest of the cluster is a value
+
+
+def _env_option_drops(t: str, nxt: str) -> tuple[bool, int]:
+    """(an `env` option that drops the hook's pin: `-i`, `-`,
+    `--ignore-environment`, a short cluster with `i`, or an unset of a
+    GIT_* variable; how many words it takes)."""
+    if t == "-" or (
+        t.startswith("--ignore-e")
+        and "--ignore-environment".startswith(t.split("=", 1)[0])
+    ):
+        return True, 1
+    if t in ("-u", "--unset"):
+        return nxt.startswith("GIT_"), 2
+    if t.startswith("--unset="):
+        return t.split("=", 1)[1].startswith("GIT_"), 1
+    if t in ("-C", "--chdir", "-P", "-S"):
+        return False, 2
+    if t.startswith("-") and not t.startswith("--"):
+        for k, c in enumerate(t[1:], start=2):
+            if c == "i":
+                return True, 1
+            if c in _ENV_VALUED_CHARS:
+                value = t[k:] or nxt
+                taken = 1 if t[k:] else 2
+                return (c == "u" and value.startswith("GIT_")), taken
+    return False, 1
+
+
 def _unsets_git(seg: list[str]) -> bool:
-    """`env -u GIT_*` / `env --unset=GIT_*` / `unset GIT_*` in a part's
-    (quote-removed) words."""
-    for i, w in enumerate(seg):
-        name = pair_guard.program(w)
-        if name == "unset" and any(a.startswith("GIT_") for a in seg[i + 1 :]):
-            return True
-        if name != "env":
-            continue
-        rest = seg[i + 1 :]
-        for j, t in enumerate(rest):
-            value = None
-            if t in ("-u", "--unset") and j + 1 < len(rest):
-                value = rest[j + 1]
-            elif t.startswith("--unset="):
-                value = t.split("=", 1)[1]
-            elif t.startswith("-u") and len(t) > 2:
-                value = t[2:]
-            if value is not None and value.startswith("GIT_"):
+    """The part's leading command (after assignments and wrappers, on its
+    quote-removed words) drops the hook's pin: `unset GIT_*`, `env -u
+    GIT_*`, `env -i` / `env -` / `env --ignore-environment` (C1), or
+    `exec -c`. A word later in the part (`echo unset GIT_DIR`) is an
+    argument, not a command (I5)."""
+    from switchboard.runtimes.approval_kind import (
+        _ASSIGNMENT,
+        PAIR_WRAPPERS,
+        WRAPPER_VALUED,
+    )
+
+    rest = list(seg)
+    while True:
+        while rest and _ASSIGNMENT.match(rest[0]):
+            rest.pop(0)
+        if not rest:
+            return False
+        name = pair_guard.program(rest.pop(0))
+        if name == "unset":
+            return any(a.startswith("GIT_") for a in rest)
+        if name not in PAIR_WRAPPERS:
+            return False
+        valued = WRAPPER_VALUED.get(name, frozenset())
+        while rest:
+            t = rest[0]
+            if t == "--":
+                rest.pop(0)
+                break
+            if name == "env":
+                if t.startswith("-"):
+                    nxt = rest[1] if len(rest) > 1 else ""
+                    drops, taken = _env_option_drops(t, nxt)
+                    if drops:
+                        return True
+                    del rest[:taken]
+                    continue
+                if _ASSIGNMENT.match(t):
+                    rest.pop(0)
+                    continue
+                break
+            if (
+                name == "exec"
+                and t.startswith("-")
+                and not t.startswith("--")
+                and "c" in t[1:].split("a", 1)[0]
+            ):
                 return True
-    return False
+            if t in valued:
+                del rest[:2]
+                continue
+            if t.startswith("-") and t != "-":
+                rest.pop(0)
+                continue
+            break
+        if name == "timeout" and rest:
+            rest.pop(0)  # the duration
+        if name == "nice" and rest and rest[0].lstrip("+-").isdigit():
+            rest.pop(0)
+
+
+_ENV_DROP_TEXT = re.compile(
+    r"(?<![\w.-])env(?:\s+(?:-\S*|[A-Za-z_]\w*=\S*))*?\s+"
+    r"(?:-|--ignore-e\S*|-(?!-)[A-Za-z0-9]*i\S*)(?=\s|$)"
+    r"|(?<![\w.-])exec\s+-(?!-)[A-Za-z]*c"
+)
+# end 091 final fix C1
 
 
 def _hook_off(segments: list[list[str]] | None, command: str) -> bool:
@@ -190,7 +266,10 @@ def _hook_off(segments: list[list[str]] | None, command: str) -> bool:
     from switchboard.runtimes.approval_kind import unwrap
 
     if segments is None:
-        return bool(_GIT_WORD.search(command) and _HOOK_OFF.search(command))
+        return bool(
+            _GIT_WORD.search(command)
+            and (_HOOK_OFF.search(command) or _ENV_DROP_TEXT.search(command))
+        )  # 091 final fix C1: or the environment dropped
     runs = [unwrap(seg) for seg in segments]
     has_git = any(
         r and _rtk(r[0])[:1] and pair_guard.program(_rtk(r[0])[0]) == "git"
