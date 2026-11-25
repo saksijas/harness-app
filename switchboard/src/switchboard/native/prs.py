@@ -105,6 +105,17 @@ def _pushed_branches(core: Any, task_id: str) -> set[str]:
     return out
 
 
+async def _title(auth: Any, slug: str, number: int) -> str:
+    """091 Task 8: the PR's title; "" when GitHub does not say (the ping then
+    uses the task's title)."""
+    from switchboard.prwatch import gh_reads
+
+    try:
+        return await gh_reads.pr_title(auth, slug, number)
+    except (gh_reads.ReadError, ValueError):
+        return ""
+
+
 async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
     """The PR `url` that the native run `run_id` opened, recorded: its row
     (role from its files, the draft flag from GitHub), its PR watch
@@ -142,6 +153,7 @@ async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
         try:
             files = await gh_reads.pr_files(auth, slug, number)
             state = await gh_reads.pr_state(auth, slug, number)
+            title = await _title(auth, slug, number)  # 091 Task 8
         except Exception as exc:
             _failed(
                 core, task_id, run_id, url,
@@ -164,7 +176,7 @@ async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
         with core.tx():
             row = store.add_pr_tx(
                 core, task_id, slug=slug, number=number, url=state.url or url,
-                role=role, draft=state.is_draft,
+                role=role, draft=state.is_draft, title=title,
             )  # fmt: skip
             if row is None:
                 return None
@@ -177,14 +189,12 @@ async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
                 "task", task_id, RECORDED, run_id=run_id, slug=slug, number=number,
                 url=row.url, role=role, draft=row.draft,
             )  # fmt: skip
-        # 091 Task 8: a PR recorded ready asks its reviewers on Slack
+        # 091 Task 8: a PR recorded ready asks its reviewers on Slack, off this
+        # call (`park` and the tool result never wait on Slack)
         if not row.draft:
             from switchboard.native import review_ping
 
-            try:
-                await review_ping.on_pr_ready(manager, row)
-            except Exception:
-                log.exception("native PR %s: the review ping failed", url)
+            manager._spawn_helper(review_ping.ping_safely(manager, row))
         # end 091 Task 8
         return row
     except Exception as exc:

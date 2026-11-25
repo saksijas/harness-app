@@ -3,19 +3,19 @@
     "dms": [
       [
         "DU1",
-        "Can you review this please? <https://github.com/octo/app/pull/1|#1 x>\nx"
+        "Can you review this please? <https://github.com/octo/app/pull/1|#1 x-plan>\nx-plan"
       ],
       [
         "DU1",
-        "Can you review this please? <https://github.com/octo/app/pull/2|#2 x>\nx"
+        "Can you review this please? <https://github.com/octo/app/pull/2|#2 x-build>\nx-build"
       ],
       [
         "DU2",
-        "Can you review this please? <https://github.com/octo/app/pull/1|#1 x>\nx"
+        "Can you review this please? <https://github.com/octo/app/pull/1|#1 x-plan>\nx-plan"
       ],
       [
         "DU2",
-        "Can you review this please? <https://github.com/octo/app/pull/2|#2 x>\nx"
+        "Can you review this please? <https://github.com/octo/app/pull/2|#2 x-build>\nx-build"
       ]
     ],
     "pinged": [

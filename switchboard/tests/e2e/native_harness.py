@@ -623,6 +623,7 @@ class NativeWorld(World):
             )  # fmt: skip
             rows[key] = {
                 "number": pr["number"], "url": pr["url"], "state": pr["state"],
+                "title": pr.get("title"),  # 091 Task 8
                 "headRefOid": pr["headRefOid"], "baseRefName": pr["base"],
                 "headRefName": pr["head"], "author": pr["author"],
                 "isDraft": pr["isDraft"], "mergedAt": None,

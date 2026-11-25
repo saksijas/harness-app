@@ -1563,6 +1563,9 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 091 Task 1
+    # 091 Task 8: the PR's title, for the reviewers' Slack ping
+    (59, ("ALTER TABLE native_prs ADD COLUMN title TEXT",)),
+    # end 091 Task 8
 ]
 
 

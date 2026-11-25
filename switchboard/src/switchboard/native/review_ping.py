@@ -70,7 +70,7 @@ async def on_pr_ready(manager: Any, pr: Any) -> list[str]:
 async def _ping(
     manager: Any, pr: Any, task: Any, reviewers: tuple[str, ...]
 ) -> list[str]:
-    from switchboard.channels.slack import HttpxSlackTransport, SlackApi, SlackError
+    from switchboard.channels.slack import HttpxSlackTransport, SlackApi
     from switchboard.core import crew_platform_keys
     from switchboard.core.github import github_auth
     from switchboard.my_prs import people as slack_people
@@ -96,12 +96,14 @@ async def _ping(
         if not have.ok:
             return skip_all("missing_scopes")
         directory = await slack_people.directory(SlackApi(token, transport))
-    except SlackError:
+    except Exception as exc:  # a Slack read of any kind is a skip, not a crash
+        log.warning("native review ping: Slack not readable (%s)", type(exc).__name__)
         return skip_all("slack_error")
     api = SlackApi(token, transport)
     auth = github_auth(config)
+    title = pr.title or task.title
     row = PrRow(
-        number=pr.number, title=task.title, url=pr.url, draft=False,
+        number=pr.number, title=title, url=pr.url, draft=False,
         head=task.branch or "", base="", head_sha="", bucket="review_needed",
         kind="docs" if pr.role == "plan" else "code", review="review_needed",
         ci="not_run", merge="mergeable", requested=list(reviewers), changes_by=[],
@@ -119,7 +121,7 @@ async def _ping(
         if _already(core, task.repo, pr.number, person.id):
             _skip(core, pr.task_id, login, "already_pinged")
             continue
-        body = PingIn(slack_user_ids=[person.id], note=task.title, confirm=True)
+        body = PingIn(slack_user_ids=[person.id], note=title, confirm=True)
         try:
             [res] = await my_ping.send(core, api, row, directory, body, repo=task.repo)
         except Exception as exc:  # a Slack failure is the reviewer's skip
@@ -146,5 +148,15 @@ async def on_watch_pass(core: Core, w: Any, pr: Any) -> None:
         store.set_draft_tx(core, row.slug, row.number, False)
     ref = _MANAGERS.get(core)
     manager = ref() if ref is not None else None
-    if manager is not None:
-        await on_pr_ready(manager, dataclasses.replace(row, draft=False))
+    if manager is None:
+        _skip(core, row.task_id, "*", "no_manager")
+        return
+    await on_pr_ready(manager, dataclasses.replace(row, draft=False))
+
+
+async def ping_safely(manager: Any, pr: Any) -> None:
+    """`on_pr_ready` for a background task: it never raises."""
+    try:
+        await on_pr_ready(manager, pr)
+    except Exception:
+        log.exception("native review ping of PR %s failed", pr.url)

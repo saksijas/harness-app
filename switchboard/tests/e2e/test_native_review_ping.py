@@ -87,7 +87,10 @@ def test_a_recorded_pr_pings_each_reviewer_once(world):
     assert all(
         f"#{pr['number']}" in t and "Can you review this" in t for _, t in dms(w)
     )
-    assert all(t.endswith("\n" + w.core.get_task(task).title) for _, t in dms(w))
+    # the note is the PR's own title (the fake gh titles a PR with its head)
+    assert all(t.endswith("\n" + "x-plan") for _, t in dms(w))
+    assert w.core.get_task(task).title != "x-plan"
+    assert w.native_prs(task)[0].title == "x-plan"
     # the same PR recorded again, and 5 hours later an implementation PR
     assert w.record_again(task, pr["url"]) is None
     w.advance(minutes=300)
@@ -191,3 +194,33 @@ def test_a_slack_failure_is_a_skip_and_the_recording_stands(world):
     assert pinged(w, task) == ["bo"]
     assert [who for who, _ in skipped(w, task)] == ["ana"]
     assert len(w.native_pr_rows(task)) == 1
+
+
+def test_a_composed_repo_pings_nobody(tmp_path, monkeypatch):
+    from switchboard.prwatch import store as prwatch_store
+
+    monkeypatch.setenv("SLACK_USER_TOKEN", TOKEN)
+    w = NativeWorld(tmp_path, monkeypatch)
+    try:
+        w.slack = FakeSlack([PEOPLE], SCOPES)
+        w.up()  # the repo stays composed
+        w.manager.slack_transport = w.slack
+        pr = w.someone_opens_pr("theirs", {"src/a.py": "x = 1\n"})
+
+        def watch() -> None:
+            with w.core.tx():
+                prwatch_store.start_watch_tx(
+                    w.core.conn, slug="octo/app", number=pr["number"],
+                    url=pr["url"], task_id=None, origin="delivery",
+                    now=w.core.clock(), settings=w.manager.config.settings.pr_watch,
+                )  # fmt: skip
+
+        w.call(watch)
+        wid = w.watch_for(pr)["id"]
+        w.call(poller.poll_one, w.core, wid, now=w.clock(), force=True)
+        w.settle()
+        assert w.slack.posted == [] and w.slack.calls == []
+        assert pings(w) == []
+        assert w.rows("SELECT kind FROM events WHERE kind LIKE 'native.ping%'") == []
+    finally:
+        w.stop()
