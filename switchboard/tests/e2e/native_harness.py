@@ -231,13 +231,6 @@ class NativeWorld(World):
             return str(task.id), str(exc)
         raise AssertionError(f"{task.id} started, expected a refusal")
 
-    def task_events(self, task_id: str, kind: str) -> list[dict]:
-        return [
-            e
-            for e in self.call(self.core.events_for, "task", task_id)
-            if e["kind"] == kind
-        ]
-
     # --- acting -----------------------------------------------------------------
 
     def _admit(self, goal: str, **kw: Any) -> Any:

@@ -234,7 +234,8 @@
                 "mcp__switchboard__crew_host_resume",
                 "mcp__switchboard__crew_loops",
                 "mcp__switchboard__crew_fleet",
-                "mcp__switchboard__crew_needs"
+                "mcp__switchboard__crew_needs",
+                "mcp__switchboard__create_issue"
               ],
               "mcp_servers": [
                 "switchboard"

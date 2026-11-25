@@ -154,6 +154,10 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"notify.test"}
 # Interrupt; `crew_stop_interrupts` decides, before any item is made). A
 # park, a rotation, a limit or an `off` makes no item at all.
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"crew.loop.stopped"}
+# 091 gate fix: a native session stopped without a reason needs the operator
+# (spec 2026-11-25-091 §8): an interrupt, through the gate
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"native.stopped_short"}
+# end 091 gate fix
 ROTATION_CODES = frozenset({"error: context", "shift"})
 
 

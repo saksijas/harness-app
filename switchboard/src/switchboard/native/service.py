@@ -185,6 +185,22 @@ async def on_idle(manager: Any, run_id: str, summary: str) -> None:
             message_id = core._record_message_tx(
                 "core_to_user", "telegram", text, kind="notice"
             )
+            # 091 gate fix: the attention gate decides what reaches the phone,
+            # as for every other operator notice (prwatch/notices.py)
+            from switchboard import attention_store
+            from switchboard.attention import Event
+
+            attention_store.record_tx(
+                core,
+                Event(
+                    STOPPED_SHORT_EVENT,
+                    f"native:{task_id}:stopped_short:{run_id}",
+                    task_id,
+                    core.clock(),
+                ),
+                message_id=message_id,
+            )
+            # end 091 gate fix
     if message_id is not None and manager.notify_operator is not None:
         try:
             manager.notify_operator(message_id)
