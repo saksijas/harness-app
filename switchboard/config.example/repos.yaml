@@ -113,6 +113,29 @@ repos: []
 #     # without asking you (a `workflow.plan_auto_approved` event); you still
 #     # merge every PR. Doctor WARNs `auto_approve_plan <alias>` while it is on.
 #     # auto_approve_plan: false
+#     # --- Native tasks (091) -------------------------------------------------
+#     # Unset: the repo inherits switchboard.yaml's `native.default_mode`
+#     # (default composed). native: a task here is one long-lived Claude
+#     # session set up like your own terminal session (the original checkout's
+#     # `.claude` linked in, your plugins and hooks, full access, its own
+#     # `git push` and `gh pr create`), woken by reviews, CI and merges.
+#     # SECURITY: the floor Switchboard keeps (no force push, no push to the
+#     # default branch, no `gh pr merge`, a secret scan of what a push sends)
+#     # stops mistakes and lexically disguised pushes. A session that
+#     # deliberately runs code to evade it (a script file, an obfuscated
+#     # `gh pr merge`) can still push or merge. TURN ON BRANCH PROTECTION on
+#     # the default branch (required reviews, no force push, no deletion)
+#     # BEFORE you set `task_mode: native`; it is the last wall.
+#     # `task_mode`, `agent_setup_from` and the switchboard.yaml `native:`
+#     # block are edited by hand: change_config refuses them.
+#     # task_mode: native
+#     # The original checkout whose `.claude` (and .mcp.json, CLAUDE.local.md
+#     # when git ignores them) is linked into each native worktree. Unset: the
+#     # worktree's tracked setup only.
+#     # agent_setup_from: ~/Repos/example/app
+#     # GitHub logins a native task's PRs ask for review; each gets one Slack
+#     # DM per PR, with its title. open_task(reviewers=[...]) overrides it.
+#     # reviewers: [ana-dev]
 #     # --- Egress (M4S) ------------------------------------------------------
 #     # The exact hosts this repo's builder may reach besides the model hosts:
 #     # its namespace's proxy on a server, its Claude Bash sandbox everywhere.

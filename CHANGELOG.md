@@ -8,6 +8,20 @@ All notable changes to Switchboard are recorded here. The format follows
 
 ### Added
 
+- **091 native tasks** (per repo: `task_mode: native`; composed stays the default). A task is one
+  long-lived Claude session in a worktree, set up like the operator's own terminal session: the
+  original checkout's `.claude` linked in (`agent_setup_from`), his user-level hooks, skills and
+  plugins (`native:` in `switchboard.yaml`), full access, its own `git push` and `gh pr create`.
+  It publishes a plan PR, is woken by a review, CI, a conflict, a merge or an operator message (one
+  message at a time, only from people with write access or `native.agent_reviewers`), builds when a
+  person approves the plan PR, and parks between. Reviewers get one Slack DM per PR with its title.
+  The floor: a command reader (Pair's guard in a native mode) and a `pre-push` hook per worktree
+  refuse a force push, a delete, a push to the default branch, an unscanned or secret-carrying push
+  and `gh pr merge`. It stops mistakes, not a session that runs evasive code: **turn on branch
+  protection on the default branch before switching a repo.** The orchestrator gains
+  `create_issue` (a team key or name); Linear keys and identifiers may start with a digit
+  (`1ALL-4708`); `change_config` refuses the `native` block and a repo's `task_mode` and
+  `agent_setup_from`. Migrations 58 and 59. README "Native tasks (091)"; HOW-IT-WORKS 5y.
 - **079 reviewer wiki, stage 1** (off by default: `pr-review.yaml` `wiki`, `wiki.builder`).
   Dated fact pages with sources, per repository, product or entity, in their own git repository
   under `<state>/pr-review/data/wiki`. `switchboard wiki commit` runs eight code checks (scope,
