@@ -481,3 +481,52 @@ def test_i2_the_label_intake_records_not_started(native_world):
     assert _card(w, task) == f"Needs you: {reason}"
     [row] = w.rows("SELECT reason FROM linear_issues WHERE task_id = ?", task)
     assert row["reason"] == f"not started: {reason}"
+
+
+# --- 091 final fix I4: someone else's label does not start a native session --------
+
+
+def test_i4_someone_elses_label_leaves_a_draft_waiting_for_you(tmp_path, monkeypatch):
+    w = NativeOrchestratorWorld(
+        tmp_path, monkeypatch, linear={"require_own_label": False}
+    )
+    try:
+        w.native_repo()
+        w.issue("Fee retry", team="1ALL", labelled_by="ana", description="D")
+        w.poll()
+        task = w.last_task()
+        assert w.native(task) is not None
+        assert w.call(w.core.get_task, task).status == "draft"
+        assert w.runs(task) == []  # no session the operator did not start
+        notices = w.rows(
+            "SELECT text FROM messages WHERE direction = 'core_to_user'"
+            " AND text LIKE '%is waiting for you%'"
+        )
+        assert [n["text"] for n in notices] == [
+            f"Linear 1ALL-1 (labelled by Ana) is waiting for you: "
+            f"{w.config.settings.base_url}/app/"
+        ]
+        w.poll()  # once
+        assert len(w.rows(
+            "SELECT 1 FROM messages WHERE text LIKE '%is waiting for you%'"
+        )) == 1  # fmt: skip
+        # the operator's Start starts it
+        r = w.api("POST", f"/api/tasks/{task}/queue")
+        assert r.status_code == 200, r.text
+        w.spec(task)
+    finally:
+        w.stop()
+
+
+def test_i4_the_operators_own_label_still_starts(tmp_path, monkeypatch):
+    w = NativeOrchestratorWorld(
+        tmp_path, monkeypatch, linear={"require_own_label": False}
+    )
+    try:
+        w.native_repo()
+        w.issue("Fee retry", team="1ALL", description="D")  # labelled by me
+        w.poll()
+        task = w.last_task()
+        w.spec(task)  # the session started
+    finally:
+        w.stop()

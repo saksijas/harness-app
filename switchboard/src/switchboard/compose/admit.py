@@ -585,6 +585,14 @@ async def admit_brief(
         config.settings.compose.intake
     ):
         raise intake.AdmissionRefused(INTAKE_OFF, INTAKE_ON)
+    # 091 final fix I4: a native session starts only on the operator's own
+    # act; anything else (another's label) is a draft that waits for Start
+    hold = (
+        start
+        and started_by != "operator"
+        and repo_task_mode(config, brief.repo) == "native"
+    )
+    # end 091 final fix I4
     got = admit_composed(
         core, config, title=brief.title, repo=brief.repo,
         goal=goal if goal is not None else intake_goal(brief, origin),
@@ -594,7 +602,7 @@ async def admit_brief(
             brief.external_label if brief.source == "github_issue" else None
         ),
         target=target, brief=brief, via=via, message_id=message_id,
-        draft=not start, task_event=task_event,
+        draft=not start or hold, task_event=task_event,  # 091 final fix I4
         plan=plan, wake=wake,  # direct mode
         form_waiver=form_waiver,  # PR form
     )  # fmt: skip
@@ -605,9 +613,11 @@ async def admit_brief(
     # own session starts instead
     if got.workflow_id is None:
         # 091 final fix I2: a failed start is the answer's error
-        why = await start_native(engine.manager, task_id) if start else None
+        why = (
+            await start_native(engine.manager, task_id) if start and not hold else None
+        )  # 091 final fix I4: held for the operator's Start
         error = f"not started: {why}" if why is not None else None
-        started = start and why is None
+        started = start and not hold and why is None
         return intake.Admitted(core.get_task(task_id), None, started, error)  # type: ignore[arg-type]
         # end 091 final fix I2
     # end 091 Task 7
