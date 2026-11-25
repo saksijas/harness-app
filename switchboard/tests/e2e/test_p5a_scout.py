@@ -54,6 +54,19 @@ def run_scout(w):
     return w.call(scout.run_scout, w.core, w.engine, w.config.settings, now=w.clock())
 
 
+def miner_spend(w, usd):
+    """A miner's spend, written on the daemon loop (`w.call`): the test thread
+    never uses the daemon's shared connection while a job holds it."""
+
+    def write():
+        with w.core.tx():
+            store.record_spend_tx(
+                w.core.conn, source="miner", model="m", usd=usd, now=w.clock()
+            )
+
+    w.call(write)
+
+
 def collect(w):
     return w.call(scout.collect, w.core, w.engine, now=w.clock())
 
@@ -133,9 +146,7 @@ def test_scout_not_started_without_spare_quota_or_budget(tmp_path, monkeypatch):
     try:
         assert run_scout(w) is None  # no fresh weekly reading: not spare
         weekly(w, "claude-a", 10, 12 * H)
-        with w.core.tx():
-            store.record_spend_tx(w.core.conn, source="miner", model="m",
-                                  usd=20.0, now=w.clock())  # fmt: skip
+        miner_spend(w, 20.0)
         assert run_scout(w) is None  # the weekly cap is spent
         assert w.rows("SELECT id FROM tasks") == []
         w.record("2 closed window and spent cap start nothing", tasks=0)
@@ -249,7 +260,7 @@ def test_broken_json_gives_no_findings(tmp_path, monkeypatch):
         say_then_finish(w, task_id, broken)
         assert collect(w) == 0
         assert w.findings() == []
-        assert w.core.get_kv(scout.PENDING_KEY) is None
+        assert w.call(w.core.get_kv, scout.PENDING_KEY) is None
         w.record("4 broken JSON then bullets: zero findings", findings=0)
         write_world_artifact(w, ARTIFACT, "broken")
     finally:
@@ -321,14 +332,14 @@ def test_scout_spend_and_timeout(tmp_path, monkeypatch):
             "s1", 1, "delta", input_tokens=10, output_tokens=5, cost_usd=1.25
         )
         w.agents.report_usage(run, sample)
-        assert scout.pending_scout_usage(w.core) == 1.25
+        assert w.call(scout.pending_scout_usage, w.core) == 1.25
         assert collect(w) is None  # still running, in time and in budget
         w.clock.advance(timedelta(minutes=31))  # past scout_max_minutes
         assert collect(w) == 0  # stopped and collected, nothing said
-        assert w.core.get_kv(scout.PENDING_KEY) is None
+        assert w.call(w.core.get_kv, scout.PENDING_KEY) is None
         spend = w.spend_rows()
         assert [(s["source"], s["usd"]) for s in spend] == [("scout", 1.25)]
-        assert scout.pending_scout_usage(w.core) == 0.0
+        assert w.call(scout.pending_scout_usage, w.core) == 0.0
         assert w.call(w.core.get_task, task_id).status == "cancelled"
         w.record("7 cost lands in improve_spend; an old Scout is stopped",
                  spend=[[s["source"], s["usd"]] for s in spend])  # fmt: skip
@@ -462,9 +473,7 @@ def test_scout_budget_shrinks_with_spend(tmp_path, monkeypatch):
     w = ImproveWorld(tmp_path, monkeypatch)
     w.start()
     try:
-        with w.core.tx():
-            store.record_spend_tx(w.core.conn, source="miner", model="m",
-                                  usd=1.5, now=w.clock())  # fmt: skip
+        miner_spend(w, 1.5)
         task_id = start_scout(w)
         spec, _ = w.runtimes["claude"].started[-1]
         assert spec.max_budget_usd == 18.5  # 032: the cap is 20.00 (was 5.00)
