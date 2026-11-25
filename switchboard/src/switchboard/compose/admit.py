@@ -604,9 +604,12 @@ async def admit_brief(
     # 091 Task 7: a native task has no workflow and no compose wake: its
     # own session starts instead
     if got.workflow_id is None:
-        if start:
-            await start_native(engine.manager, task_id)
-        return intake.Admitted(core.get_task(task_id), None, start, None)  # type: ignore[arg-type]
+        # 091 final fix I2: a failed start is the answer's error
+        why = await start_native(engine.manager, task_id) if start else None
+        error = f"not started: {why}" if why is not None else None
+        started = start and why is None
+        return intake.Admitted(core.get_task(task_id), None, started, error)  # type: ignore[arg-type]
+        # end 091 final fix I2
     # end 091 Task 7
     if start:
         name = INTAKE_NAMES.get(origin, origin)
@@ -782,10 +785,11 @@ def _admit_native(
     return Admitted(core.get_task(task.id), None, None)
 
 
-async def start_native(manager: Any, task_id: str) -> None:
+async def start_native(manager: Any, task_id: str) -> str | None:
     """The admitted native task's session (`native.service.start`). A start
     that fails leaves the task a draft its Start starts, with one
-    `native.start_failed` event; it never undoes the admission."""
+    `native.start_failed` event; it never undoes the admission. 091 final
+    fix I2: returns why it did not start (None: started, or queued)."""
     from switchboard.native import service as native_service
 
     # 091 Task 7 fix 1: tasks the start spawns (the session's pump) copy
@@ -795,11 +799,15 @@ async def start_native(manager: Any, task_id: str) -> None:
         await native_service.start(manager, task_id)
     except Exception as exc:
         log.exception("the native task %s did not start", task_id)
+        reason = str(exc) or type(exc).__name__  # 091 final fix I2
         manager.core.record_event(
-            "task", task_id, NATIVE_START_FAILED, error=f"{type(exc).__name__}: {exc}"
-        )
+            "task", task_id, NATIVE_START_FAILED,
+            error=f"{type(exc).__name__}: {exc}", reason=reason,
+        )  # fmt: skip
+        return reason
     finally:
         NATIVE_ASK.reset(token)
+    return None
 
 
 # end 091 Task 7

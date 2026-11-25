@@ -42,6 +42,8 @@ PLAN_APPROVED = "native.plan_approved"
 PR_OPENED = "native.pr_opened"
 READY_TO_MERGE = "native.ready_to_merge"
 QUESTION_MAX = 120
+START_FAILED = "native.start_failed"  # 091 final fix I2 (compose/admit.py)
+SETUP_FAILED = "native.setup_failed"  # 091 final fix I2 (core/runs.py)
 
 
 @dataclass(frozen=True)
@@ -185,6 +187,20 @@ def _needs_you(core: Core, task_id: str, row: store.NativeTask, run: Any) -> str
     ).fetchone()
     if last is not None and last["kind"] == wakes.DEFERRED and last["reason"]:
         return str(last["reason"])
+    # 091 final fix I2: a task with no run says why its start failed
+    if run is None:
+        failed = core.conn.execute(
+            "SELECT kind, json_extract(data_json, '$.reason') AS reason,"
+            " json_extract(data_json, '$.path') AS path FROM events"
+            " WHERE subject_type = 'task' AND subject_id = ? AND kind IN (?, ?)"
+            " ORDER BY id DESC LIMIT 1",
+            (task_id, START_FAILED, SETUP_FAILED),
+        ).fetchone()
+        if failed is not None and failed["reason"]:
+            if failed["kind"] == SETUP_FAILED and failed["path"]:
+                return f"{failed['path']}: {failed['reason']}"
+            return str(failed["reason"])
+    # end 091 final fix I2
     return None
 
 

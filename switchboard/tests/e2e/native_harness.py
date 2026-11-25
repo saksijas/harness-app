@@ -1057,7 +1057,10 @@ class NativeOrchestratorWorld(NativeWorld, ComposeLinearWorld):
     # end 091 Task 5
 
     def native_repo(
-        self, alias: str = "app", reviewers: list[str] | None = None
+        self,
+        alias: str = "app",
+        reviewers: list[str] | None = None,
+        agent_setup_from: Path | None = None,  # 091 final fix I2
     ) -> None:
         if reviewers is not None:
             path = self.cfg / "repos.yaml"
@@ -1065,7 +1068,7 @@ class NativeOrchestratorWorld(NativeWorld, ComposeLinearWorld):
             [entry] = [r for r in data["repos"] if r["alias"] == alias]
             entry["reviewers"] = list(reviewers)
             path.write_text(yaml.safe_dump(data))
-        super().native_repo(alias)
+        super().native_repo(alias, agent_setup_from=agent_setup_from)
 
     def issue(self, title: str, **kw: Any) -> Any:
         got = super().issue(title, **kw)

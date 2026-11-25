@@ -472,10 +472,12 @@ class ComposeTools:
         self.wake.task_ids = (*self.wake.task_ids, task_id)
         # 091 Task 7: a native task: its session starts now
         if got.workflow_id is None:
-            await admit.start_native(self.manager, task_id)
+            why = await admit.start_native(self.manager, task_id)
             native_out = {"task_id": task_id,
                           "branch": self.core.get_task(task_id).branch,
                           "pr_number": None, "note": NATIVE_NOTE}  # fmt: skip
+            if why is not None:  # 091 final fix I2
+                native_out["note"] = f"not started: {why}"
             if plan == "skip":
                 native_out["plan"] = NATIVE_DIRECT_NOTE
             return _ok(native_out)

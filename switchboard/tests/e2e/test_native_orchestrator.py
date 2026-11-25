@@ -428,3 +428,56 @@ def test_create_issue_says_when_no_repo_maps_the_team(native_world):
     assert got["note"] == "No repo is mapped to team ENG: pass repo= to open_task."
     got = json.loads(w.brain_call("create_issue", {**args, "team": "1ALL"})["result"])
     assert "note" not in got
+
+
+# --- 091 final fix I2: a failed start is reported, not "started" -----------------
+
+
+def _card(w, task: str) -> str:
+    from switchboard.native import status
+
+    return w.call(status.phase, w.core, task).text
+
+
+def _broken_setup(w) -> str:
+    """A native repo whose `agent_setup_from` is not there; the reason the
+    setup link gives."""
+    missing = w.tmp / "no-such-checkout"
+    w.native_repo(agent_setup_from=missing)
+    return f"{missing}: agent_setup_from is not a directory"
+
+
+def test_i2_open_task_says_not_started_with_the_reason(native_world):
+    w = native_world
+    reason = _broken_setup(w)
+    w.chat("build the fee retry", brain_calls=[
+        ("open_task", {"repo": "app", "title": "Fee retry", "goal": "Add a retry"}),
+    ])  # fmt: skip
+    task = w.last_task()
+    [call] = [c for c in w.brain_calls if c["tool"] == "open_task"]
+    out = json.loads(call["result"])
+    assert out["task_id"] == task
+    assert out["note"] == f"not started: {reason}", out
+    assert _card(w, task) == f"Needs you: {reason}"
+
+
+def test_i2_create_task_says_not_started_with_the_reason(native_world):
+    w = native_world
+    reason = _broken_setup(w)
+    got = w.brain_call("create_task", {
+        "title": "Fee retry", "body": "Add a retry", "repo": "app", "mode": "deliver",
+    })  # fmt: skip
+    out = json.loads(got["result"])
+    assert out["workflow"] == "native" and out["note"] == f"not started: {reason}"
+    assert _card(w, out["task_id"]) == f"Needs you: {reason}"
+
+
+def test_i2_the_label_intake_records_not_started(native_world):
+    w = native_world
+    reason = _broken_setup(w)
+    w.issue("Fee retry", team="1ALL", description="Retry the fee sync")
+    w.poll()
+    task = w.last_task()
+    assert _card(w, task) == f"Needs you: {reason}"
+    [row] = w.rows("SELECT reason FROM linear_issues WHERE task_id = ?", task)
+    assert row["reason"] == f"not started: {reason}"

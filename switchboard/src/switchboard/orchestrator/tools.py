@@ -2539,6 +2539,8 @@ class OrchestratorTools(ComposeTools):
         if got.workflow_id is None:
             out["workflow"] = "native"
             out["note"] = NATIVE_CREATED_NOTE if user else NATIVE_DRAFT_NOTE
+            if got.error is not None:  # 091 final fix I2: "not started: ..."
+                out["note"] = got.error
         # end 091 Task 7 fix 1
         return _ok(out)
 
