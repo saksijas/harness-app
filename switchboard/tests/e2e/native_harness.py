@@ -280,11 +280,19 @@ class NativeBrain(ComposeBrain):
 
 
 class NativeOrchestratorWorld(NativeWorld, ComposeLinearWorld):
-    """NativeWorld with the scripted orchestrator and the fake Linear (team
-    ENG on `app`, as LinearWorld configures it)."""
+    """NativeWorld with the scripted orchestrator and the fake Linear (091
+    Task 7 fix: team 1ALL, "All Hands", on `app`; ENG and OPS as LinearWorld
+    adds them; WEB and API both named "Shared")."""
 
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
+        # 091 Task 7 fix: `app` routes the operator's own team, 1ALL (a key
+        # that starts with a digit); ENG and OPS stay; two teams share a name
+        kw.setdefault("linear_team", "1ALL")
         super().__init__(tmp_path, monkeypatch, **kw)
+        self.linear_fake.add_team("1ALL", name="All Hands")
+        self.linear_fake.add_team("WEB", name="Shared")
+        self.linear_fake.add_team("API", name="Shared")
+        # end 091 Task 7 fix
         monkeypatch.setattr(m4_harness, "ScriptedBrain", NativeBrain)
         self._seeded: set[str] = set()
         self._last_task: str | None = None

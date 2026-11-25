@@ -26,7 +26,9 @@ REGISTRY_VERSION = "012.1"
 LINE_MAX = 1000
 WORD = re.compile(r"^[A-Za-z0-9._/:@+-]{1,200}$")
 # The Linear identifier (linear/client.IDENTIFIER_RE, repeated: a leaf module)
-ISSUE_ID = re.compile(r"^[A-Z][A-Z0-9]{0,9}-\d{1,7}$")
+# 091 Task 7 fix: a team key may start with a digit (1ALL) but holds a letter
+ISSUE_ID = re.compile(r"^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,10}-\d{1,7}$")
+# end 091 Task 7 fix
 PR_NUMBER = re.compile(r"^[1-9]\d{0,6}$")
 SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
 SEARCH_WORD = re.compile(r"^[A-Za-z0-9._/:@+-]{1,40}$")

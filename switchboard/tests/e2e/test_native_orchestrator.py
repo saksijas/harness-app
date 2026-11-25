@@ -20,10 +20,12 @@ Failure modes, written before the code (AGENTS.md):
    row appears).
 """
 
+import json
+
 import pytest
 
 from switchboard.native.lane import DIRECT_LINE
-from switchboard.orchestrator.policy import NEEDS_USER_MESSAGE
+from switchboard.orchestrator.policy import NEEDS_USER_MESSAGE, NOT_YOUR_TASK
 from tests.e2e.native_harness import NativeOrchestratorWorld
 
 REFUSAL = (
@@ -48,16 +50,16 @@ def test_jam_ends_in_a_ticket_and_a_session(native_world):
     w = native_world
     w.native_repo(reviewers=["okudrenko"])
     w.chat("create the ticket and send it", brain_calls=[
-        ("create_issue", {"team": "ENG", "title": "Fee retry", "description": "D"}),
+        ("create_issue", {"team": "1ALL", "title": "Fee retry", "description": "D"}),
         ("open_task", {"repo": "app", "issue": "$issue", "reviewers": ["jpaterson"]}),
     ])  # fmt: skip
     _ok(w)
     task = w.last_task()
-    assert w.linear_created() == [("ENG", "Fee retry", "D")]
+    assert w.linear_created() == [("1ALL", "Fee retry", "D")]
     assert w.native(task).reviewers == ("jpaterson",)
     w.spec(task)  # the session started
     assert w.prompt(task).endswith("Reviewers: jpaterson")
-    assert "Linear: ENG-" in w.prompt(task)
+    assert "Linear: 1ALL-" in w.prompt(task)
     assert w.compose_wakes_for(task) == []
     w.artifact("native_handoff")
 
@@ -138,27 +140,82 @@ def test_stop_agent_stops_the_session(native_world):
 def test_create_issue_only_on_the_operators_message(native_world):
     w = native_world
     w.native_repo()
-    args = {"team": "ENG", "title": "Fee retry", "description": "D"}
+    args = {"team": "1ALL", "title": "Fee retry", "description": "D"}
     got = w.tool_call("create_issue", args, kind="task_event")
     assert got["is_error"] is True and NEEDS_USER_MESSAGE in got["result"], got
-    got = w.brain_call("create_issue", {**args, "team": "NOPE"})
-    assert got["is_error"] is True and "ENG" in got["result"], got
     assert w.linear_created() == []
-    got = w.brain_call("create_issue", {**args, "team": "eng"})
+    got = w.brain_call("create_issue", {**args, "team": "1all"})
     assert got["is_error"] is False, got
-    assert w.linear_created() == [("ENG", "Fee retry", "D")]
+    made = json.loads(got["result"])
+    assert made["identifier"] == "1ALL-1"  # Linear's answer parses
+    assert made["url"].startswith("https://linear.app/")
+    assert w.linear_created() == [("1ALL", "Fee retry", "D")]
+
+
+def test_create_issue_resolves_a_team_by_key_or_name(native_world):
+    w = native_world
+    w.native_repo()
+    args = {"title": "Fee retry", "description": "D"}
+    got = w.brain_call("create_issue", {**args, "team": "all hands"})  # a name
+    assert got["is_error"] is False, got
+    assert json.loads(got["result"])["identifier"].startswith("1ALL-")
+    for team in ("Shared", "NOPE", "123"):  # two teams, none, digits only
+        got = w.brain_call("create_issue", {**args, "team": team})
+        assert got["is_error"] is True, got
+        assert "1ALL" in got["result"] and "ENG" in got["result"], got
+    assert "more than one team" in w.brain_call(
+        "create_issue", {**args, "team": "shared"}
+    )["result"]
+    assert w.linear_created() == [("1ALL", "Fee retry", "D")]
+
+
+def test_issue_keys_need_a_letter():
+    from switchboard.gateway import registry
+    from switchboard.linear import brief, client
+
+    for good in ("1ALL-4708", "ENG-1", "A1-2"):
+        assert client.IDENTIFIER_RE.match(good), good
+        assert brief.IDENT_RE.fullmatch(good), good
+        assert registry.ISSUE_ID.fullmatch(good), good
+    for bad in ("123-4", "1-1", "eng-1", "ABCDEFGHIJK-1"):
+        assert not client.IDENTIFIER_RE.match(bad), bad
+        assert not brief.IDENT_RE.fullmatch(bad), bad
+        assert not registry.ISSUE_ID.fullmatch(bad), bad
+    assert client.TEAM_KEY_RE.match("1ALL") and client.TEAM_KEY_RE.match("ENG")
+    assert not client.TEAM_KEY_RE.match("123")
+    url = "https://linear.app/acme/issue/1ALL-4708/phase-b"
+    assert brief.parse_issue_ref(url, org_url_key="acme") == "1ALL-4708"
+
+
+def test_open_task_on_a_1all_issue_admits_and_starts(native_world):
+    w = native_world
+    w.native_repo()
+    w.linear_fake.teams["1ALL"]["next"] = 4708
+    w.issue("Phase B", team="1ALL", labelled_by=None, description="D")
+    w.chat("send 1ALL-4708", brain_calls=[
+        ("open_task", {"issue": "1ALL-4708", "plan": "skip"}),  # routed by team
+    ])  # fmt: skip
+    _ok(w)
+    task = w.last_task()
+    assert w.native(task) is not None and w.native(task).direct is True
+    run = w.run(task)
+    w.spec(task)
+    assert run.branch == "1all-4708-phase-b"
+    assert w.prompt(task).startswith("Work on Linear issue 1ALL-4708")
+    assert w.prompt(task).endswith(DIRECT_LINE)
+    assert "Linear: 1ALL-4708" in w.prompt(task)
 
 
 def test_linear_label_intake_admits_a_native_task(native_world):
     w = native_world
     w.native_repo()
-    w.issue("Fee retry", description="Retry the fee sync")
+    w.issue("Fee retry", team="1ALL", description="Retry the fee sync")
     w.poll()
     task = w.last_task()
     assert w.native(task) is not None
     w.spec(task)  # the session started
-    assert w.prompt(task).startswith("Work on Linear issue ENG-")
-    assert "Linear: ENG-" in w.prompt(task)
+    assert w.prompt(task).startswith("Work on Linear issue 1ALL-1")
+    assert "Linear: 1ALL-1" in w.prompt(task)
     assert w.compose_wakes_for(task) == []
 
 
@@ -195,3 +252,98 @@ def test_open_task_on_a_composed_repo_is_unchanged(native_world):
     assert w.native(task) is None
     assert w.call(records.get, w.core, task).workflow_id is not None
     assert w.compose_wakes_for(task) == ["compose.resume"]
+
+
+# 091 Task 7 fix 1 ----------------------------------------------------------------
+
+
+def test_stop_agent_keeps_a_failed_run_failed(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("Fee retry")
+    first = w.run(task)
+    w.spec(task)
+    # an earlier run that failed: its session closed, its row `failed`
+    w.call(w.manager.stop, first.id)
+    w.call(
+        lambda: w.core.conn.execute(
+            "UPDATE runs SET status = 'failed' WHERE id = ?", (first.id,)
+        )
+    )
+    w.call(w.manager.start_task, task, runtime="claude", prompt="again")
+    second = w.run(task)
+    assert second.id != first.id
+    got = w.tool_call("stop_agent", {"task": task})
+    assert got["is_error"] is False, got
+    assert json.loads(got["result"])["runs"] == 1
+    assert w.call(w.core.get_run, first.id).status == "failed"
+    assert w.call(w.core.get_run, second.id).status == "stopped"
+
+
+def test_message_agent_on_another_wakes_task_is_refused(native_world):
+    w = native_world
+    w.native_repo()
+    task = w.admit("Fee retry")
+    w.spec(task)
+    for compose_on in (True, False):
+        if not compose_on:
+            w.edit_settings(compose={"enabled": False})
+            w.restart()
+        for tool, args in (
+            ("message_agent", {"task": task, "text": "x"}),
+            ("stop_agent", {"task": task}),
+        ):
+            got = w.tool_call(tool, args, kind="task_event")
+            assert got["is_error"] is True, (compose_on, got)
+            assert got["result"] == NOT_YOUR_TASK.format(ids="none"), got
+    assert [t for r, t, _ in w.fake("claude").sent] == []
+
+
+def test_dashboard_form_on_a_native_repo_starts_a_session(native_world):
+    w = native_world
+    w.native_repo(reviewers=["okudrenko"])
+    r = w.api("POST", "/api/tasks", json={
+        "title": "Fee retry", "repo": "app", "body": "Add a retry",
+        "mode": "deliver", "start": True,
+    })  # fmt: skip
+    assert r.status_code == 201, r.text
+    task = r.json()["id"]
+    assert w.native(task) is not None
+    w.spec(task)
+    assert w.prompt(task).endswith("Reviewers: okudrenko")
+    assert w.compose_wakes_for(task) == []
+
+
+def test_create_task_deliver_on_a_native_repo_says_native(native_world):
+    from switchboard.orchestrator.tools import NATIVE_CREATED_NOTE
+
+    w = native_world
+    w.native_repo()
+    got = w.brain_call("create_task", {
+        "title": "Fee retry", "body": "Add a retry", "repo": "app", "mode": "deliver",
+    })  # fmt: skip
+    assert got["is_error"] is False, got
+    out = json.loads(got["result"])
+    assert out["workflow"] == "native" and out["note"] == NATIVE_CREATED_NOTE
+    w.spec(out["task_id"])  # its session started
+
+
+def test_start_over_keeps_the_kind(native_world):
+    from switchboard.compose import records
+
+    w = native_world
+    w.up()
+    composed = w.open_composed("Fee retry", "Add a retry")
+    w.native_repo()  # the repo turns native afterwards
+    r = w.api("POST", f"/api/tasks/{composed}/start-over", json={})
+    assert r.status_code == 200, r.text
+    again = w.last_task()
+    assert again != composed and w.native(again) is None
+    assert w.call(records.get, w.core, again).workflow_id is not None
+    native = w.admit("Native fee retry")
+    r = w.api("POST", f"/api/tasks/{native}/start-over", json={})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == (
+        "start over does not apply to a native task: message its session, or "
+        "open a new task."
+    )

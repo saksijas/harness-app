@@ -335,6 +335,7 @@ class ComposeTools:
 
     # 031 Task 4: a composed task from the operator's message, and Core's
     # fenced read of a Linear issue.
+    # 091 Task 7
     async def open_task(self, args: dict[str, Any]) -> dict[str, Any]:
         """091 Task 7: `reviewers` replaces a native task's repo default, and
         on a native repo every path below admits a native task and starts
@@ -947,9 +948,12 @@ class ComposeTools:
                 "task is not a native task; stop a composed task's agent with "
                 "agent_id"
             )
+        # 091 Task 7 fix 1: live runs only; a failed run keeps its history
+        from switchboard.core.models import ACTIVE_RUN_STATUSES
+
         live = [
             r for r in self.core.list_runs(task_id=task_id)
-            if r.status not in ("done", "stopped")
+            if r.status in (*ACTIVE_RUN_STATUSES, "idle")
         ]  # fmt: skip
         for run in live:
             await self.manager.stop(run.id, by="orchestrator")

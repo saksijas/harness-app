@@ -281,6 +281,9 @@ def admit_composed(
     plan: str = "ask",
     wake: Any = None,
     form_waiver: bool = False,  # PR form: the dashboard's form waives the plan
+    # 091 Task 7 fix 1: None follows the repo's task_mode; False keeps a
+    # composed task composed (start over: a task keeps its kind for life)
+    as_native: bool | None = None,
 ) -> Admitted:
     """The composed task, active, with `started_by` as its callers judged it
     (B-R3); its branch is the adopted target's (B-R28), else named from its
@@ -303,7 +306,10 @@ def admit_composed(
     if (why := _refusal(config, repo, goal, plan, wake, form)) is not None:
         return Admitted(None, None, why)
     # 091 Task 7: a native repo's task is a native task (native/service.py)
-    if repo_task_mode(config, repo) == "native":
+    native = as_native  # 091 Task 7 fix 1: as_native
+    if native is None:
+        native = repo_task_mode(config, repo) == "native"
+    if native:
         return _admit_native(
             core, config, title=title, repo=repo, goal=goal,
             started_by=started_by, origin=origin, linear_id=linear_id,
@@ -782,6 +788,9 @@ async def start_native(manager: Any, task_id: str) -> None:
     `native.start_failed` event; it never undoes the admission."""
     from switchboard.native import service as native_service
 
+    # 091 Task 7 fix 1: tasks the start spawns (the session's pump) copy
+    # this context; NATIVE_ASK is cleared for them
+    token = NATIVE_ASK.set((None, False))
     try:
         await native_service.start(manager, task_id)
     except Exception as exc:
@@ -789,6 +798,8 @@ async def start_native(manager: Any, task_id: str) -> None:
         manager.core.record_event(
             "task", task_id, NATIVE_START_FAILED, error=f"{type(exc).__name__}: {exc}"
         )
+    finally:
+        NATIVE_ASK.reset(token)
 
 
 # end 091 Task 7

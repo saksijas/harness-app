@@ -33,7 +33,9 @@ MAX_REQUEST_TITLE = 1_000  # the whole title, kept inside the brief's request
 MAX_NAME = 80
 CUT_RESERVE = 60  # room kept for the cut note
 
-_IDENT = r"[A-Z][A-Z0-9]{0,9}-\d{1,7}"
+# 091 Task 7 fix: a team key may start with a digit (1ALL) but holds a letter
+_IDENT = r"(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,10}-\d{1,7}"
+# end 091 Task 7 fix
 IDENT_RE = re.compile(_IDENT)
 UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"

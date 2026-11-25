@@ -344,6 +344,14 @@ def _restarted_as(core: Core, task_id: str) -> str | None:
     return None
 
 
+# 091 Task 7 fix 1
+NATIVE_START_OVER = (
+    "start over does not apply to a native task: message its session, or "
+    "open a new task."
+)
+# end 091 Task 7 fix 1
+
+
 def _start_over_refusal(core: Core, task: Task) -> str | None:
     """Why the task cannot be started over, or None (plan Q9)."""
     from switchboard.workflow import records
@@ -356,6 +364,12 @@ def _start_over_refusal(core: Core, task: Task) -> str | None:
         return "an agent of a composed task: start the composed task over"
     if core.conn.execute("SELECT 1 FROM jams WHERE task_id = ?", (task.id,)).fetchone():
         return "a jam is not started over: open a new jam"
+    # 091 Task 7 fix 1: a native task keeps its session
+    if core.conn.execute(
+        "SELECT 1 FROM native_tasks WHERE task_id = ?", (task.id,)
+    ).fetchone():
+        return NATIVE_START_OVER
+    # end 091 Task 7 fix 1
     wf = records.workflow_for_task(core, task.id)
     if wf is not None and wf.kind == "review_stack":
         return "a stack review is rerun from its page"
@@ -527,6 +541,7 @@ async def start_over(
             core, config, title=title, repo=old.repo, goal=old.body or old.title,
             started_by="operator", origin=old.origin or "dashboard",
             linear_id=old.linear_id, github_issue=old.github_issue,
+            as_native=False,  # 091 Task 7 fix 1: a task keeps its kind
         )  # fmt: skip
         if got.error is not None or got.task is None:
             raise Refused(409, got.error or "the new task was not admitted")

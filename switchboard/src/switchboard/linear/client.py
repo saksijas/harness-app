@@ -28,7 +28,7 @@ import asyncio
 import contextlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field  # 091 Task 7 fix: field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -63,8 +63,10 @@ HISTORY_WINDOW = 50
 DEFAULT_LABEL = "switchboard"  # LinearSettings.label's default
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-IDENTIFIER_RE = re.compile(r"^[A-Z][A-Z0-9]{0,9}-\d{1,7}$")
-TEAM_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{0,9}$")
+# 091 Task 7 fix: a team key may start with a digit (1ALL) but holds a letter
+IDENTIFIER_RE = re.compile(r"^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,10}-\d{1,7}$")
+TEAM_KEY_RE = re.compile(r"^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,10}$")
+# end 091 Task 7 fix
 # An error code is echoed only when it looks like one (Linear's are
 # SCREAMING_SNAKE); anything else becomes GRAPHQL_ERROR.
 _CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
@@ -111,6 +113,11 @@ class LinearUncertain(LinearError):
 class Workspace:
     teams: dict[str, tuple[str, ...]]  # team key -> state names
     labels: tuple[str, ...]  # label names matching the configured label
+    # 091 Task 7 fix: team key -> its id and its name (create_issue resolves
+    # a team by key or name); empty when Linear left them out
+    team_ids: dict[str, str] = field(default_factory=dict)
+    team_names: dict[str, str] = field(default_factory=dict)
+    # end 091 Task 7 fix
 
 
 def discover_filter(
@@ -280,11 +287,22 @@ class LinearClient:
 
         def parse(d: Any) -> Workspace:
             teams: dict[str, tuple[str, ...]] = {}
+            ids: dict[str, str] = {}  # 091 Task 7 fix
+            team_names: dict[str, str] = {}  # 091 Task 7 fix
             for t in _nodes(d["teams"]):
                 names = tuple(_str(s["name"]) for s in _nodes(t["states"]))
-                teams[_match(TEAM_KEY_RE, t["key"])] = names
+                key = _match(TEAM_KEY_RE, t["key"])
+                teams[key] = names
+                # 091 Task 7 fix
+                if (tid := _opt(t.get("id"), _uuid)) is not None:
+                    ids[key] = tid
+                if (tname := _opt(t.get("name"), _str)) is not None:
+                    team_names[key] = tname
+                # end 091 Task 7 fix
             labels = tuple(_str(n["name"]) for n in _nodes(d["issueLabels"]))
-            return Workspace(teams=teams, labels=labels)
+            return Workspace(
+                teams=teams, labels=labels, team_ids=ids, team_names=team_names
+            )
 
         return _parse(parse, data)
 

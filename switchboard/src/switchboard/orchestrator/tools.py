@@ -160,6 +160,16 @@ DRAFT_NOTE = (
     "operator can press Start"
 )
 ALREADY_CREATED = "already created for this message; do not create it again"
+# 091 Task 7 fix 1: create_task mode deliver on a native repo
+NATIVE_CREATED_NOTE = (
+    "started: the task's own session has started and runs it; there is "
+    "nothing for you to compose"
+)
+NATIVE_DRAFT_NOTE = (
+    "created as a draft: the operator's Start starts its own session; there "
+    "is nothing for you to compose"
+)
+# end 091 Task 7 fix 1
 # 031 Task 4: propose_grant's answers on the operator's message (grants.
 # ANSWERS without "no", F27); message_agent and stop_agent (Task 6) are
 # scoped by their agent's parent task.
@@ -1692,7 +1702,19 @@ class OrchestratorTools(ComposeTools):
         if name not in COMPOSED_SCOPED and not b_tool:
             return None
         if b_tool and self._compose_off():
-            return None  # the tool answers admit.OFF itself
+            # 091 Task 7 fix 1: message_agent/stop_agent {task} on a native
+            # task run without compose: the scope rule holds them still
+            raw = args.get("task") if isinstance(args, dict) else None
+            native_call = (
+                name in AGENT_SCOPED
+                and isinstance(args, dict)
+                and args.get("agent_id") is None
+                and isinstance(raw, str)
+                and _native_store.for_task(self.core, raw.strip()) is not None
+            )
+            if not native_call:
+                return None  # the tool answers admit.OFF itself
+            # end 091 Task 7 fix 1
         try:
             task_id = self._scope_task(name, args)
             composed = task_id is not None and compose_records.is_composed(
@@ -1767,7 +1789,6 @@ class OrchestratorTools(ComposeTools):
         own message only."""
         import uuid
 
-        from switchboard.core.store import iso
         from switchboard.linear import ticket_judge
         from switchboard.linear.client import LinearError, LinearUncertain
         from switchboard.workflow import exfil_scan
@@ -1780,15 +1801,9 @@ class OrchestratorTools(ComposeTools):
         if not title or not description:
             raise ToolInputError("title and description must not be empty")
         config = self.manager.config
+        # 091 Task 7 fix 1: LINEAR_OFF, never the connector's read advice
         if config.settings.linear_config_dir is None or self.linear is None:
-            return _error(self._linear_fallback() or LINEAR_OFF)
-        teams = sorted({r.linear_team for r in config.repos if r.linear_team})
-        team = next((t for t in teams if t.casefold() == team_arg.casefold()), None)
-        if team is None:
-            return _error(
-                f"no issue created: {team_arg!r} is not a configured Linear team; "
-                f"the configured teams: {', '.join(teams) or '(none)'}"
-            )
+            return _error(LINEAR_OFF)
         texts = [("title", title), ("description", description)]
         if (scan := exfil_scan.scan_published(texts)).findings:
             n = len(scan.findings)
@@ -1801,16 +1816,18 @@ class OrchestratorTools(ComposeTools):
             return _error("no issue created: Linear is not signed in")
         issue_id = str(uuid.uuid4())
         try:
-            got = await client.ticket_candidates(team, since=iso(self.core.clock()))
-            if got is None:
-                return _error(f"no issue created: Linear has no team {team}")
+            # 091 Task 7 fix 1: the workspace's teams, by key then by name
+            ws = await client.workspace(label=config.settings.linear.label)
+            team, why = _team_of(ws, team_arg)
+            if team is None:
+                return _error(f"no issue created: {why}")
             self.core.record_event(
                 "linear_issue", issue_id, "orchestrator.issue_create",
                 team=team, title=title,
             )  # fmt: skip
             try:
                 made = await client.create_issue(
-                    issue_id=issue_id, team_id=got[0], title=title,
+                    issue_id=issue_id, team_id=ws.team_ids[team], title=title,
                     description=description,
                 )  # fmt: skip
             except LinearUncertain:  # read once by the id Core chose
@@ -2503,6 +2520,11 @@ class OrchestratorTools(ComposeTools):
         task = got.task
         out = {"task_id": task.id, "status": task.status, "workflow": "composed"}
         out["note"] = WOKEN_NOTE if user else DRAFT_NOTE
+        # 091 Task 7 fix 1: a native repo's task is the session's own
+        if got.workflow_id is None:
+            out["workflow"] = "native"
+            out["note"] = NATIVE_CREATED_NOTE if user else NATIVE_DRAFT_NOTE
+        # end 091 Task 7 fix 1
         return _ok(out)
 
     async def _start_composed(self, task_id: str) -> ToolResult:
@@ -4035,3 +4057,27 @@ def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:
 
 def allowed_tool_names() -> list[str]:
     return [f"{MCP_PREFIX}{name}" for name, _, _ in TOOL_SPECS]
+
+
+# 091 Task 7 fix 1: create_issue's team, by key, then by name
+def _team_of(ws: Any, ref: str) -> tuple[str | None, str]:
+    """(the team key `ref` names, "") or (None, why): a key of the
+    workspace (any case) first, then a team name (any case) that only one
+    team has. The reason lists the keys."""
+    keys = sorted(k for k in ws.teams if k in ws.team_ids)
+    listed = f"the teams are {', '.join(keys) or '(none)'}"
+    want = ref.strip().casefold()
+    if (key := next((k for k in keys if k.casefold() == want), None)) is not None:
+        return key, ""
+    named = [k for k in keys if ws.team_names.get(k, "").casefold() == want]
+    if len(named) == 1:
+        return named[0], ""
+    if named:
+        return None, (
+            f"{ref!r} is the name of more than one team ({', '.join(named)}); "
+            f"pass its key: {listed}"
+        )
+    return None, f"{ref!r} is not a Linear team key or name; {listed}"
+
+
+# end 091 Task 7 fix 1
