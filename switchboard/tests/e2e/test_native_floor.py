@@ -325,8 +325,9 @@ def test_session_pushes_and_opens_a_pr(native_world):
     assert w.watch_for(pr)["origin"] == "delivery"
     wrote = w.events(task, kind="native.wrote")  # the push and the create
     assert [e["command"] for e in wrote] == ["git push -u origin x-plan", pr["command"]]
-    # fix round 1: the push names the branch it sent (PR recording reads it)
-    assert [e["branches"] for e in wrote] == [["x-plan"], []]
+    # fix round 1/3: the push's result names the branch it sent (PR
+    # recording reads it), recorded after git ran
+    assert [e["branches"] for e in w.events(task, kind="native.pushed")] == [["x-plan"]]
     [recorded] = w.events(task, kind="native.pr_recorded")
     assert (recorded["number"], recorded["role"]) == (pr["number"], "plan")
     # recorded once per PR: a second record of the same URL writes nothing

@@ -719,6 +719,15 @@ class ClaudeRuntime:
             )
             # end t_20436f1534d6
             isolation["env"] = {**isolation["env"], **git_env}
+            # 091 Task 3 fix round 3: a native session's git runs Switchboard's
+            # pre-push (and, through it, the repo's own hooks)
+            if spec.native_lane and spec.native_hooks_dir is not None:
+                from switchboard.native import push_hook
+
+                isolation["env"] = push_hook.pin_hooks(
+                    isolation["env"], spec.native_hooks_dir
+                )
+            # end 091 Task 3 fix round 3
             # Pair Task 8: after the empty `credential.helper` that clears the
             # operator's helpers (last wins), the author's own: gh, signed in
             # by the daemon's GH_CONFIG_DIR above.
@@ -1298,23 +1307,18 @@ class ClaudeRuntime:
 
     async def _native_wrote(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
         """`run.runtime.gh_write` (lane native) for a native session's own
-        publish, with the branches its pushes update (as the floor read
-        them); Core records `native.wrote` on the task. Never raises."""
+        publish; Core records `native.wrote` on the task (the branches a push
+        sent come from its result: RunManager, `native.pushed`). Never
+        raises."""
         from switchboard.core import agent_gh
-        from switchboard.native import floor as native_floor
 
         try:
             assert self.callbacks is not None
             line = str(tool_input.get("command") or "")
-            got = await asyncio.to_thread(
-                native_floor.check, line, spec.cwd,
-                default_branch=spec.native_default_branch,
-            )  # fmt: skip
-            branches = [b for p in got.pushes for b in p.branches]
             await self.callbacks.record_runtime_event(
                 spec.run_id, agent_gh.WRITE_EVENT,
                 {"lane": "native", "what": "native lane write",
-                 "command": line[:200], "branches": branches},
+                 "command": line[:200]},
             )  # fmt: skip
         except Exception:
             log.exception("could not record the native write of %s", spec.run_id)

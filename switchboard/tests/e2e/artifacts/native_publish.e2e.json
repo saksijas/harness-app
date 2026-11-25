@@ -22,15 +22,25 @@
         "reviewers": []
       },
       {
-        "branches": [
-          "x-plan"
+        "hooks": [
+          "pre-push"
         ],
+        "kind": "native.push_hook_installed",
+        "origin_url": "<tmp>/remotes/octo/app.git"
+      },
+      {
         "command": "git push -u origin x-plan",
         "kind": "native.wrote",
         "run_id": "r1"
       },
       {
-        "branches": [],
+        "branches": [
+          "x-plan"
+        ],
+        "kind": "native.pushed",
+        "run_id": "r1"
+      },
+      {
         "command": "gh pr create --repo octo/app --head x-plan --base main --title x-plan --body \"the plan\"",
         "kind": "native.wrote",
         "run_id": "r1"

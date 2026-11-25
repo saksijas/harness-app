@@ -96,10 +96,11 @@ def _failed(core: Any, task_id: str, run_id: str, url: str, reason: str) -> None
 
 
 def _pushed_branches(core: Any, task_id: str) -> set[str]:
-    """Every branch a push of this task's session updated (`native.wrote`)."""
+    """Every branch a push of this task's session sent (`native.pushed`,
+    recorded from the push's result)."""
     out: set[str] = set()
     for e in core.events_for("task", task_id):
-        if e.get("kind") == "native.wrote" and isinstance(e.get("branches"), list):
+        if e.get("kind") == "native.pushed" and isinstance(e.get("branches"), list):
             out.update(b for b in e["branches"] if isinstance(b, str))
     return out
 

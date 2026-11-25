@@ -539,6 +539,9 @@ class RunManager:
         self._helper_tasks: set[asyncio.Task[Any]] = set()
         # 091 Task 3: (run id, tool id) of each native `gh pr create` call
         self._native_creates: set[tuple[str, str]] = set()
+        # fix round 3: the branches each allowed native push would update,
+        # recorded (`native.pushed`) only when its result says it ran
+        self._native_pushes: dict[tuple[str, str], list[str]] = {}
         # end 091 Task 3
         # Fix round 1: a child turn that ended before its request was
         # `running` (its final text, by run id), finished after the move.
@@ -1557,6 +1560,7 @@ class RunManager:
                 spec,
                 native_default_branch=self.config.repo(task.repo).default_branch,
             )
+            spec = self._native_push_hook(task, spec)  # fix round 3
             # end 091 Task 3
         # end 091 Task 1
         return spec
@@ -3287,6 +3291,13 @@ class RunManager:
                 and self._native_pr_create(run_id, tool_input)
             ):
                 self._native_creates.add((run_id, tool_id))
+            if (
+                tool == "Bash"
+                and tool_id
+                and isinstance(tool_input, dict)
+                and (branches := self._native_push_branches(run_id, tool_input))
+            ):
+                self._native_pushes[(run_id, tool_id)] = branches
         except Exception:
             log.exception("native PR call of run %s not noted", run_id)
         # end 091 Task 3
@@ -3305,6 +3316,15 @@ class RunManager:
         # 091 Task 3: each PR a native session's `gh pr create` printed is
         # recorded, off the session's stream (native/prs.record never raises;
         # it records only a PR whose head this session pushed)
+        branches = self._native_pushes.pop((run_id, tool_id), None)
+        if branches and not is_error:  # fix round 3: the push ran
+            try:
+                self.core.record_event(
+                    "task", self.core.get_run(run_id).task_id, "native.pushed",
+                    run_id=run_id, branches=branches,
+                )  # fmt: skip
+            except Exception:
+                log.exception("native.pushed of run %s not recorded", run_id)
         if (run_id, tool_id) in self._native_creates:
             self._native_creates.discard((run_id, tool_id))
             if not is_error:
@@ -3381,6 +3401,55 @@ class RunManager:
     # end Pair Task 7
 
     # 091 Task 3
+    def _native_push_hook(self, task: Any, spec: Any) -> Any:
+        """Fix round 3: the native worktree's hooks directory (native/
+        push_hook.py), installed and named on the spec; recorded once. When it
+        cannot be installed, the floor refuses every publish (no default
+        branch) and `native.push_hook_failed` says why."""
+        from switchboard.native import push_hook
+
+        repo = self.config.repo(task.repo)
+        try:
+            code, origin = push_hook._git(spec.cwd, "remote", "get-url", "origin")
+            if code != 0 or not origin:
+                origin = f"https://github.com/{repo.github}" if repo.github else ""
+            hooks = push_hook.install(
+                self.config.settings.db_path.parent, task.id, spec.cwd,
+                default_branch=repo.default_branch, origin_url=origin,
+                scan_ignore=tuple(repo.exfil_scan.ignore_paths),
+            )  # fmt: skip
+        except Exception as exc:
+            log.exception("native push hook of %s not installed", task.id)
+            self.core.record_event(
+                "task", task.id, "native.push_hook_failed", reason=str(exc)[:300]
+            )
+            return dataclasses.replace(spec, native_default_branch="")
+        if not any(
+            e["kind"] == push_hook.INSTALLED
+            for e in self.core.events_for("task", task.id)
+        ):
+            self.core.record_event(
+                "task", task.id, push_hook.INSTALLED,
+                hooks=push_hook.installed(hooks), origin_url=origin,
+            )  # fmt: skip
+        return dataclasses.replace(spec, native_hooks_dir=hooks)
+
+    def _native_push_branches(self, run_id: str, tool_input: dict) -> list[str]:
+        """The branches a native run's allowed push line would update."""
+        from switchboard.native import floor as native_floor
+
+        command = tool_input.get("command")
+        if not isinstance(command, str) or "push" not in command:
+            return []
+        run = self.core.get_run(run_id)
+        if self._native_of(run.task_id) is None or not run.worktree:
+            return []
+        repo = self.config.repo(self.core.get_task(run.task_id).repo)
+        got = native_floor.check(
+            command, Path(run.worktree), default_branch=repo.default_branch
+        )
+        return [b for p in got.pushes for b in p.branches]
+
     def _native_pr_create(self, run_id: str, tool_input: Any) -> bool:
         """The call is a native task's run's Bash line with `gh pr create`."""
         from switchboard.native import prs as native_prs
@@ -3475,14 +3544,9 @@ class RunManager:
             try:
                 task_id = self.core.get_run(run_id).task_id
                 if self._native_of(task_id) is not None:
-                    raw = data.get("branches")
-                    branches = (
-                        [b for b in raw if isinstance(b, str)]
-                        if isinstance(raw, list) else []
-                    )  # fmt: skip
                     self.core.record_event(
                         "task", task_id, "native.wrote", run_id=run_id,
-                        command=data.get("command", ""), branches=branches,
+                        command=data.get("command", ""),
                     )  # fmt: skip
             except Exception:
                 log.exception("could not record native.wrote for %s", run_id)

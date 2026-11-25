@@ -228,6 +228,9 @@ class RunSpec:
     # to the default branch" (RepoConfig.default_branch; set with native_lane).
     # Empty: unknown, and the floor refuses every publish (no fallback).
     native_default_branch: str = ""
+    # fix round 3: the hooks directory whose pre-push enforces the floor
+    # (native/push_hook.py); the runtime points git's core.hooksPath at it
+    native_hooks_dir: Path | None = None
     # end 091 Task 3
 
     def __post_init__(self) -> None:

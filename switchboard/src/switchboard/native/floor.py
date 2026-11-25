@@ -51,6 +51,10 @@ BODY_FILE = (
     " (for a commit: git commit -F)."
 )
 _GH_PUBLISH = frozenset({"create", "ready", "merge", "edit", "comment", "review"})
+# fix round 3: a visible attempt to switch the pre-push hook off, on a line
+# that runs git (native/push_hook.py is the wall; the reader its first line)
+_GIT_WORD = re.compile(r"(?<![\w.-])git(?![\w-])")
+_HOOK_OFF = re.compile(r"hookspath|GIT_CONFIG", re.IGNORECASE)
 _SETS_ENV = frozenset({"export", "declare", "typeset", "readonly", "unset"})
 _PREFIX = "native floor: "
 _PUSH_DEFAULTS = ("", "simple", "current")
@@ -175,7 +179,7 @@ def _role(words: list[str], hidden: bool, cwd: Path) -> str:
             args = args[2:]
         if args[:1] == ["pr"] and args[1:2] and args[1] in _GH_PUBLISH:
             return "publish"
-        if args[:2] == ["repo", "sync"]:
+        if args[:2] in (["repo", "sync"], ["issue", "comment"]):  # fix round 3
             return "publish"
         if args[:1] == ["api"]:
             return "other" if _plain_get(args[1:]) else "publish"
@@ -219,6 +223,11 @@ def _publish_line(command: str, ctx: PairContext) -> tuple[str | None, Verdict |
             return None, _refused(reason, command)
         return None, Verdict("not_publish")
     runs = [unwrap(seg) for seg in segments]
+    # fix round 3: `--no-verify` skips the pre-push hook
+    for run in runs:
+        words = _rtk(run[0]) if run else []
+        if words[:1] == ["git"] and "push" in words and "--no-verify" in words:
+            return None, Verdict("deny", UNREADABLE)
     roles = [
         "publish"
         if run is None and hidden
@@ -263,6 +272,9 @@ def check(command: str, cwd: Path, *, default_branch: str) -> Verdict:
     ctx = PairContext(
         "", "", default_branch, None, cwd, (), native=NativeRules(default_branch)
     )
+    # fix round 3: the hook switched off in plain sight
+    if _GIT_WORD.search(command) and _HOOK_OFF.search(command):
+        return Verdict("deny", UNREADABLE)
     # fix round 2: the guard reads only the parts that publish
     line, decided = _publish_line(command, ctx)
     if decided is not None:

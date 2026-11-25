@@ -62,6 +62,15 @@ Ways these could lie, written first:
 8. GitHub serves PR reads the fake never had: `_github_follows` writes each
    created PR's read row from the bare remote (its files are git's diff),
    the only thing the fake gh does not do itself.
+Fix round 3 (the pre-push hook): `bash` runs a line with the session's git
+environment as the runtime builds it (`worktrees.build_git_env`, then
+`push_hook.pin_hooks` with the run's hooks directory), so the hook git runs
+is the one a session gets; `remote_refs`, `someone_pushes`, `repo_hook`.
+9. a native repo's checkout has an `origin` (the bare remote), as the
+   operator's own checkout does; the daemon's own git calls never use it
+   (they name the URL), and only native worlds set it;
+10. a hook test that passes because git never ran the hook (the pin missing
+   from the env): the refusal texts are asserted in git's own output.
 """
 
 import contextlib
@@ -112,6 +121,11 @@ class NativeWorld(World):
     def __init__(self, tmp_path: Path, monkeypatch: Any, **kw: Any) -> None:
         super().__init__(tmp_path, monkeypatch, **kw)
         self.admitted: list[str] = []
+        # fix round 3: the operator's checkout has its origin (way 9), set
+        # before the daemon first records the repo's .git/config
+        git("remote", "add", "origin", str(self.bare), cwd=self.repo_path)
+        git("fetch", "-q", "origin", cwd=self.repo_path)
+        # end fix round 3
 
     # --- the daemon -------------------------------------------------------------
 
@@ -252,19 +266,22 @@ class NativeWorld(World):
         git("checkout", "-q", "-b", branch, cwd=wt)
         return commit_files(wt, files, "change", self.clock)
 
-    def _session_env(self) -> dict[str, str]:
-        """The operator's shell: his `origin` (the "GitHub" bare remote) and
-        his gh (the fake, on PATH, with the world's state)."""
-        return {
-            **os.environ,
-            **git_env(self.clock),
-            "GH_CONFIG_DIR": str(self.gh_dir),
-            "GIT_CONFIG_COUNT": "2",
-            "GIT_CONFIG_KEY_0": "remote.origin.url",
-            "GIT_CONFIG_VALUE_0": str(self.bare),
-            "GIT_CONFIG_KEY_1": "remote.origin.fetch",
-            "GIT_CONFIG_VALUE_1": "+refs/heads/*:refs/remotes/origin/*",
-        }
+    def _session_env(self, spec: RunSpec | None = None) -> dict[str, str]:
+        """The operator's shell: his gh (the fake, on PATH, with the world's
+        state) and, for a session, the git environment the runtime gives it
+        (the build pin, the native hooks directory in it)."""
+        from switchboard.core import worktrees
+        from switchboard.native import push_hook
+
+        env = {**os.environ, **git_env(self.clock), "GH_CONFIG_DIR": str(self.gh_dir)}
+        if spec is not None:
+            pin = worktrees.build_git_env(
+                spec.git_dir, spec.cwd, full_access=spec.full_access
+            )
+            if spec.native_hooks_dir is not None:
+                pin = push_hook.pin_hooks(pin, spec.native_hooks_dir)
+            env.update(pin)
+        return env
 
     def _options(self, spec: RunSpec) -> Any:
         """The real ClaudeRuntime's options for `spec` (a capturing client:
@@ -322,7 +339,7 @@ class NativeWorld(World):
             return Bash(False, reason, "")
         got = subprocess.run(
             ["bash", "-c", command], cwd=self._worktree(task_id),
-            env=self._session_env(), capture_output=True, text=True, timeout=60,
+            env=self._session_env(spec), capture_output=True, text=True, timeout=60,
         )  # fmt: skip
         self._github_follows()
         output = got.stdout + got.stderr
@@ -401,6 +418,32 @@ class NativeWorld(World):
         return {"number": int(m.group(2)), "url": m.group(0)}
 
     # end fix round 1
+
+    # fix round 3
+    def remote_refs(self) -> dict[str, str]:
+        out = git(
+            "--git-dir", str(self.bare), "for-each-ref",
+            "--format=%(refname) %(objectname)", cwd=self.tmp,
+        )  # fmt: skip
+        return dict(line.split(" ", 1) for line in out.splitlines() if line)
+
+    def someone_pushes(self, branch: str, files: dict[str, str]) -> str:
+        """Someone else moves `branch` on the "GitHub" remote; its new SHA."""
+        git("fetch", "-q", str(self.bare), f"+refs/heads/{branch}:refs/heads/{branch}",
+            cwd=self.src)  # fmt: skip
+        git("checkout", "-q", branch, cwd=self.src)
+        sha = commit_files(self.src, files, "someone's push", self.clock)
+        git("push", "-q", str(self.bare), branch, cwd=self.src)
+        git("checkout", "-q", "main", cwd=self.src)
+        return sha
+
+    def repo_hook(self, name: str, body: str) -> None:
+        """The repo's own hook (its hooks directory), before a task starts."""
+        hook = self.repo_path / ".git" / "hooks" / name
+        hook.write_text("#!/bin/sh\n" + body)
+        hook.chmod(0o755)
+
+    # end fix round 3
 
     def native_prs(self, task_id: str) -> list[Any]:
         from switchboard.native import store as native_store

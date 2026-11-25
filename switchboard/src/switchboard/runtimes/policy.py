@@ -959,6 +959,7 @@ def decide(
     ):
         return Decision("allow", CREW_LANE_WRITE)
     # end 088 crew lane fix
+    native_free = False  # 091 Task 3 fix round 3: the floor said not a publish
     # 091 Task 3: a native session publishes itself under the thin floor
     # (native/floor.py; spec 2026-11-25-091 §5.4): a refusal names the rule,
     # an allowed publish is recorded (`native.wrote`) and a push is scanned
@@ -981,6 +982,7 @@ def decide(
             return Decision("deny", got.reason)
         if got.verdict == "allow":
             return Decision("allow", NATIVE_LANE_WRITE)
+        native_free = True  # not_publish: Core's publish rules are not the lane's
     # end 091 Task 3
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
@@ -997,12 +999,18 @@ def decide(
     if (
         pair is None
         and pair_role is None
+        and not native_free  # 091 Task 3 fix round 3
         and tool_name == "Bash"
         and isinstance(tool_input, dict)
         and publishes(tool_input.get("command"), cwd, scratch=scratch)
     ):
         return Decision("deny", CORE_PUBLISHES)
-    if gh is not None and pair is None and isinstance(tool_input, dict):
+    if (
+        gh is not None
+        and pair is None
+        and not native_free  # 091 Task 3 fix round 3
+        and isinstance(tool_input, dict)
+    ):
         from switchboard.runtimes import gh_guard
 
         command = tool_input.get("command") if tool_name == "Bash" else None
