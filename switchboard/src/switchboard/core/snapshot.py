@@ -1,5 +1,6 @@
 """Read-only status snapshot shared by /status and the orchestrator."""
 
+import logging
 from collections.abc import Container, Iterable  # M4S final fix C2
 from datetime import datetime, timedelta  # M4b Task 13; P1 Task 5
 from typing import Any
@@ -13,6 +14,7 @@ from switchboard.core.service import Core
 from switchboard.core.store import iso  # M4b Task 13
 from switchboard.text import truncate
 
+log = logging.getLogger(__name__)
 OPEN_RUN_STATUSES = ("starting", "running", "waiting", "idle", "failed")
 LIST_CAP = 20
 
@@ -193,6 +195,58 @@ def status_snapshot(core: Core, *, max_runs: int = LIST_CAP) -> dict[str, Any]:
 
 # P2c Task 7
 # 057 D5: a slim task wake's `status`
+# 091 Task 6 fix 1
+def _native_row(core: Core, task_id: str) -> dict[str, Any] | None:
+    """A native task's row (title, status, phase, PRs); None when the task
+    is not native. A phase read that fails still lists the task."""
+    from switchboard.native import status as native_status
+    from switchboard.native import store as native_store
+
+    try:
+        if native_store.for_task(core, task_id) is None:
+            return None
+        task = core.get_task(task_id)
+    except Exception:
+        return None
+    row: dict[str, Any] = {
+        "task_id": task_id,
+        "title": orchestrator_title(core, task),
+        "status": task.status,
+    }
+    try:
+        phase = native_status.phase(core, task_id)
+        if phase is None:
+            return None
+        row |= native_status.as_dict(phase)
+    except Exception:
+        log.exception("the phase of native task %s was not read", task_id)
+        row |= {"phase": None, "error": "phase unavailable"}
+    return row
+
+
+def open_native_rows(core: Core) -> list[dict[str, Any]]:
+    """The operator's `status`: one row per open native task (task_id,
+    title, phase, fixing, needs_you, prs)."""
+    ids = [
+        r["task_id"]
+        for r in core.conn.execute(
+            "SELECT n.task_id FROM native_tasks n JOIN tasks t ON t.id = n.task_id"
+            " WHERE t.status NOT IN ('done', 'cancelled') ORDER BY n.created_at"
+        )
+    ]
+    rows = []
+    for task_id in ids[:LIST_CAP]:
+        got = _native_row(core, task_id)
+        if got is not None:
+            got.pop("status", None)
+            got.pop("card", None)
+            rows.append(got)
+    return rows
+
+
+# end 091 Task 6 fix 1
+
+
 def task_snapshot(core: Core, task_ids: Iterable[str]) -> dict[str, Any]:
     """The woken composed tasks only (title as orchestrator_title shows it,
     status, agents with state, run status, account and limit wait, the
@@ -206,22 +260,9 @@ def task_snapshot(core: Core, task_ids: Iterable[str]) -> dict[str, Any]:
     tasks = []
     for task_id in dict.fromkeys(task_ids):
         # 091 Task 6: a native task: its phase and PR list, from stored rows
-        try:
-            from switchboard.native import status as native_status
-
-            native = native_status.phase(core, task_id)
-            if native is not None:
-                task = core.get_task(task_id)
-                tasks.append(
-                    {
-                        "task_id": task_id,
-                        "title": orchestrator_title(core, task),
-                        "status": task.status,
-                        **native_status.as_dict(native),
-                    }
-                )
-                continue
-        except Exception:
+        native_row = _native_row(core, task_id)
+        if native_row is not None:
+            tasks.append(native_row)
             continue
         # end 091 Task 6
         try:

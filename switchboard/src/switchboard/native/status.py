@@ -75,17 +75,13 @@ def card_text(p: Phase) -> str:
 # --- reads --------------------------------------------------------------------------
 
 
-def _review(core: Core, watch_id: str) -> str:
+def _review(core: Core, watch_id: str, agents: set[str], own: str) -> str:
     """The watch's review verdict: any person's standing CHANGES_REQUESTED,
     else an APPROVED, else "". Each reviewer's newest verdict stands, from
     the stored items of a reviewer with write access (or an agent
     reviewer); never Switchboard's own login."""
     from switchboard.native import wakes
-    from switchboard.prwatch import store as prwatch_store
 
-    config = wakes.bound_config(core)
-    agents = set(config.settings.native.agent_reviewers) if config else set()
-    own = prwatch_store.own_login(core.conn)
     rows = core.conn.execute(
         "SELECT author, association, review_state FROM pr_watch_items"
         " WHERE watch_id = ? AND kind = 'review' ORDER BY created_at, gh_id",
@@ -108,8 +104,12 @@ def _review(core: Core, watch_id: str) -> str:
 
 
 def _lines(core: Core, task_id: str) -> tuple[PrLine, ...]:
+    from switchboard.native import wakes
     from switchboard.prwatch import store as prwatch_store
 
+    config = wakes.bound_config(core)
+    agents = set(config.settings.native.agent_reviewers) if config else set()
+    own = prwatch_store.own_login(core.conn)
     out = []
     for p in store.prs(core, task_id):
         watch = prwatch_store.watch_for_pr(core.conn, p.slug, p.number)
@@ -119,7 +119,9 @@ def _lines(core: Core, task_id: str) -> tuple[PrLine, ...]:
                 url=p.url,
                 role=p.role,
                 state=state if state in ("MERGED", "CLOSED") else "OPEN",
-                review=_review(core, watch.id) if watch is not None else "",
+                review=_review(core, watch.id, agents, own)
+                if watch is not None
+                else "",
                 checks=(watch.checks if watch is not None else None) or "unknown",
             )
         )
@@ -170,10 +172,9 @@ def _needs_you(core: Core, task_id: str, row: store.NativeTask, run: Any) -> str
     from switchboard.native import service, wakes
 
     if run is not None and (q := core.pending_question_for(run.id)) is not None:
-        text = ""
-        if isinstance(q.body, dict):
-            text = str(q.body.get("question") or q.body.get("title") or "")
-        return " ".join(text.split())[:QUESTION_MAX] or f"a {q.kind} question"
+        from switchboard.web.cards import _question_summary
+
+        return " ".join(_question_summary(q).split())[:QUESTION_MAX]
     if row.stopped_short_at is not None:
         return service.STOPPED_SHORT
     last = core.conn.execute(
@@ -194,8 +195,12 @@ def phase(core: Core, task_id: str) -> Phase | None:
     if row is None:
         return None
     task = core.get_task(task_id)
-    runs = core.list_runs(task_id=task_id)  # newest first
-    run = runs[0] if runs else None
+    newest = core.conn.execute(
+        "SELECT id FROM runs WHERE task_id = ? ORDER BY created_at DESC, rowid DESC"
+        " LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    run = core.get_run(newest["id"]) if newest is not None else None
     prs = _lines(core, task_id)
     closed = task.status in ("done", "cancelled")
     return Phase(

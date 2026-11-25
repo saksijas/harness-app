@@ -265,10 +265,13 @@ def _notices(
     if row.role == "implementation" and pr.state == "OPEN":
         p = status.phase(core, row.task_id)
         if p is not None and p.label == "Ready to merge":
-            status.notify_once(
-                core, post, row.task_id, status.READY_TO_MERGE, str(row.number),
-                f"Ready to merge: {row.url}",
-            )  # fmt: skip
+            for line in p.prs:  # every open implementation PR, once each
+                if line.role == "implementation" and line.state == "OPEN":
+                    number = line.url.rsplit("/", 1)[-1]
+                    status.notify_once(
+                        core, post, row.task_id, status.READY_TO_MERGE, number,
+                        f"Ready to merge: {line.url}",
+                    )  # fmt: skip
 
 
 # end 091 Task 6
