@@ -56,10 +56,12 @@ _GH_PUBLISH = frozenset({"create", "ready", "merge", "edit", "comment", "review"
 _GIT_WORD = re.compile(r"(?<![\w.-])git(?![\w-])")
 _HOOK_OFF = re.compile(r"hookspath|GIT_CONFIG", re.IGNORECASE)
 # fix round 4: the repo's .git/config is shared with every task (and pinned
-# by the laptop config guard): a native session may set `user.*` and
-# `branch.*` there, and read anything; every other write is the operator's
+# by the laptop config guard): a native session may read anything and write
+# only what the guard ignores (fix 4b); every other write is the operator's
 CONFIG = "native floor: this changes the repo's shared git config; ask the operator"
-_CONFIG_OWN = ("user.", "branch.")
+# fix 4b: exactly what the laptop config guard leaves out of its hash
+# (core/worktrees.canonical_entries), for a branch that is not the default
+_CONFIG_OWN = (".remote", ".merge")
 _CONFIG_SCOPES = frozenset(
     {"--global", "--system", "--file", "-f", "--blob", "--worktree"}
 )
@@ -92,9 +94,18 @@ def _git_sub(words: list[str]) -> tuple[str, list[str]]:
     return (words[i], words[i + 1 :]) if i < len(words) else ("", [])
 
 
-def _config_write_refused(args: list[str]) -> bool:
-    """`git config <args>` writes the shared config outside `user.*` and
-    `branch.*`, or writes another scope's file (--global, --file, ...)."""
+def _guard_ignored(key: str, default_branch: str) -> bool:
+    """`branch.<b>.remote` / `branch.<b>.merge` for `b` not the default."""
+    low = key.lower()
+    if not low.startswith("branch.") or not low.endswith(_CONFIG_OWN):
+        return False
+    name = key[len("branch.") : key.rfind(".")]
+    return bool(name) and name != default_branch
+
+
+def _config_write_refused(args: list[str], default_branch: str) -> bool:
+    """`git config <args>` writes a key the config guard counts (anything
+    but `_guard_ignored`), or writes another scope's file (--global, ...)."""
     flags: list[str] = []
     pos: list[str] = []
     i = 0
@@ -122,10 +133,12 @@ def _config_write_refused(args: list[str]) -> bool:
         return False
     if any(f in _CONFIG_SCOPES for f in flags):
         return True
-    return not key.lower().startswith(_CONFIG_OWN)
+    return not _guard_ignored(key, default_branch)
 
 
-def _shared_config_write(segments: list[list[str]] | None, command: str) -> bool:
+def _shared_config_write(
+    segments: list[list[str]] | None, command: str, default_branch: str
+) -> bool:
     """A git part of the line writes the repo's shared config (or a remote);
     a line that cannot be read counts when it names one."""
     from switchboard.runtimes.approval_kind import unwrap
@@ -138,7 +151,7 @@ def _shared_config_write(segments: list[list[str]] | None, command: str) -> bool
         if not words or pair_guard.program(words[0]) != "git":
             continue
         sub, args = _git_sub(words)
-        if sub == "config" and _config_write_refused(args):
+        if sub == "config" and _config_write_refused(args, default_branch):
             return True
         rest = [a for a in args if not a.startswith("-")]
         if sub == "remote" and rest[:1] and rest[0] in _REMOTE_WRITES:
@@ -367,7 +380,9 @@ def check(command: str, cwd: Path, *, default_branch: str) -> Verdict:
     from switchboard.runtimes.approval_kind import split_commands
 
     if _shared_config_write(
-        split_commands(pair_guard.heredoc_messages(command)[0]), command
+        split_commands(pair_guard.heredoc_messages(command)[0]),
+        command,
+        default_branch,
     ):
         return Verdict("deny", CONFIG)
     # fix round 3: the hook switched off in plain sight

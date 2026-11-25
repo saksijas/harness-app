@@ -250,7 +250,7 @@ NOT_PUBLISH = [
     "gh pr view 12",
     "gh pr checks 12",
     "gh run view 1",
-    "git config user.name x",
+    "git config branch.x.remote origin",  # fix 4b: guard-ignored
     "git log --oneline | head -n 3",
     "gh api repos/o/r/pulls/1",
     "X=$(git rev-parse HEAD) && echo $X",
@@ -506,10 +506,18 @@ CONFIG_WRITES = [
     "git remote set-head origin -a",
     "git remote set-branches origin main",
     "git status && git -C . config alias.p push",
+    # fix 4b: the guard counts these, so the next run would be refused
+    "git config user.name x",
+    "git config user.email x@y",
+    "git config branch.feature.description wip",
+    "git config branch.main.remote origin",
+    "git config branch.main.merge refs/heads/main",
 ]
 CONFIG_READS = [
-    "git config user.name x",
-    "git config branch.feature.description wip",
+    # fix 4b: the only writes allowed are the ones the config guard ignores
+    "git config branch.feature.remote origin",
+    "git config branch.feature.merge refs/heads/feature",
+    "git config set branch.feature.merge refs/heads/feature",
     "git config --get remote.origin.url",
     "git config -l",
     "git config --list --show-origin",
@@ -548,9 +556,9 @@ def test_upstream_tracking_leaves_the_repo_config_trusted(native_world):
     second = w.admit("y")  # the next task starts: no config-guard refusal
     assert w.spec(second).native_lane
     assert w.run(second).status not in ("failed", "error")
-    # allowed by the floor (see the fix-4 report: on a repo without full
-    # access the laptop guard still counts a user.* write)
-    assert w.bash(second, "git config user.name x").allowed
+    # fix 4b: a write the guard counts is refused, so nothing trips it
+    got = w.bash(second, "git config user.name x")
+    assert (got.allowed, got.reason) == (False, floor.CONFIG)
 
 
 def test_native_session_git_keeps_the_operators_credentials(native_world):
