@@ -3540,7 +3540,10 @@ class RunManager:
         from switchboard.native import push_hook
 
         def install() -> tuple[Path, str]:
-            code, origin = push_hook._git(worktree, "remote", "get-url", "origin")
+            # 091 final fix (minor): the push URL git hands the hook
+            code, origin = push_hook._git(
+                worktree, "remote", "get-url", "--push", "origin"
+            )
             if code != 0 or not origin:
                 origin = f"https://github.com/{repo.github}" if repo.github else ""
             hooks = push_hook.install(

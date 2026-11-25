@@ -488,3 +488,21 @@ def test_c2_a_refused_push_is_not_recorded(native_world):
     assert DEFAULT.format(branch="main") in got.output
     assert _pushed_file(w, task).read_text() == before
     assert "refs/heads/main" not in before
+
+
+# --- 091 final fix (minor): the origin check reads origin's push URL -------------
+
+
+def test_minor_a_push_url_on_origin_is_the_origin(native_world):
+    """`remote.origin.pushurl` (or pushInsteadOf) makes git hand the hook the
+    push URL: the hook compares it with origin's push URL, not its fetch URL."""
+    w = native_world
+    git("config", "remote.origin.pushurl", f"file://{w.bare}", cwd=w.repo_path)
+    w.native_repo()
+    task = w.admit("x")
+    w.session_commits(task, {"src/fee.py": "x = 1\n"}, branch="feature")
+    got = w.bash(task, "git push -u origin feature")
+    assert got.allowed and "native floor" not in got.output, got
+    assert w.remote_sha("feature") == w.head(task)
+    [installed] = w.task_events(task, "native.push_hook_installed")
+    assert installed["origin_url"] == f"file://{w.bare}"
