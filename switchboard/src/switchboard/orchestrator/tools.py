@@ -1867,7 +1867,14 @@ class OrchestratorTools(ComposeTools):
             from switchboard.core.snapshot import task_snapshot
 
             return _ok(task_snapshot(self.core, self.wake.task_ids))
-        return _ok({**status_snapshot(self.core), **repos, **notes})
+        # 091 Task 6 fix 1: the operator's own chat sees each native task's phase
+        native = {}
+        if self._user_wake() is not None:
+            from switchboard.core.snapshot import open_native_rows
+
+            native = {"native": open_native_rows(self.core)}
+        # end 091 Task 6 fix 1
+        return _ok({**status_snapshot(self.core), **repos, **notes, **native})
 
     @_guarded
     async def create_task(self, args: dict[str, Any]) -> ToolResult:

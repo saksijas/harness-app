@@ -226,13 +226,55 @@ async def on_watch_pass(
     with core.tx():
         if approved_by is not None:
             store.set_plan_approved_tx(core, task_id, approved_by)
-        _add_tx(core, task_id, wakes)
+        added = _add_tx(core, task_id, wakes)
         for key, it in ignored:
             if not _ignored_before(core, task_id, key):
                 core._event(
                     "task", task_id, IGNORED, key=key, url=url, author=it.author,
                     association=it.association,
                 )  # fmt: skip
+    # 091 Task 6: the notices this pass earns (never fail the pass)
+    try:
+        _notices(core, row, w, pr, approved_by, added)
+    except Exception:
+        log.exception("the native notices of %s failed", url)
+    # end 091 Task 6
+
+
+def _poster(core: Core) -> Any:
+    b = _BINDINGS.get(core)
+    return getattr(b.manager, "notify_operator", None) if b is not None else None
+
+
+# 091 Task 6
+def _notices(
+    core: Core, row: store.NativePr, w: Any, pr: Any, approved_by: str | None,
+    added: list[str],
+) -> None:  # fmt: skip
+    """After a pass: a draft that turned ready is "PR opened", a plan approved
+    by a person is "Plan approved by ...; building", and the phase turning
+    Ready to merge is "Ready to merge". Each is once per (PR, kind)."""
+    from switchboard.native import prs as native_prs
+    from switchboard.native import status
+
+    post = _poster(core)
+    if row.draft and not pr.is_draft:
+        native_prs.opened(core, post, row)
+    if approved_by is not None and f"approved:{w.number}" in added:
+        status.plan_approved(core, post, row, approved_by)
+    if row.role == "implementation" and pr.state == "OPEN":
+        p = status.phase(core, row.task_id)
+        if p is not None and p.label == "Ready to merge":
+            for line in p.prs:  # every open implementation PR, once each
+                if line.role == "implementation" and line.state == "OPEN":
+                    number = line.url.rsplit("/", 1)[-1]
+                    status.notify_once(
+                        core, post, row.task_id, status.READY_TO_MERGE, number,
+                        f"Ready to merge: {line.url}",
+                    )  # fmt: skip
+
+
+# end 091 Task 6
 
 
 def _add_tx(core: Core, task_id: str, wakes: list[_Wake]) -> list[str]:
@@ -252,15 +294,24 @@ async def on_ended(core: Core, w: Any, pr: Any) -> None:
         return
     merged = pr.state == "MERGED"
     task_id, url = row.task_id, row.url
-    with core.tx():
-        if merged and row.role == "plan":
-            text = f"Plan PR {url} merged. Start building."
+    if merged and row.role == "plan":
+        text = f"Plan PR {url} merged. Start building."
+        with core.tx():
             native = store.for_task(core, task_id)
             if native is not None and native.plan_approved_at is None:
                 store.set_plan_approved_tx(core, task_id, MERGED_BY)
             _add_tx(core, task_id, [_Wake(f"approved:{w.number}", "approved", text)])
-            return
-        text = f"{url} merged" if merged else f"{url} closed without merge"
+        # 091 Task 6: a plan merged before any approval starts the build
+        try:
+            from switchboard.native import status
+
+            status.plan_approved(core, _poster(core), row, "the merge")
+        except Exception:
+            log.exception("the plan-approved notice of %s failed", url)
+        # end 091 Task 6
+        return
+    text = f"{url} merged" if merged else f"{url} closed without merge"
+    with core.tx():
         _add_tx(core, task_id, [_Wake(f"ended:{w.number}", "ended", text)])
 
 

@@ -1,0 +1,34 @@
+[
+  {
+    "final": {
+      "card": "Done",
+      "fixing": false,
+      "needs_you": null,
+      "phase": "Done",
+      "prs": [
+        {
+          "checks": "waiting",
+          "review": "APPROVED",
+          "role": "plan",
+          "state": "OPEN",
+          "url": "https://github.com/octo/app/pull/1"
+        },
+        {
+          "checks": "passed",
+          "review": "APPROVED",
+          "role": "implementation",
+          "state": "MERGED",
+          "url": "https://github.com/octo/app/pull/2"
+        }
+      ]
+    },
+    "notices": [
+      "Plan PR opened: https://github.com/octo/app/pull/1",
+      "Plan approved by okudrenko; building: fee",
+      "PR opened: https://github.com/octo/app/pull/2",
+      "Ready to merge: https://github.com/octo/app/pull/2"
+    ],
+    "step": "native status",
+    "task": "t1"
+  }
+]

@@ -200,8 +200,33 @@ async def record(manager: Any, run_id: str, url: str) -> NativePr | None:
             except Exception:
                 log.exception("native PR %s: the review ping was not started", url)
         # end 091 Task 8
+        # 091 Task 6: "Plan PR opened" / "PR opened" for a PR recorded ready
+        if not row.draft:
+            try:
+                opened(manager.core, manager.notify_operator, row)
+            except Exception:
+                log.exception("native PR %s: the opened notice failed", url)
+        # end 091 Task 6
         return row
     except Exception as exc:
         log.exception("native PR %s of run %s not recorded", url, run_id)
         _failed(core, task_id, run_id, url, f"{type(exc).__name__}: {exc}")
         return None
+
+
+# 091 Task 6
+def opened(core: Any, post: Any, row: NativePr) -> bool:
+    """The one-line notice that `row` (not a draft) is out; once per PR."""
+    from switchboard.native import status
+
+    kind, label = (
+        (status.PLAN_PR_OPENED, "Plan PR opened")
+        if row.role == "plan"
+        else (status.PR_OPENED, "PR opened")
+    )
+    return status.notify_once(
+        core, post, row.task_id, kind, str(row.number), f"{label}: {row.url}"
+    )
+
+
+# end 091 Task 6

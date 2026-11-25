@@ -107,6 +107,24 @@ def why_of(core: Core, task_id: str) -> CardWhyOut | None:
 # end 068 Task 5
 
 
+# 091 Task 6: a native task's phase, from stored rows (native/status.py)
+def native_why_of(core: Core, task_id: str) -> CardWhyOut | None:
+    from switchboard.native import status
+
+    p = status.phase(core, task_id)
+    if p is None:
+        return None
+    return CardWhyOut(
+        kind="needs_you" if p.needs_you else "waits",
+        who=None,
+        label=p.text,
+        evidence=[ln.url for ln in p.prs],
+    )
+
+
+# end 091 Task 6
+
+
 # 069 Task 4: the review loop guard's open declines (compose/review_guard.py)
 class CardDeclineOut(BaseModel):
     decline_id: str
@@ -337,6 +355,14 @@ class _Reads:
             )
         }
         # end Pair Task 17 x 11 merge
+        # 091 Task 6: the native tasks among them, one query
+        self.native: set[str] = {
+            r["task_id"]
+            for r in core.conn.execute(
+                f"SELECT task_id FROM native_tasks WHERE task_id IN ({marks})", ids
+            )
+        }
+        # end 091 Task 6
 
     def message(self, run_id: str) -> str:
         """The run's newest agent message that previews to something."""
@@ -536,7 +562,13 @@ def _build(rd: _Reads, task: Task, now: datetime) -> CardOut:
             else None
         ),
         # end Pair Task 11
-        why=why_of(rd.core, task.id) if task.id in rd.composed else None,  # 068
+        why=(  # 068; 091 Task 6: a native task's phase
+            why_of(rd.core, task.id)
+            if task.id in rd.composed
+            else native_why_of(rd.core, task.id)
+            if task.id in rd.native
+            else None
+        ),
         declines=declines_of(rd.core, task.id) if task.id in rd.composed else [],
     )
 
