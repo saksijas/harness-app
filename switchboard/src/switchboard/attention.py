@@ -154,6 +154,17 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"notify.test"}
 # Interrupt; `crew_stop_interrupts` decides, before any item is made). A
 # park, a rotation, a limit or an `off` makes no item at all.
 INTERRUPT_KINDS = INTERRUPT_KINDS | {"crew.loop.stopped"}
+# 091 gate fix: a native session stopped without a reason needs the operator
+# (spec 2026-11-25-091 §8): an interrupt, through the gate
+INTERRUPT_KINDS = INTERRUPT_KINDS | {"native.stopped_short"}
+# end 091 gate fix
+# 091 Task 6: a native task's four one-line notices (native/status.py)
+INTERRUPT_KINDS = INTERRUPT_KINDS | {
+    "native.plan_pr_opened", "native.plan_approved", "native.pr_opened",
+    "native.ready_to_merge",
+    "native.park_needs_you",  # 091 final fix N3: a park nothing can end
+}  # fmt: skip
+# end 091 Task 6
 ROTATION_CODES = frozenset({"error: context", "shift"})
 
 

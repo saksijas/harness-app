@@ -241,8 +241,9 @@ class FakeLinear:
             self.me = handle
         return uid
 
-    def add_team(self, key: str, states=None) -> dict:
+    def add_team(self, key: str, states=None, name: str | None = None) -> dict:
         team = {"id": self._id("team"), "key": key, "states": [], "next": 1}
+        team["name"] = name or key  # 091 Task 7 fix: the team's display name
         for pos, spec in enumerate(states or DEFAULT_STATES):
             name, _, stype = spec.partition(":")
             team["states"].append(
@@ -676,6 +677,10 @@ class FakeLinear:
         teams = [
             {
                 "key": t["key"],
+                # 091 Task 7 fix: create_issue resolves a team by key or name
+                "id": t["id"],
+                "name": t["name"],
+                # end 091 Task 7 fix
                 "states": {"nodes": [{"name": s["name"]} for s in t["states"]]},
             }
             for t in self.teams.values()

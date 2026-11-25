@@ -202,6 +202,13 @@ Actual wall-clock is from the plan or first build commit to the last PR opened, 
 
 **Tokens:** about 0.2–0.5M reported per item agent, about 3.5M for the day across agents.
 
+### 091 Native tasks (plan `2026-11-25-091-native-tasks.md`, branch `091/build`)
+| | |
+| --- | --- |
+| **estimate** (2026-11-25 18:22) | 9 tasks, 4 waves, weight 22 (L3 ×3, M2 ×3, S1 ×3, final 4); build ready ≈ 00:15–01:30 with a 20–30% stall buffer |
+| actual | 18:10–23:15, about 5h05 wall-clock, no stalls. Wave 1 35 min; Wave 2 2h05 (Task 3 took 5 fix rounds); Wave 3 50 min; Wave 4 25 min; final review 26 min, fix wave and follow-ups 1h40 |
+| gap and cause | About 1h–2h15 under the buffered estimate. Over in Wave 2 by ~1h: the plan's hand-written command reader was the wrong design and needed five rounds and a pre-push hook. Under elsewhere: parallel worktrees per wave, and waves started before the previous gate finished. |
+
 ## Rates (update as data comes in)
 
 - **A clean wave** of 3–6 parallel tasks: **~25–50 min** for small tasks (M4L), **~1–1.75h** for M4-sized tasks.
@@ -231,3 +238,4 @@ Actual wall-clock is from the plan or first build commit to the last PR opened, 
 14. **Squash merges break stacks.** After the bottom of a stack is squash-merged, rebase the next branch with `--onto origin/main <old base>`, never a plain rebase. Merging a stack top-down (each PR into its base, the bottom one into main last) avoids the problem entirely.
 15. **A PR that changes a pinned list must update the pin in the same PR.** 050 added three orchestrator tools and left the tool-count and prompt-hash pins red on main. Pin tests belong in each item's named tests.
 16. **Order migrations by stacking.** Two open PRs with migrations 33 and 34 are stacked, so 34 can never land first.
+17. **Do not plan a guard as a deny-list reader of shell lines.** 091's floor was bypassed in every review round until the push rules moved to where git itself runs them (a `pre-push` hook). Enforce at the boundary that sees the real effect; keep a reader only for clear early refusals.

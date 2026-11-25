@@ -537,6 +537,18 @@ class RunManager:
         # background helper work when no delivery engine runs it.
         self._helper_starting: set[str] = set()
         self._helper_tasks: set[asyncio.Task[Any]] = set()
+        # 091 Task 3: (run id, tool id) of each native `gh pr create` call
+        self._native_creates: set[tuple[str, str]] = set()
+        # 091 final fix I3: what `_link_native_setup` set up, per (task id,
+        # account dir); `_spec_of` only reads it
+        self._native_prepared: dict[tuple[str, str], _NativePrep] = {}
+        # 091 final fix C2: no `_native_pushes` (the hook records pushes)
+        # end 091 Task 3
+        # 091 Task 8: the watch pass finds this manager for the review ping
+        from switchboard.native import review_ping
+
+        review_ping.bind(self)
+        # end 091 Task 8
         # Fix round 1: a child turn that ended before its request was
         # `running` (its final text, by run id), finished after the move.
         self._helper_early: dict[str, str] = {}
@@ -977,8 +989,11 @@ class RunManager:
         return (
             f"Core pushed your branch (your git push did not run): "
             f"{got.get('target_branch', '')} at {str(got.get('sha', ''))[:12]}"
-            + ("; uncommitted changes were not pushed" if got.get(
-                "uncommitted_ignored") else "")
+            + (
+                "; uncommitted changes were not pushed"
+                if got.get("uncommitted_ignored")
+                else ""
+            )
             + (f"; scan warnings: {warn}" if warn else "")
         )
 
@@ -1485,18 +1500,20 @@ class RunManager:
             # P2c Task 2: Codex behind the same switch as the routine tool (the
             # experimental API); a resumed thread only if its start had it.
             helper_tool=pair_role == "author"  # Pair Task 6
-            or (self._helper_allowed(run)
-            and self._helper_server_ours(run, eff)
-            and (
-                run.runtime == "claude"
-                or (
-                    self.config.settings.delivery.codex_routine_tool
-                    and (
-                        not resuming
-                        or self._thread_registered(run.session_id, HELPER_EVENT)
+            or (
+                self._helper_allowed(run)
+                and self._helper_server_ours(run, eff)
+                and (
+                    run.runtime == "claude"
+                    or (
+                        self.config.settings.delivery.codex_routine_tool
+                        and (
+                            not resuming
+                            or self._thread_registered(run.session_id, HELPER_EVENT)
+                        )
                     )
                 )
-            )),
+            ),
             # end P2c Task 2
             # Pair Task 6: the pair tools; the author gets `request_agent` too.
             pair_role=pair_role,
@@ -1544,6 +1561,28 @@ class RunManager:
                 instructions=crew_loops.CREW_LANE_INSTRUCTIONS,
             )  # fmt: skip
         # end 088 T13
+        # 091 Task 1: a native task's run is the native lane (native/lane.py)
+        if self._native_of(task.id) is not None:
+            from switchboard.native import lane as native_lane
+
+            spec = native_lane.shape(spec, self.config.settings.native)
+            # 091 final fix I3: the user setup's plugins and settings and the
+            # hooks directory, as the async start step (`_link_native_setup`)
+            # recorded them: no git, no fetch, no linking here. Not set up
+            # (yet) for this account: no plugins, and every publish refused
+            prep = self._native_prepared.get((task.id, str(spec.config_dir)))
+            hooks = prep.hooks if prep is not None else None
+            spec = dataclasses.replace(
+                spec,
+                plugins=prep.plugins if prep is not None else (),
+                settings_extra=dict(prep.extra) if prep is not None else {},
+                native_default_branch=(
+                    self.config.repo(task.repo).default_branch if hooks else ""
+                ),
+                native_hooks_dir=hooks,
+            )
+            # end 091 final fix I3
+        # end 091 Task 1
         return spec
 
     # 088 T13
@@ -1552,6 +1591,122 @@ class RunManager:
         return crew_loops.loop_for_task(self.core, task_id)
 
     # end 088 T13
+
+    # 091 Task 1
+    def _native_of(self, task_id: str) -> Any:
+        """The native task row of `task_id` (native/store.py), or None."""
+        from switchboard.native import store as native_store
+
+        return native_store.for_task(self.core, task_id)
+
+    # end 091 Task 1
+
+    # 091 Task 2
+    def _native_user_setup(
+        self, account_dir: Path
+    ) -> tuple[tuple[str, ...], dict[str, Any]]:
+        """The user setup linked into `account_dir`, the plugins' paths and
+        the user's hooks/env settings (native/setup_link.py). Nothing when
+        `native.user_setup_from` is not set. Blocking (091 final fix I3: run
+        in a thread by `_link_native_setup`); raises SetupLinkError."""
+        from switchboard.native import setup_link
+
+        cfg = self.config.settings.native
+        if cfg.user_setup_from is None:
+            if cfg.plugins:
+                raise setup_link.SetupLinkError(
+                    "native.plugins", "it needs native.user_setup_from"
+                )
+            return (), {}
+        setup_link.link_user_setup(cfg.user_setup_from, account_dir)
+        return (
+            setup_link.plugin_paths(cfg.user_setup_from, list(cfg.plugins)),
+            setup_link.user_settings(cfg.user_setup_from),
+        )
+
+    def _account_dir_or_refuse(self, task_id: str, alias: str) -> Path:
+        """The configured account's directory; an alias no configured account
+        carries (the capacity states are rows, not config) refuses the run
+        as a setup failure instead of a StopIteration."""
+        for a in self.config.accounts:
+            if a.alias == alias:
+                return a.config_dir
+        reason = f"account {alias!r} is not configured"
+        self.core.record_task_event(
+            task_id, "native.setup_failed", path=alias, reason=reason
+        )
+        raise RuntimeUnavailable(f"{alias}: {reason}")
+
+    async def _link_native_setup(
+        self, task_id: str, repo: RepoConfig, path: Path, account_dir: Path
+    ) -> None:
+        """A native task's worktree gets the original checkout's `.claude`
+        linked once (`native.setup_linked` names the worktree); the user
+        setup is checked first, so a broken one refuses before any run.
+        091 final fix I3: also the user setup's plugins and settings, the
+        pre-push hook and the one origin fetch, each blocking part in a
+        thread; `_spec_of` reads the result (`_native_prepared`)."""
+        from switchboard.native import setup_link
+
+        try:
+            plugins, extra = await asyncio.to_thread(
+                self._native_user_setup, account_dir
+            )
+        except setup_link.SetupLinkError as exc:
+            self.core.record_task_event(
+                task_id, "native.setup_failed", path=exc.path, reason=exc.reason
+            )
+            raise RuntimeUnavailable(str(exc)) from exc
+        await self._link_repo_setup(task_id, repo, path)
+        hooks = await self._native_push_hook(task_id, repo, path)
+        self._native_prepared[(task_id, str(account_dir))] = _NativePrep(
+            plugins=plugins, extra=extra, hooks=hooks
+        )
+
+    async def _native_ready(self, run: Run) -> None:
+        """091 final fix I3: a native run about to reopen (after a restart, or
+        on another account) is set up first, as a start is."""
+        task = self.core.get_task(run.task_id)
+        if self._native_of(task.id) is None or not run.worktree or not run.account:
+            return
+        account_dir = self._account_dir_or_refuse(task.id, run.account)
+        if (task.id, str(account_dir)) in self._native_prepared:
+            return
+        await self._link_native_setup(
+            task.id, self.config.repo(task.repo), Path(run.worktree), account_dir
+        )
+
+    async def _link_repo_setup(
+        self, task_id: str, repo: RepoConfig, path: Path
+    ) -> None:
+        """The original checkout's `.claude`, linked once per worktree."""
+        from switchboard.native import setup_link
+
+        if repo.agent_setup_from is None:
+            return
+        done = self.core.conn.execute(
+            "SELECT 1 FROM events WHERE subject_type = 'task' AND subject_id = ?"
+            " AND kind = 'native.setup_linked'"
+            " AND json_extract(data_json, '$.worktree') = ? LIMIT 1",
+            (task_id, str(path)),
+        ).fetchone()
+        if done is not None:
+            return
+        try:
+            entries = await asyncio.to_thread(
+                setup_link.link_repo_setup, repo.agent_setup_from, path
+            )
+        except setup_link.SetupLinkError as exc:
+            self.core.record_task_event(
+                task_id, "native.setup_failed", path=exc.path, reason=exc.reason,
+                worktree=str(path),
+            )  # fmt: skip
+            raise RuntimeUnavailable(str(exc)) from exc
+        self.core.record_task_event(
+            task_id, "native.setup_linked", worktree=str(path), entries=entries
+        )
+
+    # end 091 Task 2
 
     # 012: the tool gateway
     def sb_tool_names(self, run: Run) -> tuple[str, ...]:
@@ -1652,9 +1807,7 @@ class RunManager:
                 if got.verdict != "allow" or not got.write:
                     reason = got.reason or "not an allowed GitHub write"
                 elif got.check is not None:
-                    reason = await agent_gh.verify_write(
-                        self.config, access, got.check
-                    )
+                    reason = await agent_gh.verify_write(self.config, access, got.check)
         except Exception as exc:
             log.exception("gh write check of %s failed", run_id)
             reason = f"Core could not confirm the write ({type(exc).__name__})"
@@ -1736,6 +1889,17 @@ class RunManager:
                     return "Compose is off; this tool has no effect."
                 return await self.compose.handle_tool(run_id, name, body)
             # end 031 Task 6
+            # 091 Task 4: a native session's `park` (its lane's own server)
+            if name == worker_tools.PARK_TOOL:
+                task_id = self.core.get_run(run_id).task_id
+                if self._native_of(task_id) is None:
+                    return NOT_A_PAIR_RUN
+                from switchboard.native import service as native_service
+
+                return await native_service.park(
+                    self, run_id, str(body["reason"]), list(body["waiting_on"])
+                )
+            # end 091 Task 4
             # 031 Task 14: Pair is retired (B-R21): no other run has these
             self.core.get_run(run_id)
             return NOT_A_PAIR_RUN
@@ -1892,8 +2056,10 @@ class RunManager:
                     self.config,
                 )
                 # end M4S Task 13
+                await self._native_ready(run)  # 091 final fix I3
                 await runtime.resume(
-                    self._open_spec(run, resuming=True), text  # agents gh
+                    self._open_spec(run, resuming=True),
+                    text,  # agents gh
                 )
             finally:
                 if (left := self._opening.pop(run.id) - 1) > 0:
@@ -2291,6 +2457,18 @@ class RunManager:
             else None
         )
         # end 088 T13
+        # 091 Task 1: a native task (never a step, a composed agent, a jam, a
+        # study or a crew loop)
+        native = (
+            self._native_of(task_id)
+            if launch is None
+            and agent is None
+            and jam is None
+            and study is None
+            and crew_loop is None
+            else None
+        )
+        # end 091 Task 1
         # M4 Task 8: a step's persona and mode, not the task's; its lock is
         # its own workspace's. PersonaMismatch here, before any claim,
         # worktree or run.
@@ -2376,11 +2554,7 @@ class RunManager:
             if account is not None:
                 excluded = (
                     *excluded,
-                    *(
-                        s.alias
-                        for s in st.list_states(self.core)
-                        if s.alias != account
-                    ),
+                    *(s.alias for s in st.list_states(self.core) if s.alias != account),
                 )
             # end P1 Task 7
             # fullaccess accounts: fallback tiers (capacity.choose_account)
@@ -2413,9 +2587,7 @@ class RunManager:
             account = selection.alias
             full = not self.global_slot_free()  # gate: the shared slot rule
             if account is None or full:
-                wrote = self._record_no_capacity(
-                    task_id, runtime, selection, not full
-                )
+                wrote = self._record_no_capacity(task_id, runtime, selection, not full)
                 # 038 D7: one plain line per distinct wait of a review
                 if wrote and agent is not None and agent.capability == "review":
                     self._review_wait_line(agent, selection)
@@ -2548,10 +2720,18 @@ class RunManager:
                     self.config.settings.worktree_root,
                     task.id,
                     git_config=git_config,  # M4S Task 13
+                    # 091 Task 1: a native task's branch named at admission
+                    branch=task.branch if native is not None and task.branch else None,
+                    # end 091 Task 1
                 )
                 if repo.workspace.copy:
                     await self._copy_for_manual_run(task.id, repo, path, fresh)
                 # end P1 Task 3
+                # 091 Task 2: a native task's worktree gets the original's .claude
+                if native is not None:
+                    config_dir = self._account_dir_or_refuse(task.id, account)
+                    await self._link_native_setup(task.id, repo, path, config_dir)
+                # end 091 Task 2
                 self.core.set_task_worktree(task.id, str(path), branch)
             # end M4 Task 8
             eff = await self._effective_setup_bounded(snap, path, repo)
@@ -2656,7 +2836,9 @@ class RunManager:
             from switchboard.compose.agents import prompt_for
 
             text = core_text = prompt_for(
-                self.core, agent, push=self.agent_pushes(agent),  # agents push
+                self.core,
+                agent,
+                push=self.agent_pushes(agent),  # agents push
                 notes=self._repo_agent_notes(agent),  # 063
                 prefs=self.config.settings.improve.prefs_enabled,  # 033 Task 3
                 wiki=self._agent_wiki(agent),  # 079
@@ -2675,6 +2857,10 @@ class RunManager:
                 resume = jam_resume
                 self.core.set_session(run.id, jam_resume)
         # end 047 Task 2
+        # 091 Task 7: a native draft's Start (no prompt): its stored brief
+        if native is not None and prompt is None and resume_from is None:
+            text, core_text = native.brief, None
+        # end 091 Task 7
         # 050 Task 5: the stopped run's session, when this run landed on its
         # account and runtime; else a fresh session told what it had done
         if resume_from is not None and resume_from.session_id:
@@ -2701,7 +2887,13 @@ class RunManager:
         # step's Core-composed prompt carries its own, at its trusted base).
         # 031 Task 6: a research agent has no repo (B-R7)
         # 088 T13: a crew loop's prompt is exactly its start sentence and note
-        elif crew_loop is None and (agent is None or agent.capability != "research"):
+        # 091 Task 1: nor a native task's (its session loads the repo's own
+        # setup; spec 2026-11-25-091 §5.4)
+        elif (
+            crew_loop is None
+            and native is None
+            and (agent is None or agent.capability != "research")
+        ):  # end 091 Task 1
             from switchboard.workflow import repo_instructions
 
             section = await asyncio.to_thread(
@@ -2745,16 +2937,20 @@ class RunManager:
                 self.core.record_event(
                     "run", run.id, FULL_ACCESS_EVENT, on=True,
                     source=full_access_source(self.config, task.repo)
-                    if crew_loop is None
-                    else "crew_loop",  # 088 T13
+                    if crew_loop is None and native is None
+                    else "crew_loop"  # 088 T13
+                    if crew_loop is not None
+                    else "native",  # 091 Task 1
                 )  # fmt: skip
             # skip permissions: likewise, no per-call audit after it
             if spec.skip_permissions:
                 self.core.record_event(
                     "run", run.id, SKIP_PERMISSIONS_EVENT, on=True,
                     source=skip_permissions_source(self.config, task.repo)
-                    if crew_loop is None
-                    else "crew_loop",  # 088 T13
+                    if crew_loop is None and native is None
+                    else "crew_loop"  # 088 T13
+                    if crew_loop is not None
+                    else "native",  # 091 Task 1
                 )  # fmt: skip
             # end skip permissions
             if resume and jam is not None:
@@ -3229,6 +3425,19 @@ class RunManager:
             except Exception:
                 log.exception("plan of run %s not recorded", run_id)
         # end repolish Task 9
+        # 091 Task 3: a native session's `gh pr create`, whose result names
+        # the PR it opened (tool_result records it)
+        try:
+            if (
+                tool == "Bash"
+                and tool_id
+                and self._native_pr_create(run_id, tool_input)
+            ):
+                self._native_creates.add((run_id, tool_id))
+            # 091 final fix C2: `native.pushed` is gone (the hook's file)
+        except Exception:
+            log.exception("native PR call of run %s not noted", run_id)
+        # end 091 Task 3
 
     # workspace Task 1
     async def tool_result(
@@ -3241,6 +3450,17 @@ class RunManager:
         self._transcribe(
             run_id, "tool_result", content, tool_id=_tid(tool_id), is_error=is_error
         )
+        # 091 Task 3: each PR a native session's `gh pr create` printed is
+        # recorded, off the session's stream (native/prs.record never raises;
+        # it records only a PR whose head this session pushed)
+        if (run_id, tool_id) in self._native_creates:
+            self._native_creates.discard((run_id, tool_id))
+            if not is_error:
+                from switchboard.native import prs as native_prs
+
+                for url in native_prs.urls_in(content):
+                    self._spawn_helper(native_prs.record(self, run_id, url))
+        # end 091 Task 3
 
     def _transcribe(self, run_id: str, kind: str, value: Any, **cols: Any) -> None:
         """One transcript row: text whole for user and assistant, a tool's
@@ -3308,6 +3528,131 @@ class RunManager:
 
     # end Pair Task 7
 
+    # 091 Task 3
+    async def _native_push_hook(
+        self, task_id: str, repo: RepoConfig, worktree: Path
+    ) -> Path | None:
+        """Fix round 3: the native worktree's hooks directory (native/
+        push_hook.py), installed (in a thread: 091 final fix I3) and recorded
+        once; then the one origin fetch. None when it cannot be installed:
+        the floor then refuses every publish (no default branch) and
+        `native.push_hook_failed` says why."""
+        from switchboard.native import push_hook
+
+        def install() -> tuple[Path, str]:
+            # 091 final fix (minor): the push URL git hands the hook
+            code, origin = push_hook._git(
+                worktree, "remote", "get-url", "--push", "origin"
+            )
+            if code != 0 or not origin:
+                origin = f"https://github.com/{repo.github}" if repo.github else ""
+            hooks = push_hook.install(
+                self.config.settings.db_path.parent, task_id, worktree,
+                default_branch=repo.default_branch, origin_url=origin,
+                scan_ignore=tuple(repo.exfil_scan.ignore_paths),
+            )  # fmt: skip
+            return hooks, origin
+
+        try:
+            hooks, origin = await asyncio.to_thread(install)
+        except Exception as exc:
+            log.exception("native push hook of %s not installed", task_id)
+            self.core.record_event(
+                "task", task_id, "native.push_hook_failed", reason=str(exc)[:300]
+            )
+            return None
+        if not any(
+            e["kind"] == push_hook.INSTALLED
+            for e in self.core.events_for("task", task_id)
+        ):
+            self.core.record_event(
+                "task", task_id, push_hook.INSTALLED,
+                hooks=push_hook.installed(hooks), origin_url=origin,
+            )  # fmt: skip
+        await self._native_fetch_once(task_id, worktree, repo.default_branch)
+        return hooks
+
+    async def _native_fetch_once(
+        self, task_id: str, worktree: Path, default: str
+    ) -> None:
+        """Fix round 4: `git fetch origin <default>` once for a native task's
+        worktree (the hook's new-branch scan compares with origin/<default>);
+        `native.origin_fetched`, or `native.origin_fetch_failed` with git's
+        reason (the run goes on). The fetch runs in a thread (091 final fix
+        I3)."""
+        from switchboard.activity import redact
+        from switchboard.native import push_hook
+
+        kinds = {e["kind"] for e in self.core.events_for("task", task_id)}
+        if kinds & {"native.origin_fetched", "native.origin_fetch_failed"}:
+            return
+        why = await asyncio.to_thread(push_hook.fetch, worktree, default)
+        if why is None:
+            self.core.record_event(
+                "task", task_id, "native.origin_fetched", branch=default
+            )
+            return
+        self.core.record_event(
+            "task", task_id, "native.origin_fetch_failed", branch=default,
+            reason=redact(why)[:300],
+        )  # fmt: skip
+
+    def _native_pr_create(self, run_id: str, tool_input: Any) -> bool:
+        """The call is a native task's run's Bash line with `gh pr create`."""
+        from switchboard.native import prs as native_prs
+
+        if not isinstance(tool_input, dict):
+            return False
+        if not native_prs.creates_pr(tool_input.get("command")):
+            return False
+        return self._native_of(self.core.get_run(run_id).task_id) is not None
+
+    async def native_push_scan(self, run_id: str, command: str = "") -> str | None:
+        """The scan before a native session's allowed push (spec §5.4), on
+        the Pair precedent (pair_push_scan): what each source the guard read
+        for the push (floor.check's `pushes`, never a second reading of the
+        line) holds beyond merge-base(the remote default branch, fetched
+        fresh, it), through `exfil_scan.scan_candidate` in a thread. A
+        secret-class finding, a range it could not read or a source that
+        does not resolve is the deny reason; other findings are recorded
+        quietly as `native.scan_note`. Fails closed."""
+        from switchboard.native import floor as native_floor
+
+        run = self.core.get_run(run_id)
+        task = self.core.get_task(run.task_id)
+        repo = self.config.repo(task.repo)
+        worktree = Path(run.worktree or "")
+        got = await asyncio.to_thread(
+            native_floor.check, command, worktree, default_branch=repo.default_branch
+        )
+        if got.verdict == "deny":
+            return got.reason
+        if not got.pushes:
+            return None
+        try:
+            base = await asyncio.to_thread(_pair_base, self.config, repo)
+        except Exception:
+            log.exception("native push scan of %s: base fetch failed", run_id)
+            return (
+                "native floor: the push was not scanned (the base could not be"
+                " refreshed); try again"
+            )
+        try:
+            refused, notes = await asyncio.to_thread(
+                _native_scan, repo, worktree, got.pushes, base,
+                native_floor.created_branches(command),  # 091 final fix C2
+            )  # fmt: skip
+        except Exception as exc:
+            log.exception("native push scan of %s failed", run_id)
+            return f"native floor: Core could not scan what the push would send ({exc})"
+        if notes:
+            self.core.record_event(
+                "task", task.id, "native.scan_note", run_id=run_id, findings=notes
+            )
+        return refused
+
+    # end 091 Task 3
+
     # M4 Task 13a
     async def record_runtime_event(
         self, run_id: str, event_kind: str, data: dict[str, Any]
@@ -3337,6 +3682,21 @@ class RunManager:
             except Exception:
                 log.exception("could not record the publish refusal of %s", run_id)
         # end 031 Task 5
+        # 091 Task 3: a native session's own publish, on its task, by Core's
+        # own rows (the runtime's `lane` alone never makes one)
+        from switchboard.core import agent_gh
+
+        if event_kind == agent_gh.WRITE_EVENT and data.get("lane") == "native":
+            try:
+                task_id = self.core.get_run(run_id).task_id
+                if self._native_of(task_id) is not None:
+                    self.core.record_event(
+                        "task", task_id, "native.wrote", run_id=run_id,
+                        command=data.get("command", ""),
+                    )  # fmt: skip
+            except Exception:
+                log.exception("could not record native.wrote for %s", run_id)
+        # end 091 Task 3
         # 042 Task 2: the run's code graph, for Spend (runs.code_graph)
         if event_kind in GRAPH_EVENTS:
             try:
@@ -3512,7 +3872,6 @@ class RunManager:
         """A proposal reaches the operator (Telegram's listener posts it with
         its Grant / Grant for 1 hour / No buttons; the dashboard lists it)."""
         await self._notify("grant_proposed", {"grant_id": grant_id})
-
 
     # end yolo mode
 
@@ -4188,6 +4547,19 @@ class RunManager:
             await self.pump_queue()
             return
         # end 031 Task 6
+        # 091 Task 4: a native session's idle is parked, nudged once or flagged
+        # to the operator (native/service.on_idle): no plan notice, no run_idle
+        if self._native_of(self.core.get_run(run_id).task_id) is not None:
+            from switchboard.native import service as native_service
+
+            try:
+                await native_service.on_idle(self, run_id, summary)
+            except Exception:
+                log.exception("the idle of native run %s failed", run_id)
+            self._turn_finished_item(run_id)
+            await self.pump_queue()
+            return
+        # end 091 Task 4
         # 047 Task 3: a jam's idle is the operator's to read in the jam: no
         # plan notice, no run_idle (the orchestrator never hears of a jam)
         if self._jam_of(self.core.get_run(run_id).task_id) is not None:
@@ -4560,7 +4932,8 @@ class RunManager:
         detail = (detail or "crash")[:500]
         key = (run.task_id, run.step_id)
         if key in self._crash_retrying or self._crashed_before(
-            run, detail  # Pair Task 11 fix round 1
+            run,
+            detail,  # Pair Task 11 fix round 1
         ):
             self.core.record_event(
                 "task",
@@ -5061,9 +5434,8 @@ class RunManager:
         # M4R final fix P: a logged-out account (P7) and a limit whose reset
         # time has passed read as such, not as "limited until ...".
         facts["logged_out"] = self._account_logged_out(run)
-        facts["window_passed"] = (
-            not facts["logged_out"]
-            and self._reset_has_passed(facts["resets_at"])
+        facts["window_passed"] = not facts["logged_out"] and self._reset_has_passed(
+            facts["resets_at"]
         )
         # end M4R final fix P
         return "usage_limit", verdict.cause, facts
@@ -5985,6 +6357,17 @@ class RunManager:
                     self.heartbeat.forget(verdict.run_id)
                     continue  # never the stall handler's question
                 # end 088 T13
+                # 091 Task 4: a parked native task waits on a review, CI or a
+                # merge by design: its quiet is not a stall
+                native = self._native_of(self.core.get_run(verdict.run_id).task_id)
+                if (
+                    native is not None
+                    and native.parked_at is not None
+                    and verdict.cause == "silent"  # 091 Task 5: a gone one is not
+                ):
+                    self.heartbeat.forget(verdict.run_id)
+                    continue
+                # end 091 Task 4
                 # Pair Task 18: a run that never got a session is a crash
                 # (Task 14's path: restarted once per (task, step), then one
                 # question), never a stall.
@@ -6271,6 +6654,79 @@ def _pair_base(config: Config, repo: RepoConfig) -> str:
     remote = gitops.remote_auth(auth, config.settings.db_path.parent)
     fetched = gitops.fetch_target(remote, repo, repo.github, repo.default_branch)
     return fetched.target_sha
+
+
+# 091 Task 3
+# 091 final fix I3
+@dataclasses.dataclass(frozen=True)
+class _NativePrep:
+    """What `RunManager._link_native_setup` set up for a native task on one
+    account: the user setup's plugins and settings, the hooks directory."""
+
+    plugins: tuple[str, ...]
+    extra: dict[str, Any]
+    hooks: Path | None
+
+
+# end 091 final fix I3
+
+
+def _native_scan(
+    repo: RepoConfig,
+    worktree: Path,
+    pushes: Any,
+    base: str,
+    created: set[str] | frozenset[str] = frozenset(),
+) -> tuple[str | None, list[str]]:
+    """(the deny reason or None, the other findings' lines) for the pushes
+    the floor read (`floor.NativePush`). Each source is resolved where its
+    push runs (inside the session's worktree); one that does not name a
+    commit denies the push, unless (091 final fix C2) the same line creates
+    that branch: the pre-push hook, which always runs, scans it. Blocking."""
+    from switchboard.native import floor as native_floor
+    from switchboard.workflow import exfil_scan, gitops
+
+    base = gitops._sha(base)  # the fresh fetch's SHA (_pair_base)
+    admin = gitops.admin_dir(repo, worktree)
+    blocking: list[str] = []
+    notes: list[str] = []
+    sources = [(p.cwd, src) for p in pushes for src in p.sources]
+    for cwd, src in dict.fromkeys(sources):
+        if os.path.realpath(cwd) != os.path.realpath(worktree):
+            return f"native floor: a push from {cwd} cannot be scanned", notes
+        code, out, _ = gitops._git_raw(
+            repo,
+            ["rev-parse", "--verify", "-q", "--end-of-options", f"{src}^{{commit}}"],
+            admin_dir=admin, work_tree=worktree,
+        )  # fmt: skip
+        if code != 0 and src in created:  # 091 final fix C2: the hook's
+            continue
+        if code != 0:
+            return (
+                f"native floor: the push source {src!r} does not name a commit;"
+                " push HEAD or a branch",
+                notes,
+            )
+        head = out.strip()
+        code, out, _ = gitops._git_raw(repo, ["merge-base", base, head])
+        if code != 0:
+            blocking.append(f"{src}: no common history with {repo.default_branch}")
+            continue
+        mb = out.strip()
+        if mb == head:
+            continue
+        for f in exfil_scan.scan_candidate(repo, mb, head).findings:
+            line = exfil_scan.display(f)
+            if f.kind in exfil_scan.SECRET_KINDS or f.kind == "unscanned":
+                blocking.append(line)
+            else:
+                notes.append(line)
+    if blocking:
+        return native_floor.SECRET.format(finding="; ".join(blocking[:3])), notes
+    return None, notes
+
+
+# end 091 Task 3
 
 
 def _pair_scan(

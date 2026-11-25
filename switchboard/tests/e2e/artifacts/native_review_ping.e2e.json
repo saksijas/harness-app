@@ -1,0 +1,52 @@
+[
+  {
+    "dms": [
+      [
+        "DU1",
+        "Can you review this please? <https://github.com/octo/app/pull/1|#1 x-plan>\nx-plan"
+      ],
+      [
+        "DU1",
+        "Can you review this please? <https://github.com/octo/app/pull/2|#2 x-build>\nx-build"
+      ],
+      [
+        "DU2",
+        "Can you review this please? <https://github.com/octo/app/pull/1|#1 x-plan>\nx-plan"
+      ],
+      [
+        "DU2",
+        "Can you review this please? <https://github.com/octo/app/pull/2|#2 x-build>\nx-build"
+      ]
+    ],
+    "pinged": [
+      "ana",
+      "ana",
+      "bo",
+      "bo"
+    ],
+    "pr_pings": [
+      [
+        1,
+        "U1",
+        1
+      ],
+      [
+        1,
+        "U2",
+        1
+      ],
+      [
+        2,
+        "U1",
+        1
+      ],
+      [
+        2,
+        "U2",
+        1
+      ]
+    ],
+    "step": "pings",
+    "task": "t1"
+  }
+]

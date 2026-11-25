@@ -346,7 +346,9 @@ class DeliverySettings(BaseModel):
 # Settings.linear_config_dir is set (the daemon-only key file lives there).
 # The team-key shape doctor's `linear mapping` check (M4L Task 9) names odd
 # `linear_team` values with (RepoConfig keeps linear_team unvalidated).
-LINEAR_TEAM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,9}$")
+# 091 Task 7 fix 2: a team key may start with a digit (1ALL) but holds a letter
+LINEAR_TEAM_RE = re.compile(r"^(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,10}$")
+# end 091 Task 7 fix 2
 
 
 class LinearSettings(BaseModel):
@@ -957,6 +959,24 @@ class RepoDocPages(BaseModel):
 # end 087 T1
 
 
+# 091 final fix I1
+def _setup_path(v: Path | None) -> Path | None:
+    """A native setup path (`agent_setup_from`, `native.user_setup_from`):
+    `~` expanded, then absolute (RepoConfig._path_is_absolute's rule)."""
+    if v is None:
+        return None
+    try:
+        v = Path(v).expanduser()
+    except RuntimeError:  # `~user` with no such user
+        raise ValueError(f"setup path {v} must be an absolute path") from None
+    if not v.is_absolute():
+        raise ValueError(f"setup path {v} must be an absolute path")
+    return Path(os.path.normpath(v))
+
+
+# end 091 final fix I1
+
+
 class RepoConfig(BaseModel):
     alias: str
     path: Path
@@ -1020,6 +1040,14 @@ class RepoConfig(BaseModel):
     # `auto_approve_plan` (off by default; `repo_auto_approve_plan`).
     auto_approve_plan: bool | None = None
     # end 041
+    # 091 Task 1: native tasks (spec 2026-11-25-091 §5). `task_mode` None
+    # inherits switchboard.yaml `native.default_mode` (`repo_task_mode`);
+    # `agent_setup_from`: the original checkout whose `.claude` a native
+    # task's worktree links; `reviewers`: who a native task's PRs ask.
+    task_mode: Literal["composed", "native"] | None = None
+    agent_setup_from: Path | None = None
+    reviewers: list[str] = Field(default_factory=list)
+    # end 091 Task 1
     # 062 stack on built: a plan task's dependents start once its PR is open
     # (built), without waiting for review approval. None inherits
     # switchboard.yaml `plan_stack_on_built` (`repo_plan_stack_on_built`).
@@ -1109,6 +1137,14 @@ class RepoConfig(BaseModel):
         return s
 
     # end M4 Task 1
+
+    # 091 final fix I1: `~` expanded, then absolute, as `path` is
+    @field_validator("agent_setup_from")
+    @classmethod
+    def _setup_path_is_absolute(cls, v: Path | None) -> Path | None:
+        return _setup_path(v)
+
+    # end 091 final fix I1
 
     # M3c final fixes: startup and `Config.reload_repos` both validate here.
     @field_validator("path")
@@ -1936,6 +1972,30 @@ class MyPrsSettings(BaseModel):
 # end 090 Task 1
 
 
+# 091 Task 1: native tasks (spec 2026-11-25-091 §5.1, §5.3)
+class NativeSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default_mode: Literal["composed", "native"] = "composed"
+    user_setup_from: Path | None = None
+    plugins: list[str] = Field(default_factory=list)
+    model: str | None = None
+    effort: str | None = None
+    agent_reviewers: list[str] = Field(default_factory=list)
+    ping_reviewers: bool = True
+
+    # 091 final fix I1
+    @field_validator("user_setup_from")
+    @classmethod
+    def _setup_path_is_absolute(cls, v: Path | None) -> Path | None:
+        return _setup_path(v)
+
+    # end 091 final fix I1
+
+
+# end 091 Task 1
+
+
 class Settings(BaseModel):
     db_path: Path
     worktree_root: Path
@@ -1965,6 +2025,7 @@ class Settings(BaseModel):
     # end 088 T4
     review: ReviewSettings = Field(default_factory=ReviewSettings)  # 055 Task 1
     my_prs: MyPrsSettings = Field(default_factory=MyPrsSettings)  # 090 Task 1
+    native: NativeSettings = Field(default_factory=NativeSettings)  # 091 Task 1
     turn_end: TurnEndSettings = Field(default_factory=TurnEndSettings)  # CC8
     code_graph: CodeGraphSettings = Field(default_factory=CodeGraphSettings)  # 042
     wiki: WikiSettings = Field(default_factory=WikiSettings)  # 079
@@ -2918,6 +2979,24 @@ def repo_auto_approve_plan(config: "Config", alias: str | None) -> bool:
     if repo.auto_approve_plan is not None:
         return repo.auto_approve_plan
     return config.settings.auto_approve_plan
+
+
+# 091 Task 1
+def repo_task_mode(
+    config: "Config", alias: str | None
+) -> Literal["composed", "native"]:
+    """The repo's `task_mode` when its repos.yaml entry sets it, else
+    switchboard.yaml's `native.default_mode` ("composed" by default).
+    "composed" for an unknown alias (the existing flow)."""
+    repo = next((r for r in config.repos if r.alias == alias), None)
+    if repo is None:
+        return "composed"
+    if repo.task_mode is not None:
+        return repo.task_mode
+    return config.settings.native.default_mode
+
+
+# end 091 Task 1
 
 
 AutoApproveSource = Literal["repo", "inherited"]

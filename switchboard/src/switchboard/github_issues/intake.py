@@ -816,6 +816,16 @@ class GitHubIssuesIntake:
                 evidence=evidence,
                 reason=adm.error,
             )
+        # 091 final fix I4: a native draft held for the operator's Start
+        if auto and adm.workflow_id is None and not adm.started and mine is not True:
+            assert row is not None
+            self._notify_once(
+                row,
+                "needs_confirmation",
+                f"GitHub issue {row.label} was labelled by someone else and is "
+                f"waiting for your Start: {self.config.settings.base_url}/app/",
+            )
+        # end 091 final fix I4
         return adm
 
     async def _read(self, ctx: _Ctx, row: GhIssueRow) -> GhIssue | None:

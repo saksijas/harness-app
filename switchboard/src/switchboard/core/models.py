@@ -73,8 +73,11 @@ class Task:
 # title appears only inside the fenced brief. `tasks.linear_id` is set for
 # Linear deliveries only (M4L Task 1), so it decides; an identifier that does
 # not look like one is never echoed.
-LINEAR_IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9}$")
-LINEAR_TITLE_RE = re.compile(r"^Linear issue( [A-Za-z][A-Za-z0-9]{0,9}-[0-9]{1,9})?$")
+# 091 Task 7 fix 2: a team key may start with a digit (1ALL) but holds a letter
+_LINEAR_KEY = r"(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,10}"
+LINEAR_IDENTIFIER_RE = re.compile(rf"^{_LINEAR_KEY}-[0-9]{{1,9}}$")
+LINEAR_TITLE_RE = re.compile(rf"^Linear issue( {_LINEAR_KEY}-[0-9]{{1,9}})?$")
+# end 091 Task 7 fix 2
 
 # P2 Task 6
 PR_FIX_TITLE = "Fix review on PR"

@@ -1001,8 +1001,9 @@ def ensure_worktree(
     *,
     git_config: str | None = None,  # M4S Task 13: see check_git_config
     base: str | None = None,  # 088 T13: a crew loop's `origin/staging`
+    branch: str | None = None,  # 091 Task 1: a native task's named branch
 ) -> tuple[Path, str]:
-    branch = f"sb/{task_id}"
+    branch = branch or f"sb/{task_id}"  # 091 Task 1
     path = root / repo.alias / task_id
     if path.exists():
         exclude_artifacts(repo)

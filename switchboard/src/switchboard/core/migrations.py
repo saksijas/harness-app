@@ -1542,6 +1542,30 @@ MIGRATIONS: list[Migration] = [
         ),
     ),
     # end 090 Task 5
+    # 091 Task 1: native tasks (native/store.py): the task's brief and park
+    # state, the PRs its session opened, and the wakes waiting for it
+    (
+        58,
+        (
+            "CREATE TABLE native_tasks(task_id TEXT PRIMARY KEY, brief TEXT NOT NULL,"
+            " reviewers_json TEXT NOT NULL, direct INTEGER NOT NULL, parked_at TEXT,"
+            " park_reason TEXT, waiting_on_json TEXT, nudged_at TEXT,"
+            " stopped_short_at TEXT, plan_approved_at TEXT, plan_approved_by TEXT,"
+            " created_at TEXT NOT NULL)",
+            "CREATE TABLE native_prs(id TEXT PRIMARY KEY, task_id TEXT NOT NULL,"
+            " slug TEXT NOT NULL, number INTEGER NOT NULL, url TEXT NOT NULL,"
+            " role TEXT NOT NULL, draft INTEGER NOT NULL, opened_at TEXT NOT NULL,"
+            " UNIQUE(slug, number))",
+            "CREATE TABLE native_wakes(id TEXT PRIMARY KEY, task_id TEXT NOT NULL,"
+            " key TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,"
+            " created_at TEXT NOT NULL, delivered_at TEXT, run_id TEXT,"
+            " UNIQUE(task_id, key))",
+        ),
+    ),
+    # end 091 Task 1
+    # 091 Task 8: the PR's title, for the reviewers' Slack ping
+    (59, ("ALTER TABLE native_prs ADD COLUMN title TEXT",)),
+    # end 091 Task 8
 ]
 
 

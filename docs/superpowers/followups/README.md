@@ -1576,6 +1576,17 @@ Questions and plans now carry the mockups an agent draws under `.switchboard/moc
 - A retention sweep for old snapshots in `<state dir>/mockups/` (kept indefinitely today; content-addressed, 8 MB per question at most).
 - Mockups on the M1 `/q/{id}` page and in the New Task form.
 
+### 091 — Native tasks, follow-ups
+
+**Status:** idea. **Size:** M in all. **Added:** 2026-11-25, from the native tasks build.
+
+- **Flip the default.** After a week of native tasks carrying real jo-loans tickets, make `native.default_mode` `native` for the repos that have branch protection.
+- **Retire the composed machinery.** The compose tools, the plan gate and the review pipeline in Core go the way Deliver went, as their own plan.
+- **A Codex native lane.** Claude only today (`admit` refuses another runtime); the request was about `.claude`.
+- **Linear write-back.** The task keeps its issue link and the session updates the ticket the way the repo's setup says; Switchboard writes nothing back.
+- **A protection check before `task_mode: native` is honoured.** Doctor, and the launch, read the default branch's protection (required reviews, no force push, no deletion) and refuse or WARN when it is missing. The floor is not a wall (a session that runs evasive code can push or merge), so branch protection is.
+- Smaller, from the reviews: a plan-role PR that only touches docs never auto-closes a direct task; a corrupt `installed_plugins.json` reads as "not installed".
+
 ## Done (removed from this plan)
 
 - **005 Security hardening (M4S):** shipped, [PR #20](https://github.com/saksijas/harness-app/pull/20). [Design](../specs/2026-10-05-switchboard-m4s-security-design.md), [execution record](../plans/2026-10-05-switchboard-m4s-security-execution.md).

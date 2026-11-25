@@ -237,8 +237,13 @@ def test_startup_maps_starting_by_its_delivery(tmp_path, monkeypatch):
                 )  # fmt: skip
             if name != "none":
                 tid = w.call(proposals.start_finding, w.core, w.engine, ids[name])
-                wf = records.workflow_for_task(w.core, tid)
-                assert wf.status == "active"
+                # 091 gate fix: the delivery is live. Its orchestrator wake
+                # runs on the loop and may already have ended its turn with
+                # the idle question (waiting_operator) when this reads it.
+                # Read on the loop, as the P5a gate asks (p5a_harness)
+                wf = w.call(records.workflow_for_task, w.core, tid)
+                assert wf.status in ("active", "waiting_operator"), wf.status
+                # end 091 gate fix
                 w.settle()
         w.stop()  # the crash: the daemon is gone, the rows are as it left them
 

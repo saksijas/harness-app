@@ -71,6 +71,7 @@ from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
     DENY_PAIR_UNSANDBOXED,
     GH_WRITE,  # agents gh
     GRANT_ALLOWED,
+    NATIVE_LANE_WRITE,  # 091 Task 3
     PAIR_PUSH,
     SB_TOOL,  # 012
     Decision,
@@ -80,6 +81,8 @@ from switchboard.runtimes.policy import (  # Pair Task 7: PAIR_PUSH, Decision
 from switchboard.runtimes.repo_context import (  # M4S Task 19
     CLAUDE_SETTING_SOURCES,
     CREW_LANE_SETTING_SOURCES,  # 088 crew lane fix
+    NATIVE_LANE_SETTING_SOURCES,  # 091 Task 1
+    claude_settings,  # 091 Task 2
 )
 from switchboard.runtimes.sandbox import (  # fullaccess: full_access_options
     full_access_options,
@@ -290,6 +293,10 @@ def _capability_hooks(
     sb_tool: Callable[[dict[str, Any]], Awaitable[str]] | None = None,
     # 088 crew lane fix: a crew loop's own push or gh write, recorded
     crew_wrote: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+    # 091 Task 3: a native session's push scanned first (the deny reason or
+    # None), then its own allowed publish recorded
+    native_scan: Callable[[dict[str, Any]], Awaitable[str | None]] | None = None,
+    native_wrote: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> dict[str, list[HookMatcher]]:
     """Every capability: decide every tool call BEFORE the CLI's own
     permission rules, because a repo's `permissions.allow` must not approve a
@@ -338,6 +345,8 @@ def _capability_hooks(
             study=spec.study,  # 032 Task 3
             sb_tool=spec.sb_tool,  # 012
             crew_lane=spec.crew_lane,  # 088 crew lane fix
+            native_lane=spec.native_lane,  # 091 Task 1
+            native_default_branch=spec.native_default_branch,  # 091 Task 3
         )
         # skip permissions: under bypassPermissions the CLI calls
         # `can_use_tool` only for a hook `ask`: AskUserQuestion must come
@@ -354,6 +363,19 @@ def _capability_hooks(
             tool_input = data.get("tool_input")
             await crew_wrote(tool_input if isinstance(tool_input, dict) else {})
         # end 088 crew lane fix
+        # 091 Task 3: the secret scan before an allowed push (here: the
+        # native lane bypasses permissions, so `can_use_tool` is never asked),
+        # then the allowed publish is recorded once. No callbacks: refused.
+        if d.kind == "allow" and d.reason == NATIVE_LANE_WRITE:
+            raw = data.get("tool_input")
+            tool_input = raw if isinstance(raw, dict) else {}
+            if native_scan is None or native_wrote is None:
+                d = Decision("deny", "native floor: Core cannot record this publish")
+            elif refused := await native_scan(tool_input):  # None: no push
+                d = Decision("deny", refused)
+            else:
+                await native_wrote(tool_input)
+        # end 091 Task 3
         # 031 Task 5: the deny ends the call here (can_use_tool never runs)
         # agents gh: Core's publish deny too
         if publish_refused is not None and d.reason in (
@@ -684,6 +706,10 @@ class ClaudeRuntime:
             )
         # end fullaccess
         # end M4S Task 11
+        # 091 Task 2: the user's hooks and env ride in --settings
+        if spec.settings_extra:
+            isolation["settings"] = claude_settings(spec.settings_extra)
+        # end 091 Task 2
         allow_git = True
         if spec.capability == "build":
             # The CLI's own startup git and the agent's git commands stay on
@@ -698,6 +724,16 @@ class ClaudeRuntime:
             )
             # end t_20436f1534d6
             isolation["env"] = {**isolation["env"], **git_env}
+            # 091 Task 3 fix round 3: a native session's git runs Switchboard's
+            # pre-push (and, through it, the repo's own hooks)
+            if spec.native_lane and spec.native_hooks_dir is not None:
+                from switchboard.native import push_hook
+
+                isolation["env"] = push_hook.pin_hooks(
+                    push_hook.operator_credentials(isolation["env"]),
+                    spec.native_hooks_dir,
+                )  # fix round 4: and the operator's credential helpers
+            # end 091 Task 3 fix round 3
             # Pair Task 8: after the empty `credential.helper` that clears the
             # operator's helpers (last wins), the author's own: gh, signed in
             # by the daemon's GH_CONFIG_DIR above.
@@ -786,6 +822,14 @@ class ClaudeRuntime:
                 )
             }
         # end 031 Task 6
+        # 091 Task 4: a native session's server carries `park` only
+        if spec.native_lane:
+            extra["mcp_servers"] = {
+                worker_tools.SERVER: worker_tools.build_worker_server(
+                    None, park=partial(self._pair_tool, spec, worker_tools.PARK_TOOL)
+                )
+            }
+        # end 091 Task 4
         # end Pair Task 6
         # end P2c Task 2
         # end M4 Task 13a
@@ -841,6 +885,12 @@ class ClaudeRuntime:
             extra["tools"] = [t for t in extra["tools"] if t != "AskUserQuestion"]
             extra["disallowed_tools"] = ["AskUserQuestion"]
         # end 088 T13
+        # 091 Task 1: a native task gets no list (no `--tools`): every
+        # built-in loads, as in the operator's own session
+        if spec.native_lane:
+            extra.pop("tools", None)
+            extra.pop("disallowed_tools", None)
+        # end 091 Task 1
         # Connectors Task 5: the servers Switchboard passes; on a connector
         # run none may pose as a claude.ai connector (its tools would read
         # as the connector's).
@@ -871,9 +921,13 @@ class ClaudeRuntime:
             # below still load. Persona skills are never passed as `skills=`.
             # 088 crew lane fix: a crew loop loads the checkout's own setup
             # (CLAUDE.md, rules, skills), as the operator's `claude --bg` did
-            setting_sources=list(CREW_LANE_SETTING_SOURCES)
+            # 091 Task 1: a native task loads the user, project and local setup
+            setting_sources=list(NATIVE_LANE_SETTING_SOURCES)
+            if spec.native_lane
+            else list(CREW_LANE_SETTING_SOURCES)
             if spec.crew_lane
             else list(CLAUDE_SETTING_SOURCES),
+            # end 091 Task 1
             # end M4S Task 19
             # M4R final fix R: the empty list is also the CLI's switch for
             # dynamic skill discovery (a `.claude/skills` below the cwd, found
@@ -890,7 +944,10 @@ class ClaudeRuntime:
             # Connectors Task 5: but not on a connector run (the CLI drops
             # claude.ai connectors under strict MCP): what loaded is checked
             # right after connect instead (runtimes/connector_session).
-            strict_mcp_config=not spec.connectors,
+            # 091 Task 1: nor on a native task's (the repo's .mcp.json and the
+            # user's servers load, as in the operator's own session)
+            strict_mcp_config=not spec.connectors and not spec.native_lane,
+            # end 091 Task 1
             # end M4S Task 12
             can_use_tool=partial(
                 self._can_use_tool, spec, allow_git=allow_git, own_servers=own
@@ -916,6 +973,12 @@ class ClaudeRuntime:
         if spec.crew_lane:
             hook_kw["crew_wrote"] = partial(self._crew_wrote, spec)
         # end 088 crew lane fix
+        # 091 Task 3: a native session's hook scans its pushes and records
+        # its own publishes
+        if spec.native_lane:
+            hook_kw["native_scan"] = partial(self._native_scan, spec)
+            hook_kw["native_wrote"] = partial(self._native_wrote, spec)
+        # end 091 Task 3
         # 042 Task 3: and a graph run's hook refreshes the graph first
         if graph:
             hook_kw["graph_fresh"] = partial(self._graph_fresh, spec)
@@ -1242,6 +1305,39 @@ class ClaudeRuntime:
 
     # end 088 crew lane fix
 
+    # 091 Task 3
+    async def _native_scan(
+        self, spec: RunSpec, tool_input: dict[str, Any]
+    ) -> str | None:
+        """RunManager.native_push_scan: the deny reason, or None to allow.
+        Fails closed."""
+        try:
+            assert self.callbacks is not None
+            command = str(tool_input.get("command") or "")
+            return await self.callbacks.native_push_scan(spec.run_id, command)
+        except Exception:
+            log.exception("native push scan of %s failed", spec.run_id)
+            return "native floor: Core could not scan what the push would send"
+
+    async def _native_wrote(self, spec: RunSpec, tool_input: dict[str, Any]) -> None:
+        """`run.runtime.gh_write` (lane native) for a native session's own
+        publish; Core records `native.wrote` on the task (what a push sent
+        is recorded by the pre-push hook: 091 final fix C2). Never raises."""
+        from switchboard.core import agent_gh
+
+        try:
+            assert self.callbacks is not None
+            line = str(tool_input.get("command") or "")
+            await self.callbacks.record_runtime_event(
+                spec.run_id, agent_gh.WRITE_EVENT,
+                {"lane": "native", "what": "native lane write",
+                 "command": line[:200]},
+            )  # fmt: skip
+        except Exception:
+            log.exception("could not record the native write of %s", spec.run_id)
+
+    # end 091 Task 3
+
     # agents gh
     async def _gh_write_check(
         self, spec: RunSpec, tool_input: dict[str, Any]
@@ -1382,6 +1478,8 @@ class ClaudeRuntime:
             study=spec.study,  # 032 Task 3
             sb_tool=spec.sb_tool,  # 012
             crew_lane=spec.crew_lane,  # 088 crew lane fix
+            native_lane=spec.native_lane,  # 091 Task 1
+            native_default_branch=spec.native_default_branch,  # 091 Task 3
         )
         # 031 Task 5: a call the hook let through (it never reaches both)
         if decision.kind == "deny" and decision.reason in (

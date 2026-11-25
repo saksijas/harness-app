@@ -72,6 +72,7 @@ from switchboard.core.snapshot import (  # M4S final fix C: worker_notes
     worker_notes,
 )
 from switchboard.core.worktrees import WorktreeError
+from switchboard.native import store as _native_store  # 091 Task 7
 from switchboard.orchestrator import (
     operator_ask,  # 031 Task 4
     repo_tools,  # Orchestrator repo tools
@@ -159,6 +160,16 @@ DRAFT_NOTE = (
     "operator can press Start"
 )
 ALREADY_CREATED = "already created for this message; do not create it again"
+# 091 Task 7 fix 1: create_task mode deliver on a native repo
+NATIVE_CREATED_NOTE = (
+    "started: the task's own session has started and runs it; there is "
+    "nothing for you to compose"
+)
+NATIVE_DRAFT_NOTE = (
+    "created as a draft: the operator's Start starts its own session; there "
+    "is nothing for you to compose"
+)
+# end 091 Task 7 fix 1
 # 031 Task 4: propose_grant's answers on the operator's message (grants.
 # ANSWERS without "no", F27); message_agent and stop_agent (Task 6) are
 # scoped by their agent's parent task.
@@ -909,6 +920,11 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "push) or skip (direct mode: the operator's message points at the "
         "work; Core records the waiver with their message). "
         # end direct mode
+        # 091 Task 7
+        "reviewers, optional: the GitHub logins to review it, instead of the "
+        "repo's default. On a native repo the task is the operator's own "
+        "session, started at once with the goal (or the issue) as its brief. "
+        # end 091 Task 7
         "Returns task_id, branch and pr_number (and issue). Only while you "
         "handle a user message.",
         _schema(
@@ -933,6 +949,14 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
                     "additionalProperties": False,
                 },
                 "plan": {"type": "string", "enum": ["ask", "skip"]},  # direct mode
+                # 091 Task 7: who reviews a native task's PRs (the repo's
+                # default when left out)
+                "reviewers": {
+                    "type": "array",
+                    "items": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,39}$"},
+                    "maxItems": 10,
+                },
+                # end 091 Task 7
             },
             [],  # 031 Task 14: repo, title and goal; or issue (repo optional)
         ),
@@ -1030,21 +1054,34 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         "message_agent",
         "Send an agent of a composed task a message (it reads it as your "
         "note). mode queue (default) waits for its turn to end; interrupt "
-        "stops its turn first. A queued agent gets it with its first prompt.",
+        "stops its turn first. A queued agent gets it with its first prompt. "
+        # 091 Task 7
+        "task instead of agent_id: a native task's own session gets it.",
         _schema(
             {
                 "agent_id": {"type": "string", "maxLength": ID_MAX},
+                "task": {"type": "string", "maxLength": ID_MAX},
                 "text": _TEXT,
                 "mode": {"type": "string", "enum": ["queue", "interrupt"]},
             },
-            ["agent_id", "text"],
+            ["text"],
         ),
+        # end 091 Task 7
     ),
     (
         "stop_agent",
         "Stop an agent of a composed task: its run, or its place in the queue. "
-        "Its commits stay on its branch.",
-        _schema({"agent_id": {"type": "string", "maxLength": ID_MAX}}, ["agent_id"]),
+        "Its commits stay on its branch. "
+        # 091 Task 7
+        "task instead of agent_id: stop a native task's session.",
+        _schema(
+            {
+                "agent_id": {"type": "string", "maxLength": ID_MAX},
+                "task": {"type": "string", "maxLength": ID_MAX},
+            },
+            [],
+        ),
+        # end 091 Task 7
     ),
     # end 031 Task 6
     # 031 Task 7: Core wakes you when a composed task's agents are idle, or
@@ -1427,6 +1464,27 @@ TOOL_SPECS: list[tuple[str, str, dict[str, Any]]] = [
         _schema({}, []),
     ),
     # end 088 T17
+    # 091 Task 7: the jam's ticket (on the operator's message only)
+    (
+        "create_issue",
+        "Create a Linear issue when the operator asks (\"create the ticket\"): "
+        # 091 Task 7 fix 2: the workspace's teams
+        "team (a team key or name of the Linear workspace, such as ENG), title and "
+        "description (the final prompt of the jam). Core creates it with its "
+        "Linear key; then open the task on it (open_task with issue). Only "
+        "while you handle a user message. Returns identifier and url.",
+        _schema(
+            {
+                "team": {"type": "string", "maxLength": 64},
+                "title": {"type": "string", "minLength": 1, "maxLength": 200},
+                "description": {
+                    "type": "string", "minLength": 1, "maxLength": 20000
+                },
+            },
+            ["team", "title", "description"],
+        ),
+    ),
+    # end 091 Task 7
 ]
 if tuple(name for name, _, _ in TOOL_SPECS) != TOOL_NAMES:  # pragma: no cover
     raise RuntimeError("TOOL_SPECS and policy.TOOL_NAMES disagree")
@@ -1607,6 +1665,16 @@ class OrchestratorTools(ComposeTools):
         stop_agent the parent of `agent_id` (records.agent). None: none (no
         such argument, or an unknown agent), which no wake has in scope."""
         key = "agent_id" if name in AGENT_SCOPED else "task"
+        # 091 Task 7: message_agent and stop_agent with {task} (a native
+        # task) are scoped by that task
+        if (
+            key == "agent_id"
+            and isinstance(args, dict)
+            and args.get("agent_id") is None
+            and args.get("task") is not None
+        ):
+            key = "task"
+        # end 091 Task 7
         raw = args.get(key) if isinstance(args, dict) else None
         if not isinstance(raw, str) or not raw.strip():
             return None
@@ -1635,7 +1703,19 @@ class OrchestratorTools(ComposeTools):
         if name not in COMPOSED_SCOPED and not b_tool:
             return None
         if b_tool and self._compose_off():
-            return None  # the tool answers admit.OFF itself
+            # 091 Task 7 fix 1: message_agent/stop_agent {task} on a native
+            # task run without compose: the scope rule holds them still
+            raw = args.get("task") if isinstance(args, dict) else None
+            native_call = (
+                name in AGENT_SCOPED
+                and isinstance(args, dict)
+                and args.get("agent_id") is None
+                and isinstance(raw, str)
+                and _native_store.for_task(self.core, raw.strip()) is not None
+            )
+            if not native_call:
+                return None  # the tool answers admit.OFF itself
+            # end 091 Task 7 fix 1
         try:
             task_id = self._scope_task(name, args)
             composed = task_id is not None and compose_records.is_composed(
@@ -1650,7 +1730,11 @@ class OrchestratorTools(ComposeTools):
                     return _error(NOT_YOUR_TASK.format(ids=ids))
                 if acting and self._started_by(task_id) != "operator":
                     return _error(NOT_OPERATOR_STARTED.format(id=task_id))
-            if acting and name in TASK_WAKE_TOOLS and task_id and not composed:
+            # 091 Task 7: on a native task the tool answers itself (its
+            # refusal says why, or message_agent/stop_agent reach its session)
+            if acting and name in TASK_WAKE_TOOLS and task_id and not composed and (
+                _native_store.for_task(self.core, task_id) is None
+            ):  # end 091 Task 7
                 # the tools' own words (records.get's NotFound, via _run)
                 return _error(f"not found: task {task_id} is not a composed task")
             # 031 Task 8: a worker wake's acting call on a composed task over
@@ -1698,6 +1782,77 @@ class OrchestratorTools(ComposeTools):
 
     # end 031 Task 8
 
+    # 091 Task 7: the jam ends in a ticket (spec 2026-11-25-091 §9)
+    @_guarded
+    async def create_issue(self, args: dict[str, Any]) -> ToolResult:
+        """{team, title, description}: a new Linear issue with Core's key, in
+        a team of the Linear workspace (its key or name); {identifier, url},
+        and a note when no repo is mapped to that team. The operator's own
+        message only."""
+        import uuid
+
+        from switchboard.linear import ticket_judge
+        from switchboard.linear.client import LinearError, LinearUncertain
+        from switchboard.workflow import exfil_scan
+
+        if refused := self._needs_user_message("create_issue runs"):
+            return refused
+        team_arg = _str_arg(args, "team", max_length=64).strip()
+        title = " ".join(_str_arg(args, "title", max_length=200).split())
+        description = _str_arg(args, "description", max_length=20_000).strip()
+        if not title or not description:
+            raise ToolInputError("title and description must not be empty")
+        config = self.manager.config
+        # 091 Task 7 fix 1: LINEAR_OFF, never the connector's read advice
+        if config.settings.linear_config_dir is None or self.linear is None:
+            return _error(LINEAR_OFF)
+        texts = [("title", title), ("description", description)]
+        if (scan := exfil_scan.scan_published(texts)).findings:
+            n = len(scan.findings)
+            return _error(
+                f"no issue created: the text has {n} possible "
+                f"secret{'' if n == 1 else 's'}; take it out and call again"
+            )
+        client = ticket_judge._client(self.linear)
+        if client is None:
+            return _error("no issue created: Linear is not signed in")
+        issue_id = str(uuid.uuid4())
+        try:
+            # 091 Task 7 fix 1: the workspace's teams, by key then by name
+            ws = await client.workspace(label=config.settings.linear.label)
+            team, why = _team_of(ws, team_arg)
+            if team is None:
+                return _error(f"no issue created: {why}")
+            self.core.record_event(
+                "linear_issue", issue_id, "orchestrator.issue_create",
+                team=team, title=title,
+            )  # fmt: skip
+            try:
+                made = await client.create_issue(
+                    issue_id=issue_id, team_id=ws.team_ids[team], title=title,
+                    description=description,
+                )  # fmt: skip
+            except LinearUncertain:  # read once by the id Core chose
+                made = (await client.issue(issue_id)).summary
+        except LinearError as exc:
+            return _error(
+                f"no issue created: Linear failed ({type(exc).__name__}); an "
+                f"issue may still appear with id {issue_id}"
+            )
+        except ValueError as exc:
+            return _error(f"no issue created: {exc}")
+        finally:
+            await client.aclose()
+        out = {"identifier": made.identifier, "url": made.url}
+        # 091 Task 7 fix 2: open_task routes an issue by its team's repo
+        mapped = {(r.linear_team or "").casefold() for r in config.repos}
+        if team.casefold() not in mapped:
+            out["note"] = f"No repo is mapped to team {team}: pass repo= to open_task."
+        # end 091 Task 7 fix 2
+        return _ok(out)
+
+    # end 091 Task 7
+
     @_guarded
     async def status(self, args: dict[str, Any]) -> ToolResult:
         # M3c Task 10: the live repo list (repos added while the session is
@@ -1712,7 +1867,14 @@ class OrchestratorTools(ComposeTools):
             from switchboard.core.snapshot import task_snapshot
 
             return _ok(task_snapshot(self.core, self.wake.task_ids))
-        return _ok({**status_snapshot(self.core), **repos, **notes})
+        # 091 Task 6 fix 1: the operator's own chat sees each native task's phase
+        native = {}
+        if self._user_wake() is not None:
+            from switchboard.core.snapshot import open_native_rows
+
+            native = {"native": open_native_rows(self.core)}
+        # end 091 Task 6 fix 1
+        return _ok({**status_snapshot(self.core), **repos, **notes, **native})
 
     @_guarded
     async def create_task(self, args: dict[str, Any]) -> ToolResult:
@@ -2373,6 +2535,13 @@ class OrchestratorTools(ComposeTools):
         task = got.task
         out = {"task_id": task.id, "status": task.status, "workflow": "composed"}
         out["note"] = WOKEN_NOTE if user else DRAFT_NOTE
+        # 091 Task 7 fix 1: a native repo's task is the session's own
+        if got.workflow_id is None:
+            out["workflow"] = "native"
+            out["note"] = NATIVE_CREATED_NOTE if user else NATIVE_DRAFT_NOTE
+            if got.error is not None:  # 091 final fix I2: "not started: ..."
+                out["note"] = got.error
+        # end 091 Task 7 fix 1
         return _ok(out)
 
     async def _start_composed(self, task_id: str) -> ToolResult:
@@ -3905,3 +4074,27 @@ def build_server(tools: OrchestratorTools) -> McpSdkServerConfig:
 
 def allowed_tool_names() -> list[str]:
     return [f"{MCP_PREFIX}{name}" for name, _, _ in TOOL_SPECS]
+
+
+# 091 Task 7 fix 1: create_issue's team, by key, then by name
+def _team_of(ws: Any, ref: str) -> tuple[str | None, str]:
+    """(the team key `ref` names, "") or (None, why): a key of the
+    workspace (any case) first, then a team name (any case) that only one
+    team has. The reason lists the keys."""
+    keys = sorted(k for k in ws.teams if k in ws.team_ids)
+    listed = f"the teams are {', '.join(keys) or '(none)'}"
+    want = ref.strip().casefold()
+    if (key := next((k for k in keys if k.casefold() == want), None)) is not None:
+        return key, ""
+    named = [k for k in keys if ws.team_names.get(k, "").casefold() == want]
+    if len(named) == 1:
+        return named[0], ""
+    if named:
+        return None, (
+            f"{ref!r} is the name of more than one team ({', '.join(named)}); "
+            f"pass its key: {listed}"
+        )
+    return None, f"{ref!r} is not a Linear team key or name; {listed}"
+
+
+# end 091 Task 7 fix 1

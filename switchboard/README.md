@@ -322,6 +322,62 @@ cooling down or busy) holds back only that runtime's later tasks, and the other
 runtime's tasks keep starting. When every global run slot is taken, the whole queue
 waits in order.
 
+## Native tasks (091)
+
+<!-- 091 docs -->
+A native task is one long-lived Claude session in a worktree of the repo, set up the way your own terminal session is. Switchboard starts or resumes it, wakes it when a review, a CI result or a merge lands, carries its questions to you and shows where each task stands. It does not compose the steps. A repo uses it with `task_mode: native`; composed tasks stay the default, and a task keeps its kind for life.
+
+```yaml
+# repos.yaml
+- alias: app
+  task_mode: native                      # composed (default) | native
+  agent_setup_from: ~/Repos/example/app  # the original checkout, whose .claude is linked in
+  reviewers: [ana-dev]                   # who its PRs ask; open_task(reviewers=[...]) overrides
+# switchboard.yaml
+native:
+  default_mode: composed        # what a repo without task_mode uses
+  user_setup_from: ~/.claude    # your hooks, agents, commands, rules, CLAUDE.md and skills
+  plugins: [superpowers@superpowers-marketplace]   # your installs, loaded whole, hooks included
+  model: null                   # else claude_model
+  effort: null
+  agent_reviewers: [harness-reviewer]   # logins that may wake a session besides OWNER/MEMBER/COLLABORATOR
+  ping_reviewers: true          # one Slack DM per reviewer per PR
+```
+
+`task_mode`, `agent_setup_from` and the whole `native:` block are edited by hand. The orchestrator's `change_config` refuses them, because they decide where a full-access session loads code from. Claude only; a Codex native lane is not built.
+
+**Before you switch a repo: protect its default branch.** Turn on branch protection on the default branch (required reviews, no force push, no deletion) before you set `task_mode: native`, set so that your own login cannot bypass it (the session pushes and calls GitHub as you; admin bypass, or a rule you may skip, lets it through). Native mode is for private repos whose writers you trust. The floor below stops mistakes and lexically disguised pushes to the default branch, force pushes, deleted branches and commits that were not scanned. A session that deliberately runs code to evade it (a script file, an obfuscated `gh pr merge`) can still push or merge. Branch protection is the wall behind the floor, and Switchboard does not check for it yet.
+
+**What the session gets.** The repo's `.claude` (and `.mcp.json`, `CLAUDE.local.md` when git ignores them) from `agent_setup_from`, linked entry by entry into the worktree, without `worktrees`, `logs` and `*.lock`; a tracked entry wins, and the links are kept out of `git status`. Your user-level setup from `native.user_setup_from`, linked into the run's account directory without replacing anything it has, and the plugins named in `native.plugins`, loaded whole from your own installs. Your `hooks` and `env` from its `settings.json` ride in through `--settings`. Setting sources `user`, `project` and `local`, all tools, `AskUserQuestion`, full access and skip-permissions, the repo's `.mcp.json` and your servers plus Switchboard's `park` tool. It publishes with your own `git` credential helper and `gh` login. The system prompt is Claude Code's own plus a short task protocol: understand, design (brainstorming, then a plan), publish the plan PR and request the reviewers, address reviews, build when the plan is approved, ask you only for a decision that is yours, and park when it waits.
+
+**What the lane drops and keeps.** Dropped: persona tool lists and prompts, the fenced repo-instructions block, strict MCP, the plugin scan, the hook guard and env check, Core-only publishing, the plan-approval question, `review.required_before_pr`, the QA hand-off, and the orchestrator's turn cap. Kept: the floor, the launch guard (two tasks cannot share a branch), the env scrub of Switchboard's secrets, the daily and weekly caps, transcripts, and the stall checker (it skips a parked task).
+
+**The floor.** Two parts, one rule set: no force push, no push to the default branch, no delete, no push of a secret, and no `gh pr merge` (merging is yours).
+- A command reader on the session's Bash calls, built on the Pair publish guard in a native mode. It reads each line with Core's lexer and refuses a line it cannot read only when the line carries a publishing word (push, merge but not merge-base, `gh api`, graphql and the like), with the rule and the reason. Read-only lines (`git diff $(git merge-base ...)`, `gh api repos/{owner}/{repo}/...`, a commit message that names `core.hooksPath`) are not its. A GraphQL mutation is allowed, and recorded, only when everything it calls is one of `resolveReviewThread`, `unresolveReviewThread`, `addPullRequestReviewThreadReply`, `addComment`, `requestReviews`, `markPullRequestReadyForReview`, `convertPullRequestToDraft` and `minimizeComment`; any other mutation is refused as a merge. A query is a read. It owns merges and the visible ways to switch the hook off.
+- A `pre-push` hook Switchboard installs for each native worktree in `<state dir>/native/hooks/<task id>/`, set through the session's git environment. It sees what git is about to send, whatever the spelling, and refuses a push to the default branch, a force push or delete, a ref that is not a branch, a remote that is not the repo's origin and a commit that carries a secret or could not be scanned. The repo's own hooks still run after it.
+- Git config: only `branch.<name>.remote` and `branch.<name>.merge` writes are allowed (a session's `git push -u` must not lock out the next task). Any other write to the shared config, and any remote edit, is refused.
+- Switching the hook off in plain sight is refused: `--no-verify`, a hooks path in `-c` or `--config-env`, a `GIT_CONFIG*` variable, an unset `GIT_*` variable, and a command that drops the environment (`env -i`, `env -`, `env --ignore-environment`, `exec -c`). A script that does the same is out of the reader's sight; branch protection is the wall.
+- What the floor does not cover (the trust boundary). The session reads more than the PR wakes hand it: the Linear issue, the links in it and anywhere else (web tools are on), and PR comments the wake filter ignores; any of that can carry instructions. A plain command outside the floor's rules still runs as you: `gh workflow run`, `gh release create`, `gh pr review --approve` on another PR, `gh secret set`, closing PRs, `gh auth token`. Only branch protection your own login cannot bypass stands behind it.
+
+**Wakes.** Each PR the session opens is recorded with a role: **plan** when every changed file is under `docs/`, under the repo's `plan_docs_dir`, or is any `.md` file, else **implementation**; a PR whose head the session's own pushes did not send (as the pre-push hook recorded them) is not recorded. The PR watcher turns what it finds into wakes, one message at a time, deduplicated by event. A wake resumes the same session.
+- Who can wake it: a review or comment from a person with an OWNER, MEMBER or COLLABORATOR association (which includes read-only org members), or a login in `native.agent_reviewers`. Never the PR's author (the session, which posts as your `gh` login) and never Switchboard's own login. Anyone else is shown on the task and wakes nothing.
+- Starting the build: a person's approval of the plan PR, or the plan PR's merge. An agent reviewer's approval (or a bot's) is delivered as an ordinary review and does not start it. You cannot approve your own session's plan PR on GitHub (it is authored by your login): merge the plan PR, or tell the session to build through the orchestrator (`message_agent`).
+- Also woken by: failed CI on the head, a conflict with the base, a PR merged or closed (a merged plan PR starts the build; a plan PR closed without merge is reported as such; an implementation PR merged or closed is reported), and your message through the orchestrator or the task page. A passing CI run or an approval of an implementation PR wakes nothing; the task reads "ready to merge".
+- A wake never restarts a run you or the orchestrator stopped; it waits, with the reason shown on the task. Under stop-all only your own messages get through.
+- Closing: a task closes when at least one implementation PR is merged and none is open. The plan PR is ignored. A task that never opened a PR is closed by you.
+- A session that goes idle without parking or asking gets one nudge, then shows **Needs you: stopped without a reason** with one Telegram notice.
+
+**Status and notices.** The task card shows one phase, first match wins: `Done` (the task is closed); `Ready to merge` (an open implementation PR, and every open one is approved with checks passed); `In review` (an open implementation PR); `Building` (the plan is approved, or the task is direct); `Plan in review` (an open plan PR); else `Designing`. `Fixing` replaces the phase while the session works on a turn a wake began. `Needs you: <why>` replaces both and comes from these sources, in this order: an open question (its summary, up to 120 characters), the session stopping without a reason, the newest wake that could not be delivered (its reason, until a later delivery), a park nothing can end (the session parked with `operator` in `waiting_on`, or with no PR watch running and no wake waiting; its park reason, with one Telegram notice per park), and, while the task has no run, why its start failed (the newest `native.start_failed` or `native.setup_failed` reason). A start that fails is answered as `not started: <reason>` by `open_task`, `create_task`, the dashboard form and both issue intakes; the task stays and its Start retries. Neither shows on a closed task. The phase is read from stored rows, never from GitHub. Four notices, one Telegram line each, once per PR, through the attention gate: `Plan PR opened: <url>`; `PR opened: <url>` (an implementation PR, and any PR that was a draft and turns ready); `Plan approved by <login>; building: <task title>` (`the merge` stands for the login when the plan PR was merged before anyone approved it); `Ready to merge: <url>`. The operator's own chat gets each open native task in `status` (`native`: phase, fixing, needs_you and each PR with its role, state, review and checks), so "eta", "give me the PR links" and "what's approved but not merged" are answered from it.
+
+**Review ping.** When a non-draft native PR is recorded (or a recorded draft is marked ready), each reviewer gets one Slack DM, as you, with the link and the PR title. One per reviewer per PR, ever: the My PRs page's four-hour repeat window is not used. No Slack token, no Slack match for a login, or a Slack error means no ping and one `native.ping_skipped` event per reviewer, with the reason; nothing asks and nothing retries.
+
+**Orchestrator.** `open_task` on a native repo admits a native task and starts the session with your final prompt, the Linear issue, the reviewers and `direct` when you waived the plan. A native session starts only on your own act: an issue someone else labelled (with `require_own_label: false`) is admitted as a draft with the intake's "waiting for you" notice, and starts on your Start. `create_issue(team, title, description)` creates a Linear issue; `team` is a key or a name. Linear team keys and issue identifiers may start with a digit (`1ALL-4708`). `message_agent`, `stop_agent`, `ask_operator` and the read tools work as before; `spawn_agent`, `request_plan_approval`, `open_pr`, `finish` and `wait_for` refuse on a native task: "<tool> does not apply: <task> is a native task and its own session drives it. Use message_agent to tell it something." Start over of a native task is refused; open a new task.
+
+**Left out of this round:** a Codex native lane, removing the composed flow, auto-merge and Switchboard's own Linear write-back. See [the follow-ups](../docs/superpowers/followups/README.md).
+
+Spec: `docs/superpowers/specs/2026-11-25-091-native-tasks-design.md`. Plan: `docs/superpowers/plans/2026-11-25-091-native-tasks.md`.
+<!-- end 091 docs -->
+
 ## Accounts and repos (M3c)
 
 **Logging in.** `switchboard account login <alias>` runs the provider's own login in your

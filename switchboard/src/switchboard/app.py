@@ -855,6 +855,16 @@ def build(
         )
 
     job_runner.register(Job("pr_watch", prwatch_poller.EVERY, run_pr_watch))
+    # 091 Task 5: native sessions get their waiting wakes when idle
+    from switchboard.native import wakes as native_wakes
+
+    native_wakes.bind(core, manager, config)
+
+    async def run_native_wakes(job_core: Any, now: Any) -> None:
+        await native_wakes.deliver_due(manager)
+
+    job_runner.register(Job("native_wakes", native_wakes.EVERY, run_native_wakes))
+    # end 091 Task 5
     # end P2 Task 3
     # P2 Task 7: the judge, one queued judgement per run (FIFO); a judgement
     # left running by a stopped daemon is queued again first.

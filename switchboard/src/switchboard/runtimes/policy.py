@@ -28,6 +28,10 @@ PAIR_TOOL_IDS = frozenset(
     for t in ("send_to_peer", "verdict", "done", "linear_read", "linear_comment")
 )
 # end Pair Task 6
+# 091 Task 4: runtimes/worker_tools.PARK_TOOL_ID, spelled out the same way
+# (checked by tests/e2e/test_native_park.py).
+PARK_TOOL_ID = "mcp__switchboard_worker__park"
+# end 091 Task 4
 READ_TOOLS = {"Read", "Glob", "Grep", "LS", "TodoWrite"}
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -347,6 +351,7 @@ FULL_ACCESS = "full_access"
 # end fullaccess
 # skip permissions: the reason of every allow a skip-permissions run gets
 SKIP_PERMISSIONS = "skip_permissions"
+PARK_NOT_SERVED = "park is served to a native task's session only"  # 091 Task 4
 # 042 Task 3: the code graph's fence (addendum A6)
 GRAPH_PREFIX = "mcp__code_graph__"
 GRAPH_READ = "code_graph: the run's own worktree"
@@ -359,6 +364,9 @@ DENY_GRAPH_PATH = 'code_graph: pass project_path "{path}" (this checkout) on eve
 # end skip permissions
 # 088 crew lane fix: a crew loop's own push or gh write (allowed, recorded)
 CREW_LANE_WRITE = "crew lane: the loop publishes itself (recorded)"
+# 091 Task 3: a native session's own publish within the thin floor
+NATIVE_LANE_WRITE = "native lane: the session publishes itself (recorded)"
+# end 091 Task 3
 # agents gh: every non-Pair run's publish is Core's (core/agent_gh.py); the
 # gh guard's answers (runtimes/gh_guard) and the token-read deny
 CORE_PUBLISHES = (
@@ -864,6 +872,8 @@ def decide(
     study: bool = False,  # 032 Task 3: RunSpec.study
     sb_tool: bool = False,  # 012: RunSpec.sb_tool
     crew_lane: bool = False,  # 088 crew lane fix: RunSpec.crew_lane
+    native_lane: bool = False,  # 091 Task 1: RunSpec.native_lane (Task 3 reads it)
+    native_default_branch: str = "",  # 091 Task 3: the repo's ("" refuses publishes)
 ) -> Decision:
     """allow / ask / deny for one tool call under a role capability.
 
@@ -954,6 +964,31 @@ def decide(
     ):
         return Decision("allow", CREW_LANE_WRITE)
     # end 088 crew lane fix
+    native_free = False  # 091 Task 3 fix round 3: the floor said not a publish
+    # 091 Task 3: a native session publishes itself under the thin floor
+    # (native/floor.py; spec 2026-11-25-091 §5.4): a refusal names the rule,
+    # an allowed publish is recorded (`native.wrote`) and a push is scanned
+    # first (the runtime, RunManager.native_push_scan); a line that does not
+    # publish goes on as it would have. Never a composed agent or a Pair run.
+    if (
+        native_lane
+        and not compose_child
+        and pair is None
+        and pair_role is None
+        and tool_name == "Bash"
+        and isinstance(tool_input, dict)
+    ):
+        from switchboard.native import floor
+
+        got = floor.check(
+            tool_input.get("command"), cwd, default_branch=native_default_branch
+        )
+        if got.verdict == "deny":
+            return Decision("deny", got.reason)
+        if got.verdict == "allow":
+            return Decision("allow", NATIVE_LANE_WRITE)
+        native_free = True  # not_publish: Core's publish rules are not the lane's
+    # end 091 Task 3
     # 031 Task 5: a composed agent's publish (any git push, gh pr create|
     # ready|merge) is denied first, whatever the guard would say (F10).
     if (
@@ -969,12 +1004,18 @@ def decide(
     if (
         pair is None
         and pair_role is None
+        and not native_free  # 091 Task 3 fix round 3
         and tool_name == "Bash"
         and isinstance(tool_input, dict)
         and publishes(tool_input.get("command"), cwd, scratch=scratch)
     ):
         return Decision("deny", CORE_PUBLISHES)
-    if gh is not None and pair is None and isinstance(tool_input, dict):
+    if (
+        gh is not None
+        and pair is None
+        and not native_free  # 091 Task 3 fix round 3
+        and isinstance(tool_input, dict)
+    ):
         from switchboard.runtimes import gh_guard
 
         command = tool_input.get("command") if tool_name == "Bash" else None
@@ -994,6 +1035,14 @@ def decide(
     if code_graph is not None and tool_name.startswith(GRAPH_PREFIX):
         return _graph_rule(tool_name, tool_input, code_graph)
     # end 042 Task 3
+    # 091 Task 4: `park` only asks Core to record a wait: allowed in the native
+    # lane, which alone is served it; denied anywhere else (a repo's own MCP
+    # server could use the name), before skip permissions can allow it
+    if tool_name == PARK_TOOL_ID:
+        if native_lane:
+            return Decision("allow")
+        return Decision("deny", PARK_NOT_SERVED)
+    # end 091 Task 4
     # skip permissions; agents gh (operator ruling, 2026-10-23): after 031's
     # publish deny, Core's publish deny, the token-read deny and the gh guard
     # above, which skip_permissions never widens

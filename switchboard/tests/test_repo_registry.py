@@ -794,11 +794,28 @@ async def test_cancelling_the_runner_kills_the_process_group(tmp_path):
     with pytest.raises(asyncio.CancelledError):
         await task
     pid = int(pidfile.read_text())
+    # 091 gate fix: "no git running" is the grandchild dead, not reaped. The
+    # killed grandchild's parent (the shell) dies with it, so its zombie is
+    # launchd's to reap, on launchd's time; `kill(pid, 0)` succeeds on a
+    # zombie, which made this fail under the full suite's load. A zombie, or
+    # the pid gone, is the condition.
     for _ in range(100):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if _not_running(pid):
             break
         await asyncio.sleep(0.02)
     else:
         pytest.fail("the grandchild survived the cancellation")
+
+
+def _not_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    got = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True
+    ).stdout.strip()
+    return got == "" or got.startswith("Z")
+
+
+# end 091 gate fix

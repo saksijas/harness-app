@@ -243,13 +243,18 @@ def test_telegram_and_alarms(tmp_path, monkeypatch):
         ]
         data = [b["callback_data"] for r in t1["buttons"] for b in r]
         ack = tap(w, data[0], message_id=t1["message_id"])
-        w.wait(lambda: w.linear(), "the Linear comment")
+
+        def ruled_events() -> list[dict]:
+            return [
+                e
+                for e in w.call(w.core.events_for, "crew_platform", "c-2")
+                if e["kind"] == "crew_platform.ruled"
+            ]
+
+        # the event is written after the comment lands: wait on the event itself
+        w.wait(lambda: ruled_events() and w.linear(), "the ruling event")
         w.drain()
-        ruled = [
-            e
-            for e in w.call(w.core.events_for, "crew_platform", "c-2")
-            if e["kind"] == "crew_platform.ruled"
-        ]
+        ruled = ruled_events()
         assert ack == "Ruling started." and len(ruled) == 1
         assert ruled[0]["how"] == "default" and ruled[0]["ok"] is True
         assert (

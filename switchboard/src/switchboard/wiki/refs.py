@@ -25,7 +25,8 @@ _ONE = (
     r"(?:PR:[A-Za-z0-9][A-Za-z0-9._/-]*#\d+"
     r"|RUN:[A-Za-z0-9_-]{2,64}"
     r"|TASK:[A-Za-z0-9_-]{2,64}"
-    r"|LIN-[A-Z][A-Z0-9]*-\d+"
+    # 091 Task 7 fix 2: a team key may start with a digit but holds a letter
+    r"|LIN-(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,10}-\d+"
     r"|DEC:[a-z0-9][a-z0-9._-]*#[A-Za-z0-9-]+"
     r"|DOC:[A-Za-z0-9][A-Za-z0-9._/-]*\.md"
     r"|COMMIT:[0-9a-f]{7,40})"

@@ -151,6 +151,12 @@ DENIED: dict[str, str] = {
     # 012: which tools agents may call through Core's credentials, and the
     # dirs docs.search serves them: the operator's own edit only
     "tool_gateway": "the tool gateway's policy",
+    # 091 Task 1 fix: the native lane whole: where a full-access native
+    # session's skills, hooks and plugins load from, its model and who it asks
+    # (a repo's task_mode and agent_setup_from are in the repo list, refused
+    # with it: REFUSED_ROOTS)
+    "native": "the native lane's setup",
+    # end 091 Task 1 fix
 }
 # Path-typed Settings fields deliberately left changeable (reviewed; none yet).
 PATH_ALLOWED: frozenset[str] = frozenset()

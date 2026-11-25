@@ -467,7 +467,8 @@ def test_tool_list_policy_and_prompt_agree():
     # 032 Task 2, a deliberate change: + queue_study last
     # 088 T15, a deliberate change: + the three crew host tools last
     # 088 T17, a deliberate change: + the three crew view reads last
-    assert names[-51:-49] == ("create_stack_review", "rerun_stack_review")
+    # 091 Task 7, a deliberate change: + create_issue last
+    assert names[-52:-50] == ("create_stack_review", "rerun_stack_review")
     # end 031 Task 7
     # end 031 Task 6
     # end 031 Task 5

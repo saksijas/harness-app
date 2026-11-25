@@ -20,6 +20,14 @@ their flags): anything not listed is denied, never guessed. What a line
 does NOT show (a script file, an interpreter's own code, a shell alias from
 the operator's rc files) is out of reach here; spec §4.4 lists that risk
 and the branch protection behind it.
+
+091 Task 3: a native session (`PairContext.native`, set only by
+native/floor.py) is read by the same allowlists with its own push and gh
+rules: any branch of `origin` but the repo's default, gh's PR writes on any
+PR, never a merge. Its pushes are returned (`GuardResult.pushes`) so the
+floor reads the current branch and push config, and the scan covers exactly
+what the guard read. A script file or an interpreter's own code is out of
+reach here too; branch protection on the default branch is the wall behind.
 """
 
 import dataclasses  # 031 Task 5
@@ -40,12 +48,219 @@ from switchboard.runtimes.pair_context import PairContext
 from switchboard.runtimes.policy import in_scratch  # fix round 1
 
 
+# 091 Task 3: one native `git push` as the guard read it
+@dataclass(frozen=True)
+class PushRead:
+    """`cwd`: where it runs; `sources`: what it sends (HEAD, @ or a branch);
+    `dests`: the branches it updates, `HEAD` for "the current branch";
+    `bare`: no refspec (what it sends is the push config's to say)."""
+
+    cwd: Path
+    sources: tuple[str, ...]
+    dests: tuple[str, ...]
+    bare: bool
+
+
+NATIVE_DEFAULT = "native floor: no push to the default branch ({branch})"
+NATIVE_MERGE = "native floor: merging is the operator's"
+# 091 final fix N1: the GraphQL mutations a native session may call (an
+# allow-list: every other mutation is refused as a merge)
+NATIVE_MUTATIONS = frozenset(
+    {"resolveReviewThread", "unresolveReviewThread",
+     "addPullRequestReviewThreadReply", "addComment", "requestReviews",
+     "markPullRequestReadyForReview", "convertPullRequestToDraft",
+     "minimizeComment"}
+)  # fmt: skip
+# 091 final fix N1b: the mutation document is tokenised, never matched by a
+# regex: strings and `#` comments dropped, commas are whitespace
+_GQL_NAME = re.compile(r"[_A-Za-z][_0-9A-Za-z]*")
+_GQL_NUMBER = re.compile(r"-?[0-9][0-9.eE+-]*")
+_GQL_PUNCT = frozenset("{}()[]:=@!$|&")
+_GQL_OPEN = {"{": "}", "(": ")", "[": "]"}
+
+
+class _Unreadable(Exception):
+    """A GraphQL document the floor will not guess about."""
+
+
+def _gql_tokens(doc: str) -> list[str]:
+    out: list[str] = []
+    i, n = 0, len(doc)
+    while i < n:
+        ch = doc[i]
+        if ch in " \t\r\n,\ufeff":
+            i += 1
+        elif ch == "#":
+            while i < n and doc[i] not in "\r\n":
+                i += 1
+        elif doc.startswith('"""', i):
+            j = i + 3
+            while True:
+                k = doc.find('"""', j)
+                if k < 0:
+                    raise _Unreadable("an open block string")
+                if doc[k - 1] == "\\":
+                    j = k + 3
+                    continue
+                i = k + 3
+                break
+        elif ch == '"':
+            j = i + 1
+            while j < n and doc[j] != '"':
+                if doc[j] in "\r\n":
+                    raise _Unreadable("a string across lines")
+                j += 2 if doc[j] == "\\" else 1
+            if j >= n:
+                raise _Unreadable("an open string")
+            i = j + 1
+        elif doc.startswith("...", i):
+            out.append("...")
+            i += 3
+        elif ch in _GQL_PUNCT:
+            out.append(ch)
+            i += 1
+        elif m := _GQL_NAME.match(doc, i):
+            out.append(m.group(0))
+            i = m.end()
+        elif m := _GQL_NUMBER.match(doc, i):
+            out.append("0")
+            i = m.end()
+        else:
+            raise _Unreadable(f"an unexpected {ch!r}")
+    return out
+
+
+def _gql_skip(toks: list[str], i: int) -> int:
+    """The index after the bracket group opening at `i`."""
+    stack: list[str] = []
+    while i < len(toks):
+        t = toks[i]
+        if t in _GQL_OPEN:
+            stack.append(_GQL_OPEN[t])
+        elif t in ("}", ")", "]"):
+            if not stack or stack.pop() != t:
+                raise _Unreadable("unbalanced brackets")
+            if not stack:
+                return i + 1
+        i += 1
+    raise _Unreadable("unbalanced brackets")
+
+
+def _gql_name(toks: list[str], i: int) -> bool:
+    return i < len(toks) and _GQL_NAME.fullmatch(toks[i]) is not None
+
+
+def _gql_directives(toks: list[str], i: int) -> int:
+    while i < len(toks) and toks[i] == "@":
+        if not _gql_name(toks, i + 1):
+            raise _Unreadable("a directive without a name")
+        i += 2
+        if i < len(toks) and toks[i] == "(":
+            i = _gql_skip(toks, i)
+    return i
+
+
+def _gql_fields(toks: list[str], i: int) -> tuple[list[str], int]:
+    """The top-level fields of the selection set opening at `i` (aliases
+    read through), and the index after it."""
+    if i >= len(toks) or toks[i] != "{":
+        raise _Unreadable("no selection set")
+    fields: list[str] = []
+    i += 1
+    while True:
+        if i >= len(toks):
+            raise _Unreadable("unbalanced brackets")
+        if toks[i] == "}":
+            return fields, i + 1
+        if not _gql_name(toks, i):
+            raise _Unreadable(f"{toks[i]!r} where a field belongs")  # `...` too
+        if i + 1 < len(toks) and toks[i + 1] == ":":
+            if not _gql_name(toks, i + 2):
+                raise _Unreadable("an alias without a field")
+            i += 2
+        fields.append(toks[i])
+        i += 1
+        if i < len(toks) and toks[i] == "(":
+            i = _gql_skip(toks, i)
+        i = _gql_directives(toks, i)
+        if i < len(toks) and toks[i] == "{":
+            i = _gql_skip(toks, i)
+
+
+def gql_mutation_fields(doc: str) -> list[str] | None:
+    """The top-level fields of every mutation operation in `doc` ([] when it
+    has none); None when the document cannot be read for sure."""
+    try:
+        toks = _gql_tokens(doc)
+        out: list[str] = []
+        i = 0
+        while i < len(toks):
+            t = toks[i]
+            if t == "{":  # a query's shorthand
+                i = _gql_skip(toks, i)
+                continue
+            if t in ("query", "mutation", "subscription"):
+                i += 1
+                if _gql_name(toks, i) and toks[i] != "{":
+                    i += 1
+                if i < len(toks) and toks[i] == "(":
+                    i = _gql_skip(toks, i)
+                i = _gql_directives(toks, i)
+                if t == "mutation":
+                    fields, i = _gql_fields(toks, i)
+                    if not fields:
+                        raise _Unreadable("a mutation with no field")
+                    out += fields
+                elif i < len(toks) and toks[i] == "{":
+                    i = _gql_skip(toks, i)
+                else:
+                    raise _Unreadable("an operation without a selection set")
+                continue
+            if t == "fragment":
+                if not (_gql_name(toks, i + 1) and toks[i + 2 : i + 3] == ["on"]
+                        and _gql_name(toks, i + 3)):  # fmt: skip
+                    raise _Unreadable("a fragment without its type")
+                i = _gql_directives(toks, i + 4)
+                if i >= len(toks) or toks[i] != "{":
+                    raise _Unreadable("a fragment without a selection set")
+                i = _gql_skip(toks, i)
+                continue
+            raise _Unreadable(f"{t!r} at the top of the document")
+        return out
+    except _Unreadable:
+        return None
+
+
+def _mutation_refused(fields: list[tuple[str, str]]) -> bool:
+    """The `query` document holds a mutation that calls anything outside
+    NATIVE_MUTATIONS, or cannot be read while it mentions `mutation` (a
+    refusal, never a guess). Any other field is a variable, not the
+    document."""
+    for _, value in fields:
+        key, eq, doc = value.partition("=")
+        if not eq or key != "query":
+            continue
+        got = gql_mutation_fields(doc)
+        if got is None:
+            if "mutation" in doc.casefold():
+                return True
+            continue
+        if any(f not in NATIVE_MUTATIONS for f in got):
+            return True
+    return False
+
+
+# end 091 final fix N1
+# end 091 Task 3
+
+
 @dataclass(frozen=True)
 class GuardResult:
     verdict: Literal["allow", "deny", "not_mine"]
     reason: str
     push: bool = False
     publishes: bool = False  # 031 Task 5: a push, gh pr create|ready|merge
+    pushes: tuple[PushRead, ...] = ()  # 091 Task 3: native pushes only
 
 
 NOT_MINE = GuardResult("not_mine", "")
@@ -79,6 +294,20 @@ def _publishing(result: GuardResult) -> GuardResult:
 
 def _program(word: str) -> str:
     return PurePosixPath(word).name if "/" in word else word
+
+
+# 091 Task 3
+def _native_words(words: list[str], ctx: PairContext) -> list[str]:
+    """A native session's `rtk proxy` / `rtk` before a command is a
+    transparent prefix (the operator's hook writes commands that way)."""
+    if ctx.native is None:
+        return words
+    if words[:1] == ["rtk"]:
+        words = words[2:] if words[1:2] == ["proxy"] else words[1:]
+    return words
+
+
+# end 091 Task 3
 
 
 def _inside(base: Path | None, raw: str, root: Path) -> bool:
@@ -278,7 +507,9 @@ def check_command(command: str, ctx: PairContext) -> GuardResult:
         placed = 0
         for seg in segments:
             run = unwrap(seg)
-            placed += _holes_placed(run[0] if run else [])
+            placed += _holes_placed(
+                _native_words(run[0], ctx) if run else []  # 091 Task 3
+            )
         if placed != sum(seg.count(HOLE) for seg in segments) or placed != holes:
             return _deny(
                 "a $(cat <<'EOF' ...) message may only be the value of git commit"
@@ -300,9 +531,14 @@ def check_command(command: str, ctx: PairContext) -> GuardResult:
         if run is None:
             return _deny("a wrapper hides the command it runs (env -S)")
         words, _assigns = run
+        words = _native_words(words, ctx)  # 091 Task 3
         if not words:
             continue
         name = _program(words[0])
+        # 091 Task 3: hub runs git and gh itself
+        if name == "hub" and ctx.native is not None:
+            return _deny("hub runs git and gh itself; run git and gh as plain commands")
+        # end 091 Task 3
         if name in ("cd", "pushd"):
             args = [a for a in words[1:] if not a.startswith("-")]
             cur = (
@@ -341,6 +577,7 @@ def check_command(command: str, ctx: PairContext) -> GuardResult:
                 result = GuardResult(
                     "allow", got.reason, push=result.push or got.push,
                     publishes=result.publishes or got.publishes,
+                    pushes=result.pushes + got.pushes,  # 091 Task 3
                 )  # fmt: skip
                 # end 031 Task 5
             continue
@@ -490,6 +727,10 @@ def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResu
                     " the remote or run a program"
                 )
             )
+        # 091 Task 3
+        if ctx.native is not None:
+            return _publishing(_check_native_push(rest, ctx, cur))
+        # end 091 Task 3
         return check_git_push(rest, ctx)
     for opt, c in configs:
         if opt == "--config-env" or not _SAFE_CONFIG.match(c):
@@ -517,7 +758,9 @@ def _check_git(args: list[str], ctx: PairContext, cur: Path | None) -> GuardResu
             or a in ("--edit", "-e")
             for a in rest
         )
-        if not (pos[:1] in (["get"], ["list"]) or (reads and not writes)):
+        if not (pos[:1] in (["get"], ["list"]) or (reads and not writes)) and (
+            ctx.native is None  # 091 Task 3: a bare push reads the config
+        ):
             return _deny("git config may only be read by Pair agents (--get, --list)")
     if sub == "tag" and any(a.startswith(("sb/", "refs/")) for a in rest):
         return _deny(
@@ -659,6 +902,103 @@ def _src_ok(src: str, own: str) -> bool:
     return name.startswith(own) and _SAFE_REF.fullmatch(name) is not None
 
 
+# 091 Task 3
+def _branch_ok(name: str) -> bool:
+    """A plain branch name (no `refs/`, `heads/` or other ref git would
+    resolve by its own rules)."""
+    return (
+        _SAFE_REF.fullmatch(name) is not None
+        and not name.startswith(("refs/", "heads/", "-", "/"))
+        and not name.endswith((".lock", "/"))
+        and ".." not in name
+        and "//" not in name
+    )
+
+
+def _check_native_push(
+    args: list[str], ctx: PairContext, cur: Path | None
+) -> GuardResult:
+    """A native session's `git push` (args after `push`): the Pair option
+    allowlist, remote `origin` only, any number of refspecs whose source is
+    HEAD, @ or a branch and whose destination is a branch other than the
+    default (`refs/heads/` stripped). No refspec: a bare push, which the
+    floor allows only off the default branch and with no push config."""
+    assert ctx.native is not None
+    default = ctx.native.default_branch
+    positionals: list[str] = []
+    end = False
+    for t in args:
+        if end or not t.startswith("-") or t == "-":
+            positionals.append(t)
+            continue
+        if t == "--":
+            end = True
+            continue
+        name = t.split("=", 1)[0]
+        if name in _FORBIDDEN or t in _FORBIDDEN:
+            return _deny(
+                f"git push: {_FORBIDDEN.get(name, _FORBIDDEN.get(t))} is denied"
+            )
+        if t.startswith("--"):
+            if t not in _PUSH_LONG:
+                return _deny(f"git push option {name} is not allowed")
+            continue
+        bad = [c for c in t[1:] if c not in _PUSH_SHORT]
+        if bad:
+            what = (
+                "force push"
+                if "f" in bad
+                else ("deleting a branch" if "d" in bad else f"option -{bad[0]}")
+            )
+            return _deny(f"git push: {what} is denied")
+    where = cur if cur is not None else ctx.cwd
+    if positionals and positionals[0] != "origin":
+        return _deny(
+            f"git push may only push to the remote `origin`, not {positionals[0]!r}"
+        )
+    refspecs = positionals[1:]
+    if not refspecs:
+        return GuardResult(
+            "allow", "git push", push=True,
+            pushes=(PushRead(where, ("HEAD",), ("HEAD",), True),),
+        )  # fmt: skip
+    sources: list[str] = []
+    dests: list[str] = []
+    for spec in refspecs:
+        if spec.startswith("+"):
+            return _deny("git push: a + refspec is a force push and is denied")
+        src, colon, dst = spec.partition(":")
+        if colon and not src:
+            return _deny("git push: an empty source (:branch) deletes a branch")
+        if "*" in spec or "@{" in spec or ":" in dst:
+            return _deny(f"git push: refspec {spec!r} is not allowed")
+        if src not in ("HEAD", "@") and not _branch_ok(src.removeprefix("refs/heads/")):
+            return _deny(
+                f"git push: source {src!r} must be HEAD or a branch name: only"
+                " those are scanned before a push"
+            )
+        if not colon:
+            dst = "HEAD" if src in ("HEAD", "@") else src
+        if dst != "HEAD":
+            dst = dst.removeprefix("refs/heads/")
+            if not _branch_ok(dst):
+                return _deny(
+                    f"git push: destination {dst!r} is not a branch name; name the"
+                    " branch, e.g. git push origin HEAD:<branch>"
+                )
+            if dst == default:
+                return GuardResult("deny", NATIVE_DEFAULT.format(branch=default))
+        sources.append(src.removeprefix("refs/heads/"))
+        dests.append(dst)
+    return GuardResult(
+        "allow", "git push", push=True,
+        pushes=(PushRead(where, tuple(sources), tuple(dests), False),),
+    )  # fmt: skip
+
+
+# end 091 Task 3
+
+
 # --- gh -------------------------------------------------------------------------
 
 # Allowed `gh <group> <sub>`, each with the options it may take (valued
@@ -785,6 +1125,32 @@ GH_ALLOWED: dict[tuple[str, str], dict[str, str]] = {
     ("repo", "view"): {**_JSON, "-b": _V, "--branch": _V},
 }
 _OWN_BRANCH = {("pr", "create"), ("pr", "edit"), ("pr", "ready")}
+# 091 Task 3: what a native session may run besides GH_ALLOWED, and which
+# of its gh commands write (an allowed write is a publish the floor records)
+NATIVE_GH_ALLOWED: dict[tuple[str, str], dict[str, str]] = {
+    ("pr", "review"): {
+        **_BODY,
+        "-a": _B,
+        "--approve": _B,
+        "-r": _B,
+        "--request-changes": _B,
+        "-c": _B,
+        "--comment": _B,
+    },
+    ("pr", "edit"): {
+        **_PR_EDIT,
+        "--reviewer": _V,
+        "--draft": _B,
+        "--head": _V,
+        "--label": _V,
+        "--assignee": _V,
+    },
+}
+NATIVE_GH_WRITES = frozenset(
+    {("pr", "create"), ("pr", "edit"), ("pr", "ready"), ("pr", "comment"),
+     ("pr", "review"), ("issue", "comment")}
+)  # fmt: skip
+# end 091 Task 3
 _API_VALUED = frozenset(
     {"-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header"}
     | {"--input", "-q", "--jq", "-t", "--template", "--hostname", "-p"}
@@ -799,6 +1165,8 @@ _API_FIELDS = frozenset({"-f", "--raw-field", "-F", "--field"})
 def _slug_ok(value: str, ctx: PairContext) -> bool:
     """The task's repo: its slug, or gh's own `{owner}/{repo}` (filled from
     the checkout's origin, which is that repo)."""
+    if ctx.native is not None:  # 091 Task 3: the floor is about verbs, not repos
+        return True
     return value == "{owner}/{repo}" or value.casefold() == ctx.repo_slug.casefold()
 
 
@@ -868,6 +1236,10 @@ def _check_gh(args: list[str], ctx: PairContext) -> GuardResult:
         return _deny("gh: name the command first (gh pr view, gh api ...)")
     if args[0] == "api":
         return _check_api(args[1:], ctx)
+    # 091 Task 3
+    if ctx.native is not None:
+        return _check_native_gh(args, ctx)
+    # end 091 Task 3
     if len(args) < 2 or (args[0], args[1]) not in GH_ALLOWED:
         what = " ".join(args[:2])
         return _deny(f"`gh {what}` is not a gh command Pair agents may run")
@@ -919,6 +1291,41 @@ def _check_gh(args: list[str], ctx: PairContext) -> GuardResult:
     return GuardResult("allow", f"gh {' '.join(key)}")
 
 
+# 091 Task 3
+def _check_native_gh(args: list[str], ctx: PairContext) -> GuardResult:
+    """A native session's `gh <group> <sub>`: GH_ALLOWED and
+    NATIVE_GH_ALLOWED, on any PR, any head and any body file; `gh pr merge`
+    is the operator's. A write is marked `publishes`."""
+    key = (args[0], args[1]) if len(args) >= 2 else (args[0], "")
+    if key == ("pr", "merge"):
+        return GuardResult("deny", NATIVE_MERGE)
+    allowed = NATIVE_GH_ALLOWED.get(key) or GH_ALLOWED.get(key)
+    if allowed is None:
+        what = " ".join(key).strip()
+        return _deny(f"`gh {what}` is not a gh command this session may run")
+    parsed = _options(args[2:], {**_COMMON, **allowed})
+    if isinstance(parsed, str):
+        return _deny(f"gh {' '.join(key)}: {parsed} is not allowed")
+    pos, _opts = parsed
+    if key == ("pr", "create") and pos:
+        return _deny("gh pr create takes no arguments")
+    if key in (("pr", "comment"), ("issue", "comment")):
+        for p in pos:
+            m = re.fullmatch(
+                r"https://github\.com/([^/]+/[^/]+)/(?:pull|issues)/\d+/?", p
+            )
+            if not (p.lstrip("#").isdigit() or m):
+                return _deny(
+                    f"gh {' '.join(key)}: the target must be a number or a URL,"
+                    f" not {p!r}"
+                )
+    got = GuardResult("allow", f"gh {' '.join(key)}")
+    return _publishing(got) if key in NATIVE_GH_WRITES else got
+
+
+# end 091 Task 3
+
+
 def _own_pr(ref: str, ctx: PairContext, own: str) -> bool:
     if ref.lstrip("#").isdigit():
         return ctx.pr_number is not None and int(ref.lstrip("#")) == ctx.pr_number
@@ -950,6 +1357,25 @@ def _check_api(args: list[str], ctx: PairContext) -> GuardResult:
             return _deny("gh api: a method-override header is not allowed")
         elif name in _API_FIELDS:
             fields.append((name, value or ""))
+    # 091 Task 3: a native session never merges, through REST or GraphQL
+    path = endpoint.split("?", 1)[0].rstrip("/")
+    if ctx.native is not None:
+        if path.endswith(("/merge", "/merges")):
+            return GuardResult("deny", NATIVE_MERGE)
+        if path == "graphql":
+            # 091 final fix I5, N1: a mutation is allowed (a recorded write)
+            # only when it calls nothing outside NATIVE_MUTATIONS
+            if _mutation_refused(fields):
+                return GuardResult("deny", NATIVE_MERGE)
+            if any(v.partition("=")[2].startswith("@") for _, v in fields):
+                return _deny("gh api graphql: a query from a file cannot be read")
+            if method not in (None, "POST"):
+                return _deny("gh api graphql: only a query")
+            if any("mutation" in v.casefold() for _, v in fields):
+                return _publishing(GuardResult("allow", "gh api graphql mutation"))
+            # end 091 final fix I5
+            return GuardResult("allow", "gh api graphql query")
+    # end 091 Task 3
     if endpoint.split("?", 1)[0] == "graphql":
         return _deny("gh api graphql is not allowed (it can write)")
     if method is None:
@@ -958,12 +1384,20 @@ def _check_api(args: list[str], ctx: PairContext) -> GuardResult:
         return GuardResult("allow", "gh api GET")
     m = re.fullmatch(r"repos/([^/?#]+/[^/?#]+)/issues/\d+/comments", endpoint)
     if method == "POST" and m and _slug_ok(m[1], ctx):
+        if ctx.native is not None:  # 091 Task 3: a write the floor records
+            return _body_only(fields, ctx) or _publishing(
+                GuardResult("allow", "gh api comment")
+            )
         return _body_only(fields, ctx) or GuardResult("allow", "gh api comment")
     # 055 Task 4: a reply in a review thread of the task's own PR, body only
     m = re.fullmatch(
         r"repos/([^/?#]+/[^/?#]+)/pulls/(\d+)/comments/\d+/replies", endpoint
     )
     if method == "POST" and m and _slug_ok(m[1], ctx):
+        if ctx.native is not None:  # 091 Task 3: a reply on any PR, recorded
+            return _body_only(fields, ctx) or _publishing(
+                GuardResult("allow", "gh api reply")
+            )
         if ctx.pr_number is None or int(m[2]) != ctx.pr_number:
             return _deny(
                 "gh api replies: only in a thread of the task's own pull request"

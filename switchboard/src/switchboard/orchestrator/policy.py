@@ -229,6 +229,11 @@ USER_WAKE_TOOLS = USER_WAKE_TOOLS | set(CREW_HOST_TOOLS)
 CREW_VIEW_TOOLS = ("crew_loops", "crew_fleet", "crew_needs")
 TOOL_NAMES = (*TOOL_NAMES, *CREW_VIEW_TOOLS)
 # end 088 T17
+# 091 Task 7: a Linear issue the jam ends in, on the operator's own message
+# only (a worker's or an issue's text never creates one)
+TOOL_NAMES = (*TOOL_NAMES, "create_issue")
+USER_WAKE_TOOLS = USER_WAKE_TOOLS | {"create_issue"}
+# end 091 Task 7
 # The rest, with the reason each is safe from any wake.
 UNGATED_TOOLS: dict[str, str] = {
     "status": "read-only: Switchboard's own snapshot",

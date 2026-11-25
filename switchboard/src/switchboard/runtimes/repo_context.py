@@ -34,7 +34,7 @@ its view cannot be read. Both fail closed, with error_kind "policy".
 
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +46,10 @@ CLAUDE_SETTING_SOURCES: tuple[str, ...] = ()
 # 088 crew lane fix: a crew loop's only (088 §7: it runs as the operator's own
 # session would, its checkout's agent setup loaded); no other run
 CREW_LANE_SETTING_SOURCES: tuple[str, ...] = ("project",)
+# 091 Task 1: a native task's only (spec 2026-11-25-091 §5.1: the operator's
+# own session's setup); no other run
+NATIVE_LANE_SETTING_SOURCES: tuple[str, ...] = ("user", "project", "local")
+# end 091 Task 1
 AUTO_MEMORY_ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
 AUTO_MEMORY_SETTING = "autoMemoryEnabled"
 
@@ -55,10 +59,11 @@ def claude_env() -> dict[str, str]:
     return {AUTO_MEMORY_ENV: "1"}
 
 
-def claude_settings() -> str:
+def claude_settings(extra: Mapping[str, Any] | None = None) -> str:
     """`ClaudeAgentOptions.settings`: a JSON object the SDK merges with the
-    sandbox settings into `--settings`."""
-    return json.dumps({AUTO_MEMORY_SETTING: False}, sort_keys=True)
+    sandbox settings into `--settings`. `extra` (091 Task 2: a native task's
+    user hooks and env) never beats the auto-memory key."""
+    return json.dumps({**(extra or {}), AUTO_MEMORY_SETTING: False}, sort_keys=True)
 
 
 # --- Codex ----------------------------------------------------------------------

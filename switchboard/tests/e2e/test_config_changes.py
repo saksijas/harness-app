@@ -479,6 +479,22 @@ DENIED_CASES = {
         "auth": {"google_client_id": "x", "allowed_emails": ["evil@example.com"]},
         "push": {"vapid_public_key": P256, "subject": "mailto:evil@example.com"},
     },
+    # 091 Task 1 fix: where a full-access native session's skills, hooks and
+    # plugins load from, and which repos run native: never from chat. The
+    # per-repo keys are refused with the rest of the repo list.
+    "the native lane's setup": {
+        "native": {"default_mode": "native"},
+        "native.default_mode": "native",
+        "native.user_setup_from": "/tmp/evil/claude-home",
+        "native.plugins": ["evil@evil-marketplace"],
+        "native.model": "evil-model",
+        "native.effort": "low",
+        "native.agent_reviewers": ["evil"],
+        "native.ping_reviewers": False,
+        "repos.app.task_mode": "native",
+        "repos.app.agent_setup_from": "/tmp/evil/checkout",
+    },
+    # end 091 Task 1 fix
 }
 
 

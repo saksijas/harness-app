@@ -59,9 +59,12 @@ from switchboard.web.snapshots import REFRESH_TIMEOUT_S, Snapshot, Snapshots
 
 CALL_TIMEOUT_S = 20.0  # 083 S2: one gh or Linear call
 LINEAR_PAGES = 2
+# 091 Task 7 fix 2: a team key may start with a digit (1ALL) but holds a letter
 REF_RE = re.compile(
-    r"^(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|linear:[A-Z][A-Z0-9]*-[0-9]+)$"
+    r"^(github:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+"
+    r"|linear:(?=[A-Z0-9]*[A-Z])[A-Z0-9]{1,10}-[0-9]+)$"
 )
+# end 091 Task 7 fix 2
 _STATE_WORDS = {
     "needs_you": "Needs you",
     "working": "Working",

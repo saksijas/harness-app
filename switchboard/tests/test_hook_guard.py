@@ -628,6 +628,10 @@ def test_the_orchestrator_cannot_write_configuration(tmp_path):
         # 088 T17, a deliberate change: stored reads; no configuration
         "crew_loops", "crew_fleet", "crew_needs",
         # end 088 T17
+        # 091 Task 7, a deliberate change: a Linear issue through Core's key;
+        # no configuration
+        "create_issue",
+        # end 091 Task 7
     }  # fmt: skip
     from switchboard.orchestrator import tools
 

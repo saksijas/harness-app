@@ -843,6 +843,16 @@ class LinearIntake:
                 evidence=evidence,
                 reason=adm.error,
             )
+        # 091 final fix I4: a native draft held for the operator's Start
+        if auto and adm.workflow_id is None and not adm.started and mine is not True:
+            who = _labeller(detail, self.s.label) or "someone else"
+            self._notify_once(
+                row,
+                "needs_confirmation",
+                f"Linear {ident} (labelled by {who}) is waiting for you: "
+                f"{self.config.settings.base_url}/app/",
+            )
+        # end 091 final fix I4
         return adm
 
     async def _fetch(

@@ -544,7 +544,7 @@ def api_router(
             )  # fmt: skip
         except intake.AdmissionRefused as exc:
             raise HTTPException(422, wapi.refusal(exc)) from exc
-        note = None
+        note = admitted.error  # 091 final fix I2: "not started: <reason>"
         if ticket_plan is not None:  # 082: linked or created, never refused
             got = await ticket_judge.apply_or_note(
                 judged, admitted.task.id, ticket_plan, repo=body.repo,
