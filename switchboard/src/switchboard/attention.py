@@ -162,6 +162,7 @@ INTERRUPT_KINDS = INTERRUPT_KINDS | {"native.stopped_short"}
 INTERRUPT_KINDS = INTERRUPT_KINDS | {
     "native.plan_pr_opened", "native.plan_approved", "native.pr_opened",
     "native.ready_to_merge",
+    "native.park_needs_you",  # 091 final fix N3: a park nothing can end
 }  # fmt: skip
 # end 091 Task 6
 ROTATION_CODES = frozenset({"error: context", "shift"})

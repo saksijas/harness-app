@@ -292,3 +292,10 @@ def test_n2_the_last_merge_and_the_final_park_need_no_one(native_world):
     assert _card(w, task) == "Done"
     key = f"native:{task}:{PARK_NEEDS_YOU}:%"
     assert w.rows("SELECT 1 FROM attention_items WHERE key LIKE ?", key) == []
+
+
+def test_n3_the_park_notice_is_an_interrupt_kind():
+    from switchboard.attention import INTERRUPT_KINDS
+    from switchboard.native.status import PARK_NEEDS_YOU
+
+    assert PARK_NEEDS_YOU in INTERRUPT_KINDS
