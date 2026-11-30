@@ -455,7 +455,13 @@ async def _launch(manager: "RunManager", loop_id: str) -> str:
         return f"host {host}"
     # end 088 T15 fix 1
     if loop["task_id"] is not None:  # 088 R3: a resume
-        return await _resume(manager, loop)
+        # crew-loop leak fix: a task closed since (replaced) launches fresh
+        if core.get_task(loop["task_id"]).status == "active":
+            return await _resume(manager, loop)
+        _set(core, loop_id, task_id=None, run_id=None)
+    # crew-loop leak fix
+    await _close_replaced(manager, loop["name"], loop_id)
+    # end crew-loop leak fix
     if not _room(manager, loop["account"]):
         _set(core, loop_id, status="exited", stopped_at=core.now())
         return "capacity"
@@ -477,10 +483,10 @@ async def _launch(manager: "RunManager", loop_id: str) -> str:
             task.id, runtime=runtime, prompt=prompt, account=loop["account"]
         )  # 089: runtime
     except Exception:
-        _close_task(core, task.id)
+        await _close_task(manager, task.id)
         raise
     if run is None:  # no room after all: never left queued
-        _close_task(core, task.id)
+        await _close_task(manager, task.id)
         _set(core, loop_id, status="exited", stopped_at=core.now())
         return "capacity"
     _set(core, loop_id, run_id=run.id, account=run.account)
@@ -518,11 +524,31 @@ async def _resume(manager: "RunManager", loop: Any) -> str:
 # end 088 R3
 
 
-def _close_task(core: Core, task_id: str) -> None:
+async def _close_task(manager: "RunManager", task_id: str) -> None:
+    """crew-loop leak fix: through `RunManager.close_task`, which also removes
+    the worktree (`set_task_status` alone left a full checkout per launch)."""
     try:
-        core.set_task_status(task_id, "cancelled")
+        await manager.close_task(task_id, "cancelled")
     except Exception:
         log.exception("closing crew loop task %s failed", task_id)
+
+
+# crew-loop leak fix
+async def _close_replaced(manager: "RunManager", name: str, keep_id: str) -> None:
+    """A fresh launch replaces this name's earlier loops: crew resumes only
+    the latest one (its session), so the ended ones' tasks close now and
+    their worktrees go. A loop still live (`starting`, `busy`, ...) is left."""
+    rows = manager.core.conn.execute(
+        "SELECT l.task_id FROM crew_loops l JOIN tasks t ON t.id = l.task_id"
+        " WHERE l.name = ? AND l.id != ? AND l.status IN ('exited', 'stopped')"
+        " AND t.status = 'active'",
+        (name, keep_id),
+    ).fetchall()
+    for row in rows:
+        await _close_task(manager, row["task_id"])
+
+
+# end crew-loop leak fix
 
 
 async def _stop(manager: "RunManager", loop_id: str, code: str | None) -> str:

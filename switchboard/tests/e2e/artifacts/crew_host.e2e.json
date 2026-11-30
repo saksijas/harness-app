@@ -146,6 +146,10 @@
       "mustafa-b1": "busy",
       "mustafa-reviewer1": "busy"
     },
+    "replaced_loop": {
+      "task": "cancelled",
+      "worktree": false
+    },
     "requests": [
       [
         "stop",
@@ -169,6 +173,10 @@
       "stopped"
     ],
     "prompt": "You are crew loop mustafa-b1 on <host>, started by Mustafa. Follow the role skill at .claude/skills/crew-builder/SKILL.md. Resume from the note at <crew>/agent/b1.resume.md.",
+    "replaced_loop": {
+      "task": "cancelled",
+      "worktree": false
+    },
     "requests": [
       [
         "stop",
@@ -211,6 +219,10 @@
     ],
     "same_loop": true,
     "step": "3b continue resumes the session",
+    "task_kept": {
+      "task": "active",
+      "worktree": true
+    },
     "tick": [
       "sessions b1 reviewer1",
       "login True",
