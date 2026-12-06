@@ -103,5 +103,6 @@ async def test_refusals_write_nothing(world):
 
 def test_a_user_wake_tool():
     assert "record_gate_result" in policy.USER_WAKE_TOOLS
-    # 052 Task 5, a deliberate change: the three crew tools after it
-    assert policy.TOOL_NAMES[-4] == "record_gate_result"
+    # 052 Task 5, a deliberate change: the three crew tools after it; H1:
+    # then waive_plan (#185) and queue_study (#210)
+    assert policy.TOOL_NAMES[-6] == "record_gate_result"

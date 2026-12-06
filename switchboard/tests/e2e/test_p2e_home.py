@@ -144,8 +144,9 @@ def test_home_and_task_list(tmp_path, monkeypatch):
         home = _home(w)
         s = _summary(home)
         # 031 Task 14: the composed task's question (a plan gate's was "A plan
-        # is ready for your approval")
-        assert [i[1] for i in s["needs_you"]] == ["An agent has a question"]
+        # is ready for your approval"); H1: a compose ask's fixed title since
+        # #121 (was "An agent has a question")
+        assert [i[1] for i in s["needs_you"]] == ["The orchestrator has a question"]
         assert home["needs_you"][0]["task_id"] == gate_task
         assert (
             home["counts"]["needs_you"]

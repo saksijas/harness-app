@@ -96,5 +96,6 @@ async def test_off_says_why(harness, fake):
 def test_user_wake_tools_and_no_lift():
     crew = ("crew_drain", "crew_undrain", "crew_stop_all")
     assert set(crew) <= policy.USER_WAKE_TOOLS
-    assert policy.TOOL_NAMES[-3:] == crew
+    # H1: waive_plan (#185) and queue_study (#210) come after the crew tools
+    assert policy.TOOL_NAMES[-5:] == (*crew, "waive_plan", "queue_study")
     assert not [n for n, _, _ in TOOL_SPECS if "off" in n or "lift" in n]

@@ -552,6 +552,12 @@ class Orchestrator:
         except Exception:
             log.exception("the wakes kept over a usage limit were not read")
             return
+        # H1: a composed task's wake is re-derived from its notebook by
+        # compose/recover.py at every restart (031 Task 9, before this runs),
+        # so replaying the kept copy too woke the task twice
+        if self.compose is not None:
+            events = [e for e in events if e.kind != TASK_WAKE]
+        # end H1
         events, _ = self._current(events)
         for event in events:
             if self.compose is not None:
