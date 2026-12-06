@@ -48,6 +48,45 @@
         "used": true
       }
     ],
+    "mcp_snapshot": [
+      {
+        "after_refresh": [
+          [
+            "db",
+            true
+          ],
+          [
+            "docs",
+            true
+          ],
+          [
+            "pinned-only",
+            false
+          ]
+        ],
+        "failing": [
+          true,
+          "an unexpected error (RuntimeError)"
+        ],
+        "filled": [
+          [
+            "docs",
+            true
+          ],
+          [
+            "pinned-only",
+            false
+          ]
+        ],
+        "first": [
+          true,
+          []
+        ],
+        "git_reads_in_5_warm_reads": 0,
+        "step": "H3 the MCP definitions: a snapshot; reads never run git",
+        "warm_reads_under_500ms": true
+      }
+    ],
     "snapshot_backoff": [
       {
         "after_backoff": 3,

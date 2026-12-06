@@ -27,10 +27,21 @@ Ways it could fail, written down before the code:
     read (the page polls), or never says why;
 12. (fix round 1) the orchestrator told "not signed in" when GitHub was
     never read.
+
+H3, the MCP definitions (git reads, four per repo and runtime, ~90 ms a repo
+on every read before; ~934 ms on the live daemon):
+13. a warm read still runs the git reads, or takes 500 ms or more while they
+    are slow;
+14. a first read waits for them, or shows a pinned server as "not on the
+    default branch" before they are read;
+15. a server added on the default branch never shows up (Refresh, or the
+    refresher, does not re-read);
+16. a failing read empties the rows, or never says why.
 """
 
 import json
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 from switchboard import attention_store
@@ -114,10 +125,21 @@ def snap(w: M4SWorld):
     return w.app.state.snapshots["integrations.github"]
 
 
+def mcp_snap(w: M4SWorld):  # H3
+    return w.app.state.snapshots["integrations.mcp"]
+
+
+def settle(w: M4SWorld) -> None:
+    """Both snapshots' refreshes in flight have ended (H3)."""
+    w.call(snap(w).settled)
+    w.call(mcp_snap(w).settled)
+
+
 def refresh(w: M4SWorld) -> dict:
     """The refresher has run once more (after any in flight); the read."""
-    w.call(snap(w).settled)
+    settle(w)  # H3
     assert w.call(snap(w).refresh) is True
+    assert w.call(mcp_snap(w).refresh) is True  # H3
     out = integrations(w)
     assert (out["refreshing"], out["as_of"] is not None) == (False, True)
     return out
@@ -225,7 +247,7 @@ def test_mcp_rows(tmp_path, monkeypatch):
         _, run = w.start_task("Use the docs")
         w.call(w.core.record_run_tool, run["id"], "mcp__docs__search", "q")
         w.call(w.core.record_run_tool, run["id"], "mcp__docsx__search", "other server")
-        out = integrations(w)
+        out = refresh(w)  # H3: the definitions are the snapshot's
         docs = mcp_row(out, "docs")
         assert (docs["defined"], docs["pinned"], docs["allow_mcp"]) == (
             True,
@@ -265,7 +287,7 @@ def test_allow_mcp_off_is_shown_off(tmp_path, monkeypatch):
     w, _ = world(tmp_path, monkeypatch)
     try:
         pin(w, "claude", "docs")
-        assert mcp_row(integrations(w), "docs")["allow_mcp"] is False  # 6
+        assert mcp_row(refresh(w), "docs")["allow_mcp"] is False  # 6
     finally:
         w.stop()
 
@@ -354,7 +376,7 @@ def test_a_hanging_gh_never_delays_the_read(tmp_path, monkeypatch):
         assert out["github"] == good  # the last good rows
         assert snap(w).fetches == fetches + 1  # 10: two asks, one fetch
         hang.set()
-        w.call(snap(w).settled)
+        settle(w)  # H3: Refresh kicked the MCP snapshot too
         assert integrations(w)["refreshing"] is False
         assert snap(w).fetches == fetches + 1
         w.record(
@@ -393,11 +415,11 @@ def test_a_failing_first_fill_backs_off_and_says_why(tmp_path, monkeypatch):
     try:
         gh.boom = True  # gh is broken from the start
         first = integrations(w)  # the first read starts the fill
-        w.call(snap(w).settled)
+        settle(w)  # H3
         fetches = snap(w).fetches
         assert fetches == 1
         polls = [integrations(w) for _ in range(5)]  # 11: the page polls
-        w.call(snap(w).settled)
+        settle(w)  # H3
         assert snap(w).fetches == 1  # no fetch inside the backoff
         last = polls[-1]
         assert (last["refreshing"], last["as_of"]) == (False, None)
@@ -419,7 +441,7 @@ def test_a_failing_first_fill_backs_off_and_says_why(tmp_path, monkeypatch):
         gh.protection(200, ruleset=None)
         w.clock.advance(timedelta(minutes=5))
         integrations(w)
-        w.call(snap(w).settled)
+        settle(w)  # H3
         assert snap(w).fetches == 3
         healed = integrations(w)
         assert healed["refresh_error"] is None and healed["as_of"] is not None
@@ -447,3 +469,95 @@ class _LinearOff:
 
 
 # end fix round 1
+
+
+# H3: the MCP definitions are a snapshot ------------------------------------
+
+
+class SlowDefs:
+    """`_defined` (the git reads), slowed: each call takes `delay` s, held
+    until released when `hold` is set, and raises when `boom`."""
+
+    def __init__(self, real, delay: float) -> None:
+        self.real, self.delay, self.calls = real, delay, 0
+        self.hold: threading.Event | None = None
+        self.boom = False
+
+    def __call__(self, repo, runtime):
+        self.calls += 1
+        if self.hold is not None:
+            self.hold.wait(5)
+        time.sleep(self.delay)
+        if self.boom:
+            raise RuntimeError("git exploded")
+        return self.real(repo, runtime)
+
+
+def _mcp_file(*names: str) -> dict[str, str]:
+    servers = {n: {"type": "http", "url": f"https://{n}.example.com/mcp"} for n in names}
+    return {".mcp.json": json.dumps({"mcpServers": servers})}
+
+
+def test_a_warm_read_never_runs_the_git_reads(tmp_path, monkeypatch):
+    w, gh = world(tmp_path, monkeypatch, allow_mcp=True)
+    slow = SlowDefs(integrations_api._defined, delay=0.4)
+    monkeypatch.setattr(integrations_api, "_defined", slow)
+    hold = threading.Event()
+    try:
+        gh.protection(200, ruleset=None)
+        w.seed(_mcp_file("docs"), "add docs")
+        pin(w, "claude", "docs", "pinned-only")
+        # 14: the first read answers before the (held) git reads, with no
+        # MCP rows and `refreshing`
+        slow.hold = hold
+        t0 = time.perf_counter()
+        first = integrations(w)
+        first_s = time.perf_counter() - t0
+        assert first["refreshing"] is True and first["mcp"] == []
+        assert first_s < 0.5, first_s
+        hold.set()
+        slow.hold = None
+        filled = refresh(w)
+        assert {(r["name"], r["defined"]) for r in filled["mcp"]} == {
+            ("docs", True), ("pinned-only", False)
+        }  # fmt: skip
+        # 13: warm reads: no git read, each under 500 ms while one takes 0.4 s
+        calls = slow.calls
+        times = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            out = integrations(w)
+            times.append(time.perf_counter() - t0)
+        warm_git_reads = slow.calls - calls
+        assert warm_git_reads == 0  # the work count: no git read per request
+        assert max(times) < 0.5, times
+        assert out["mcp"] == filled["mcp"]
+        # 15: a server added on the default branch shows after Refresh
+        w.seed(_mcp_file("docs", "db"), "add db")
+        assert w.api("POST", "/api/integrations/refresh").status_code == 202
+        settle(w)
+        after = integrations(w)
+        assert mcp_row(after, "db")["defined"] is True
+        # 16: a failing read keeps the last rows and says why
+        slow.boom = True
+        assert w.call(mcp_snap(w).refresh) is False
+        broken = integrations(w)
+        assert broken["mcp"] == after["mcp"]
+        assert broken["refresh_error"] == "an unexpected error (RuntimeError)"
+        assert "git exploded" not in json.dumps(broken)
+        w.record(
+            "H3 the MCP definitions: a snapshot; reads never run git",
+            first=[first["refreshing"], first["mcp"]],
+            filled=sorted([r["name"], r["defined"]] for r in filled["mcp"]),
+            git_reads_in_5_warm_reads=warm_git_reads,
+            warm_reads_under_500ms=max(times) < 0.5,
+            after_refresh=sorted([r["name"], r["defined"]] for r in after["mcp"]),
+            failing=[broken["mcp"] == after["mcp"], broken["refresh_error"]],
+        )
+        write_world_artifact(w, "look_integrations", "mcp_snapshot")
+    finally:
+        hold.set()
+        w.stop()
+
+
+# end H3

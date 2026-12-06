@@ -16,6 +16,9 @@ One read for the GitHub, Telegram and MCP rows. Linear's status stays
   (`.mcp.json`, `.codex/config.toml` at `default_rev`) united with the live
   pins; `last_used_at` is the newest `run.tool` event named `mcp__<name>__*`
   on a run of that repo's tasks with that runtime.
+  H3: the definitions (git reads) are the `integrations.mcp` snapshot's,
+  refreshed with the GitHub one; a read before its first fill has no MCP
+  rows and says `refreshing`.
 - Connectors (Connectors Task 8): one row per listed subscription connector
   and where it loads: the orchestrator's own session (Claude) and each repo
   with `connectors: true`; `last_used_at` from the orchestrator's tool
@@ -260,12 +263,27 @@ def connector_rows(manager: RunManager) -> list[ConnectorRowOut]:
 # end Connectors Task 8
 
 
-def mcp_rows(manager: RunManager) -> list[McpRowOut]:
-    """Blocking (git reads): run it off the event loop."""
+# H3: the git reads (default_rev, cat-file: four per repo and runtime) left
+# the request for the `integrations.mcp` snapshot; a read joins its names with
+# the live pins and last use, both Core's own rows.
+McpDefs = dict[tuple[str, str], frozenset[str]]
+
+
+def mcp_defs(manager: RunManager) -> McpDefs:
+    """Blocking (git reads): the snapshot's fetch runs it off the event loop."""
+    return {
+        (repo.alias, runtime): frozenset(_defined(repo, runtime))
+        for repo in manager.config.repos
+        for runtime in RUNTIMES
+    }
+
+
+def mcp_rows(manager: RunManager, defs: McpDefs) -> list[McpRowOut]:
+    """Core reads only: `defs` is the snapshot's."""
     out: list[McpRowOut] = []
     for repo in manager.config.repos:
         for runtime in RUNTIMES:
-            defined = _defined(repo, runtime)
+            defined = defs.get((repo.alias, runtime), frozenset())
             pinned = set(mcp_pins.live_pins(manager.core, repo.alias, runtime))
             for name in sorted(defined | pinned):
                 out.append(
@@ -280,6 +298,9 @@ def mcp_rows(manager: RunManager) -> list[McpRowOut]:
                     )
                 )
     return out
+
+
+# end H3
 
 
 # fullaccess: the snapshot is shared by the route and the orchestrator's
@@ -303,11 +324,31 @@ class IntegrationsReader:
             clock=manager.core.clock,
             timeout=REFRESH_TIMEOUT_S,
         )
+        # H3: the default branches' MCP definitions (git reads)
+        self.mcp_snap: Snapshot[McpDefs | None] = Snapshot(
+            "integrations.mcp",
+            self._fetch_mcp,
+            None,
+            clock=manager.core.clock,
+            timeout=REFRESH_TIMEOUT_S,
+        )
+        # end H3
         if snapshots is not None:
             snapshots.add(self.github_snap)
+            snapshots.add(self.mcp_snap)  # H3
         # fix round 1: the doctor probes' thread; one at a time (a timed-out
         # refresh leaves it running, and a thread cannot be cancelled)
         self._probes: asyncio.Future[list[doctor.Check]] | None = None
+        self._defs: asyncio.Future[McpDefs] | None = None  # H3
+
+    # H3: one at a time, like the probes (a thread cannot be cancelled)
+    async def _fetch_mcp(self) -> McpDefs:
+        if self._defs is not None and not self._defs.done():
+            raise SnapshotError("the last MCP read is still running")
+        self._defs = asyncio.ensure_future(asyncio.to_thread(mcp_defs, self.manager))
+        return await asyncio.shield(self._defs)
+
+    # end H3
 
     async def _fetch_github(self) -> GithubIntegrationOut:
         manager, auth, runner = self.manager, self.auth, self.runner
@@ -345,7 +386,13 @@ class IntegrationsReader:
         settings = manager.config.settings
         if wait:
             await self.github_snap.ready()
+            await self.mcp_snap.ready()  # H3
         github, as_of, refreshing = self.github_snap.get()
+        # H3: before the first fill there are no MCP rows (a pin alone would
+        # read "not on the default branch"); `refreshing` covers both
+        defs, _, mcp_refreshing = self.mcp_snap.get()
+        refreshing = refreshing or mcp_refreshing
+        # end H3
         sent = manager.core.conn.execute(
             "SELECT MAX(sent_at) AS at FROM attention_items"
         ).fetchone()
@@ -356,11 +403,12 @@ class IntegrationsReader:
                 chat_bound=settings.telegram_chat_id is not None,
                 last_sent_at=sent["at"] if sent is not None else None,
             ),
-            mcp=await asyncio.to_thread(mcp_rows, manager),
+            mcp=mcp_rows(manager, defs) if defs is not None else [],  # H3
             connectors=connector_rows(manager),  # Connectors Task 8
             as_of=iso(as_of) if as_of is not None else None,  # 083 S2
             refreshing=refreshing,  # 083 S2
-            refresh_error=self.github_snap.last_error,  # fix round 1
+            refresh_error=self.github_snap.last_error
+            or self.mcp_snap.last_error,  # fix round 1; H3
         )
 
 
@@ -381,6 +429,7 @@ def reader_for(
         got = _READERS[manager] = IntegrationsReader(manager, auth, runner, snapshots)
     elif snapshots is not None and got.github_snap.name not in snapshots.by_name:
         snapshots.add(got.github_snap)
+        snapshots.add(got.mcp_snap)  # H3
     return got
 
 
@@ -462,6 +511,7 @@ def integrations_router(
     @router.post("/integrations/refresh", status_code=202)
     async def refresh_integrations(request: Request) -> IntegrationsOut:
         reader.github_snap.kick()
+        reader.mcp_snap.kick()  # H3
         return await get_integrations(request)
 
     # end 083 S2
