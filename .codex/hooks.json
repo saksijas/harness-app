@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/Users/mustafamahmutovic/Repos/saksijas/harness-app/.codex/hooks/after-edit.sh'",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
