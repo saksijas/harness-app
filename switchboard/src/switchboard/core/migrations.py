@@ -1566,6 +1566,13 @@ MIGRATIONS: list[Migration] = [
     # 091 Task 8: the PR's title, for the reviewers' Slack ping
     (59, ("ALTER TABLE native_prs ADD COLUMN title TEXT",)),
     # end 091 Task 8
+    # spend watch: agent_usage read by task_id (the per-minute expensive
+    # check scanned the whole table per task and blocked the event loop).
+    # IF NOT EXISTS: the laptop's database got this index by hand first.
+    (
+        60,
+        ("CREATE INDEX IF NOT EXISTS agent_usage_task ON agent_usage(task_id)",),
+    ),
 ]
 
 
