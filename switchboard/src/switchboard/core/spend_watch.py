@@ -71,9 +71,15 @@ def expensive(core: Core) -> list[str]:
         " AND created_at >= ?",
         (since,),
     ).fetchall()
+    # One batched read per chunk, not one per task: this runs every minute
+    # on the event loop over every top task of the last PEER_DAYS days.
+    by_id: dict[str, float | None] = {}
+    ids = [t["id"] for t in tasks]
+    for i in range(0, len(ids), spend._CHUNK):
+        by_id.update(spend.task_costs(core, ids[i : i + spend._CHUNK]))
     costs: dict[str, list[tuple[Any, float]]] = {}
     for t in tasks:
-        cost = spend.task_cost(core, t["id"])
+        cost = by_id.get(t["id"])
         if cost is not None:
             costs.setdefault(kind_of(t), []).append((t, cost))
     from switchboard import attention_store
