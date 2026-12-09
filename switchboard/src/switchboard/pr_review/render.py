@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from switchboard.pr_review.findings import Finding
 from switchboard.pr_review.markers import AGENT_MARKERS, finding_marker, marker_line
+from switchboard.pr_review.status import is_verdict_class
 
 if TYPE_CHECKING:
     from switchboard.pr_review.github import ChangedFile, PullRequest
@@ -246,7 +247,7 @@ def _render_body(
     premise = view.premise[:6000] + (_TRUNCATED if len(view.premise) > 6000 else "")
     head = [
         f"🤖 **Switchboard PR review**, requested by {requester}. Posted from "
-        f"@{poster}'s account; not a personal review. Comment-only.",
+        f"@{poster}'s account; not a personal review.",
         "",
         f"Reviewed head `{pr.head_sha[:7]}`.",
         "",
@@ -351,21 +352,39 @@ def _render_body(
 def _escalation_section(view: ReviewView) -> list[str]:
     """1ALL-4418: who decides and why, ahead of the findings."""
 
-    if not view.escalations:
-        return []
-    who = (
-        ", ".join(f"@{login}" for login in view.escalate_to)
-        if view.escalate_to
-        else "A design or engineering lead"
-    )
-    return [
-        "### Needs a human",
-        f"{who}: this PR needs your call. This review neither approves nor "
-        "requests changes; the findings below are input to your decision.",
-        "",
-        *(f"- {item[:1000]}" for item in view.escalations),
-        "",
-    ]
+    calls = [e for e in view.escalations if not is_verdict_class(e)]
+    classes = [e for e in view.escalations if is_verdict_class(e)]
+    lines: list[str] = []
+    if calls:
+        who = (
+            ", ".join(f"@{login}" for login in view.escalate_to)
+            if view.escalate_to
+            else "A design or engineering lead"
+        )
+        lines += [
+            "### Needs a human",
+            f"{who}: this PR needs your call. This review neither approves nor "
+            "requests changes; the findings below are input to your decision.",
+            "",
+            *(f"- {item[:1000]}" for item in calls),
+            "",
+        ]
+    if classes:
+        still = (
+            " The blocking findings below still stand."
+            if view.final_status == "needs-changes"
+            else ""
+        )
+        lines += [
+            "### Needs a named verdict",
+            "This review does not approve security, migration, money-path or "
+            "binding-widening work. The person named below gives the verdict "
+            f"and says what they checked.{still}",
+            "",
+            *(f"- {item[:1000]}" for item in classes),
+            "",
+        ]
+    return lines
 
 
 def _capped(body: str, footer: str, marker: str) -> str:

@@ -3,6 +3,9 @@
 Read the merge-base copy of `.claude/skills/platform-review/SKILL.md` among your guidance files. Its tier and readiness rules are this repo's law:
 - Re-derive the tier from the diff. A table, migration, package, app, permission code, config kind, event type, auth path, `*.contract.ts` or `@jo/types` entity makes it tier 3, whatever the body says.
 - Report a missing gate (tier line, stated evidence, live ticket, overlapping PRs) as one `scope` finding. You give no verdict beyond the text verdict.
+- **Verdict class owners.** Platform's required `verdict` check (`docs/protocol/merge.md` §3) already holds money-path, security, production-delete, migration and binding-widening PRs for a named person's approval at the head. For a `Verdict class:` line, name the class, say the `verdict` check's named person decides, and add production delete to the classes the skill lists.
+- **Safety at volume.** For a parser, matcher, key handler or file intake, ask for a run over the real corpus or a fuzzer with the count (every fixture PDF, thousands of generated globs or keys), not a handful of unit cases.
+- **Enforced, not just written.** When a PR adds or relies on a process gate (a required check, a ruleset, CODEOWNERS, a protocol rule), say whether GitHub or CI actually enforces it or it exists only in a doc.
 
 ## Pass: migrations (`packages/db/drizzle`, `packages/db/src/schema`)
 - Every new `.sql` file has a `meta/_journal.json` entry whose `when` is greater than every existing entry, and whose `idx` is monotonic.

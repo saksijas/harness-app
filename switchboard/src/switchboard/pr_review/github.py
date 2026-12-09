@@ -163,6 +163,26 @@ class PullRequest:
     head_ref: str
     base_ref: str
     state: str
+    #: Comments and review bodies that carry a sign-off phrase
+    #: (:func:`is_signoff`), read so the reviewer can judge a human sign-off
+    #: the repository checklist asks for. Empty unless the review loaded them.
+    signoffs: tuple[SignOff, ...] = ()
+
+
+@dataclass(frozen=True)
+class SignOff:
+    """A PR comment or review body that says it signs something off."""
+
+    author: str
+    url: str
+    body: str
+
+
+SIGNOFF_PATTERN: Final = re.compile(r"sign[\s-]?off", re.IGNORECASE)
+
+
+def is_signoff(body: str) -> bool:
+    return bool(SIGNOFF_PATTERN.search(body))
 
 
 @dataclass(frozen=True)
@@ -339,6 +359,19 @@ class GhGitHub:
             )
             for item in self._pages(
                 f"repos/{ref.full_name}/pulls/{ref.number}/reviews?per_page=100"
+            )
+        )
+
+    def issue_comments(self, ref: PrRef) -> tuple[ExistingReview, ...]:
+        return tuple(
+            ExistingReview(
+                id=int(item.get("id") or 0),
+                author=str((item.get("user") or {}).get("login") or "ghost"),
+                body=str(item.get("body") or ""),
+                url=str(item.get("html_url") or ""),
+            )
+            for item in self._pages(
+                f"repos/{ref.full_name}/issues/{ref.number}/comments?per_page=100"
             )
         )
 

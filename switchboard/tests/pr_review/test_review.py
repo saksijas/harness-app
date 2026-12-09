@@ -206,6 +206,8 @@ class FakeGh:
             )
         if path.startswith("repos/o/r/pulls/7/reviews"):
             return self.ok([self.reviews])
+        if path.startswith("repos/o/r/issues/7/comments"):
+            return self.ok([[]])  # sign-off comments (Harness #1222)
         raise AssertionError(f"unexpected gh call: {argv}")
 
     @staticmethod
