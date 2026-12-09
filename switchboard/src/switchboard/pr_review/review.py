@@ -363,6 +363,7 @@ def run_review(
     unposted_review: Callable[[str, str], str | None] = lambda head, rel: None,
     prompts_root: Path = PROMPTS_DIR,
     replay: bool = False,
+    guidance_ref: str | None = None,
 ) -> ReviewOutcome:
     """``previous_review(head)`` is the PR's latest posted review of another
     head (``PrReviewStore.previous_review``): the base of an incremental
@@ -454,7 +455,11 @@ def run_review(
 
     try:
         checkout = workspaces.checkout(
-            pr, scratch_dir, rules.guidance_paths, lifecycle=lifecycle
+            pr,
+            scratch_dir,
+            rules.guidance_paths,
+            lifecycle=lifecycle,
+            guidance_ref=guidance_ref if replay else None,
         )
     except WorkspaceError as error:
         workspaces.dispose(pr, scratch_dir)
