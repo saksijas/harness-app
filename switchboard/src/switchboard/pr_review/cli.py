@@ -106,6 +106,14 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
         ),
     )
     run.add_argument("--dry-run", action="store_true")
+    run.add_argument(
+        "--replay",
+        action="store_true",
+        help=(
+            "review a merged or closed PR's final head; implies --dry-run, "
+            "--force and --full, so nothing is posted"
+        ),
+    )
     run.add_argument("--json", action="store_true")
 
     listing = noun.add_parser("list", help="recent PR review requests; read-only")
@@ -470,6 +478,14 @@ def _claim_now(
     return store.claim_next(owner, lease=lease, request_id=request_id)
 
 
+def apply_replay(args: argparse.Namespace) -> None:
+    """A replay is a read-only rerun of a finished PR: never post, never skip
+    a head already reviewed, never review only the delta."""
+
+    if getattr(args, "replay", False):
+        args.dry_run = args.force = args.full = True
+
+
 def _run(
     args: argparse.Namespace,
     *,
@@ -484,6 +500,7 @@ def _run(
     renew_every: float | None = None,
 ) -> int:
     as_json = bool(args.json)
+    apply_replay(args)
     try:
         ref = parse_pr_ref(args.pr)
     except ValueError as error:
@@ -585,6 +602,8 @@ def _run(
                     context_paths=request.context_paths,
                     force=request.force,
                     scope=request.scope,
+                    # A replay never posts: it only runs inside a dry run.
+                    replay=bool(getattr(args, "replay", False)) and args.dry_run,
                     previous_review=hop(
                         lambda head: store.previous_review(repo, ref.number, head)
                     ),

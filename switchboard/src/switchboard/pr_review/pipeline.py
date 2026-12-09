@@ -409,6 +409,7 @@ def run_pipeline(
                         checkout=checkout,
                         finding=finding,
                         lender=lender,
+                        checklist=knowledge.repo_checklist,
                     ),
                     schema=VERIFICATION_SCHEMA,
                     model=profile.verifier.model,

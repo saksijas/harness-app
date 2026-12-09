@@ -103,6 +103,24 @@ def test_run_dry_run_posts_nothing(
     assert run["outcome"] == "dry_run" and "review in body" in run["body_markdown"]
     assert store.pending_effects() == []
     assert review.calls[0]["force"] is False and review.calls[0]["scope"] == "auto"
+    assert review.calls[0]["replay"] is False
+
+
+def test_run_replay_is_a_full_forced_dry_run(
+    config_dir: Path,
+    core: Core,
+    config: Config,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Harness #1221: --replay reviews a merged PR's final head and posts nothing.
+    gh, review = FakeGh(), FakeReview(ready)
+    code = do_run(config_dir, core, config, gh, review, "--replay", "--json")
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert gh.posts == [] and gh.reviews == []
+    assert out["state"] == "dry_run"
+    call = review.calls[0]
+    assert (call["replay"], call["force"], call["scope"]) == (True, True, "full")
 
 
 def test_run_posts_one_review_with_the_services_event(

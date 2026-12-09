@@ -1740,6 +1740,7 @@ The grammar is `@bot <PR link> [profile:x] [context: paths] [review-thread|revie
 | Recent requests | the dashboard's Agents, **PR reviews** page, or `switchboard pr-review list [--state failed] --config DIR` |
 | One request: runs, calls, findings, posted body | `switchboard pr-review show <request id> --config DIR` |
 | Review one PR from the terminal | `switchboard pr-review run <PR> [--dry-run] [--full] [--force] --config DIR` |
+| Replay a merged or closed PR (posts nothing) | `switchboard pr-review run <PR> --replay --config DIR` (implies `--dry-run --force --full`) |
 | Tokens per day, repo, scope and role; the shell commands Codex ran | `switchboard pr-review usage --days 7 --config DIR` |
 | What the reviews teach (findings' fates, refuted candidates, late findings) | `switchboard pr-review learn --days 7 [--out DIR] --config DIR` |
 | Prove the sandbox and the logins | `switchboard pr-review doctor --config DIR`; `doctor --live` makes one small real call per login (run after every `claude` or `codex` upgrade) |
@@ -2108,7 +2109,7 @@ switchboard serve --config DIR
 switchboard restart --config DIR                    # 060: the running daemon restarts in place
 switchboard task add --config DIR --repo app --title "..." [--body "..."] [--queue] \
   [--mode plan|code|review|review_stack] [--persona NAME]
-switchboard pr-review run PR_URL --config DIR [--dry-run] [--full]  # 077: review one PR now; --dry-run posts nothing
+switchboard pr-review run PR_URL --config DIR [--dry-run] [--full] [--replay]  # 077: review one PR now; --dry-run posts nothing; --replay reviews a merged PR as a dry run
 switchboard pr-review list --config DIR [--state failed]  # recent PR review requests
 switchboard pr-review show REQUEST_ID --config DIR  # runs, calls, findings, the posted body
 switchboard pr-review usage --config DIR [--days 7]  # tokens and shell commands per day, repo, role

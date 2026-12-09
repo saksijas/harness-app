@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import subprocess
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -28,6 +28,8 @@ from switchboard.pr_review.github import (
     GitHubError,
     PrRef,
     PullRequest,
+    SignOff,
+    is_signoff,
 )
 from switchboard.pr_review.guard import guard_output
 from switchboard.pr_review.knowledge import (
@@ -311,6 +313,35 @@ def _wiki_block(
 # end 079
 
 
+def load_signoffs(github: Any, ref: PrRef) -> tuple[SignOff, ...]:
+    """Comments and review bodies that carry a sign-off phrase, oldest first.
+
+    A sizer sign-off must be a human's hand-written comment (jo-loans
+    checklist); the reviewer only sees the PR's text, so it is handed these.
+    A read failure leaves them empty: the checklist then treats the
+    sign-off as absent, which is the safe side.
+    """
+
+    found: list[SignOff] = []
+    readers = (
+        getattr(github, "reviews", None),
+        getattr(github, "issue_comments", None),
+    )
+    for read in readers:
+        if read is None:
+            continue
+        try:
+            items = read(ref)
+        except GitHubError:
+            continue
+        found.extend(
+            SignOff(author=item.author, url=item.url, body=item.body)
+            for item in items
+            if is_signoff(item.body)
+        )
+    return tuple(found)
+
+
 def run_review(
     *,
     config: PrReviewConfig,
@@ -331,6 +362,7 @@ def run_review(
     scope: str = "auto",
     unposted_review: Callable[[str, str], str | None] = lambda head, rel: None,
     prompts_root: Path = PROMPTS_DIR,
+    replay: bool = False,
 ) -> ReviewOutcome:
     """``previous_review(head)`` is the PR's latest posted review of another
     head (``PrReviewStore.previous_review``): the base of an incremental
@@ -368,7 +400,9 @@ def run_review(
     except GitHubError as error:
         return ReviewOutcome("failed", True, f"GitHub read failed: {error}", **base)
 
-    if pr.state in ("merged", "closed"):
+    # ``replay`` (dry runs only, see ``cli._run``) reviews a merged PR's final
+    # head, so a rule change can be replayed on the PR a QA defect came from.
+    if pr.state in ("merged", "closed") and not replay:
         return ReviewOutcome(
             "closed", False, f"the PR is {pr.state}: not reviewed", pr=pr, **base
         )
@@ -456,6 +490,7 @@ def run_review(
         # 079: the committed wiki pages picked for this PR (flag off: none read)
         wiki = _wiki_block(config, state_dir, repo_full, pr, checkout)
         # end 079
+        pr = replace(pr, signoffs=load_signoffs(github, ref))
         try:
             result = run_pipeline(
                 repo_name=repo_name,

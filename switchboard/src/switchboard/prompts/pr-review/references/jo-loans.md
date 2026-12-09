@@ -4,15 +4,47 @@ Multi-tenant CRE lending platform. **Production lenders that matter:** TableFund
 
 ## Pass: pricing
 - State which price each term is on (par, base, adjusted, final). Prove each spread, fee, LLPA, buy-down and YSP applies **once**; a save handler that re-derives what the adapter already computed is suspect.
+- **Explanations name the value that was priced.** An LLPA reason, refusal message, dialog row or label that describes a computation reads the same input the computation used:
+  - the estimated FICO, not the bucket midpoint;
+  - the investor lock, not the customer lock;
+  - the capped price, not the uncapped one;
+  - the floored rate.
+
+  Quote the rendered copy and the priced value side by side for one production box. QA found 11 such defects; the review missed 3 of them on PRs it had reviewed, and passed #4801 as merge-ready while the card header showed the capped price and Final Price showed the uncapped one (ONE-1829, ONE-1728, ONE-1880).
 - Compute the before and after value for one concrete production box, e.g. "note rate 6.125% → 6.25%", "loan amount $336k vs cap $240k".
 - Reprice, clone and revalidate paths must carry the saved offer's **own** choices: credit box, package, locked config version, spread, fees. Never published defaults, and never the viewer's session.
 - A new DSCR rule in a shared formula applies to every lender family. If it is not universal, it belongs at the adapter or registration layer. Check which families consume the formula.
 - **Pinned vs live.** Under an active lock or a pinned `configId`, every input to one computation (base rate, base price, curve, LLPAs) comes from the pinned config (`loanConfig.rateConfig`), never from the live `dscrLoanProduct` or the latest rate sheet.
   - Both records use the same field names, so a wrong read looks right. For each new or moved pricing read, name the record it comes from, and compare it with how the existing resolver reads the same field (`rateConfig?.X ?? dscrLoanProduct.X`).
   - Ask for the test: publish a newer sheet, reprice the locked loan with a buy-down, and assert the rate did not move.
+- **A number someone was shown moves only on purpose.** When the diff can change a figure a borrower or lender has already seen (a saved offer, a sent package, a lock confirmation, an export):
+  - Ask for a main-vs-head replay on the newest prod copy: per-lender counts of offers whose figures change, and two or three named offers with before → after. When nothing should move, the replay must reproduce today's numbers exactly. Until it is in the PR, it is a Not verified item on a money path, which holds the verdict.
+  - Each intended move names its approver with a link to their written record (Linear or Slack). A reviewer's question is not an approval.
   - `docs/features/rate-locks.md` and `loan-sizing.md` state the rule.
 - A test constant or comment that calls a value "measured" or "matches prod", and says it differs from the authored config, is a finding. It is not an expected value.
 - The polysizer engine and pricing DAG are frozen. Data problems are fixed in authored sources and generators, not engine code. `packages/database/scripts/fixtures/` is generated; it is never hand-edited.
+- **A published sizer version is never changed in place** (sizer owner ruling, 2026-12-09). Each receipt stores a hash of the sizer version it was priced with, including all its formulas (`SizerReceipt.fingerprints`), and the receipt check compares it with the current row. A script, migration or code path that adds, removes, renames or edits formulas, inputs or outputs on an existing published `SizerVersion` breaks the hash on every receipt priced with it: each one then looks silently tampered with, with no record of who changed what or why. One case: #5469's sponsor-liquidity part appended 5 formulas to 45 published Genstone DSCR versions, which would have made 286 receipts stale; the prod run was held.
+  - **Any logic change goes into a new version.** Changed math, a new formula, or a new input that pricing reads is `blocking`, with no exception. Ask for the script to publish a new version and leave the published ones alone. Never prescribe a fix that writes into a published version.
+  - **Only three edits may stay in place:**
+    - a DAG name renamed to carry its type (`ltc` → `ltcPercent`);
+    - removing a DAG node that nothing reads;
+    - moving a hardcoded display calculation into the DAG with no change in logic.
+  - Each of the three is still `blocking` until the PR has both:
+    - (a) the **Sizer-team sign-off** below, approving the historical change and the hash recalculation;
+    - (b) a dry run plus a check script that reprices the affected receipts on the old and the patched version and shows the same numbers, listing the old and new hashes.
+  - A script that restores or repairs sizer config proves the restored rows reproduce the hashes stored on their receipts.
+- **Formulas come from the database, never from code.** Runtime pricing reads formulas from the published `SizerVersion` row. Code that builds, rebuilds or patches formulas on a request is `blocking` (e.g. "Bridge rebuilds its formulas from code on every request"). The authored config sources under Pass: config-not-code write to the database and are not this finding.
+- **A new sizer or DAG concept is `blocking` until a Sizer-team sign-off names it** (sizer owner ruling, 2026-12-09). A new concept is a new kind of thing in the sizer model: a new field family on `SizerVersion`, `Sizer`, a LoanConfig or a box; a new formula source (e.g. a `boxFormulas` map read beside the DAG); a new node type; a new schema in `polysizer-config`; or a new resolution step in the engine. Praise for the layering does not answer it. List what the PR leaves open:
+  - how the DAG shows it, and how a person edits it in Settings → Sizers or where it is locked;
+  - how it affects receipts and their hashes, and what audit log it writes;
+  - how DAG-save validation treats it, and whether a DAG formula can reference it.
+
+  When the PR could reach its goal without the concept, say so.
+- **Sizer-team sign-off** (for the two rules above). Sign-offs appear in the prompt's "Sign-off comments" block; nothing else counts. A sign-off is a PR comment or review by Mustafa (`saksijas`), Oleg (`kuzyakiev`) or Jesse (`j-paterson`) that:
+  - starts with `Sizer sign-off (written by hand, not by an automated harness):`. Every member's harness posts under their own login, so the login alone proves nothing; the phrase is the person's statement;
+  - names exactly what it approves after that phrase: the concept by name (e.g. "`boxFormulas` on Bridge LoanConfig"), or the historical change and its hash recalculation.
+
+  None of these count: a comment with a Harness or pr-review header, a "Generated with" footer, a comment that reads like an agent loop's output, an approval with no text, or a reviewer's question. Quote the sign-off when it is present. Without it the finding stays `blocking`.
 - Never invent or backfill data to hide an empty state.
 - **A new pricing input reaches every place that stores the result.** When the PR starts pricing a term the old path set to a fixed value, find every save path that still writes the fixed value: quick-size offers, packages, conversion, clone. Example: the quick sizer started pricing the broker spread, while `add-quick-size-offers.ts` still stored `discountSpreadInBps: 0`. TableFunder offers then swung 0 → 225 bps on Update offer (#1104 → #3657).
 - **Config resolves at the narrowest scope: credit box, then lender, then global.** A config, sheet or template looked up by `lenderId` alone is a finding wherever a lender has more than one box. For example, GenStone Anchor offers were cloned onto the Horizon config (#1209 → #2781).
@@ -49,13 +81,15 @@ Flag added lines that do any of these:
 - each enum-keyed row label is a string the request mapper sends (`PropertySubTypeLabels`, `CitizenshipStatusLabels`). A row named "Condominium" while the sizer sends "Condo" never applies (#1969 → #4709: a +0.150 adjustment lost on TableFunder and HouseMax for up to 7 months);
 - each persisted formula output satisfies the save validator and the column's precision, with a clamp where it is built from an already-rounded amount (#4587 → #4991);
 - each cloned formula that switches on product has an arm for every product of the new box; a default arm that labels every offer is a finding (#3756 → #4518);
-- each preset target is a key the export emits for an ordinary loan (#3235 → #4845: `[TBD]` on closing documents for about 7 weeks).
+- each preset target is a key the export emits for an ordinary loan (#3235 → #4845: `[TBD]` on closing documents for about 7 weeks);
+- each rule an authored transform publishes carries the display copy the refusal renderer reads (`displayCopy`). A rule that falls back to its title shows lenders an internal name (ONE-1884, #5364);
+- each new config setting has a reader in pricing or eligibility. A setting nothing reads is dead config that lenders believe applies (ONE-1727, ONE-1901).
 
 A triage that calls these files low-risk is wrong: report them as `pricing` or `contract-drift`, not `debt-added`.
 
 How to report it:
 - **Category and title:** `debt-added`, with a title that starts "Hardcoded pricing rule:".
-- **Severity:** `non-blocking`, unless the rule is also wrong; then it is a `pricing` finding of its own.
+- **Severity:** `blocking` when the PR's own lines add, copy or change the rule: ask for authored config or a named refusal instead. `non-blocking` for an existing copy near the diff that the PR leaves untouched. If the rule is also wrong, that is a `pricing` finding of its own.
 - **Body:** name the rule in business words and the production lender it binds (e.g. `TableFunder` brokerages). Name its config home: a formula row, a table keyed on the dimension, a `productsConfig` block, or a per-lender setting. Then ask whether a lender would ever want it different.
 - **One finding per rule.** Count first and list every copy. Grep head for existing copies (below), and say whether the PR adds a new copy or extends one.
 
@@ -138,6 +172,7 @@ Lender revenue (spread, YSP, broker comp, margins) and lender-specific UI must n
 - A change to who receives a notification says whether the new audience is added to the old one or replaces it. Existing subscribers (alert lists, shared inboxes) who would stop receiving it are a finding unless the spec says so.
 - For each new catch, fallback or background step, state what the user, the activity feed and the audit log show on failure. A catch that resolves as success defeats retries. A per-lender loop isolates each lender's error: one lender that keeps failing must not stop the run for every lender after it (#4181, #4202).
 - An audit or activity row that references an entity is written before that entity is deleted, or keeps the id in metadata instead of a foreign key. "The logger swallows the error" hides the lost row; it is not a safety net.
+- **Every refused human action writes an audit row.** When a save, lock, send, transfer, conversion or approval by staff or a borrower can now be refused, the refusal writes one audit row with the ids and the reason, outside the transaction that rolls back. A log line or a toast is not an audit row; a missing one is `blocking`.
 
 - **Vendor calls in retried or polled Inngest steps.** For each vendor call in a function with retries or a self-re-enqueueing poller (DocLab, Velocify, Reggora), name the terminal answers and the retryable ones, and what ends the loop for each. A create or trigger call needs a claim persisted before the call and a `NonRetriableError` once the vendor has answered. A closed status table needs the vendor's documented list and a tested policy for an unknown value. "Retry-safe" is not evidence (#2686 → #4717; #3235 → #4773, #4780: 130+ generate calls for one package; #3513 → #4906: duplicate leads). A retry loop added on a reviewer's request needs the same review.
 - **One action, paired records.** A frozen record (lock confirmation, audit row) or one of a pair of stored values (a fee row and `cashToClose`): trace the whole user action. Does anything reprice the offer after the record's transaction? Do the paired writers select the same packages? How many times does one action call the primitive that writes the row (`mintOfferChildVersion`), and with which actor? Ask for an action-level test: one edit on a loan with N offers gives N entries, the staff actor, and totals that agree (#3598 → #4666, #3312 → #4751, #4888 → #5248).
@@ -217,6 +252,9 @@ The rules live in jo-loans, and you read them among your guidance files: `packag
   - hex colours in a react-pdf `StyleSheet`, where theme tokens are unavailable (#4503);
   - a lender-picked palette map once an owner has accepted it: escalate once, do not report it again (#4385).
 
+### Verdict class owners
+For a `Verdict class:` line (the skill's Premise stage), name as owner the human reviewers requested on the PR; if none are requested, name the requester and say a money-path or migration owner must still be added. Money-path lines also say whether the prod-copy replay and the approver record (Pass: pricing) are in the PR.
+
 ### Escalate design drift (`escalations`, verdict `needs-human`)
 Add one `escalations` line per trigger the PR meets. Name the screens affected and the component you expected, so the owner can decide in one read:
 - **A new visual pattern** with no match in `@jo/gui` or `@jo/shared-components`: a new `packages/gui` component, or an app component with a look of its own that the PR argues can't be shared.
@@ -236,6 +274,38 @@ Harness adds the count trigger (five or more verified design-drift findings) its
 
 A design escalation is a merge hold (jo-loans `docs/review/ui-patterns.md` § "Visual sign-off"). Say so in the escalation line: the PR waits for glebovsky's approval on GitHub with before/after screenshots in the description. An engineer's approval doesn't clear it.
 
+## Pass: ui-state
+QA found more of these than any other kind of defect the review missed: a write that leaves another view stale, a widget default nobody tested, a value that changes on a round trip.
+- **Every write names what refreshes.** For each mutation, server action or `router.refresh()` the PR adds or changes:
+  - list every view that shows the written value: client `useQuery` keys, header chips, sibling cards, local component state;
+  - name what updates each one after success: an invalidation, a refetch, or the returned row;
+  - remember that `router.refresh()` re-renders server components only; it does not refetch client `useQuery` data.
+
+  A view with no named update is a finding. Ask for a test that performs the write and asserts the other view without a reload (ONE-1905 on #5444: an archived quote stayed in the Quotes list until reload; ONE-1942, ONE-1859, ONE-1841).
+- **Third-party UI widgets: name the default you inherit, and test through the widget.** This covers a new react-awesome-query-builder field or operator, a cmdk list, a sonner toast call, a drag-and-drop callback, and an input that commits on blur. Name the library default the code inherits and what the user sees:
+  - raqb's `defaultOperator`, and `validateValues` on a half-filled value;
+  - `toast.dismiss()` with no id;
+  - a trailing `onDataChange`;
+  - commit on blur.
+
+  A test that sets the stored value directly and never drives the widget is a `test-gap` (ONE-1874 on #5394, ONE-1938 on #5454, ONE-1885).
+- **Values survive the round trip.** For each field the PR saves and reloads, walk it: open, save unchanged, reopen. The stored value must not move. Name:
+  - the stored unit and the displayed unit (fraction or percent);
+  - how 0, false and blank stay distinct in the form, the export and the API;
+  - whether the column's precision holds what the UI shows (`Decimal(5,3)` stores 1.75 points as 1.8);
+  - where rounding happens: once, at the stated step.
+
+  QA found 12 defects of this kind (ONE-1908 on #5278, ONE-1620, ONE-1896, ONE-1948).
+
+## Pass: help-content
+Help articles, What's new and release notes are product surface that lenders read. The CI link check only proves a slug exists.
+- Every link resolves to a *published* article. A `draft` article 404s in the portal.
+- Every menu, tab and setting name exists in the current navigation. A PR that renames UI greps `content/help` and the release notes for the old names, and fixes them in the same PR.
+- Every claim of behaviour ("use is empty", "shows a Draft archived toast") is true in the code at head. Quote the line that does it.
+- Removing inline links must not drop a lender-only article out of the Related cards, and anchors must still land after lazy images load.
+- QA found 6 of these; the review missed 5 on PRs it had reviewed (ONE-1862 and ONE-1863 on #5360, ONE-1883 on #5402, ONE-1873 on #5381, ONE-1890 on #5420).
+- Severity: `non-blocking`, except a link to a draft or deleted article on a page lenders open, which is `blocking`.
+
 ## Always
 - **Field meaning or source changed:** list every writer and reader (Prisma models, services, actions, mappers, snapshots, exports such as boarding tapes). Any left on the old shape is a finding.
   - **The same goes for a new value of an existing thing:** a driver, enum member, discriminator, rule field, include or event. Grep every consumer outside the diff, and name each one you checked.
@@ -250,8 +320,9 @@ A design escalation is a merge hold (jo-loans `docs/review/ui-patterns.md` § "V
   - **when the PR names a spec, compare the code with it:** the permission gate, the user-facing copy and the spec's out-of-scope list. A divergence is a finding unless the spec is updated in the PR (#4626, #4687, #4738);
   - a missing spec, or a spec and plan in the same PR, is never a thread and never blocking. Say it once in the first review's body under Needs a human, then drop it. Authors declined it on 24 threads across 10 PRs ("spec gating is not part of our process"), 13 of them one finding repeated on #5139.
 - **Construct the second case.** Before endorsing a predicate or a write, name the second instance and say what the code does for it: the second sent package on the loan, the second call to the primitive in one action, the second property, the path that skips this gate. Reviews that read the right code and passed it praised structure ("the layering is right", "the audit writes sit where the writes happen") without doing this (#4734 → #5150, #4888 → #5248, #3837 → #4735, #4185 → #4789).
-- **A Not verified item on a money or rollout path holds the verdict.** If it needs production data to settle, the status is `needs-human`, never `merge-ready`. Carry it through every incremental round until someone answers it; do not let it drop (#4614 was `merge-ready` with the affected population listed under Not verified; #4995's unverified performance item vanished in a 40-minute re-review).
+- **A Not verified item on a money or rollout path holds the verdict.** If it needs production data to settle, start its line with `Holds:` so the status is `needs-human`, never `merge-ready`. On #5452 the deploy question for `offer-selected` was listed under Not verified, the PR was approved, and the notification shipped with placeholder text (ONE-1903). Carry it through every incremental round until someone answers it; do not let it drop (#4614 was `merge-ready` with the affected population listed under Not verified; #4995's unverified performance item vanished in a 40-minute re-review).
 - **When a finding is accepted, list every other member of its class in the PR.** A fix at one sibling is where reviews stop (#3461 → #4536, #3211 → #4706, #3630 → #4718).
+  - The sweep names every product family the mechanism serves: DSCR, Bridge, self-serve and quick size. For each one, say "checked at `path:line`" or why it does not apply. On #5434 the review flagged the lost cap refusal in the self-serve wrappers, but Bridge's "Request Exception" path dropped the same error (ONE-1906).
 - **Ask whether the action should happen, not only whether its records agree.** When the send, the write or the charge is itself questionable for some setting, say so; do not prescribe making the copy match the send (#4684 → #4911: three findings on the same cell, each fixed as copy or attribution).
 - **Answered findings stay answered.** A finding the author or an owner answered with a reason (declined, a product decision, a ticketed deferral) is not raised again on code that has not changed. Carry it as one line in the review body. 30 of 132 declined Harness threads repeated an earlier thread on the same PR (#5139 ×13, #5223 ×6, #4385 ×3).
 - **A guard needs a test that can fail.** For each new guard, filter or lock, name the test that fails when it is removed or negated. A success case that skips the new branch, or a lock test on one connection, does not count (#4469: "negating `borrowerIsOnLoan` would still pass this suite").

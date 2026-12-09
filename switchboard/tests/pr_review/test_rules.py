@@ -175,6 +175,19 @@ def test_verify_prompt_asks_the_configured_question_for_its_categories(
     assert "\n6. " not in prompt("correctness", check)
     assert "\n6. " not in prompt("pricing", None)
 
+    # The verifier gets the reviewer's checklist, so a rule kept outside the
+    # repository is not refuted as made up (Harness #1222).
+    assert "<reviewer-checklist>" not in prompt("pricing", None)
+    with_rules = verify_prompt(
+        repo_name="example-repo",
+        pr=pr,
+        checkout=checkout,
+        finding=finding("pricing", None),
+        checklist="- A new sizer concept blocks until signed off.",
+    )
+    assert "A new sizer concept blocks" in with_rules
+    assert "never a refutation" in with_rules
+
 
 # -- the release id covers the resolved rules (INFRA-890 correction 736ad1f3) -
 
