@@ -21,7 +21,15 @@ OUTPUT_MAX = 2 * 1024 * 1024
 # 088 R1: the protocol bridge, run as its own process (never imported here)
 BRIDGE = Path(__file__).resolve().parent.parent / "crew_bridge" / "bridge.py"
 # end 088 R1
-RESOLVED_KEYS = ("LINEAR_API_KEY", "SLACK_USER_TOKEN", "CIRCLE_TOKEN")
+RESOLVED_KEYS = crew_platform_keys.KEYS  # crew door keys: all of them
+
+
+def _secret_names(env: dict[str, str]) -> list[str]:
+    """Every crew key name in `env`, loop bearers included (crew door keys)."""
+    prefix = crew_platform_keys.LOOP_BEARER_PREFIX
+    return [*RESOLVED_KEYS, *(n for n in env if n.startswith(prefix))]
+
+
 STDERR_LINES = 20  # 088 R2: the stderr tail kept in a failure's reason
 
 
@@ -82,7 +90,7 @@ def _obj(out: str) -> dict[str, Any] | None:
 def _tail(err: bytes | None, env: dict[str, str]) -> str:
     """The child's last stderr lines, each key value it was given replaced."""
     text = (err or b"")[-64 * 1024 :].decode(errors="replace")
-    for name in RESOLVED_KEYS:
+    for name in _secret_names(env):  # crew door keys
         value = env.get(name)
         if value and len(value) >= 4:
             text = text.replace(value, "[key]")
@@ -176,10 +184,8 @@ class CrewPlatform:
         env = {k: os.environ[k] for k in ("PATH", "HOME") if k in os.environ}
         env.setdefault("PATH", os.defpath)
         env["CREW_STATE_DIR"] = str(self.state_dir / "crew")
-        keys = crew_platform_keys.resolve(self.settings)
-        for name in RESOLVED_KEYS:
-            if name in keys.values:
-                env[name] = keys.values[name]
+        # crew door keys: every key resolve finds (the door bearers too)
+        env.update(crew_platform_keys.resolve(self.settings).values)
         return env
 
     async def run(

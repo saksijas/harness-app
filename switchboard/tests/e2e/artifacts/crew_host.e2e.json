@@ -6,7 +6,7 @@
     ],
     "loops": {
       "mustafa-b1": "busy",
-      "mustafa-reviewer1": "busy"
+      "mustafa-reviewer-1": "busy"
     },
     "prompt": "You are crew loop mustafa-b1 on <host>, started by Mustafa. Follow the role skill at .claude/skills/crew-builder/SKILL.md.",
     "requests": [
@@ -20,7 +20,7 @@
         "launch",
         "started",
         null,
-        "mustafa-reviewer1"
+        "mustafa-reviewer-1"
       ]
     ],
     "step": "1 tick launches two loops",
@@ -28,7 +28,7 @@
       "sessions ",
       "login True",
       "launched b1: backgrounded \u00b7 <id> \u00b7 b1",
-      "launched reviewer1: backgrounded \u00b7 <id> \u00b7 reviewer1"
+      "launched reviewer-1: backgrounded \u00b7 <id> \u00b7 reviewer-1"
     ],
     "worktree_at_origin_staging": true
   },
@@ -47,15 +47,15 @@
         "launched b1: backgrounded \u00b7 <id> \u00b7 b1"
       ],
       [
-        "mustafa-reviewer1",
+        "mustafa-reviewer-1",
         "reviewer",
         "busy",
         "claude-b",
         false,
-        "launched reviewer1: backgrounded \u00b7 <id> \u00b7 reviewer1"
+        "launched reviewer-1: backgrounded \u00b7 <id> \u00b7 reviewer-1"
       ],
       [
-        "mustafa-planner1",
+        "mustafa-planner-1",
         "planner",
         "none",
         null,
@@ -130,21 +130,21 @@
   },
   {
     "at_reset": [
-      "sessions b1 reviewer1",
+      "sessions b1 reviewer-1",
       "login True",
       "close b1: rm exit 0",
       "launched b1: backgrounded \u00b7 <id> \u00b7 b1",
-      "keep reviewer1"
+      "keep reviewer-1"
     ],
     "before_reset": [
-      "sessions b1 reviewer1",
+      "sessions b1 reviewer-1",
       "login True",
       "wait b1: limit, resets 17:00",
-      "keep reviewer1"
+      "keep reviewer-1"
     ],
     "loops": {
       "mustafa-b1": "busy",
-      "mustafa-reviewer1": "busy"
+      "mustafa-reviewer-1": "busy"
     },
     "requests": [
       [
@@ -185,12 +185,12 @@
     ],
     "step": "3 rotation at the ceiling",
     "tick": [
-      "sessions b1 reviewer1",
+      "sessions b1 reviewer-1",
       "login True",
       "context b1: 310000",
       "close b1: stop exit 0",
       "launched b1: backgrounded \u00b7 <id> \u00b7 b1",
-      "keep reviewer1"
+      "keep reviewer-1"
     ]
   },
   {
@@ -200,35 +200,35 @@
         "stop",
         "stopped",
         "crew tick: claude stop",
-        "mustafa-reviewer1"
+        "mustafa-reviewer-1"
       ],
       [
         "launch",
         "started",
         null,
-        "mustafa-reviewer1"
+        "mustafa-reviewer-1"
       ]
     ],
     "same_loop": true,
     "step": "3b continue resumes the session",
     "tick": [
-      "sessions b1 reviewer1",
+      "sessions b1 reviewer-1",
       "login True",
-      "close reviewer1: stop exit 0",
-      "continue reviewer1: exit 0 backgrounded \u00b7 <id> \u00b7 reviewer1"
+      "close reviewer-1: stop exit 0",
+      "continue reviewer-1: exit 0 backgrounded \u00b7 <id> \u00b7 reviewer-1"
     ]
   },
   {
     "after_60_idle_minutes": {
       "mustafa-b1": "busy",
-      "mustafa-reviewer1": "busy"
+      "mustafa-reviewer-1": "busy"
     },
     "control_run_stalled": true,
     "next_tick": [
-      "sessions b1 reviewer1",
+      "sessions b1 reviewer-1",
       "login True",
       "keep b1",
-      "keep reviewer1"
+      "keep reviewer-1"
     ],
     "relaunched": 0,
     "resumed_with_their_sessions": true,
@@ -242,15 +242,15 @@
     "queued": 0,
     "step": "9 capacity refusal",
     "tick": [
-      "sessions b1 reviewer1",
+      "sessions b1 reviewer-1",
       "login True",
-      "alarm planner1: launch exited 1: error: capacity: no room for mustafa-planner1 now"
+      "alarm planner-1: launch exited 1: error: capacity: no room for mustafa-planner-1 now"
     ]
   },
   {
     "step": "10 unsupported claude call",
     "tick": [
-      "sessions b1 reviewer1",
+      "sessions b1 reviewer-1",
       "login True",
       "raw exit 2: switchboard claude shim: unsupported: plugin list --json"
     ]
@@ -258,7 +258,7 @@
   {
     "live_loops": [
       "mustafa-b1",
-      "mustafa-reviewer1"
+      "mustafa-reviewer-1"
     ],
     "state": "paused",
     "step": "4 pause",
@@ -267,7 +267,7 @@
   {
     "crew_records": [
       [
-        "mustafa-reviewer1",
+        "mustafa-reviewer-1",
         "off"
       ],
       [
@@ -291,7 +291,7 @@
       "sessions ",
       "login True",
       "hold b1: off",
-      "hold reviewer1: off"
+      "hold reviewer-1: off"
     ]
   }
 ]

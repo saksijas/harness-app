@@ -49,6 +49,33 @@ def test_file_fills_missing(tmp_path):
     assert k.values["CIRCLE_TOKEN"] == "q"
 
 
+# crew door keys: crew's door bearers ride along with the other keys. Ways it
+# can fail: JO_CREW_TOKEN or a JO_CREW_TOKEN_<LOOP> in the env file (or the
+# daemon env) is dropped, so crew's tick and loops say "no JO_CREW_TOKEN on
+# this host"; CIRCLECI_TOKEN (the name crew also reads) is dropped; a name
+# that only starts like a bearer, or any other variable, leaks through.
+def test_door_bearers_and_circleci_pass(tmp_path):
+    f = tmp_path / "e"
+    f.write_text(
+        "JO_CREW_TOKEN_REVIEWER_1=loop-file\nCIRCLECI_TOKEN=cc\n"
+        "JO_CREW_TOKENX=no\nOTHER=no\n"
+    )
+    k = keys.resolve(
+        _on(env_file=f),
+        {"JO_CREW_TOKEN": "door", "JO_CREW_TOKEN_B2": "loop-env", "HOME": "/h"},
+    )
+    assert k.values == {
+        "JO_CREW_TOKEN": "door",
+        "JO_CREW_TOKEN_B2": "loop-env",
+        "JO_CREW_TOKEN_REVIEWER_1": "loop-file",
+        "CIRCLECI_TOKEN": "cc",
+    }
+    assert k.sources["JO_CREW_TOKEN"] == "env"
+    assert k.sources["JO_CREW_TOKEN_REVIEWER_1"] == "env_file"
+    assert keys.loop_bearer("reviewer-1") == "JO_CREW_TOKEN_REVIEWER_1"
+    assert keys.loop_bearer("b2") == "JO_CREW_TOKEN_B2"
+
+
 def test_missing_reported():
     k = keys.resolve(_on(), {})
     assert set(k.sources) == set(keys.KEYS)
@@ -113,7 +140,7 @@ def test_doctor_optional_keys_ok_when_loops_off(tmp_path, monkeypatch):
     monkeypatch.setenv("SLACK_USER_TOKEN", "b")
     s = _on(python=Path(sys.executable))
     by = {c.name: c for c in doctor.crew_platform_checks(_config(tmp_path, s))}
-    for k in ("CIRCLE_TOKEN", "E2E_EMAIL", "E2E_PASSWORD"):
+    for k in ("CIRCLE_TOKEN", "E2E_EMAIL", "E2E_PASSWORD", "JO_CREW_TOKEN"):
         assert by[f"crew_platform {k}"].ok
         assert "loops off" in by[f"crew_platform {k}"].detail
 
@@ -128,7 +155,31 @@ def test_doctor_missing_required_or_loops_on_fails(tmp_path, monkeypatch):
     s = _on(python=Path(sys.executable), loops={"builder": {"count": 1}})
     by = {c.name: c for c in doctor.crew_platform_checks(_config(tmp_path, s))}
     assert not by["crew_platform CIRCLE_TOKEN"].ok
+    assert not by["crew_platform JO_CREW_TOKEN"].ok  # crew door keys
     assert by["crew lane"].warn
+
+
+# crew door keys: CircleCI under either name; each loop's own bearer, or a
+# WARN naming the loops that fall back to JO_CREW_TOKEN.
+def test_doctor_circleci_name_and_loop_bearers(tmp_path, monkeypatch):
+    _clean_keys(monkeypatch)
+    for k in ("LINEAR_API_KEY", "SLACK_USER_TOKEN", "E2E_EMAIL", "E2E_PASSWORD"):
+        monkeypatch.setenv(k, "a")
+    monkeypatch.setenv("CIRCLECI_TOKEN", "c")
+    monkeypatch.setenv("JO_CREW_TOKEN", "d")
+    monkeypatch.setenv("JO_CREW_TOKEN_REVIEWER_1", "r1")
+    monkeypatch.delenv("JO_CREW_TOKEN_REVIEWER_2", raising=False)
+    s = _on(python=Path(sys.executable), loops={"reviewer": {"count": 2}})
+    by = {c.name: c for c in doctor.crew_platform_checks(_config(tmp_path, s))}
+    assert by["crew_platform CIRCLE_TOKEN"].ok
+    assert "CIRCLECI_TOKEN" in by["crew_platform CIRCLE_TOKEN"].detail
+    bearers = by["crew_platform loop bearers"]
+    assert bearers.ok and bearers.warn
+    assert "reviewer-2" in bearers.detail and "reviewer-1" not in bearers.detail
+    assert "d" not in bearers.detail.split()  # names, never values
+    monkeypatch.setenv("JO_CREW_TOKEN_REVIEWER_2", "r2")
+    by = {c.name: c for c in doctor.crew_platform_checks(_config(tmp_path, s))}
+    assert not by["crew_platform loop bearers"].warn
 
 
 # end 088 T4

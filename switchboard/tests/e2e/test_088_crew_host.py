@@ -169,14 +169,14 @@ def test_crew_host(w: CrewHostWorld):
     state = w.crew_dir
 
     # 1. the tick launches two loops --------------------------------------
-    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer1"})
+    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer-1"})
     lines = w.run_tick()
     assert lines[0] == "sessions " and lines[1] == "login True", lines
     launched = [x for x in lines if x.startswith("launched ")]
     assert len(launched) == 2 and not [x for x in lines if x.startswith("alarm")]
-    assert statuses(w) == {"mustafa-b1": "busy", "mustafa-reviewer1": "busy"}
+    assert statuses(w) == {"mustafa-b1": "busy", "mustafa-reviewer-1": "busy"}
     b1 = w.loop("mustafa-b1")
-    rev = w.loop("mustafa-reviewer1")
+    rev = w.loop("mustafa-reviewer-1")
     assert launched[0].endswith(f"backgrounded · {b1['id'].split('_')[1]} · b1")
     run_b1 = w.run_of_loop("mustafa-b1")
     spec_b1, prompt_b1 = w.spec_of(run_b1)
@@ -192,7 +192,7 @@ def test_crew_host(w: CrewHostWorld):
         tick=clean(lines),
         loops=statuses(w),
         accounts=[w.call(w.core.get_run, w.run_of_loop(n)).account for n in
-                  ("mustafa-b1", "mustafa-reviewer1")],
+                  ("mustafa-b1", "mustafa-reviewer-1")],
         requests=requests(w),
         prompt=sentence(prompt_b1, state),
         worktree_at_origin_staging=True,
@@ -206,7 +206,7 @@ def test_crew_host(w: CrewHostWorld):
     world = statuses(w)
     assert {n: rows[n]["status"] for n in world} == world
     assert {n: rows[n]["run_id"] for n in world} == {n: w.run_of_loop(n) for n in world}
-    assert rows["mustafa-planner1"]["status"] == "none"  # wanted, never run
+    assert rows["mustafa-planner-1"]["status"] == "none"  # wanted, never run
     assert [r["startable"] for r in view] == [
         r["status"] not in ("busy", "idle", "waiting") for r in view
     ]
@@ -275,14 +275,14 @@ def test_crew_host(w: CrewHostWorld):
     w.set_run(run_b1, "done")  # the loop wrote `limit` and its session ended
     assert statuses(w)["mustafa-b1"] == "exited"
     w.plan({"op": "wait", "loop": "b1", "why": "limit, resets 17:00"},
-           {"op": "ensure", "loop": "reviewer1"})  # fmt: skip
+           {"op": "ensure", "loop": "reviewer-1"})  # fmt: skip
     before = len(requests(w))
     wait_lines = w.run_tick()
     assert "wait b1: limit, resets 17:00" in wait_lines
     assert len(requests(w)) == before  # nothing launched before the reset
-    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer1"})
+    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer-1"})
     back_lines = w.run_tick()
-    assert "close b1: rm exit 0" in back_lines and "keep reviewer1" in back_lines
+    assert "close b1: rm exit 0" in back_lines and "keep reviewer-1" in back_lines
     assert any(x.startswith("launched b1") for x in back_lines)
     b1_new = w.loop("mustafa-b1", "busy")
     assert b1_new["id"] != b1["id"]
@@ -303,7 +303,7 @@ def test_crew_host(w: CrewHostWorld):
     w.set_run(run_id, "idle")
     assert w.loop("mustafa-b1", "idle")["context_tokens"] == 310_000
     w.plan({"op": "rotate", "loop": "b1", "ceiling": 300_000},
-           {"op": "ensure", "loop": "reviewer1"})  # fmt: skip
+           {"op": "ensure", "loop": "reviewer-1"})  # fmt: skip
     rot = w.run_tick()
     assert "context b1: 310000" in rot  # read through the claude-view
     assert "close b1: stop exit 0" in rot
@@ -323,16 +323,16 @@ def test_crew_host(w: CrewHostWorld):
     )
 
     # 3b. a dead turn's `continue`: --bg --resume SID, the same loop -----------
-    run_rev = w.run_of_loop("mustafa-reviewer1")
+    run_rev = w.run_of_loop("mustafa-reviewer-1")
     sid_rev = w.call(w.core.get_run, run_rev).session_id
     w.set_run(run_rev, "idle")
-    w.plan({"op": "continue", "loop": "reviewer1"})
+    w.plan({"op": "continue", "loop": "reviewer-1"})
     cont = w.run_tick()
-    assert any(x.startswith("continue reviewer1: exit 0 backgrounded") for x in cont)
-    rev_after = w.loop("mustafa-reviewer1")
+    assert any(x.startswith("continue reviewer-1: exit 0 backgrounded") for x in cont)
+    rev_after = w.loop("mustafa-reviewer-1")
     assert rev_after["id"] == rev["id"] and rev_after["status"] == "busy"
     assert rev_after["session_id"] == sid_rev  # resumed, not fresh
-    new_rev_run = w.run_of_loop("mustafa-reviewer1")
+    new_rev_run = w.run_of_loop("mustafa-reviewer-1")
     assert new_rev_run != run_rev
     resumed = [(s.run_id, p) for s, p in fake.started + fake.resumed
                if s.run_id == new_rev_run]  # fmt: skip
@@ -383,9 +383,9 @@ def test_crew_host(w: CrewHostWorld):
     assert all(c.cap_minutes is None for c in caps.values())
     still = {r["name"]: r["status"] for r in w.loops()
              if r["name"] in sessions_before and r["status"] != "stopped"}  # fmt: skip
-    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer1"})
+    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer-1"})
     post = w.run_tick()
-    assert "keep b1" in post and "keep reviewer1" in post
+    assert "keep b1" in post and "keep reviewer-1" in post
     assert not [x for x in post if x.startswith("launched")]
     w.record(
         "8 restart_keeps_loops",
@@ -404,11 +404,11 @@ def test_crew_host(w: CrewHostWorld):
     assert [r.account for r in w.call(w.core.list_runs) if r.status == "waiting"] == [
         "claude-c"
     ]
-    w.plan({"op": "ensure", "loop": "planner1"})
+    w.plan({"op": "ensure", "loop": "planner-1"})
     cap_lines = w.run_tick()
-    alarm = [x for x in cap_lines if x.startswith("alarm planner1:")]
+    alarm = [x for x in cap_lines if x.startswith("alarm planner-1:")]
     assert alarm and "capacity" in alarm[0], cap_lines
-    assert statuses(w).get("mustafa-planner1") == "exited"
+    assert statuses(w).get("mustafa-planner-1") == "exited"
     w.record("9 capacity refusal", tick=clean(cap_lines),
              queued=w.call(lambda: w.core.conn.execute(
                  "SELECT COUNT(*) FROM tasks WHERE status = 'queued'"
@@ -423,7 +423,7 @@ def test_crew_host(w: CrewHostWorld):
     w.record("10 unsupported claude call", tick=clean(raw))
 
     # 4. Pause: the next tick runs nothing -----------------------------------
-    w.plan({"op": "ensure", "loop": "planner1"})
+    w.plan({"op": "ensure", "loop": "planner-1"})
     ran = w.tick_count()
     events = len(w.tick_events())
     r = w.api("POST", "/api/crew-platform/host/pause")
@@ -431,7 +431,7 @@ def test_crew_host(w: CrewHostWorld):
     assert w.run_tick() == []
     assert w.tick_count() == ran and len(w.tick_events()) == events
     live = {n: s for n, s in statuses(w).items() if s in ("busy", "idle", "waiting")}
-    assert set(live) == {"mustafa-b1", "mustafa-reviewer1"}  # loops keep running
+    assert set(live) == {"mustafa-b1", "mustafa-reviewer-1"}  # loops keep running
     w.record("4 pause", state=r.json()["state"], tick_lines=[],
              live_loops=sorted(live))  # fmt: skip
 
@@ -439,11 +439,11 @@ def test_crew_host(w: CrewHostWorld):
     r = w.api("POST", "/api/crew-platform/host/stop")
     assert r.status_code == 200 and r.json() == {"state": "stopped"}
     recorded = w.records()
-    assert sorted(x["loop"] for x in recorded) == ["mustafa-b1", "mustafa-reviewer1"]
+    assert sorted(x["loop"] for x in recorded) == ["mustafa-b1", "mustafa-reviewer-1"]
     assert all(x["code"] == "off" and x["person"] == "Mustafa" for x in recorded)
-    assert all(s == "stopped" for n, s in statuses(w).items() if n != "mustafa-planner1"
-               and s != "exited")  # fmt: skip
-    for n in ("mustafa-b1", "mustafa-reviewer1"):
+    assert all(s == "stopped" for n, s in statuses(w).items()
+               if n != "mustafa-planner-1" and s != "exited")  # fmt: skip
+    for n in ("mustafa-b1", "mustafa-reviewer-1"):
         assert w.call(w.core.get_run, w.run_of_loop(n, "stopped")).status == "stopped"
     # a launch the tick already had in flight lands nothing while stopped
     prompt_file = w.tmp / "prompt.md"
@@ -466,9 +466,9 @@ def test_crew_host(w: CrewHostWorld):
     )
     r = w.api("POST", "/api/crew-platform/host/resume")
     assert r.json() == {"state": "running"}
-    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer1"})
+    w.plan({"op": "ensure", "loop": "b1"}, {"op": "ensure", "loop": "reviewer-1"})
     resumed_tick = w.run_tick()
-    assert "hold b1: off" in resumed_tick and "hold reviewer1: off" in resumed_tick
+    assert "hold b1: off" in resumed_tick and "hold reviewer-1: off" in resumed_tick
     assert not [x for x in resumed_tick if x.startswith("launched")]
     assert [x for x in w.loops() if x["status"] in ("busy", "idle", "waiting")] == []
     w.record("5 resume", state=r.json()["state"], tick=clean(resumed_tick))
@@ -542,12 +542,12 @@ def test_crew_host_codex(tmp_path, monkeypatch):
         state = w.crew_dir
 
         # 1. the tick launches the reviewer on codex-a -----------------------
-        w.plan({"op": "ensure", "loop": "reviewer1"})
+        w.plan({"op": "ensure", "loop": "reviewer-1"})
         lines = w.run_tick()
         assert "login True" in lines, lines
-        launched = [x for x in lines if x.startswith("launched reviewer1: backgr")]
+        launched = [x for x in lines if x.startswith("launched reviewer-1: backgr")]
         assert launched, lines
-        run_id = w.run_of_loop("mustafa-reviewer1")
+        run_id = w.run_of_loop("mustafa-reviewer-1")
         run = w.call(w.core.get_run, run_id)
         assert (run.runtime, run.account) == ("codex", "codex-a")
         assert git_rev(w, Path(run.worktree), "HEAD") == git_rev(
@@ -561,7 +561,7 @@ def test_crew_host_codex(tmp_path, monkeypatch):
         assert start["approvalPolicy"] == "never"
         assert turn["sandboxPolicy"] == {"type": "dangerFullAccess"}
         assert turn["approvalPolicy"] == "never"
-        assert _turn_text(turn).startswith("You are crew loop mustafa-reviewer1 on ")
+        assert _turn_text(turn).startswith("You are crew loop mustafa-reviewer-1 on ")
         env = dict(next(e for r, e in w.codex_envs if r == run_id))
         assert {k: env.get(k) for k in w.SECRETS} == w.SECRETS
         assert env["CREW_STATE_DIR"] == str(state)
@@ -596,20 +596,20 @@ def test_crew_host_codex(tmp_path, monkeypatch):
         # 2. the shim shows it live; crew keeps it and cannot read its context
         rows = w.loops()
         listed = sessions(rows, "mustafa")
-        [mine] = [s for s in listed if s["name"] == "reviewer1"]
+        [mine] = [s for s in listed if s["name"] == "reviewer-1"]
         sid = mine["sessionId"]
         assert sid == run.session_id and sid.startswith("thr_fake_")
         assert (mine["status"], mine["state"]) == ("idle", "running")
-        rev = w.loop("mustafa-reviewer1")
+        rev = w.loop("mustafa-reviewer-1")
         assert rev["transcript"] is None  # no Claude transcript to link
         assert rev["context_tokens"] == 42_000  # Switchboard's own count
-        w.plan({"op": "ensure", "loop": "reviewer1"},
-               {"op": "rotate", "loop": "reviewer1", "ceiling": 1})  # fmt: skip
+        w.plan({"op": "ensure", "loop": "reviewer-1"},
+               {"op": "rotate", "loop": "reviewer-1", "ceiling": 1})  # fmt: skip
         kept = w.run_tick()
-        assert "keep reviewer1" in kept and not [
+        assert "keep reviewer-1" in kept and not [
             x for x in kept if x.startswith(("launched", "alarm", "close"))
         ], kept
-        assert "keep reviewer1: warning: context unread" in kept
+        assert "keep reviewer-1: warning: context unread" in kept
         view = state / "claude-view" / "projects" / "x"
         assert not (view / f"{sid}.jsonl").exists()
         w.record(
@@ -623,13 +623,13 @@ def test_crew_host_codex(tmp_path, monkeypatch):
         )  # fmt: skip
 
         # 3. `continue`: stop, then --bg --resume <thread>: the same thread --
-        w.plan({"op": "continue", "loop": "reviewer1"})
+        w.plan({"op": "continue", "loop": "reviewer-1"})
         cont = w.run_tick()
-        assert "close reviewer1: stop exit 0" in cont, cont
-        assert any(x.startswith("continue reviewer1: exit 0 backgr") for x in cont)
+        assert "close reviewer-1: stop exit 0" in cont, cont
+        assert any(x.startswith("continue reviewer-1: exit 0 backgr") for x in cont)
         assert w.call(w.core.get_run, run_id).status == "stopped"
-        run2 = w.run_of_loop("mustafa-reviewer1")
-        assert run2 != run_id and w.loop("mustafa-reviewer1")["id"] == rev["id"]
+        run2 = w.run_of_loop("mustafa-reviewer-1")
+        assert run2 != run_id and w.loop("mustafa-reviewer-1")["id"] == rev["id"]
         r2 = w.call(w.core.get_run, run2)
         assert (r2.runtime, r2.account, r2.session_id) == ("codex", "codex-a", sid)
         w.wait(lambda: len(codex_received(log, "turn/start")) == 2, "resumed turn")
@@ -648,10 +648,10 @@ def test_crew_host_codex(tmp_path, monkeypatch):
 
         # 4. `continue` once Codex has lost the thread: a fresh thread told
         # crew's launch prompt, the resume line and the transcript tail
-        w.plan({"op": "continue", "loop": "reviewer1"})
+        w.plan({"op": "continue", "loop": "reviewer-1"})
         lost = w.run_tick()
-        assert any(x.startswith("continue reviewer1: exit 0 backgr") for x in lost)
-        run3 = w.run_of_loop("mustafa-reviewer1")
+        assert any(x.startswith("continue reviewer-1: exit 0 backgr") for x in lost)
+        run3 = w.run_of_loop("mustafa-reviewer-1")
         w.wait(lambda: len(codex_received(log, "turn/start")) == 3, "fresh turn")
         assert len(codex_received(log, "thread/resume")) == 2
         assert len(codex_received(log, "thread/start")) == 2  # the fallback
@@ -672,14 +672,14 @@ def test_crew_host_codex(tmp_path, monkeypatch):
         )
 
         # 5. crew stops it: gone from the shim, its run stopped ----------------
-        short = w.loop("mustafa-reviewer1")["id"].split("_", 1)[1]
+        short = w.loop("mustafa-reviewer-1")["id"].split("_", 1)[1]
         w.plan({"op": "raw", "argv": ["stop", short]})
         stop = w.run_tick()
         assert stop[-1] == "raw exit 0: ", stop
-        assert w.loop("mustafa-reviewer1")["status"] == "stopped"
+        assert w.loop("mustafa-reviewer-1")["status"] == "stopped"
         assert w.call(w.core.get_run, run3).status == "stopped"
         assert not [s for s in sessions(w.loops(), "mustafa")
-                    if s["name"] == "reviewer1"]  # fmt: skip
+                    if s["name"] == "reviewer-1"]  # fmt: skip
         w.record("5 crew stops the Codex loop", tick=clean(stop),
                  loop="stopped", listed=False)  # fmt: skip
     finally:

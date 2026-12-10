@@ -52,7 +52,13 @@ SECRETS = {
     "CIRCLE_TOKEN": "circle-secret",
     "E2E_EMAIL": "e2e@example.invalid",
     "E2E_PASSWORD": "e2e-secret",
+    # crew door keys: the session's own bearer reaches the loop
+    "JO_CREW_TOKEN": "door-secret",
+    "CIRCLECI_TOKEN": "circleci-secret",
 }
+# crew door keys: a loop's jobs bearer is the tick's alone (crew's
+# job_session_env drops it from a launched session)
+BEARERS = {"JO_CREW_TOKEN_REVIEWER_1": "loop-door-secret"}
 
 
 def git(*args: str, cwd: Path) -> str:
@@ -67,7 +73,9 @@ async def h(tmp_path, config, monkeypatch):
     for name in KEYS:
         monkeypatch.delenv(name, raising=False)
     env_file = tmp_path / "crew.env"
-    env_file.write_text("".join(f"{k}={v}\n" for k, v in SECRETS.items()))
+    env_file.write_text(
+        "".join(f"{k}={v}\n" for k, v in {**SECRETS, **BEARERS}.items())
+    )
     config.settings.crew_platform = CrewPlatformSettings(
         enabled=True, repo="app", person="mustafa", env_file=env_file
     )
@@ -171,6 +179,8 @@ async def test_spec_full_access_skip_permissions_no_ask_and_keys(h, tmp_path):
     assert spec.gh is None
     for name, value in SECRETS.items():
         assert spec.env[name] == value, name
+    for name in BEARERS:  # crew door keys
+        assert name not in spec.env, name
     assert spec.env["CREW_STATE_DIR"] == str(h.config.settings.db_path.parent / "crew")
     # the Claude runtime takes AskUserQuestion away
     FakeClient.instances.clear()
@@ -198,7 +208,8 @@ async def test_non_crew_run_has_no_crew_keys(h):
     assert not spec.full_access and not spec.skip_permissions and not spec.no_ask
     for name in (*KEYS, "CREW_STATE_DIR"):
         assert name not in spec.env, name
-    assert not any(v in SECRETS.values() for v in spec.env.values())
+    secret = {*SECRETS.values(), *BEARERS.values()}  # crew door keys
+    assert not any(v in secret for v in spec.env.values())
 
 
 async def test_crew_loop_exempt_from_tool_hung_and_task_cap(h):
@@ -280,6 +291,10 @@ async def test_status_mapping(h):
     assert crew_loops.role_of("mustafa-reviewer1") == "reviewer"
     assert crew_loops.role_of("mustafa-briefer2") == "briefer"
     assert crew_loops.role_of("mustafa-qa1") == "qa"
+    # crew door keys: crew's own grammar, `<role>-<n>`
+    assert crew_loops.role_of("mustafa-reviewer-1") == "reviewer"
+    assert crew_loops.role_of("reviewer-12") == "reviewer"
+    assert crew_loops.role_of("mustafa-briefer") == "briefer"
 
 
 # crew loop tuning
