@@ -3,6 +3,7 @@ whoami and lint through the protocol bridge, against a contract fake."""
 
 import asyncio  # 088 R1
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -12,6 +13,8 @@ import pytest
 from switchboard.config import CrewPlatformSettings
 from switchboard.core.crew_platform import BRIDGE, CrewPlatform, CrewPlatformError
 
+# crew door keys: the names it added, cleared from the operator's own shell
+ADDED = ("CIRCLECI_TOKEN", "JO_API_URL", "JO_ORG_ID")
 FAKE = Path(__file__).parent / "fixtures" / "fake_platform_crew.py"
 
 
@@ -21,8 +24,13 @@ def make(tmp_path, mode, monkeypatch, **kw):
     shutil.copy(FAKE, repo / "scripts" / "crew" / "crew.py")
     (repo / ".fake_mode").write_text(mode)
     env_file = tmp_path / "keys.env"
-    env_file.write_text("LINEAR_API_KEY=lin-secret\n")
+    env_file.write_text(
+        "LINEAR_API_KEY=lin-secret\nJO_CREW_TOKEN_REVIEWER_1=loop-door\n"
+    )
     monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    for name in list(os.environ):  # crew door keys: the operator's own shell
+        if name.startswith("JO_CREW_") or name in ADDED:
+            monkeypatch.delenv(name)
     monkeypatch.setenv("GH_TOKEN", "gh-leak")
     settings = CrewPlatformSettings(
         python=Path(sys.executable), env_file=env_file, **kw
@@ -184,5 +192,7 @@ async def test_child_env_has_keys_only_from_resolve(tmp_path, monkeypatch):
     assert set(env) <= {
         "PATH", "HOME", "CREW_STATE_DIR", "LINEAR_API_KEY",
         "SLACK_USER_TOKEN", "CIRCLE_TOKEN", "LC_CTYPE", "__CF_USER_TEXT_ENCODING",
+        "JO_CREW_TOKEN_REVIEWER_1",  # crew door keys: the tick's loop bearers
     }  # fmt: skip
+    assert env["JO_CREW_TOKEN_REVIEWER_1"] == "loop-door"  # crew door keys
     assert seen["cwd"] == str((tmp_path / "platform").resolve())

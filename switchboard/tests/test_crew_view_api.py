@@ -49,11 +49,11 @@ REVIEWER = ".claude/skills/crew-reviewer/SKILL.md"
 
 
 def info(**records):
-    """A `loops` answer: b1 and reviewer1, each with its record (or none)."""
+    """A `loops` answer: b1 and reviewer-1, each with its record (or none)."""
     loops = {
         "b1": {"name": "mustafa-b1", "role": "builder", "ceiling": 300000},
-        "reviewer1": {"name": "mustafa-reviewer1", "role": "reviewer",
-                      "ceiling": 200000},
+        "reviewer-1": {"name": "mustafa-reviewer-1", "role": "reviewer",
+                       "ceiling": 200000},
     }  # fmt: skip
     for key, rec in records.items():
         loops[key]["record"] = rec
@@ -176,13 +176,14 @@ async def test_loops_rows(v):
     core = v.h.core
     row = await launch(v)
     crew_loops.record_context(core, row["run_id"], 123456)
-    v.crew.loops_doc = info(b1=LIVE_RECORD, reviewer1=stopped("parked: requests"))
+    parked = stopped("parked: requests")
+    v.crew.loops_doc = info(b1=LIVE_RECORD, **{"reviewer-1": parked})
     await refresh(v)
     assert v.crew.calls[0] == (
-        "loops", "Mustafa", {"b1": BUILDER, "reviewer1": REVIEWER}
+        "loops", "Mustafa", {"b1": BUILDER, "reviewer-1": REVIEWER}
     )  # fmt: skip
     tick(core, "keep b1", "t1")
-    tick(core, "hold reviewer1: parked (requests) until 16:00", "t1")
+    tick(core, "hold reviewer-1: parked (requests) until 16:00", "t1")
     tick(core, "keep b10: another loop", "t2")  # not b1's
     core.record_event(
         "run", row["run_id"], "run.message", text="Pulled NEW-12, building."
@@ -193,8 +194,8 @@ async def test_loops_rows(v):
 
     assert len(v.crew.calls) == calls  # the read ran no crew
     by = {r["name"]: r for r in rows}
-    assert list(by) == ["mustafa-b1", "mustafa-reviewer1"]
-    b1, r1 = by["mustafa-b1"], by["mustafa-reviewer1"]
+    assert list(by) == ["mustafa-b1", "mustafa-reviewer-1"]
+    b1, r1 = by["mustafa-b1"], by["mustafa-reviewer-1"]
     assert (b1["role"], b1["status"], b1["ceiling"]) == ("builder", "busy", 300000)
     assert (b1["context_tokens"], b1["account"]) == (123456, "claude-a")
     assert b1["run_id"] == row["run_id"] and b1["id"] == row["id"]
@@ -204,7 +205,7 @@ async def test_loops_rows(v):
     assert b1["code"] is None and b1["startable"] is False
     assert (r1["role"], r1["status"], r1["ceiling"]) == ("reviewer", "none", 200000)
     assert (r1["code"], r1["park_condition"]) == ("parked: requests", "requests")
-    assert r1["next_step"] == "hold reviewer1: parked (requests) until 16:00"
+    assert r1["next_step"] == "hold reviewer-1: parked (requests) until 16:00"
     assert r1["id"] is None and r1["startable"] is True
 
 
@@ -275,11 +276,11 @@ async def test_ticks_name_their_loop_and_filter_by_it(v):
     core = v.h.core
     tick(core, "launch b1 (resume note)", "t1")
     for n in range(30):
-        tick(core, f"keep reviewer1 {n}", "t2")
+        tick(core, f"keep reviewer-1 {n}", "t2")
     tick(core, "error: cannot prepare the tick: disk full", "t3")
     tick(core, "keep mustafa-b1: rotate at 280k", "t3")
     every = (await v.client.get("/api/crew-platform/ticks?limit=3")).json()
-    assert [t["loop"] for t in every] == ["mustafa-b1", None, "mustafa-reviewer1"]
+    assert [t["loop"] for t in every] == ["mustafa-b1", None, "mustafa-reviewer-1"]
     got = await timed_get(v.client, "/api/crew-platform/ticks?loop=mustafa-b1&limit=5")
     # past the 30 lines of another loop, newest first, nothing else's
     assert [t["line"] for t in got] == [
@@ -302,7 +303,7 @@ async def test_error_stop_interrupts_and_wakes_orchestrator(v):
     await refresh(v)  # the first read seeds; nothing is reported
     assert core.events_for("crew_loop", "mustafa-b1") == []
 
-    v.crew.loops_doc = info(b1=stopped("error: no report"), reviewer1=None)
+    v.crew.loops_doc = info(b1=stopped("error: no report"), **{"reviewer-1": None})
     await refresh(v)
     [ev] = core.events_for("crew_loop", "mustafa-b1")
     assert (ev["kind"], ev["code"], ev["source"]) == (
@@ -326,7 +327,7 @@ async def test_error_stop_interrupts_and_wakes_orchestrator(v):
     # a host credential stop interrupts too
     v.crew.loops_doc = info(
         b1=stopped("error: no report"),
-        reviewer1=stopped("host: credential gh", "2026-11-17T15:05:00Z"),
+        **{"reviewer-1": stopped("host: credential gh", "2026-11-17T15:05:00Z")},
     )
     await refresh(v)
     assert [i["decision"] for i in items(core)] == ["interrupt", "interrupt"]
@@ -399,7 +400,7 @@ async def test_orchestrator_has_no_message_path_to_crew_loop(v):
     got = await events.crew_loops({})
     assert not got.get("is_error"), got
     names = [r["name"] for r in json.loads(got["content"][0]["text"])["loops"]]
-    assert names == ["mustafa-b1", "mustafa-reviewer1"]
+    assert names == ["mustafa-b1", "mustafa-reviewer-1"]
     assert not (await events.crew_fleet({})).get("is_error")
     assert not (await events.crew_needs({})).get("is_error")
 

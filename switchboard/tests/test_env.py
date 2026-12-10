@@ -73,6 +73,9 @@ def test_scrubbed_overrides_default_is_exactly_the_secrets_and_github_names() ->
     expected |= {"SLACK_USER_TOKEN", "SLACK_BOT_TOKEN", "E2E_EMAIL", "E2E_PASSWORD"}
     # end 088 T4
     assert scrubbed_overrides({}) == {name: "" for name in expected}
+    # crew door keys: every crew door bearer, by prefix
+    assert is_scrubbed("JO_CREW_TOKEN") and is_scrubbed("JO_CREW_TOKEN_REVIEWER_1")
+    assert scrubbed_overrides({"JO_CREW_TOKEN_B2": "x"})["JO_CREW_TOKEN_B2"] == ""
 
 
 # M4S Task 8: an inherited agent socket or askpass program never reaches a

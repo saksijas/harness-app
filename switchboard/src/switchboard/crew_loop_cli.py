@@ -250,11 +250,22 @@ def _auth(args: argparse.Namespace, config: Config, core: Core) -> int:
 # --- policy -------------------------------------------------------------------
 
 
+# crew door keys
+def local_name(role: str, n: int) -> str:
+    """crew's local name: `b<n>` for a builder, `<role>-<n>` otherwise
+    (`reviewer-1`), the names crew's door bearers are issued for
+    (`JO_CREW_TOKEN_REVIEWER_1`)."""
+    return f"b{n}" if role == "builder" else f"{role}-{n}"
+
+
+# end crew door keys
+
+
 def policy(config: Config, host: str | None = None) -> dict[str, Any]:
     """crew's policy for this host from `crew_platform.loops`, in crew's own
-    shape (088 R3): loop keys are crew's local names (`b<n>` for a builder,
-    `<role><n>` otherwise), no `harness` and no `account` (an account stays in
-    Switchboard's config: `crew-loop launch` resolves it by name). The host
+    shape (088 R3): loop keys are crew's local names (`local_name`), no
+    `harness` and no `account` (an account stays in Switchboard's config:
+    `crew-loop launch` resolves it by name). The host
     is crew's `host_name()`."""
     settings = config.settings.crew_platform
     person = settings.person or ""
@@ -263,9 +274,10 @@ def policy(config: Config, host: str | None = None) -> dict[str, Any]:
         spec = settings.loops.get(role)
         if spec is None:
             continue
-        short = "b" if role == "builder" else role
         for n in range(1, spec.count + 1):
-            loops[f"{short}{n}"] = {"skill": f".claude/skills/crew-{role}/SKILL.md"}
+            loops[local_name(role, n)] = {
+                "skill": f".claude/skills/crew-{role}/SKILL.md"
+            }
     host = host or socket.gethostname().split(".")[0].upper()
     entry: dict[str, Any] = {"person": person, "loops": loops}
     # 088 T15: the operator's email, so the controls' `fleet` line applies

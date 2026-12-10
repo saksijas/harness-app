@@ -1866,7 +1866,7 @@ def seed_crew_desk(manager: Any) -> dict[str, dict[str, str]]:
 VIEW_LOOPS = {  # policy key -> (role, ceiling, crew's record)
     "b1": ("builder", 300000, {"started_at": "2026-11-17T12:00:00Z"}),
     "b2": ("builder", 300000, {"started_at": "2026-11-17T13:00:00Z"}),
-    "reviewer1": ("reviewer", 200000, {
+    "reviewer-1": ("reviewer", 200000, {
         "code": "parked: requests", "started_at": "2026-11-17T12:00:00Z",
         "stopped_at": "2026-11-17T14:30:00Z"}),
     "planner1": ("planner", 200000, {
@@ -1893,7 +1893,7 @@ VIEW_FLEET = {
             {"name": "mustafa-b1", "role": "builder", "state": "live",
              "host": "MAC", "work": "#3001", "last": "opened #3001",
              "lastAt": "2026-11-17T14:50:00Z"},
-            {"name": "mustafa-reviewer1", "role": "reviewer", "state": "parked",
+            {"name": "mustafa-reviewer-1", "role": "reviewer", "state": "parked",
              "host": "MAC", "last": "parked: requests"},
         ]},
     ],
@@ -1902,7 +1902,7 @@ VIEW_FLEET = {
 VIEW_TICKS = [
     "keep b1",
     "keep b2: rotate at 280k",
-    "hold reviewer1: parked (requests) until 16:00",
+    "hold reviewer-1: parked (requests) until 16:00",
     "hold planner1: off (Mustafa)",
     "hold qa1: error: rate limited 3 times",
     "hold qa2: off (Mustafa)",
@@ -1928,7 +1928,7 @@ class ViewPlatform:
 
 async def seed_crew_view(manager: Any) -> dict[str, Any]:
     """Six policy loops for "Mustafa": b1 running (a transcript, 123k of
-    300k context), b2 idle near its ceiling, reviewer1 parked, planner1 and
+    300k context), b2 idle near its ceiling, reviewer-1 parked, planner1 and
     qa2 stopped (`off`, each project starts one) and qa1 stopped by an
     error; crew's loops and fleet reads stored; the tick's lines. Rows only
     (no worktree, no launch)."""

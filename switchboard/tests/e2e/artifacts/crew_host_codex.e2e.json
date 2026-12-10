@@ -29,7 +29,7 @@
     "tick": [
       "sessions ",
       "login True",
-      "launched reviewer1: backgrounded \u00b7 <id> \u00b7 reviewer1"
+      "launched reviewer-1: backgrounded \u00b7 <id> \u00b7 reviewer-1"
     ],
     "turn_start": {
       "approvalPolicy": "never",
@@ -45,7 +45,7 @@
     "shim": [
       {
         "kind": "background",
-        "name": "reviewer1",
+        "name": "reviewer-1",
         "sessionId": "<thread>",
         "state": "running",
         "status": "idle"
@@ -53,11 +53,11 @@
     ],
     "step": "2 shown live like a Claude loop; context unread",
     "tick": [
-      "sessions reviewer1",
+      "sessions reviewer-1",
       "login True",
-      "keep reviewer1",
-      "context reviewer1: None",
-      "keep reviewer1: warning: context unread"
+      "keep reviewer-1",
+      "context reviewer-1: None",
+      "keep reviewer-1: warning: context unread"
     ],
     "transcript": null
   },
@@ -67,22 +67,22 @@
     "same_thread": true,
     "step": "3 continue resumes the Codex thread",
     "tick": [
-      "sessions reviewer1",
+      "sessions reviewer-1",
       "login True",
-      "close reviewer1: stop exit 0",
-      "continue reviewer1: exit 0 backgrounded \u00b7 <id> \u00b7 reviewer1"
+      "close reviewer-1: stop exit 0",
+      "continue reviewer-1: exit 0 backgrounded \u00b7 <id> \u00b7 reviewer-1"
     ]
   },
   {
     "new_thread": true,
-    "prompt_head": "You are crew loop mustafa-reviewer1 on <host>, started by Mustafa. Follow the role skill at .claude/skills/crew-reviewer/SKILL.md.",
+    "prompt_head": "You are crew loop mustafa-reviewer-1 on <host>, started by Mustafa. Follow the role skill at .claude/skills/crew-reviewer/SKILL.md.",
     "resume_line": true,
     "step": "4 a lost thread restarts with crew's launch prompt",
     "tick": [
-      "sessions reviewer1",
+      "sessions reviewer-1",
       "login True",
-      "close reviewer1: stop exit 0",
-      "continue reviewer1: exit 0 backgrounded \u00b7 <id> \u00b7 reviewer1"
+      "close reviewer-1: stop exit 0",
+      "continue reviewer-1: exit 0 backgrounded \u00b7 <id> \u00b7 reviewer-1"
     ]
   },
   {
@@ -90,7 +90,7 @@
     "loop": "stopped",
     "step": "5 crew stops the Codex loop",
     "tick": [
-      "sessions reviewer1",
+      "sessions reviewer-1",
       "login True",
       "raw exit 0: "
     ]

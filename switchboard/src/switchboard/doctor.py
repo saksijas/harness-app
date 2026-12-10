@@ -464,8 +464,15 @@ def crew_platform_checks(config: Any) -> list[Check]:
     loops_on = any(spec.count > 0 for spec in cp.loops.values())
     required = ("LINEAR_API_KEY", "SLACK_USER_TOKEN")
     resolved = crew_platform_keys.resolve(cp)
-    for name in crew_platform_keys.KEYS:
-        src = resolved.sources[name]
+    # crew door keys: CircleCI is one key under crew's two names; the door's
+    # address and org have crew defaults, so they are not checked
+    sources = dict(resolved.sources)
+    if sources["CIRCLE_TOKEN"] == "missing" and sources["CIRCLECI_TOKEN"] != "missing":
+        sources["CIRCLE_TOKEN"] = f"{sources['CIRCLECI_TOKEN']} (CIRCLECI_TOKEN)"
+    unchecked = ("CIRCLECI_TOKEN", "JO_API_URL", "JO_ORG_ID")
+    for name in (n for n in crew_platform_keys.KEYS if n not in unchecked):
+        src = sources[name]
+        # end crew door keys
         if src != "missing":
             out.append(Check(f"crew_platform {name}", True, src))
         elif name in required or loops_on:
@@ -478,6 +485,31 @@ def crew_platform_checks(config: Any) -> list[Check]:
         out.append(Check(
             "crew lane", True, "WARN crew lane: loops run as you", warn=True
         ))  # fmt: skip
+        # crew door keys: each loop's own jobs bearer, by crew's name for it
+        from switchboard.crew_loop_cli import local_name
+
+        names = [
+            local_name(role, n)
+            for role, spec in cp.loops.items()
+            for n in range(1, spec.count + 1)
+        ]
+        bearer = crew_platform_keys.loop_bearer
+        bare = [n for n in names if bearer(n) not in resolved.values]
+        if bare:
+            out.append(Check(
+                "crew_platform loop bearers", True,
+                f"WARN no own door bearer for {', '.join(bare)}: crew uses "
+                "JO_CREW_TOKEN for their jobs; fix: add JO_CREW_TOKEN_<LOOP> "
+                f"(e.g. {bearer(bare[0])}) to "
+                "crew_platform.env_file",
+                warn=True,
+            ))  # fmt: skip
+        else:
+            out.append(Check(
+                "crew_platform loop bearers", True,
+                f"every loop has its own: {', '.join(names)}",
+            ))  # fmt: skip
+        # end crew door keys
         # 088 R3: Switchboard runs crew's tick; crew's own timer must not
         found = crew_tick_scheduled(Path.home(), _crontab)
         if found:

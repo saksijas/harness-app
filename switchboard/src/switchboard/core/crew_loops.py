@@ -52,9 +52,9 @@ class LoopRow(TypedDict):
 
 def role_of(name: str) -> str:
     """`<prefix>-<role><n>` -> role: `mustafa-b1` is builder,
-    `mustafa-reviewer1` reviewer."""
-    tail = name.rsplit("-", 1)[-1]
-    word = re.sub(r"\d+$", "", tail).lower()
+    `mustafa-reviewer1` reviewer; crew's own `mustafa-reviewer-1` too."""
+    bare = re.sub(r"-?\d+$", "", name)  # crew door keys: `<role>-<n>`
+    word = bare.rsplit("-", 1)[-1].lower()
     return ABBREVIATIONS.get(word, word) or "unknown"
 
 
@@ -204,7 +204,10 @@ def crew_env(settings: Any) -> dict[str, str]:
     and CREW_STATE_DIR. Only a crew loop's spec carries it. 088 crew lane
     fix: PATH starts with the lane's bin (`crew`, install_crew_bin)."""
     keys = crew_platform_keys.resolve(settings.crew_platform)
-    env = dict(keys.values)
+    # crew door keys: no loop's jobs bearer in a session (crew's
+    # job_session_env); JO_CREW_TOKEN, the session's own, stays
+    prefix = crew_platform_keys.LOOP_BEARER_PREFIX
+    env = {k: v for k, v in keys.values.items() if not k.startswith(prefix)}
     env["CREW_STATE_DIR"] = str(settings.db_path.parent / "crew")
     # 088 crew lane fix
     lane_bin = install_crew_bin(

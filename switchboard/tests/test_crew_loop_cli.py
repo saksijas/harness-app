@@ -96,7 +96,9 @@ async def test_policy_file_shape(cli, monkeypatch):
                 "loops": {
                     "b1": {"skill": skill("builder")},
                     "b2": {"skill": skill("builder")},
-                    "reviewer1": {"skill": skill("reviewer")},
+                    # crew door keys: crew's grammar, so the loop's
+                    # bearer JO_CREW_TOKEN_REVIEWER_1 is found by its name
+                    "reviewer-1": {"skill": skill("reviewer")},
                 },
             }
         }

@@ -66,6 +66,9 @@ SCRUB_ENVS = (*SCRUB_ENVS, *SLACK_ENVS)
 CREW_PLATFORM_ENVS = ("E2E_EMAIL", "E2E_PASSWORD")
 SCRUB_ENVS = (*SCRUB_ENVS, *CREW_PLATFORM_ENVS)
 # end 088 T4
+# crew door keys: a daemon started from the operator's shell inherits crew's
+# door bearers (JO_CREW_TOKEN, JO_CREW_TOKEN_<LOOP>); only crew gets them.
+SCRUB_PREFIXES = (*SCRUB_PREFIXES, "JO_CREW_")
 
 
 def model_key_envs(config: "Config") -> dict[Path, tuple[str, ...]]:
