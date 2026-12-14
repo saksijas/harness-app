@@ -76,7 +76,7 @@ def seed(core: Core) -> datetime:
                 "prompts_hash": "p",
                 "code_hash": "c",
                 "outcome": "posted",
-                "final_status": "needs-changes",
+                "final_status": "changes-needed",
                 "status_reasons_json": "[]",
                 "findings_json": json.dumps(findings),
                 "coverage_json": json.dumps(

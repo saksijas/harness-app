@@ -8,7 +8,9 @@ and enqueues the effects. Nothing here posts anything.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -23,6 +25,16 @@ from switchboard.pr_review.closure import (
 )
 from switchboard.pr_review.config import ExecutionProfile, PrReviewConfig
 from switchboard.pr_review.findings import Finding
+from switchboard.pr_review.gatecheck import (
+    GATE_CHECK_SCHEMA,
+    gate_check_prompt,
+    human_reviews,
+    load_tag_facts,
+    normalize_gate_check,
+    open_set,
+    recheck_release,
+    scratch_dirs,
+)
 from switchboard.pr_review.github import (
     GhGitHub,
     GitHubError,
@@ -34,11 +46,13 @@ from switchboard.pr_review.github import (
 from switchboard.pr_review.guard import guard_output
 from switchboard.pr_review.knowledge import (
     PROMPTS_DIR,
+    Knowledge,
     code_hash,
     load_knowledge,
     release_id,
     rules_digest,
 )
+from switchboard.pr_review.markers import is_agent_body
 from switchboard.pr_review.pipeline import (
     CallRecord,
     PipelineResult,
@@ -49,17 +63,32 @@ from switchboard.pr_review.render import (
     ReviewDraft,
     ReviewView,
     parse_head_marker,
+    render_gate_recheck,
     render_review,
 )
 from switchboard.pr_review.rereview import (
     PriorReview,
+    finding_from_json,
     full_reason,
     knowledge_key,
     outcomes_summary,
     prior_findings,
 )
-from switchboard.pr_review.sessions import Session
-from switchboard.pr_review.status import escalation_triggers, final_status
+from switchboard.pr_review.sessions import (
+    Session,
+    SessionFailed,
+    SessionInput,
+    Usage,
+    UsageLimited,
+)
+from switchboard.pr_review.status import (
+    Gate,
+    canonical_status,
+    escalation_triggers,
+    final_status,
+    gates,
+    is_requested,
+)
 from switchboard.pr_review.triage import parse_numstat  # 079
 from switchboard.pr_review.workspace import (
     Checkout,
@@ -73,7 +102,11 @@ from switchboard.wiki.select import Block  # 079
 #: reviewed (a review of finished work only spends model quota).
 #: ``repost``: this release already finished a review of this head whose
 #: GitHub post failed; it is posted again instead of reviewing again.
-Outcome = Literal["ready", "duplicate", "blocked", "failed", "closed", "repost"]
+#: ``gates-unchanged``: a gate re-check found every gate as the last check
+#: left it; nothing is posted.
+Outcome = Literal[
+    "ready", "duplicate", "blocked", "failed", "closed", "repost", "gates-unchanged"
+]
 
 
 @dataclass
@@ -105,6 +138,8 @@ class ReviewOutcome:
     #: ``unavailable``: the soonest a held login frees itself
     #: (``AllLoginsHeld.earliest_reset``), or None when none will.
     available_at: datetime | None = None
+    #: A gate re-check: the gates still open after it.
+    open_gates: tuple[Gate, ...] = ()
 
     @property
     def head_sha(self) -> str | None:
@@ -342,6 +377,266 @@ def load_signoffs(github: Any, ref: PrRef) -> tuple[SignOff, ...]:
     return tuple(found)
 
 
+def load_reviewers(github: Any, ref: PrRef, author: str) -> tuple[str, ...]:
+    """Logins that reviewed the PR as a person: not its author, and not this
+    bot (whose reviews carry the head marker, either spelling). A read
+    failure gives none, so every gate reads as not requested -- the side
+    that prompts a ping."""
+
+    read = getattr(github, "reviews", None)
+    if read is None:
+        return ()
+    try:
+        items = read(ref)
+    except GitHubError:
+        return ()
+    return tuple(
+        dict.fromkeys(
+            item.author
+            for item in items
+            if item.author.lower() != author.lower() and not is_agent_body(item.body)
+        )
+    )
+
+
+#: A gate re-check reads no code: a few minutes is plenty.
+GATE_CHECK_TIMEOUT_SECONDS = 5 * 60
+
+
+def _coverage(run: Mapping[str, Any]) -> dict[str, Any]:
+    try:
+        data = json.loads(run.get("coverage_json") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def stored_gates(run: Mapping[str, Any]) -> tuple[Gate, ...]:
+    """The gates of a stored run's full review (a re-check keeps them)."""
+
+    return tuple(
+        gate
+        for gate in (Gate.from_json(item) for item in _coverage(run).get("gates") or ())
+        if gate is not None
+    )
+
+
+def is_gated_run(run: Mapping[str, Any]) -> bool:
+    """A posted run whose status is ``gated`` and that stored its gates (a
+    run from before gates were stored is reviewed as before)."""
+
+    return canonical_status(run.get("final_status")) == "gated" and bool(
+        stored_gates(run)
+    )
+
+
+def gate_recheck(
+    *,
+    latest: Mapping[str, Any],
+    pr: PullRequest,
+    ref: PrRef,
+    github: Any,
+    sessions: Callable[[str], Session],
+    profile: ExecutionProfile,
+    knowledge: Knowledge,
+    repo_name: str,
+    requester_label: str,
+    poster: str,
+    escalate_to: tuple[str, ...],
+    scratch_dir: Path,
+    base: dict[str, Any],
+    max_turns: int,
+) -> ReviewOutcome:
+    """Check a gated head's gates again: no checkout, no reviewer, no new
+    findings (:mod:`switchboard.pr_review.gatecheck`). Posts only when a gate
+    changed since the last check."""
+
+    gates_then = stored_gates(latest)
+    coverage_then = _coverage(latest)
+    try:
+        reviews = human_reviews(getattr(github, "reviews", None), ref)
+        comments = tuple(
+            c
+            for c in github.issue_comments(ref)
+            if is_signoff(c.body) and not is_agent_body(c.body)
+        )
+    except GitHubError as error:
+        return ReviewOutcome(
+            "failed", True, f"GitHub read failed: {error}", pr=pr, **base
+        )
+    pr = replace(
+        pr,
+        reviewers=tuple(
+            dict.fromkeys(
+                r.author for r in reviews if r.author.lower() != pr.author.lower()
+            )
+        ),
+    )
+    tag_facts = load_tag_facts(github, ref, gates_then)
+    dirs = scratch_dirs(scratch_dir / "gate-check")
+    session = sessions("verifier")
+    try:
+        output = session(
+            SessionInput(
+                cwd=dirs["tree"],
+                inputs_dir=dirs["inputs"],
+                git_dir=dirs["git"],
+                private_dir=dirs["private"],
+                prompt=gate_check_prompt(
+                    repo_name=repo_name,
+                    pr=pr,
+                    gates=gates_then,
+                    reviews=reviews,
+                    comments=comments,
+                    tag_facts=tag_facts,
+                    checklist=knowledge.repo_checklist,
+                    previous_url=latest.get("github_review_url"),
+                ),
+                schema=GATE_CHECK_SCHEMA,
+                model=profile.verifier.model,
+                effort=profile.verifier.effort,
+                timeout_s=GATE_CHECK_TIMEOUT_SECONDS,
+                max_turns=max_turns,
+                tools="none",
+                label="gate-check",
+            )
+        )
+    except SessionFailed as error:
+        call = CallRecord(
+            "gate-check",
+            session.provider,
+            session.account,
+            profile.verifier.model,
+            None,
+            None,
+            "failed",
+            0,
+            error.usage or Usage(known=False),
+            str(error)[:300],
+        )
+        return ReviewOutcome(
+            "failed",
+            True,
+            f"gate re-check failed: {error}",
+            pr=pr,
+            calls=[call],
+            unavailable=isinstance(error, UsageLimited),
+            available_at=getattr(error, "earliest_reset", None),
+            **base,
+        )
+    calls = [
+        CallRecord(
+            "gate-check",
+            output.provider or session.provider,
+            output.account,
+            output.model or profile.verifier.model,
+            output.resolved_model,
+            None,
+            "ok",
+            output.duration_ms,
+            output.usage,
+        )
+    ]
+    results = tuple(
+        replace(r, gate=replace(r.gate, requested=is_requested(r.gate.text, pr.asked)))
+        for r in normalize_gate_check(output.raw, gates_then)
+    )
+    still = tuple(r.gate for r in results if not r.cleared)
+    try:
+        stored = json.loads(latest.get("findings_json") or "[]")
+    except ValueError:
+        stored = []
+    findings = tuple(
+        f
+        for f in (
+            finding_from_json(item)
+            for item in (stored if isinstance(stored, list) else ())
+            if isinstance(item, dict)
+        )
+        if f is not None
+    )
+    blocking = sum(1 for f in findings if f.severity == "blocking")
+    status = "changes-needed" if blocking else "gated" if still else "ready"
+    now = open_set(results)
+    then = tuple(coverage_then.get("gates_open") or range(1, len(gates_then) + 1))
+    cleared = len(gates_then) - len(still)
+    reasons = (
+        f"gate re-check: {cleared} of {len(gates_then)} gate(s) cleared; no new "
+        "review, the findings of the review at this head stand",
+        *(
+            (
+                f"{len(still)} gated item(s): the merge waits on people or events, "
+                "not on code",
+            )
+            if still
+            else ()
+        ),
+    )
+    coverage = {
+        "review_scope": {
+            "mode": "gate-check",
+            "prior_run_id": latest.get("run_id"),
+        },
+        "gates": [g.to_json() for g in gates_then],
+        "gates_open": list(now),
+        "gate_check": {
+            "results": [r.to_json() for r in results],
+            "tags": [fact.line() for fact in tag_facts],
+        },
+        "usage_known": output.usage.known,
+    }
+    common = {
+        "pr": pr,
+        "merge_base": latest.get("merge_base"),
+        "final_status": status,
+        "status_reasons": reasons,
+        "findings": findings,
+        "coverage": coverage,
+        "calls": calls,
+        "open_gates": still,
+    }
+    if tuple(now) == tuple(then):
+        return ReviewOutcome(
+            "gates-unchanged",
+            False,
+            f"gate re-check: {len(still)} gate(s) still open, none changed",
+            duplicate_url=latest.get("github_review_url"),
+            **common,
+            **base,
+        )
+    base = {**base, "release": recheck_release(base["release"], results)}
+    draft = render_gate_recheck(
+        pr=pr,
+        results=results,
+        findings=findings,
+        final_status=status,
+        status_reasons=reasons,
+        previous_url=latest.get("github_review_url"),
+        escalate_to=escalate_to,
+        requester=requester_label,
+        poster=poster,
+        release=base["release"],
+        profile_id=base["profile_id"],
+        usage_line=f"1 model call (gate re-check) on {calls[0].provider}",
+    )
+    outcome = ReviewOutcome(
+        "ready",
+        False,
+        f"gate re-check · {status}",
+        draft=draft,
+        **common,
+        **base,
+    )
+    matches = guard_output([("body", draft.body_without_inline)])
+    if matches:
+        outcome.outcome = "blocked"
+        outcome.detail = "output guard blocked posting: " + ", ".join(
+            sorted({f"{m.kind} in {m.location}" for m in matches})
+        )
+        outcome.coverage["guard"] = [m.__dict__ for m in matches]
+    return outcome
+
+
 def run_review(
     *,
     config: PrReviewConfig,
@@ -364,10 +659,14 @@ def run_review(
     prompts_root: Path = PROMPTS_DIR,
     replay: bool = False,
     guidance_ref: str | None = None,
+    latest_review: Callable[[str], Mapping[str, Any] | None] = lambda head: None,
 ) -> ReviewOutcome:
     """``previous_review(head)`` is the PR's latest posted review of another
     head (``PrReviewStore.previous_review``): the base of an incremental
-    re-review. ``scope="full"`` reviews the whole PR regardless."""
+    re-review. ``scope="full"`` reviews the whole PR regardless.
+    ``latest_review(head)`` is the PR's latest posted review of this head
+    (``PrReviewStore.latest_posted``): a ``gated`` one is re-checked for its
+    gates (:func:`gate_recheck`) instead of reviewed again."""
     repo_full = config.serves(ref.owner, ref.repo)
     if repo_full is None:
         return ReviewOutcome(
@@ -407,6 +706,31 @@ def run_review(
         return ReviewOutcome(
             "closed", False, f"the PR is {pr.state}: not reviewed", pr=pr, **base
         )
+
+    # A gated head is not reviewed again: its gates are checked again, and
+    # they clear without a new round (``re-review full`` still reviews).
+    if scope != "full" and not replay:
+        latest = latest_review(pr.head_sha)
+        if latest is not None and is_gated_run(latest):
+            try:
+                return gate_recheck(
+                    latest=latest,
+                    pr=pr,
+                    ref=ref,
+                    github=github,
+                    sessions=sessions,
+                    profile=profile,
+                    knowledge=knowledge,
+                    repo_name=repo_name,
+                    requester_label=requester_label,
+                    poster=poster,
+                    escalate_to=rules.escalation.owners if rules.escalation else (),
+                    scratch_dir=scratch_dir,
+                    base=base,
+                    max_turns=config.limits.max_turns_per_call,
+                )
+            finally:
+                shutil.rmtree(scratch_dir, ignore_errors=True)
 
     # A head already reviewed is not reviewed again unless someone asked for
     # it (``re-review`` / ``--force``); even then, never twice by one release.
@@ -495,7 +819,11 @@ def run_review(
         # 079: the committed wiki pages picked for this PR (flag off: none read)
         wiki = _wiki_block(config, state_dir, repo_full, pr, checkout)
         # end 079
-        pr = replace(pr, signoffs=load_signoffs(github, ref))
+        pr = replace(
+            pr,
+            signoffs=load_signoffs(github, ref),
+            reviewers=load_reviewers(github, ref, pr.author),
+        )
         try:
             result = run_pipeline(
                 repo_name=repo_name,
@@ -555,6 +883,13 @@ def run_review(
             cost_known=result.usage_known,
             unverified_blocking=tuple(result.unverified_blocking),
             closure_unavailable=closure_unavailable,
+            asked=pr.asked,
+        )
+        open_gates = gates(
+            findings=tuple(findings),
+            escalations=triggers,
+            not_verified=tuple(not_verified),
+            asked=pr.asked,
         )
         view = ReviewView(
             premise=result.premise,
@@ -562,6 +897,7 @@ def run_review(
             status_reasons=reasons,
             escalations=triggers,
             escalate_to=escalation.owners if escalation else (),
+            gates=open_gates,
             findings=tuple(findings),
             not_verified=tuple(not_verified),
             debt_added=result.debt_added,
@@ -596,6 +932,8 @@ def run_review(
             "usage_known": result.usage_known,
             "knowledge_key": key,
             "review_scope": _scope_record(prior, result, reason),
+            # What a gate re-check of this head judges again (gatecheck).
+            "gates": [g.to_json() for g in open_gates],
         }
         if wiki is not None:  # 079: only with pr-review.yaml `wiki: true`
             coverage["wiki"] = list(wiki.injected)

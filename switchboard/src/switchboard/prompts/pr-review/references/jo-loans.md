@@ -31,12 +31,12 @@ Multi-tenant CRE lending platform. **Production lenders that matter:** TableFund
     - a DAG name renamed to carry its type (`ltc` → `ltcPercent`);
     - removing a DAG node that nothing reads;
     - moving a hardcoded display calculation into the DAG with no change in logic.
-  - Each of the three is still `blocking` until the PR has both:
-    - (a) the **Sizer-team sign-off** below, approving the historical change and the hash recalculation;
-    - (b) a dry run plus a check script that reprices the affected receipts on the old and the patched version and shows the same numbers, listing the old and new hashes.
+  - Each of the three needs both:
+    - (a) the **Sizer-team sign-off** below, approving the historical change and the hash recalculation. Missing, it is `gated`;
+    - (b) a dry run plus a check script that reprices the affected receipts on the old and the patched version and shows the same numbers, listing the old and new hashes. Missing, it is `blocking`: the author adds it.
   - A script that restores or repairs sizer config proves the restored rows reproduce the hashes stored on their receipts.
 - **Formulas come from the database, never from code.** Runtime pricing reads formulas from the published `SizerVersion` row. Code that builds, rebuilds or patches formulas on a request is `blocking` (e.g. "Bridge rebuilds its formulas from code on every request"). The authored config sources under Pass: config-not-code write to the database and are not this finding.
-- **A new sizer or DAG concept is `blocking` until a Sizer-team sign-off names it** (sizer owner ruling, 2026-12-09). A new concept is a new kind of thing in the sizer model: a new field family on `SizerVersion`, `Sizer`, a LoanConfig or a box; a new formula source (e.g. a `boxFormulas` map read beside the DAG); a new node type; a new schema in `polysizer-config`; or a new resolution step in the engine. Praise for the layering does not answer it. List what the PR leaves open:
+- **A new sizer or DAG concept is `gated` until a Sizer-team sign-off names it** (sizer owner ruling, 2026-12-09). It is `gated`, not `blocking`: no commit clears it, and a fixer agent that reads it as a bug loops (#5637: 23 review rounds). A new concept is a new kind of thing in the sizer model: a new field family on `SizerVersion`, `Sizer`, a LoanConfig or a box; a new formula source (e.g. a `boxFormulas` map read beside the DAG); a new node type; a new schema in `polysizer-config`; or a new resolution step in the engine. Praise for the layering does not answer it. List what the PR leaves open:
   - how the DAG shows it, and how a person edits it in Settings → Sizers or where it is locked;
   - how it affects receipts and their hashes, and what audit log it writes;
   - how DAG-save validation treats it, and whether a DAG formula can reference it.
@@ -46,7 +46,7 @@ Multi-tenant CRE lending platform. **Production lenders that matter:** TableFund
   - starts with `Sizer sign-off (written by hand, not by an automated harness):`. Every member's harness posts under their own login, so the login alone proves nothing; the phrase is the person's statement;
   - names exactly what it approves after that phrase: the concept by name (e.g. "`boxFormulas` on Bridge LoanConfig"), or the historical change and its hash recalculation.
 
-  None of these count: a comment with a Harness or pr-review header, a "Generated with" footer, a comment that reads like an agent loop's output, an approval with no text, or a reviewer's question. Quote the sign-off when it is present. Without it the finding stays `blocking`.
+  None of these count: a comment with a Harness or pr-review header, a "Generated with" footer, a comment that reads like an agent loop's output, an approval with no text, or a reviewer's question. Quote the sign-off when it is present. Without it the finding stays `gated`, and its `fix` names who clears it: `saksijas`, `kuzyakiev` or `j-paterson`, never the PR's author.
 - Never invent or backfill data to hide an empty state.
 - **A new pricing input reaches every place that stores the result.** When the PR starts pricing a term the old path set to a fixed value, find every save path that still writes the fixed value: quick-size offers, packages, conversion, clone. Example: the quick sizer started pricing the broker spread, while `add-quick-size-offers.ts` still stored `discountSpreadInBps: 0`. TableFunder offers then swung 0 → 225 bps on Update offer (#1104 → #3657).
 - **Config resolves at the narrowest scope: credit box, then lender, then global (A5, B7).** A config, sheet or template looked up by `lenderId` alone is a finding wherever a lender has more than one box. For example, GenStone Anchor offers were cloned onto the Horizon config (#1209 → #2781).
@@ -257,7 +257,7 @@ The rules live in jo-loans, and you read them among your guidance files: `packag
 ### Verdict class owners
 For a `Verdict class:` line (the skill's Premise stage), name as owner the human reviewers requested on the PR; if none are requested, name the requester and say a money-path or migration owner must still be added. Money-path lines also say whether the prod-copy replay and the approver record (Pass: pricing) are in the PR.
 
-### Escalate design drift (`escalations`, verdict `needs-human`)
+### Escalate design drift (`escalations`, verdict `gated`)
 Add one `escalations` line per trigger the PR meets. Name the screens affected and the component you expected, so the owner can decide in one read:
 - **A new visual pattern** with no match in `@jo/gui` or `@jo/shared-components`: a new `packages/gui` component, or an app component with a look of its own that the PR argues can't be shared.
   - A wrapper that only adds behaviour (drag and drop, keyboard, data) around existing components is not a new pattern.
@@ -274,7 +274,7 @@ Add one `escalations` line per trigger the PR meets. Name the screens affected a
 
 Harness adds the count trigger (five or more verified design-drift findings) itself, so don't write a line for it. Escalating doesn't replace the findings: report every drift finding as usual.
 
-A design escalation is a merge hold (jo-loans `docs/review/ui-patterns.md` § "Visual sign-off"). Say so in the escalation line: the PR waits for glebovsky's approval on GitHub with before/after screenshots in the description. An engineer's approval doesn't clear it.
+A design escalation is a merge hold (jo-loans `docs/review/ui-patterns.md` § "Visual sign-off"). Say so in the escalation line: the PR waits for glebovsky's approval on GitHub with before/after screenshots in the description. An engineer's approval doesn't clear it. Write the login plain, never `@glebovsky`: a mention emails him on every escalated PR, and the author requests his review anyway.
 
 ## Pass: ui-state
 QA found more of these than any other kind of defect the review missed: a write that leaves another view stale, a widget default nobody tested, a value that changes on a round trip.
@@ -320,9 +320,9 @@ Help articles, What's new and release notes are product surface that lenders rea
 - **Delivery rules:**
   - a behaviour change updates `docs/features/` in the same PR;
   - **when the PR names a spec, compare the code with it:** the permission gate, the user-facing copy and the spec's out-of-scope list. A divergence is a finding unless the spec is updated in the PR (#4626, #4687, #4738);
-  - a missing spec, or a spec and plan in the same PR, is never a thread and never blocking. Say it once in the first review's body under Needs a human, then drop it. Authors declined it on 24 threads across 10 PRs ("spec gating is not part of our process"), 13 of them one finding repeated on #5139.
+  - a missing spec, or a spec and plan in the same PR, is never a thread and never blocking. Say it once in the first review's body, then drop it. Authors declined it on 24 threads across 10 PRs ("spec gating is not part of our process"), 13 of them one finding repeated on #5139.
 - **Construct the second case.** Before endorsing a predicate or a write, name the second instance and say what the code does for it: the second sent package on the loan, the second call to the primitive in one action, the second property, the path that skips this gate. Reviews that read the right code and passed it praised structure ("the layering is right", "the audit writes sit where the writes happen") without doing this (#4734 → #5150, #4888 → #5248, #3837 → #4735, #4185 → #4789).
-- **A Not verified item on a money or rollout path holds the verdict.** If it needs production data to settle, start its line with `Holds:` so the status is `needs-human`, never `merge-ready`. On #5452 the deploy question for `offer-selected` was listed under Not verified, the PR was approved, and the notification shipped with placeholder text (ONE-1903). Carry it through every incremental round until someone answers it; do not let it drop (#4614 was `merge-ready` with the affected population listed under Not verified; #4995's unverified performance item vanished in a 40-minute re-review).
+- **A Not verified item on a money or rollout path holds the verdict.** If it needs production data to settle, start its line with `Holds:` so the status is `gated`, never `ready`. On #5452 the deploy question for `offer-selected` was listed under Not verified, the PR was approved, and the notification shipped with placeholder text (ONE-1903). Carry it through every incremental round until someone answers it; do not let it drop (#4614 was `merge-ready` with the affected population listed under Not verified; #4995's unverified performance item vanished in a 40-minute re-review).
 - **When a finding is accepted, list every other member of its class in the PR.** A fix at one sibling is where reviews stop (#3461 → #4536, #3211 → #4706, #3630 → #4718).
   - The sweep names every product family the mechanism serves: DSCR, Bridge, self-serve and quick size. For each one, say "checked at `path:line`" or why it does not apply. On #5434 the review flagged the lost cap refusal in the self-serve wrappers, but Bridge's "Request Exception" path dropped the same error (ONE-1906).
 - **Ask whether the action should happen, not only whether its records agree.** When the send, the write or the charge is itself questionable for some setting, say so; do not prescribe making the copy match the send (#4684 → #4911: three findings on the same cell, each fixed as copy or attribution).

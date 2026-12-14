@@ -33,7 +33,7 @@ def finding(path: str | None = "src/a.ts", line: int | None = 2) -> Finding:
 def view(*findings: Finding) -> ReviewView:
     return ReviewView(
         premise="p",
-        final_status="needs-changes",
+        final_status="changes-needed",
         status_reasons=(),
         escalations=(),
         escalate_to=(),

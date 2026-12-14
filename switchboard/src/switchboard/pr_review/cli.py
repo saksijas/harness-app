@@ -624,6 +624,9 @@ def _run(
                             repo, ref.number, head, rel
                         )
                     ),
+                    latest_review=hop(
+                        lambda head: store.latest_posted(repo, ref.number, head)
+                    ),
                     already_posted=hop(
                         lambda head, rel: _already_posted(
                             store, repo, ref.number, head, rel, ref.url

@@ -14,8 +14,12 @@ from typing import Any, Final, Literal
 
 from switchboard.pr_review.config import LenderCheck
 
-Severity = Literal["blocking", "non-blocking"]
-SEVERITIES: Final[tuple[Severity, ...]] = ("blocking", "non-blocking")
+#: ``blocking``: the author has a commit to make. ``gated``: the merge waits
+#: on something no commit clears (a hand-written sign-off the checklist asks
+#: for); its ``fix`` names who clears it. ``non-blocking``: worth fixing,
+#: never a merge stop.
+Severity = Literal["blocking", "gated", "non-blocking"]
+SEVERITIES: Final[tuple[Severity, ...]] = ("blocking", "gated", "non-blocking")
 
 CATEGORIES: Final = (
     "pricing",
@@ -34,8 +38,14 @@ CATEGORIES: Final = (
     "design-drift",
 )
 
-Verdict = Literal["merge-ready", "needs-changes", "needs-human"]
-VERDICTS: Final[tuple[Verdict, ...]] = ("merge-ready", "needs-changes", "needs-human")
+Verdict = Literal["ready", "changes-needed", "gated"]
+VERDICTS: Final[tuple[Verdict, ...]] = ("ready", "changes-needed", "gated")
+#: The model verdicts before the blocking/gated split, still read for a release.
+_LEGACY_VERDICTS: Final[dict[str, Verdict]] = {
+    "merge-ready": "ready",
+    "needs-changes": "changes-needed",
+    "needs-human": "gated",
+}
 
 MAX_FINDINGS: Final = 40
 MAX_TITLE: Final = 140
@@ -249,7 +259,17 @@ CANDIDATE_SCHEMA: Final[dict[str, Any]] = {
                             "other fields."
                         ),
                     },
-                    "severity": {"type": "string", "enum": list(SEVERITIES)},
+                    "severity": {
+                        "type": "string",
+                        "enum": list(SEVERITIES),
+                        "description": (
+                            "blocking: the author must fix it with a commit. "
+                            "gated: the merge waits on something no commit "
+                            "clears (a hand-written sign-off the checklist "
+                            "asks for); `fix` names who clears it by GitHub "
+                            "login. non-blocking: worth fixing, not a stop."
+                        ),
+                    },
                     "category": {"type": "string", "enum": list(CATEGORIES)},
                     "title": {
                         "type": "string",
@@ -380,9 +400,12 @@ def normalize_candidates(raw: Any) -> CandidateReview:
             findings.append(finding)
     findings.sort(key=lambda f: severity_rank(f.severity))
     verdict = raw.get("verdict")
+    verdict = (
+        _LEGACY_VERDICTS.get(verdict, verdict) if isinstance(verdict, str) else verdict
+    )
     return CandidateReview(
         premise=_text(raw.get("premise")),
-        verdict=verdict if verdict in VERDICTS else "needs-changes",
+        verdict=verdict if verdict in VERDICTS else "changes-needed",
         escalations=tuple(
             _clip(item, MAX_TITLE * 4) for item in _strings(raw.get("escalations"))
         )[:MAX_ESCALATIONS],
@@ -426,7 +449,8 @@ def apply_repo_rules(
 ) -> RepoRulesResult:
     """The repository's configured ``lender_check``: findings in its
     categories need a real production ``Lender > credit box``; a finding
-    that only reproduces on a test lender is dropped. No check, no change."""
+    that only reproduces on a test lender is dropped. A ``gated`` finding
+    is kept as is. No check, no change."""
 
     if check is None:
         return RepoRulesResult(findings, (), ())
@@ -435,6 +459,12 @@ def apply_repo_rules(
     not_verified: list[str] = []
     dropped: list[dict[str, str]] = []
     for finding in findings:
+        # A gated finding is a wait on a person, not a defect a lender
+        # reproduces: no example grounds it, and dropping it would drop the
+        # gate (a Sizer sign-off on a pricing PR).
+        if finding.severity == "gated":
+            kept.append(finding)
+            continue
         example = finding.lender_example or ""
         production = check.names_production(example)
         if test_lenders.search(example) and not production:

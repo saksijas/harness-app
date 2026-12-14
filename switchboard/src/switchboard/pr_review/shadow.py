@@ -46,6 +46,7 @@ from switchboard.pr_review.logins import CoreFleet, LoopFleet, session_factory
 from switchboard.pr_review.markers import AGENT_MARKERS
 from switchboard.pr_review.review import ReviewOutcome, run_review
 from switchboard.pr_review.sessions import Session
+from switchboard.pr_review.status import canonical_status
 from switchboard.pr_review.worker import choose_profile
 from switchboard.pr_review.workspace import Workspaces
 
@@ -68,10 +69,11 @@ _EVENTS = {
 
 
 def harness_status(body: str) -> str | None:
-    """The status in a review body's rendered status line, or None."""
+    """The status in a review body's rendered status line, or None. A name
+    from before the blocking/gated split is read under its current name."""
 
     match = _STATUS.search(body)
-    return match.group(1) if match else None
+    return canonical_status(match.group(1)) if match else None
 
 
 @dataclass(frozen=True)

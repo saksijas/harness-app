@@ -18,8 +18,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from switchboard.pr_review.findings import Finding
-from switchboard.pr_review.markers import AGENT_MARKERS, finding_marker, marker_line
-from switchboard.pr_review.status import is_verdict_class
+from switchboard.pr_review.markers import (
+    AGENT_MARKERS,
+    WRITE_MARKER,
+    finding_marker,
+    marker_line,
+)
+from switchboard.pr_review.status import LEGACY_STATUSES, Gate
 
 if TYPE_CHECKING:
     from switchboard.pr_review.github import ChangedFile, PullRequest
@@ -40,6 +45,22 @@ _MARKER = re.compile(
 
 def head_marker(head_sha: str, release: str) -> str:
     return marker_line(head_sha, release)
+
+
+#: The status under its name before the blocking/gated split, for one
+#: release, so a parser of the old names (a fixer loop) has time to switch.
+_LEGACY_NAMES: Final = {new: old for old, new in LEGACY_STATUSES.items()}
+
+
+def status_marker(status: str, blocking: int, gated: int, unasked: int) -> str:
+    """A machine-readable line for agents that act on reviews: act on
+    ``blocking`` only; ``gated`` items are for people, never for a commit."""
+
+    legacy = _LEGACY_NAMES.get(status, status)
+    return (
+        f"<!-- {WRITE_MARKER} status={status} blocking={blocking} gated={gated} "
+        f"gated-not-requested={unasked} legacy-status={legacy} -->"
+    )
 
 
 def comment_marker(finding_id: str) -> str:
@@ -140,7 +161,7 @@ class ReviewView:
     premise: str
     final_status: str
     status_reasons: tuple[str, ...]
-    #: Why a human must make the call; empty unless ``needs-human``.
+    #: Why a human must make the call (the reviewer's escalation lines).
     escalations: tuple[str, ...]
     #: GitHub logins an escalation names (``rules.<repo>.escalation``).
     escalate_to: tuple[str, ...]
@@ -158,6 +179,8 @@ class ReviewView:
     scope_note: str | None = None
     #: An incremental re-review: ``"F2: resolved — why"`` per earlier finding.
     prior_outcomes: tuple[str, ...] = ()
+    #: What the merge waits on outside the code (:func:`status.gates`).
+    gates: tuple[Gate, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -194,7 +217,13 @@ def render_review(
     profile_id: str,
 ) -> ReviewDraft:
     index = CommentIndex(files)
-    inline = [f for f in view.findings if index.can_comment(f.path, f.line)]
+    # A gated finding is never an inline thread: a fixer agent answers
+    # threads, and nothing in a gated finding is for a commit.
+    inline = [
+        f
+        for f in view.findings
+        if f.severity != "gated" and index.can_comment(f.path, f.line)
+    ]
     anchored = {f.id for f in inline}
     unanchored = tuple(f for f in view.findings if f.id not in anchored)
     comments = tuple(
@@ -243,7 +272,16 @@ def _render_body(
     unanchored: tuple[Finding, ...],
 ) -> str:
     blocking = sum(1 for f in view.findings if f.severity == "blocking")
-    marker = head_marker(pr.head_sha, release)
+    non_blocking = sum(1 for f in view.findings if f.severity == "non-blocking")
+    unasked = sum(1 for g in view.gates if not g.requested)
+    gated = f"{len(view.gates)} gated" + (
+        f" ({unasked} not requested)" if unasked else ""
+    )
+    marker = (
+        status_marker(view.final_status, blocking, len(view.gates), unasked)
+        + "\n"
+        + head_marker(pr.head_sha, release)
+    )
     premise = view.premise[:6000] + (_TRUNCATED if len(view.premise) > 6000 else "")
     head = [
         f"🤖 **Switchboard PR review**, requested by {requester}. Posted from "
@@ -256,8 +294,8 @@ def _render_body(
         "### Premise and status",
         premise or "_(no premise returned)_",
         "",
-        f"**Status:** `{view.final_status}` · {blocking} blocking · "
-        f"{len(view.findings) - blocking} non-blocking",
+        f"**Status:** `{view.final_status}` · {blocking} blocking · {gated} · "
+        f"{non_blocking} non-blocking",
         "",
         *(f"- {reason}" for reason in view.status_reasons),
         "",
@@ -349,42 +387,146 @@ def _render_body(
     return _capped(assemble(section(kept, len(entries) - len(kept))), footer, marker)
 
 
-def _escalation_section(view: ReviewView) -> list[str]:
-    """1ALL-4418: who decides and why, ahead of the findings."""
+#: What a gated-only review says outright (fixers act on ``blocking`` only).
+NOTHING_TO_CODE: Final = (
+    "**Nothing to code.** No finding is blocking: no commit by the author "
+    "clears what is left. Fixer agents act on `blocking` findings only."
+)
 
-    calls = [e for e in view.escalations if not is_verdict_class(e)]
-    classes = [e for e in view.escalations if is_verdict_class(e)]
-    lines: list[str] = []
-    if calls:
-        who = (
-            ", ".join(f"@{login}" for login in view.escalate_to)
-            if view.escalate_to
-            else "A design or engineering lead"
-        )
-        lines += [
-            "### Needs a human",
-            f"{who}: this PR needs your call. This review neither approves nor "
-            "requests changes; the findings below are input to your decision.",
-            "",
-            *(f"- {item[:1000]}" for item in calls),
-            "",
-        ]
-    if classes:
-        still = (
-            " The blocking findings below still stand."
-            if view.final_status == "needs-changes"
-            else ""
-        )
-        lines += [
-            "### Needs a named verdict",
-            "This review does not approve security, migration, money-path or "
-            "binding-widening work. The person named below gives the verdict "
-            f"and says what they checked.{still}",
-            "",
-            *(f"- {item[:1000]}" for item in classes),
-            "",
-        ]
+_GATE_LABELS: Final = {
+    "call": "Needs a call",
+    "verdict class": "Named verdict",
+    "sign-off": "Sign-off",
+    "holds": "Holds",
+}
+
+
+def _escalation_section(view: ReviewView) -> list[str]:
+    """What the merge waits on outside the code, ahead of the findings: one
+    line per gate, with whether anyone it names was asked on GitHub. Nothing
+    here is for the author to fix with a commit."""
+
+    if not view.gates:
+        return []
+    who = ", ".join(view.escalate_to)
+    lines = [
+        "### Gated",
+        "The merge waits on these, not on code: no commit clears them. Each "
+        "line names who clears it. This review does not approve security, "
+        "migration, money-path or binding-widening work; the person named "
+        "gives that verdict and says what they checked."
+        + (f" Design and engineering calls go to {who}." if who else ""),
+        "",
+    ]
+    lines += [
+        gate_line(n, gate, view.escalate_to) for n, gate in enumerate(view.gates, 1)
+    ]
+    lines.append("")
+    if any(f.severity == "blocking" for f in view.findings):
+        lines += ["The blocking findings below still stand.", ""]
+    elif view.final_status == "gated":
+        lines += [NOTHING_TO_CODE, ""]
     return lines
+
+
+def gate_line(number: int, gate: Gate, owners: tuple[str, ...]) -> str:
+    """``- G1 · Sign-off (requested): <who clears it, and how>``."""
+
+    text = _without_owner_mentions(gate.text, owners)
+    asked = "requested" if gate.requested else "**not requested**"
+    return f"- G{number} · {_GATE_LABELS[gate.kind]} ({asked}): {text[:1000]}"
+
+
+def render_gate_recheck(
+    *,
+    pr: PullRequest,
+    results: tuple[Any, ...],
+    findings: tuple[Finding, ...],
+    final_status: str,
+    status_reasons: tuple[str, ...],
+    previous_url: str | None,
+    escalate_to: tuple[str, ...],
+    requester: str,
+    poster: str,
+    release: str,
+    profile_id: str,
+    usage_line: str,
+) -> ReviewDraft:
+    """The body of a gate re-check (:mod:`switchboard.pr_review.gatecheck`):
+    which gates cleared and on what, which are still open. No findings are
+    repeated and no inline comment is made: the review at this head stands."""
+
+    blocking = sum(1 for f in findings if f.severity == "blocking")
+    non_blocking = sum(1 for f in findings if f.severity == "non-blocking")
+    still = [r for r in results if not r.cleared]
+    unasked = sum(1 for r in still if not r.gate.requested)
+    gated = f"{len(still)} gated" + (f" ({unasked} not requested)" if unasked else "")
+    link = (
+        f"[review at this head]({previous_url})"
+        if previous_url
+        else "review at this head"
+    )
+    lines = [
+        f"🤖 **Switchboard gate re-check**, requested by {requester}. Posted from "
+        f"@{poster}'s account; not a personal review.",
+        "",
+        f"Head `{pr.head_sha[:7]}` has no new commit since the {link}, so it was "
+        "not reviewed again: only its gates were checked, against the PR's "
+        "reviews, sign-off comments and release tags. No new findings; the "
+        "earlier findings stand.",
+        "",
+        f"**Status:** `{final_status}` · {blocking} blocking · {gated} · "
+        f"{non_blocking} non-blocking",
+        "",
+        *(f"- {reason}" for reason in status_reasons),
+        "",
+    ]
+    cleared = [r for r in results if r.cleared]
+    if cleared:
+        lines += ["### Cleared", ""]
+        lines += [
+            f"{gate_line(r.number, r.gate, escalate_to)}\n  Cleared by: "
+            f"{r.evidence[:600]}"
+            for r in cleared
+        ]
+        lines.append("")
+    if still:
+        lines += ["### Gated", "The merge still waits on these, not on code.", ""]
+        lines += [
+            f"{gate_line(r.number, r.gate, escalate_to)}\n  Missing: {r.evidence[:600]}"
+            for r in still
+        ]
+        lines.append("")
+        if not blocking and final_status == "gated":
+            lines += [NOTHING_TO_CODE, ""]
+    lines += [
+        f"<sub>release `{release}` · profile `{profile_id}` · gate re-check · "
+        f"{usage_line}</sub>",
+        "",
+        status_marker(final_status, blocking, len(still), unasked),
+        head_marker(pr.head_sha, release),
+    ]
+    body = "\n".join(lines)
+    if len(body) > MAX_BODY_CHARS:
+        body = _capped(
+            body,
+            "",
+            status_marker(final_status, blocking, len(still), unasked)
+            + "\n"
+            + head_marker(pr.head_sha, release),
+        )
+    return ReviewDraft(
+        commit_id=pr.head_sha, body=body, comments=(), body_without_inline=body
+    )
+
+
+def _without_owner_mentions(text: str, owners: tuple[str, ...]) -> str:
+    """Drop the ``@`` a reviewer put before an escalation owner's login."""
+
+    if not owners:
+        return text
+    logins = "|".join(re.escape(login) for login in owners)
+    return re.sub(rf"@({logins})(?![A-Za-z0-9-])", r"\1", text, flags=re.IGNORECASE)
 
 
 def _capped(body: str, footer: str, marker: str) -> str:

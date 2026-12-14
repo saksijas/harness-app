@@ -14,6 +14,7 @@ The only write is :meth:`GhGitHub.submit_review`: a ``COMMENT`` review, or
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
     from switchboard.pr_review.closure import ClosureInputs
 
 GH_TIMEOUT_SECONDS: Final = 120.0
+#: A release-order gate compares at most this many matching tags.
+MAX_TAGS_CHECKED: Final = 15
 
 _PR_URL = re.compile(
     r"https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:[/?#][^\s>|]*)?"
@@ -167,6 +170,16 @@ class PullRequest:
     #: (:func:`is_signoff`), read so the reviewer can judge a human sign-off
     #: the repository checklist asks for. Empty unless the review loaded them.
     signoffs: tuple[SignOff, ...] = ()
+    #: Logins (and ``org/team`` slugs) asked to review on GitHub.
+    requested_reviewers: tuple[str, ...] = ()
+    #: Logins that already reviewed the PR as a person (this bot's reviews,
+    #: which carry the head marker, are left out). With
+    #: ``requested_reviewers``: who a gated item counts as asked.
+    reviewers: tuple[str, ...] = ()
+
+    @property
+    def asked(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*self.requested_reviewers, *self.reviewers)))
 
 
 @dataclass(frozen=True)
@@ -199,6 +212,9 @@ class ExistingReview:
     author: str
     body: str
     url: str
+    #: A review's state (``APPROVED``, ``CHANGES_REQUESTED``, ``COMMENTED``,
+    #: ``DISMISSED``); empty for an issue comment.
+    state: str = ""
 
 
 _MARKER_NAMES = "|".join(re.escape(name) for name in AGENT_MARKERS)
@@ -323,6 +339,18 @@ class GhGitHub:
                 head_ref=str(data["head"]["ref"]),
                 base_ref=str(data["base"]["ref"]),
                 state="merged" if data.get("merged") else str(data.get("state")),
+                requested_reviewers=tuple(
+                    [
+                        str(user.get("login"))
+                        for user in data.get("requested_reviewers") or ()
+                        if isinstance(user, dict) and user.get("login")
+                    ]
+                    + [
+                        f"{ref.owner}/{team.get('slug')}"
+                        for team in data.get("requested_teams") or ()
+                        if isinstance(team, dict) and team.get("slug")
+                    ]
+                ),
             )
         except (KeyError, TypeError) as error:
             raise GitHubError(f"unexpected pull request shape ({error})") from None
@@ -356,6 +384,7 @@ class GhGitHub:
                 author=str((item.get("user") or {}).get("login") or "ghost"),
                 body=str(item.get("body") or ""),
                 url=str(item.get("html_url") or ""),
+                state=str(item.get("state") or ""),
             )
             for item in self._pages(
                 f"repos/{ref.full_name}/pulls/{ref.number}/reviews?per_page=100"
@@ -374,6 +403,40 @@ class GhGitHub:
                 f"repos/{ref.full_name}/issues/{ref.number}/comments?per_page=100"
             )
         )
+
+    def tags_containing(
+        self, ref: PrRef, *, pattern: str = "v*", limit: int = MAX_TAGS_CHECKED
+    ) -> tuple[str | None, tuple[str, ...]]:
+        """``(merge commit, tags)`` for the PR ``ref``: its merge commit
+        (``None`` while it is not merged) and the ``pattern`` tags, newest
+        first, whose history contains it. A release-order gate ("a v* tag
+        must contain the enum PR") clears when the tuple is not empty. Only
+        the first ``limit`` matching tags are compared."""
+
+        data = self._read(["api", f"repos/{ref.full_name}/pulls/{ref.number}"])
+        if not isinstance(data, dict):
+            raise GitHubError(f"{ref}: no pull request in the response")
+        merged = data.get("merge_commit_sha") if data.get("merged") else None
+        if not isinstance(merged, str) or not merged:
+            return None, ()
+        names = [
+            str(item.get("name"))
+            for item in self._read(["api", f"repos/{ref.full_name}/tags?per_page=100"])
+            or ()
+            if isinstance(item, dict)
+            and isinstance(item.get("name"), str)
+            and fnmatch.fnmatchcase(item["name"], pattern)
+        ]
+        found: list[str] = []
+        for name in names[:limit]:
+            compared = self._read(
+                ["api", f"repos/{ref.full_name}/compare/{merged}...{name}"]
+            )
+            status = compared.get("status") if isinstance(compared, dict) else None
+            # ``ahead``/``identical``: the tag is the merge commit or after it.
+            if status in ("ahead", "identical"):
+                found.append(name)
+        return merged, tuple(found)
 
     def closure_inputs(self, ref: PrRef) -> ClosureInputs:
         from switchboard.pr_review.closure import CLOSURE_QUERY, parse_closure_inputs

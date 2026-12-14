@@ -68,7 +68,7 @@ def prior(changed: tuple[str, ...]) -> PriorReview:
         run_id="prrun-1",
         head_sha="a" * 40,
         url=None,
-        final_status="needs-changes",
+        final_status="changes-needed",
         findings=(finding(),),
         delta=PriorDelta(
             prior_head="a" * 40,
@@ -101,7 +101,7 @@ def test_prior_findings_are_read_from_the_model_output() -> None:
     review = normalize_candidates(
         {
             "premise": "p",
-            "verdict": "needs-changes",
+            "verdict": "changes-needed",
             "findings": [
                 {
                     "priorId": "F1",

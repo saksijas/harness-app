@@ -57,7 +57,7 @@ Count first. The palette colours are one finding listing all three sites, not th
 - A change to a shared component's look? No.
 - Five or more drift findings? Five candidate findings, so if all five survive verification, Harness escalates on the count. The review doesn't write that line itself.
 
-So `escalations` stays empty. If the count holds, the status becomes `needs-human` anyway, and the owner sees the whole list.
+So `escalations` stays empty. If the count holds, the status becomes `gated` anyway, and the owner sees the whole list.
 
 ## The findings to post
 
