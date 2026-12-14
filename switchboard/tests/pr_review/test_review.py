@@ -245,7 +245,7 @@ def candidates(
 ) -> dict[str, Any]:
     return {
         "premise": "The PR changes a and b.",
-        "verdict": "needs-changes" if findings else "merge-ready",
+        "verdict": "changes-needed" if findings else "ready",
         "escalations": list(escalations),
         "debtAdded": [],
         "debtRemoved": [],
@@ -457,7 +457,7 @@ def test_codex_profile_review_and_verify_on_codex(harness: Harness) -> None:
         ("verifier", "codex-a", "codex", "ok"),
     ]
     assert models.labels("claude-a") == []
-    assert outcome.final_status == "needs-changes"
+    assert outcome.final_status == "changes-needed"
     assert outcome.draft is not None
     assert outcome.draft.commit_id == harness.repo.sha("feature")
     assert "codex-a" in outcome.draft.body
@@ -517,7 +517,7 @@ def test_incremental_starts_from_own_review_only(harness: Harness) -> None:
         "head_sha": repo.first_head,
         "merge_base": repo.sha("main"),
         "prompts_hash": knowledge.prompts_hash,
-        "final_status": "merge-ready",
+        "final_status": "ready",
         "findings_json": "[]",
         "coverage_json": json.dumps(
             {
@@ -536,7 +536,9 @@ def test_incremental_starts_from_own_review_only(harness: Harness) -> None:
     assert scope["changed_files"] == ["src/b.ts"]
 
 
-def test_needs_human_posts_comment_with_owners(harness: Harness) -> None:
+def test_a_blocking_finding_outranks_a_design_call(harness: Harness) -> None:
+    # The author has a commit to make, so the status says so; the design call
+    # stays listed under Gated.
     rules = RepoRules(escalation=EscalationRules(owners=("lead-a", "lead-b")))
     models = Models(
         candidates(
@@ -545,10 +547,31 @@ def test_needs_human_posts_comment_with_owners(harness: Harness) -> None:
     )
     outcome = harness.run(models, rules=rules)
     assert outcome.outcome == "ready", outcome.detail
-    assert outcome.final_status == "needs-human"
+    assert outcome.final_status == "changes-needed"
     draft = outcome.draft
     assert draft is not None
-    assert "@lead-a, @lead-b" in draft.body
+    assert "### Gated" in draft.body
+    assert "blocking findings below still stand" in draft.body
+
+
+def test_a_design_call_is_gated_and_names_owners_without_mention(
+    harness: Harness,
+) -> None:
+    rules = RepoRules(escalation=EscalationRules(owners=("lead-a", "lead-b")))
+    models = Models(candidates(escalations=["changes the checkout screen"]))
+    outcome = harness.run(models, rules=rules)
+    assert outcome.outcome == "ready", outcome.detail
+    assert outcome.final_status == "gated"
+    draft = outcome.draft
+    assert draft is not None
+    # A mention would email the owners and subscribe them to the PR.
+    assert "Design and engineering calls go to lead-a, lead-b." in draft.body
+    assert "@lead-a" not in draft.body and "@lead-b" not in draft.body
+    assert "G1 · Needs a call (**not requested**)" in draft.body
+    assert "**Nothing to code.**" in draft.body
+    assert outcome.coverage["gates"] == [
+        {"kind": "call", "text": "changes the checkout screen", "requested": False}
+    ]
     GhGitHub(harness.gh, sleep=lambda s: None).post_review(
         REF,
         commit_id=draft.commit_id,
@@ -560,7 +583,7 @@ def test_needs_human_posts_comment_with_owners(harness: Harness) -> None:
     [posted] = harness.gh.posts
     assert posted["event"] == "COMMENT"
     assert posted["commit_id"] == harness.repo.sha("feature")
-    assert "@lead-a, @lead-b" in posted["body"]
+    assert "lead-a, lead-b" in posted["body"]
 
 
 def test_lender_check_drops_test_lender_finding(harness: Harness) -> None:

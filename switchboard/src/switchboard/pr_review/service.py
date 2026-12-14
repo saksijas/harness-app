@@ -760,6 +760,9 @@ class PrReviewService:
                     request.repo, request.pr_number, head, release
                 )
             ),
+            "latest_review": self._from_thread(
+                lambda head: store.latest_posted(request.repo, request.pr_number, head)
+            ),
             "already_posted": self._from_thread(already_posted),
         }
         label = f"pr-review {request.repo.split('/', 1)[-1]}#{request.pr_number}"

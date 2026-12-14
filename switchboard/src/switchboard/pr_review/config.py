@@ -295,15 +295,16 @@ class LenderCheck(BaseModel):
 
 
 class EscalationRules(BaseModel):
-    """Who a ``needs-human`` review hands the call to, and the design-drift
+    """Who a ``gated`` review hands the call to, and the design-drift
     count that escalates on its own (``rules.<repo>.escalation``)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    #: GitHub logins (no ``@``) the review body mentions.
+    #: GitHub logins (no ``@``) the review body names. It never writes them
+    #: as a mention, so a review does not notify them.
     owners: tuple[str, ...] = Field(min_length=1)
     #: This many verified ``design-drift`` findings make the review
-    #: ``needs-human`` even when the reviewer escalated nothing.
+    #: ``gated`` even when the reviewer escalated nothing.
     design_drift_findings: int | None = Field(default=None, ge=1)
 
     @field_validator("owners")
@@ -358,8 +359,8 @@ class PrReviewConfig(BaseModel):
     #: Extra (or overriding) execution profiles.
     profiles: dict[str, ExecutionProfile] = Field(default_factory=dict)
     #: The GitHub review event. ``comment``: every review is a COMMENT.
-    #: ``verdict``: ``merge-ready`` APPROVEs, ``needs-changes`` REQUESTs
-    #: CHANGES, ``incomplete`` and ``needs-human`` stay COMMENT. The operator's
+    #: ``verdict``: ``ready`` APPROVEs, ``changes-needed`` REQUESTs
+    #: CHANGES, ``incomplete`` and ``gated`` stay COMMENT. The operator's
     #: ``gh`` login posts, so an approval counts as the operator's own.
     review_event: Literal["comment", "verdict"] = "comment"
     #: Per served repository (its ``repos`` spelling): guidance, domain

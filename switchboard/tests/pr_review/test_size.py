@@ -41,7 +41,7 @@ def status(
 ) -> tuple[str, tuple[str, ...]]:
     return final_status(
         findings=tuple(findings),
-        model_verdict="merge-ready",
+        model_verdict="ready",
         not_verified=(),
         cost_known=True,
         unverified_blocking=(),
@@ -54,11 +54,11 @@ def test_an_oversized_pr_gets_no_split_finding() -> None:
 
 
 def test_no_blocking_finding_is_merge_ready_whatever_the_size() -> None:
-    assert status() == ("merge-ready", ())
+    assert status() == ("ready", ())
 
 
 def test_a_blocking_finding_needs_changes() -> None:
-    assert status([blocking()])[0] == "needs-changes"
+    assert status([blocking()])[0] == "changes-needed"
 
 
 def test_the_model_cannot_return_a_split_verdict() -> None:

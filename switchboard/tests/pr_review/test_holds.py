@@ -34,7 +34,7 @@ def status(
     findings: tuple[Finding, ...] = (),
     escalations: tuple[str, ...] = (),
     unverified_blocking: tuple[UnverifiedBlocking, ...] = (),
-    model_verdict: str = "merge-ready",
+    model_verdict: str = "ready",
 ) -> tuple[str, tuple[str, ...]]:
     return final_status(
         findings=findings,
@@ -48,13 +48,13 @@ def status(
 
 
 def test_a_holding_item_needs_a_human() -> None:
-    result, reasons = status(not_verified=(HOLD,), model_verdict="needs-human")
-    assert result == "needs-human"
-    assert any("hold the verdict" in r for r in reasons)
+    result, reasons = status(not_verified=(HOLD,), model_verdict="gated")
+    assert result == "gated"
+    assert any("1 gated item(s)" in r for r in reasons)
 
 
 def test_a_plain_not_verified_item_does_not_hold() -> None:
-    assert status(not_verified=(PLAIN,))[0] == "merge-ready"
+    assert status(not_verified=(PLAIN,))[0] == "ready"
 
 
 def test_the_prefix_ignores_case_and_leading_space() -> None:
@@ -64,7 +64,7 @@ def test_the_prefix_ignores_case_and_leading_space() -> None:
 
 def test_a_blocking_finding_still_requests_changes() -> None:
     result, _ = status(not_verified=(HOLD,), findings=(finding("blocking"),))
-    assert result == "needs-changes"
+    assert result == "changes-needed"
 
 
 def test_an_unverified_blocking_candidate_stays_incomplete() -> None:
@@ -75,7 +75,7 @@ def test_an_unverified_blocking_candidate_stays_incomplete() -> None:
 
 def test_non_blocking_findings_with_a_hold_need_a_human() -> None:
     result, _ = status(not_verified=(PLAIN, HOLD), findings=(finding("non-blocking"),))
-    assert result == "needs-human"
+    assert result == "gated"
 
 
 def test_replay_implies_a_full_forced_dry_run() -> None:

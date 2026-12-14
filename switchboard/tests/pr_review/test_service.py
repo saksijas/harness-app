@@ -186,7 +186,7 @@ def pull(number: int = 7, sha: str = SHA, state: str = "open") -> PullRequest:
 
 
 def ready(
-    kw: dict[str, Any], status: str = "needs-changes", sha: str = SHA
+    kw: dict[str, Any], status: str = "changes-needed", sha: str = SHA
 ) -> ReviewOutcome:
     number = kw["ref"].number
     draft = ReviewDraft(
@@ -504,7 +504,7 @@ async def test_modes_emoji_silent_failures_still_loud(world, mode) -> None:
     def script(kw: dict[str, Any]) -> ReviewOutcome:
         if kw["ref"].number == 8:
             return ReviewOutcome("failed", False, "the diff is empty")
-        return ready(kw, status="merge-ready")
+        return ready(kw, status="ready")
 
     w = world(review=FakeReview(script))
     await w.service.submit(mention("1.1", f"{pr_url()} {mode}"))

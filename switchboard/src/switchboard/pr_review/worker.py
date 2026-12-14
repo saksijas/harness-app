@@ -33,6 +33,7 @@ from switchboard.pr_review.github import GhGitHub, GitHubError, PrRef
 from switchboard.pr_review.grammar import EMOJI, QUIET_EMOJI
 from switchboard.pr_review.logins import provider_accounts
 from switchboard.pr_review.review import ReviewOutcome
+from switchboard.pr_review.status import canonical_status
 from switchboard.pr_review.store import Effect, PrReviewStore, ReviewRequest, new_id
 
 #: A pending effect is abandoned (``failed``) after this many attempts.
@@ -43,8 +44,14 @@ MAX_EFFECT_ATTEMPTS: Final = 5
 POST_BACKOFF_SECONDS: Final = {2: 60, 3: 300, 4: 600}
 
 #: ``review_event: verdict``: the GitHub event each final status posts.
-#: ``needs-human`` and ``incomplete`` are absent on purpose: a COMMENT.
-VERDICT_EVENTS: Final = {"merge-ready": "APPROVE", "needs-changes": "REQUEST_CHANGES"}
+#: ``gated`` and ``incomplete`` are absent on purpose: a COMMENT. The legacy
+#: names (``merge-ready``, ``needs-changes``) still map for queued effects.
+VERDICT_EVENTS: Final = {
+    "ready": "APPROVE",
+    "changes-needed": "REQUEST_CHANGES",
+    "merge-ready": "APPROVE",
+    "needs-changes": "REQUEST_CHANGES",
+}
 #: What the Slack reply adds for a review that is more than a comment.
 _EVENT_NOTES: Final = {"APPROVE": "approved", "REQUEST_CHANGES": "changes requested"}
 
@@ -210,6 +217,23 @@ def _duplicate_reply(
     )
 
 
+def _gates_unchanged_reply(outcome: ReviewOutcome, url: str) -> str:
+    """A gate re-check that changed nothing: which gates are still open.
+    Nothing was posted to GitHub and nothing is for the author to code."""
+
+    link = reply_link(url, "review ↗")
+    still = outcome.open_gates
+    lines = [
+        f"No new commit since the last review ({link}), and none of its "
+        f"{len(still)} gate(s) cleared, so nothing was posted. Nothing to code: "
+        "these wait on people or a release, not on a commit.",
+    ]
+    for gate in still[:10]:
+        asked = "requested" if gate.requested else "not requested"
+        lines.append(f"• {gate.kind} ({asked}): {gate.text[:300]}")
+    return "\n".join(lines)
+
+
 def _until(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
 
@@ -337,6 +361,17 @@ def record_outcome(
             slack_effects(
                 request,
                 _duplicate_reply(request, outcome, url, cfg),
+                outcome="duplicate",
+            ),
+        )
+    if outcome.outcome == "gates-unchanged":
+        return finish(
+            "duplicate",
+            outcome.detail,
+            run_row(request, outcome, "duplicate", started, finished),
+            slack_effects(
+                request,
+                _gates_unchanged_reply(outcome, outcome.duplicate_url or ref.url),
                 outcome="duplicate",
             ),
         )
@@ -756,8 +791,8 @@ def _after_post(
     link = reply_link(str(response.get("url")), "review ↗")
     text = f"💬 {summary} · {link}"
     # An effect queued before ``final_status`` existed counts as findings.
-    status = payload.get("final_status")
-    outcome = status if status in ("merge-ready", "needs-human") else "findings"
+    status = canonical_status(payload.get("final_status"))
+    outcome = status if status in ("ready", "gated") else "findings"
     for operation, effect_payload in slack_effects(request, text, outcome=outcome):
         store.enqueue(request_id, f"done-{operation}", operation, effect_payload)
 

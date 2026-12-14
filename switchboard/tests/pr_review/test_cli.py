@@ -131,7 +131,7 @@ def test_run_posts_one_review_with_the_services_event(
     code = do_run(config_dir, core, config, gh, FakeReview(ready), "--full")
     assert code == 0
     (post,) = gh.posts
-    # `ready` is needs-changes: a verdict config requests changes.
+    # `ready` is changes-needed: a verdict config requests changes.
     assert post["event"] == "REQUEST_CHANGES"
     store = PrReviewStore(core)
     (row,) = store.list_requests(state=None, limit=5)
@@ -195,7 +195,7 @@ def test_show_prints_body_and_calls_with_accounts(
             "prompts_hash": "p",
             "code_hash": "c",
             "outcome": "posted",
-            "final_status": "needs-changes",
+            "final_status": "changes-needed",
             "status_reasons_json": "[]",
             "findings_json": "[]",
             "coverage_json": "{}",
