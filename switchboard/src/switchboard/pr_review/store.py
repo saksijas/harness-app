@@ -458,6 +458,22 @@ class PrReviewStore:
         ).fetchone()
         return None if row is None else dict(row)
 
+    def latest_posted(
+        self, repo: str, pr_number: int, head_sha: str
+    ) -> dict[str, Any] | None:
+        """The PR's latest posted review of ``head_sha`` by any release, or
+        ``None``: what a gate re-check starts from."""
+
+        row = self.core.conn.execute(
+            "SELECT run_id, head_sha, merge_base, release_id, final_status, "
+            "findings_json, coverage_json, github_review_url, started_at "
+            "FROM pr_review_runs WHERE repo = ? AND pr_number = ? "
+            "AND outcome = 'posted' AND head_sha = ? "
+            "ORDER BY started_at DESC, rowid DESC LIMIT 1",
+            (repo, pr_number, head_sha),
+        ).fetchone()
+        return None if row is None else dict(row)
+
     def release(
         self,
         request_id: str,

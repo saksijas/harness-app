@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shlex
 import stat
 import subprocess
@@ -211,6 +212,14 @@ class FakeGh:
     post_attempts: list[list[Any]] = field(default_factory=list)
     #: ``open``, ``closed`` or ``merged``: what the PR read reports.
     pr_state: str = "open"
+    #: Logins requested as reviewers on the PR.
+    requested: list[str] = field(default_factory=list)
+    #: The PR's issue comments (``{"user": {"login"}, "body", "html_url"}``).
+    comments: list[dict[str, Any]] = field(default_factory=list)
+    #: Other PRs of the repository that are merged: number -> merge commit.
+    merged_prs: dict[int, str] = field(default_factory=dict)
+    #: The repository's tags, newest first: name -> merge commits it holds.
+    tags: dict[str, set[str]] = field(default_factory=dict)
     #: Concurrent reviews post through one fake.
     lock: threading.Lock = field(default_factory=threading.Lock)
     #: Set: every POST waits for it (a post in flight).
@@ -250,6 +259,24 @@ class FakeGh:
             PR_NUMBER,
         )
         base = f"repos/{PR_FULL}/pulls/{number}"
+        other = re.fullmatch(rf"repos/{re.escape(PR_FULL)}/pulls/(\d+)", path)
+        if other and int(other.group(1)) in self.merged_prs:
+            return ok(
+                {
+                    "merged": True,
+                    "merge_commit_sha": self.merged_prs[int(other.group(1))],
+                }
+            )
+        if path.startswith(f"repos/{PR_FULL}/tags"):
+            return ok([{"name": name} for name in self.tags])
+        compare = re.fullmatch(
+            rf"repos/{re.escape(PR_FULL)}/compare/([0-9a-f]+)\.\.\.(.+)", path
+        )
+        if compare:
+            held = compare.group(1) in self.tags.get(compare.group(2), set())
+            return ok({"status": "ahead" if held else "diverged"})
+        if path.startswith(f"repos/{PR_FULL}/issues/{number}/comments"):
+            return ok([self.comments])
         if path == f"repos/{PR_FULL}":
             return ok({"full_name": path.removeprefix("repos/")})
         if path == base:
@@ -262,6 +289,7 @@ class FakeGh:
                     "base": {"sha": self.repo.base_sha, "ref": "main"},
                     "state": "closed" if self.pr_state != "open" else "open",
                     "merged": self.pr_state == "merged",
+                    "requested_reviewers": [{"login": u} for u in self.requested],
                 }
             )
         if path.startswith(base + "/files"):
@@ -512,7 +540,7 @@ def finding(**overrides: Any) -> dict[str, Any]:
 
 def candidates(
     *findings: dict[str, Any],
-    verdict: str = "needs-changes",
+    verdict: str = "changes-needed",
     escalations: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     return {
@@ -584,9 +612,16 @@ class FakeModels:
         )
 
     def respond(
-        self, *, reviewer: list[dict[str, Any]], verifier: list[dict[str, Any]]
+        self,
+        *,
+        reviewer: list[dict[str, Any]],
+        verifier: list[dict[str, Any]],
+        gate_check: list[dict[str, Any]] | None = None,
     ) -> None:
-        self.script.write_text(json.dumps({"reviewer": reviewer, "verifier": verifier}))
+        script = {"reviewer": reviewer, "verifier": verifier}
+        if gate_check is not None:
+            script["gate-check"] = gate_check
+        self.script.write_text(json.dumps(script))
         self.script.with_suffix(".state.json").unlink(missing_ok=True)
 
     def records(self) -> list[dict[str, Any]]:

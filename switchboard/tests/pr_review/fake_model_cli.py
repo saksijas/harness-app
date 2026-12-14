@@ -3,7 +3,7 @@
 Invoked through a tiny executable wrapper (``tests/e2e/pr_review_fakes.py``)
 as ``python fake_model_cli.py <claude|codex> <script.json> <log.jsonl>
 <the CLI's own argv...>``. It replays the scripted response for the role
-the schema reveals (reviewer or verifier) and appends one record of what
+the schema reveals (reviewer, verifier or gate-check) and appends one record of what
 reached it -- flags, environment variable NAMES, whether instruction files
 or the hostile marker were visible -- never a secret value.
 """
@@ -85,7 +85,13 @@ def main() -> int:
             ),
             None,
         )
-    role = "verifier" if '"refuted"' in schema else "reviewer"
+    role = (
+        "gate-check"
+        if '"cleared"' in schema
+        else "verifier"
+        if '"refuted"' in schema
+        else "reviewer"
+    )
     # Concurrent reviews run several fake calls at once: count under a lock.
     with Path(script_path).with_suffix(".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)

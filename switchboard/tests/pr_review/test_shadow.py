@@ -65,7 +65,7 @@ class FakeGh:
                                 "state": "CHANGES_REQUESTED",
                                 "html_url": "u1",
                                 "submitted_at": "2026-11-10T00:00:00Z",
-                                "body": harness_body("needs-changes"),
+                                "body": harness_body("changes-needed"),
                                 "user": {"login": "x"},
                             },
                         ]
@@ -222,7 +222,7 @@ def test_finds_prs_by_harness_marker_within_days() -> None:
         gh, ["o/r"], datetime(2026, 10, 28, tzinfo=UTC), limit=20
     )
     assert [(r.ref.number, r.sha, r.status, r.event) for r in found] == [
-        (1, OLD_HEAD, "needs-changes", "REQUEST_CHANGES")
+        (1, OLD_HEAD, "changes-needed", "REQUEST_CHANGES")
     ]
     assert found[0].findings == (("a.py", 10), ("b.py", 50))
     assert shadow.find_harness_reviews(gh, ["o/r"], NOW, limit=20) == []
@@ -251,7 +251,7 @@ def test_reviews_same_head_dry_run_never_posts(
         for post in (github.post_review, github.submit_review):
             with pytest.raises(RuntimeError, match="never posts"):
                 post(kwargs["ref"])
-        return outcome("needs-changes", [finding("a.py", 12)])
+        return outcome("changes-needed", [finding("a.py", 12)])
 
     gh = FakeGh()
     out = tmp_path / "report.md"
@@ -272,7 +272,11 @@ def test_reviews_same_head_dry_run_never_posts(
     assert seen == {"head": OLD_HEAD, "state": "open", "reviews": ()}
     assert not any("POST" in call for call in gh.calls)
     row = report.rows[0]
-    assert (row.status, row.matched, row.accounts) == ("needs-changes", 1, ("codex-a",))
+    assert (row.status, row.matched, row.accounts) == (
+        "changes-needed",
+        1,
+        ("codex-a",),
+    )
 
 
 def make_row(harness: str, ours: str, n: int = 1) -> shadow.ShadowRow:
@@ -285,10 +289,10 @@ def make_row(harness: str, ours: str, n: int = 1) -> shadow.ShadowRow:
 def test_report_agreement_percent() -> None:
     report = shadow.ShadowReport(
         rows=[
-            make_row("merge-ready", "merge-ready", 1),
-            make_row("needs-changes", "needs-changes", 2),
-            make_row("needs-changes", "merge-ready", 3),
-            make_row("merge-ready", "error", 4),
+            make_row("ready", "ready", 1),
+            make_row("changes-needed", "changes-needed", 2),
+            make_row("changes-needed", "ready", 3),
+            make_row("ready", "error", 4),
         ]
     )
     text = shadow.render_report(report, days=14, today="2026-11-11")
@@ -312,7 +316,7 @@ def test_a_failed_review_is_an_error_row(
     config: Config, cfg: PrReviewConfig, tmp_path: Path
 ) -> None:
     h = shadow.HarnessReview(
-        PrRef("o", "r", 1), OLD_HEAD, RELEASE, "merge-ready", "APPROVE", "u", ()
+        PrRef("o", "r", 1), OLD_HEAD, RELEASE, "ready", "APPROVE", "u", ()
     )
     held = ReviewOutcome("failed", True, "all logins held", unavailable=True)
     row = shadow.shadow_row(
@@ -343,7 +347,7 @@ def test_moved_pr_is_flagged_and_left_out_of_the_unmoved_line(
 ) -> None:
     gh = shadow.ShadowGitHub(FakeGh())  # PR 1 is now at NEW_HEAD
     h = shadow.HarnessReview(
-        PrRef("o", "r", 1), OLD_HEAD, RELEASE, "merge-ready", "APPROVE", "u", ()
+        PrRef("o", "r", 1), OLD_HEAD, RELEASE, "ready", "APPROVE", "u", ()
     )
     row = shadow.shadow_row(
         h,
@@ -355,11 +359,11 @@ def test_moved_pr_is_flagged_and_left_out_of_the_unmoved_line(
         sessions=lambda role: None,  # type: ignore[arg-type,return-value]
         review=lambda **kw: (
             kw["github"].pull(kw["ref"]),
-            outcome("needs-changes", []),
+            outcome("changes-needed", []),
         )[1],
     )
     assert row.moved and not row.agrees
-    steady = make_row("needs-changes", "needs-changes", 2)
+    steady = make_row("changes-needed", "changes-needed", 2)
     report = shadow.ShadowReport(rows=[row, steady])
     text = shadow.render_report(report, days=14, today="2026-11-11")
     assert "status agreement: 1/2 (50%)" in text
@@ -368,7 +372,7 @@ def test_moved_pr_is_flagged_and_left_out_of_the_unmoved_line(
     assert "closure audit reads the PR's threads as they are now" in text
 
 
-@pytest.mark.parametrize("status", ["needs-human", "incomplete"])
+@pytest.mark.parametrize("status", ["gated", "incomplete"])
 def test_harness_status_parses_every_status(status: str) -> None:
     assert shadow.harness_status(harness_body(status)) == status
 
@@ -428,7 +432,7 @@ def test_compare_failure_leaves_the_base_unpinned_and_out_of_the_unmoved_line(
         gh.files(ref)
 
     h = shadow.HarnessReview(
-        ref, NEW_HEAD, RELEASE, "needs-changes", "COMMENT", "u", ()
+        ref, NEW_HEAD, RELEASE, "changes-needed", "COMMENT", "u", ()
     )
     row = shadow.shadow_row(
         h,
@@ -440,7 +444,7 @@ def test_compare_failure_leaves_the_base_unpinned_and_out_of_the_unmoved_line(
         sessions=lambda role: None,  # type: ignore[arg-type,return-value]
         review=lambda **kw: (
             kw["github"].pull(kw["ref"]),
-            outcome("needs-changes", []),
+            outcome("changes-needed", []),
         )[1],
     )
     assert not row.moved and not row.base_pinned and row.agrees

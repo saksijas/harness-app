@@ -25,8 +25,8 @@ EMOJI: Final = {
 #: ``review-emoji`` answers with a reaction instead of a reply.
 QUIET_EMOJI: Final = {
     "findings": "speech_balloon",
-    "merge-ready": "white_check_mark",
-    "needs-human": "raising_hand",
+    "ready": "white_check_mark",
+    "gated": "raising_hand",
     "duplicate": "repeat",
     "dry_run": "test_tube",
     "failed": "x",

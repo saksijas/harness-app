@@ -47,11 +47,12 @@ repos:
 #                   `production` match is listed as not verified. Both
 #                   patterns ignore case. verify_question is the verifier's
 #                   extra check for those categories.
-#   escalation:     who a needs-human review hands the call to. owners are
-#                   GitHub logins (no @), mentioned in the review body.
+#   escalation:     who a design or engineering gate names. owners are
+#                   GitHub logins (no @), named in the review body without
+#                   a mention, so the review does not notify them.
 #                   design_drift_findings: this many verified design-drift
-#                   findings make the review needs-human on their own.
-#                   A needs-human review always posts as a COMMENT.
+#                   findings gate the review on their own.
+#                   A gated review always posts as a COMMENT.
 rules:
   example-org/example-repo:
     guidance_paths: [CLAUDE.md, AGENTS.md, docs/review]
@@ -86,8 +87,8 @@ accounts:
 default_profile: auto
 
 # The GitHub review each review posts. comment: always a COMMENT.
-# verdict: merge-ready APPROVEs and needs-changes REQUESTs CHANGES
-# (incomplete and needs-human stay a COMMENT, and so does your own PR).
+# verdict: ready APPROVEs and changes-needed REQUESTs CHANGES
+# (incomplete and gated stay a COMMENT, and so does your own PR).
 # Reviews post as your gh login, so an approval counts as yours.
 review_event: comment
 

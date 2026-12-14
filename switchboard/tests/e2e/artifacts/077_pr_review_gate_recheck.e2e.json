@@ -1,0 +1,36 @@
+[
+  {
+    "event": "COMMENT",
+    "gates": [
+      "- G1 \u00b7 Needs a call (requested): Release order: a v* tag must contain #4321 (the enum PR) before this merges; clears when such a tag exists. Owner: sizer-owner.",
+      "- G2 \u00b7 Sign-off (requested): F1: New sizer concept boxFormulas has no Sizer-team sign-off. sizer-owner or owner-b comments starting with `Sizer sign-off (written by hand, not by an automated harness):` and naming boxFormulas."
+    ],
+    "inline": 0,
+    "status": "gated",
+    "step": "1 a missing sign-off and a release wait are gated, nothing to code"
+  },
+  {
+    "posted": 1,
+    "reply": "No new commit since the last review",
+    "run_outcome": "duplicate",
+    "step": "2 re-review on the same head: gates unchanged, nothing posted"
+  },
+  {
+    "cleared": [
+      "Cleared by: #4321 is contained in v1.2.0",
+      "Cleared by: sizer-owner's hand-written Sizer sign-off naming boxFormulas (issuecomment-1)"
+    ],
+    "event": "APPROVE",
+    "roles": {
+      "gate-check": 2,
+      "reviewer": 1,
+      "verifier": 1
+    },
+    "status": "ready",
+    "step": "3 signed off and tagged: the re-check approves without a new review"
+  },
+  {
+    "posted": 2,
+    "step": "4 a plain mention after the approval is already reviewed"
+  }
+]

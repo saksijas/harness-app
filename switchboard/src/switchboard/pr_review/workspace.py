@@ -199,6 +199,20 @@ def remove_head_instructions(root: Path) -> tuple[str, ...]:
     return tuple(sorted(removed))
 
 
+def guidance_commit(tree: Path, merge_base: str, guidance_ref: str | None) -> str:
+    """The commit guidance files are read at: the merge base, or for a
+    replay the named ref (``--guidance-ref``), resolved in the review tree."""
+
+    if not guidance_ref:
+        return merge_base
+    try:
+        return _git(
+            ["rev-parse", "--verify", f"{guidance_ref}^{{commit}}"], cwd=tree
+        ).strip()
+    except WorkspaceError as error:
+        raise WorkspaceError(f"guidance ref {guidance_ref!r}: {error}") from None
+
+
 class Workspaces:
     def __init__(self, root: Path) -> None:
         #: ``<state dir>/pr-review``.
@@ -249,6 +263,7 @@ class Workspaces:
         guidance_paths: Sequence[str] = (),
         *,
         lifecycle: Mapping[str, Any],
+        guidance_ref: str | None = None,
     ) -> Checkout:
         """``guidance_paths``: the repository's configured guidance
         (``rules.<repo>.guidance_paths``), copied from the merge base.
@@ -304,8 +319,12 @@ class Workspaces:
             ],
             cwd=tree,
         )
+        # A replay may read guidance at another ref (``--guidance-ref``), so a
+        # rule change in the repository's own docs can be tried on a PR
+        # merged before it. Live reviews always read the merge base.
+        guidance_at = guidance_commit(tree, merge_base, guidance_ref)
         guidance = self._materialize_guidance(
-            tree, inputs, merge_base, tuple(guidance_paths)
+            tree, inputs, guidance_at, tuple(guidance_paths)
         )
         removed = remove_head_instructions(tree)
         return Checkout(

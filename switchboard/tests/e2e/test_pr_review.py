@@ -29,6 +29,10 @@ Scenarios 1-10 port Harness's `tests/e2e/test_pr_review.py`; 11, 11b, 12 and
 12. a self-restart asked during a review and during a post waits for both
 13. a PR already carrying a Harness-marked review gets a full review and the
     closure audit lists no Harness threads
+14. (Harness #1225) a gated head: nothing to code, no inline thread; a
+    re-review re-checks only its gates, posts nothing while they are
+    unchanged, and approves once they clear (artifact
+    ``077_pr_review_gate_recheck``)
 """
 
 from __future__ import annotations
@@ -140,7 +144,7 @@ def test_mention_posts_one_comment_review(
     [record] = runs(w)
     assert record["outcome"] == "posted"
     assert record["head_sha"] == fakes.repo.head_sha
-    assert record["final_status"] == "needs-changes"
+    assert record["final_status"] == "changes-needed"
     assert record["github_review_id"] == 9001
 
     # Exactly one COMMENT review, pinned to the head, with the finding inline.
@@ -168,7 +172,7 @@ def test_mention_posts_one_comment_review(
     assert replies[0].startswith(
         f"reviewing {fx.PR_FULL}#{fx.PR_NUMBER} · profile `claude`"
     )
-    assert replies[-1].startswith("💬 1 finding(s) · `needs-changes` · <")
+    assert replies[-1].startswith("💬 1 finding(s) · `changes-needed` · <")
     assert fakes.slack.reactions() == [
         ("add", "eyes"),
         ("add", "speech_balloon"),
@@ -464,12 +468,12 @@ def test_rereview_over_the_agents_own_threads_is_not_blocked_by_them(
     fakes.gh.agent_threads_from_posts()
     fakes.repo.advance_head()
     fakes.models.respond(
-        reviewer=[{"structured": fx.candidates(verdict="merge-ready")}],
+        reviewer=[{"structured": fx.candidates(verdict="ready")}],
         verifier=[{"structured": fx.CONFIRMED}],
     )
     ask(w, fakes, "re-review", ts="1700000002.000100", thread_ts=THREAD)
     record = runs(w)[-1]
-    assert record["final_status"] == "merge-ready", record["status_reasons_json"]
+    assert record["final_status"] == "ready", record["status_reasons_json"]
     # The agent's own unresolved threads are neither blocking nor listed:
     # the incremental re-review re-checks its earlier findings in the code.
     assert not [
@@ -598,7 +602,7 @@ def test_review_modes_emoji_silent_and_their_loud_failures(
     # The author pushes a fix; a bare `re-review` stays quiet and is ✅.
     fakes.repo.advance_head()
     fakes.models.respond(
-        reviewer=[{"structured": fx.candidates(verdict="merge-ready")}],
+        reviewer=[{"structured": fx.candidates(verdict="ready")}],
         verifier=[{"structured": fx.CONFIRMED}],
     )
     ask(w, fakes, "re-review", ts="1700000002.000100", thread_ts=THREAD)
@@ -853,7 +857,7 @@ def test_a_pr_with_a_harness_review_gets_a_full_review_and_no_harness_threads(
     assert not [f for f in findings if f["category"] == "closure"]
     assert [f["title"] for f in findings] == [fx.finding()["title"]]
     assert "harness" not in " ".join(json.loads(record["status_reasons_json"])).lower()
-    assert record["final_status"] == "needs-changes"
+    assert record["final_status"] == "changes-needed"
 
 
 def test_a_harness_review_of_the_same_head_counts_as_already_reviewed(
@@ -892,10 +896,10 @@ def test_slack_dry_run_reviews_fully_answers_in_the_thread_and_posts_nothing(
     assert fakes.gh.posted == [] and no_review_posts(fakes)
     [record] = runs(w)
     assert record["outcome"] == "dry_run"
-    assert record["final_status"] == "needs-changes"
+    assert record["final_status"] == "changes-needed"
     summary = fakes.slack.replies()[-1]
     assert summary.startswith("🧪 Dry run: nothing was posted to GitHub. 1 finding(s)")
-    assert "needs-changes" in summary
+    assert "changes-needed" in summary
     assert fx.finding()["title"] in summary
     assert fakes.slack.reactions()[-2:] == [
         ("add", "speech_balloon"),
@@ -1018,3 +1022,170 @@ def test_cli_dry_run_that_fails_once_is_never_posted_by_the_daemon(
     assert [r["role"] for r in fakes.models.records()].count("reviewer") >= 2
     w.call(w.manager.pr_reviewer.drain_effects)  # anything queued goes out
     assert fakes.gh.posted == [] and no_review_posts(fakes)
+
+
+SIGNOFF_PHRASE = "Sizer sign-off (written by hand, not by an automated harness):"
+
+
+def test_a_gated_head_clears_its_gates_without_a_new_round(
+    pr_factory: Callable[..., tuple[World, fx.PrReviewFakes]],
+) -> None:
+    """Harness #1225 (jo-loans #5637): a missing Sizer sign-off is ``gated``,
+    not blocking, so the review says there is nothing to code and leaves no
+    inline thread for a fixer. Asking again on the same head re-checks only
+    the gates (one tool-less call, never the reviewer): unchanged, nothing is
+    posted; once the owner signs off and the enum PR is in a ``v*`` tag, it
+    approves.
+
+    Also held: a gate the re-check calls cleared without saying what
+    cleared it stays open."""
+
+    w, fakes = pr_factory(extra="review_event: verdict\n")
+    fakes.gh.requested = ["sizer-owner"]
+    signoff = fx.finding(
+        severity="gated",
+        title="New sizer concept boxFormulas has no Sizer-team sign-off",
+        summaryPlain="A new kind of sizer setting needs the Sizer team's written "
+        "approval before it merges.",
+        fix=f"sizer-owner or owner-b comments starting with `{SIGNOFF_PHRASE}` "
+        "and naming boxFormulas.",
+        lenderExample=None,
+    )
+    release_wait = (
+        "Release order: a v* tag must contain #4321 (the enum PR) before this "
+        "merges; clears when such a tag exists. Owner: sizer-owner."
+    )
+    fakes.models.respond(
+        reviewer=[
+            {
+                "structured": fx.candidates(
+                    signoff, verdict="gated", escalations=(release_wait,)
+                )
+            }
+        ],
+        verifier=[{"structured": fx.CONFIRMED}],
+        gate_check=[
+            # Asked again, nothing new: G1 "cleared" with no evidence is refused.
+            {
+                "structured": {
+                    "gates": [
+                        {"gate": 1, "cleared": True, "evidence": ""},
+                        {"gate": 2, "cleared": False, "evidence": "#4321 not merged"},
+                    ]
+                }
+            },
+            {
+                "structured": {
+                    "gates": [
+                        {
+                            "gate": 1,
+                            "cleared": True,
+                            "evidence": "#4321 is contained in v1.2.0",
+                        },
+                        {
+                            "gate": 2,
+                            "cleared": True,
+                            "evidence": "sizer-owner's hand-written Sizer sign-off "
+                            "naming boxFormulas (issuecomment-1)",
+                        },
+                    ]
+                }
+            },
+        ],
+    )
+    ask(w, fakes, fx.PR_URL, ts=THREAD)
+
+    [first] = fakes.gh.posted
+    assert first["event"] == "COMMENT"
+    assert first["comments"] == [], "a gated finding is never an inline thread"
+    body = first["body"]
+    # sizer-owner is a requested reviewer, so both gates read requested.
+    assert "**Status:** `gated` · 0 blocking · 2 gated · 0 non-blocking" in body
+    section = body[body.index("### Gated") : body.index("### Findings")]
+    assert "- G1 · Needs a call (requested): Release order: a v* tag" in section
+    assert (
+        "- G2 · Sign-off (requested): F1: New sizer concept boxFormulas has no "
+        "Sizer-team sign-off. sizer-owner or owner-b comments" in section
+    )
+    assert "**Nothing to code.**" in section
+    assert (
+        "<!-- switchboard-pr-review status=gated blocking=0 gated=2 "
+        "gated-not-requested=0 legacy-status=needs-human -->" in body
+    )
+    assert runs(w)[-1]["final_status"] == "gated"
+    w.record(
+        "1 a missing sign-off and a release wait are gated, nothing to code",
+        event=first["event"],
+        inline=len(first["comments"]),
+        status=runs(w)[-1]["final_status"],
+        gates=[line for line in section.splitlines() if line.startswith("- G")],
+    )
+
+    # Asked again on the same head: the gates are re-checked, nothing changed.
+    ask(w, fakes, "re-review", ts="1700000002.000100", thread_ts=THREAD)
+    assert len(fakes.gh.posted) == 1, "nothing changed: nothing is posted"
+    reply = fakes.slack.replies()[-1]
+    assert reply.startswith("No new commit since the last review"), reply
+    assert "none of its 2 gate(s) cleared" in reply
+    assert runs(w)[-1]["outcome"] == "duplicate"
+    w.record(
+        "2 re-review on the same head: gates unchanged, nothing posted",
+        posted=len(fakes.gh.posted),
+        run_outcome=runs(w)[-1]["outcome"],
+        reply=reply.splitlines()[0].split(" (", 1)[0],
+    )
+
+    # The owner signs off and the enum PR ships in v1.2.0.
+    fakes.gh.comments.append(
+        {
+            "id": 1,
+            "user": {"login": "sizer-owner"},
+            "body": f"{SIGNOFF_PHRASE} boxFormulas is approved as a sizer concept.",
+            "html_url": f"{fx.PR_URL}#issuecomment-1",
+        }
+    )
+    fakes.gh.merged_prs[4321] = "a" * 40
+    fakes.gh.tags = {"v1.2.0": {"a" * 40}, "v1.1.0": set()}
+    ask(w, fakes, "re-review", ts="1700000003.000100", thread_ts=THREAD)
+
+    second = fakes.gh.posted[-1]
+    assert (second["event"], second["commit_id"]) == ("APPROVE", fakes.repo.head_sha)
+    assert second["comments"] == []
+    recheck = second["body"]
+    assert recheck.startswith("🤖 **Switchboard gate re-check**, requested by")
+    assert "**Status:** `ready` · 0 blocking · 0 gated · 0 non-blocking" in recheck
+    assert "### Cleared" in recheck and "### Gated" not in recheck
+    assert "Cleared by: #4321 is contained in v1.2.0" in recheck
+    assert "legacy-status=merge-ready -->" in recheck
+    record = runs(w)[-1]
+    assert (record["outcome"], record["final_status"]) == ("posted", "ready")
+    assert record["release_id"] != runs(w)[0]["release_id"]
+
+    # The reviewer ran once; the gate re-checks read no code and saw the facts.
+    roles = [r["role"] for r in fakes.models.records()]
+    assert roles.count("reviewer") == 1, roles
+    assert roles.count("gate-check") == 2, roles
+    last = [r for r in fakes.models.records() if r["role"] == "gate-check"][-1]
+    assert last["tools"] in (None, ""), last
+    assert "v1.2.0" in last["prompt"] and SIGNOFF_PHRASE in last["prompt"]
+    w.record(
+        "3 signed off and tagged: the re-check approves without a new review",
+        event=second["event"],
+        status=record["final_status"],
+        cleared=[
+            line.strip()
+            for line in recheck.splitlines()
+            if line.strip().startswith("Cleared by:")
+        ],
+        roles={role: roles.count(role) for role in sorted(set(roles))},
+    )
+
+    # Ready now: a further mention is the ordinary "already reviewed".
+    ask(w, fakes, fx.PR_URL, ts="1700000004.000100")
+    assert len(fakes.gh.posted) == 2
+    assert fakes.slack.replies()[-1].startswith("Already reviewed this head")
+    w.record(
+        "4 a plain mention after the approval is already reviewed",
+        posted=len(fakes.gh.posted),
+    )
+    w.write_artifact("077_pr_review_gate_recheck")
