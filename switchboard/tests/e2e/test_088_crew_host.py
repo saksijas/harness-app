@@ -288,12 +288,18 @@ def test_crew_host(w: CrewHostWorld):
     assert b1_new["id"] != b1["id"]
     run_b1b = w.run_of_loop("mustafa-b1", "busy")
     assert w.call(w.core.get_run, run_b1b).status == "running"
+    # crew-loop leak fix: the fresh launch replaces the old loop, so its task
+    # closes and its worktree goes (it was kept forever: a full checkout per
+    # tick filled the disk)
+    old_b1 = replaced(w, b1["id"])
+    assert old_b1 == {"task": "cancelled", "worktree": False}, old_b1
     w.record(
         "2 limit comes back at its reset",
         before_reset=clean(wait_lines),
         at_reset=clean(back_lines),
         requests=requests(w)[before:],
         loops=statuses(w),
+        replaced_loop=old_b1,
     )
 
     # 3. a rotation at the ceiling launches with the resume note ------------
@@ -314,12 +320,15 @@ def test_crew_host(w: CrewHostWorld):
     assert rot_prompt.endswith(note), rot_prompt
     old = w.call(w.core.get_run, run_id)
     assert old.status == "stopped"
+    rotated = replaced(w, b1_new["id"])
+    assert rotated == {"task": "cancelled", "worktree": False}, rotated
     w.record(
         "3 rotation at the ceiling",
         tick=clean(rot),
         prompt=sentence(rot_prompt, state),
         old_loop=[x["status"] for x in w.loops() if x["name"] == "mustafa-b1"],
         requests=requests(w)[-2:],
+        replaced_loop=rotated,
     )
 
     # 3b. a dead turn's `continue`: --bg --resume SID, the same loop -----------
@@ -337,12 +346,15 @@ def test_crew_host(w: CrewHostWorld):
     resumed = [(s.run_id, p) for s, p in fake.started + fake.resumed
                if s.run_id == new_rev_run]  # fmt: skip
     assert resumed and resumed[-1][1] == "continue"
+    kept = replaced(w, rev["id"])  # a resume keeps its task and worktree
+    assert kept == {"task": "active", "worktree": True}, kept
     w.record(
         "3b continue resumes the session",
         tick=clean(cont),
         same_loop=rev_after["id"] == rev["id"],
         prompt=resumed[-1][1],
         requests=requests(w)[-2:],
+        task_kept=kept,
     )
 
     # 8. restart_keeps_loops ---------------------------------------------------
@@ -474,6 +486,18 @@ def test_crew_host(w: CrewHostWorld):
     w.record("5 resume", state=r.json()["state"], tick=clean(resumed_tick))
 
     w.write_artifact("crew_host")
+
+
+def replaced(w: CrewHostWorld, loop_id: str) -> dict:
+    """The loop's task status and whether its worktree is still on disk."""
+    row = w.call(
+        lambda: w.core.conn.execute(
+            "SELECT t.status, t.worktree FROM crew_loops l JOIN tasks t"
+            " ON t.id = l.task_id WHERE l.id = ?",
+            (loop_id,),
+        ).fetchone()
+    )
+    return {"task": row["status"], "worktree": Path(row["worktree"]).exists()}
 
 
 def _task_of(w: CrewHostWorld, name: str) -> str:
